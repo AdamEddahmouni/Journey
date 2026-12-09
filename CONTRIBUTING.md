@@ -29,7 +29,8 @@ Prerequisites:
 
 - **Node.js 22+** and **pnpm 11+**
 - **FFmpeg** (with `ffprobe`) on `PATH` - needed to record and export video
-- A supported OS: Windows 11 is verified; Linux is expected to work but is qualified case by case
+- A supported OS: Windows 11 is verified; Linux is expected to work but is qualified case by case; macOS is
+  unverified. On Linux, add `--with-deps` to the Playwright install (CI does).
 
 ```sh
 git clone https://github.com/AdamEddahmouni/journey
@@ -50,9 +51,10 @@ pnpm journey doctor
 | `pnpm typecheck`   | Strict TypeScript across the workspace                             |
 | `pnpm test`        | Vitest: unit, integration, Studio API                              |
 | `pnpm record:e2e`  | Opt-in full recording pipeline (Chromium + FFmpeg, about a minute) |
-| `pnpm verify`      | Everything CI runs: build, lint, format check, typecheck, tests    |
-| `pnpm journey ...` | Run the CLI (`doctor`, `plan`, `record`, `studio`, ...)            |
-| `pnpm studio`      | Start Studio Lite in development                                   |
+| `pnpm verify`      | Everything CI runs: build, lint, format, links, typecheck, tests   |
+| `pnpm check:links` | Verify every local Markdown link resolves                          |
+| `pnpm journey ...` | Run the CLI from the repo root (`doctor`, `plan`, `record`, ...)   |
+| `pnpm studio`      | Studio UI with hot reload; needs `pnpm journey studio` for the API |
 
 Run `pnpm verify` before opening a pull request. If you changed the capture, motion, compositor or encoder
 path, also run `pnpm record:e2e` and watch the result.

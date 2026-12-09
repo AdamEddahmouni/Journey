@@ -28,7 +28,7 @@ end to end; check recent history with `git log --oneline -- <path>`.
 ### E2. Task assessment and planning
 
 **When** always, before implementation.
-**Steps** Restate the goal; classify the task (trivial/standard/significant/critical); list acceptance
+**Steps** Restate the goal; classify the task (trivial/standard/significant/critical/release); list acceptance
 criteria; list the files you expect to touch; decide what evidence proves success; stop and ask if the
 scope is ambiguous or the change is critical without authorization.
 **Evidence** The plan in the issue or PR description.
@@ -224,7 +224,7 @@ sketch the smallest version; get maintainer acceptance before implementation.
 ### S5. Pull request preparation
 
 **When** the change is ready.
-**Steps** Fill the template; include evidence; self-review; ensure CI is green; mark significant/ critical
+**Steps** Fill the template; include evidence; self-review; ensure CI is green; mark significant or critical
 notes; request review.
 **Evidence** The PR description.
 **Done** A reviewer can understand and verify it without asking you for context.

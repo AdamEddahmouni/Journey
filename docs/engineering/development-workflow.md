@@ -10,11 +10,14 @@ Pick the class at intake and re-check it if scope grows. When in doubt, take the
 
 | Class           | Examples                                                                                                             | Required evidence                                                                                                                    |
 | --------------- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| **Trivial**     | Typo, broken link, comment fix, formatting-only change                                                               | The change itself; `pnpm format:check` (or `pnpm lint`) for touched files.                                                           |
+| **Trivial**     | Typo, broken link, comment fix, formatting-only change                                                               | The change itself; `pnpm format:check` (or `pnpm exec prettier --check <file>`).                                                     |
 | **Standard**    | Ordinary bug fix, focused feature, docs improvement, small test addition                                             | `pnpm verify` green; a test for the behavior; PR description with what/why.                                                          |
 | **Significant** | Major internal refactor, discovery/planning change, new rendering capability, protocol change                        | A short design note (issue or PR section): problem, options, decision, acceptance criteria; before/after evidence; deeper review.    |
 | **Critical**    | Browser security boundary, protocol compatibility, authentication, sensitive data, CI security, privileged execution | Maintainer authorization before starting; risk assessment; targeted security tests or a written manual analysis; independent review. |
 | **Release**     | Version tag, changelog, published artifact                                                                           | Full release checklist in [release-and-maintenance.md](release-and-maintenance.md); explicit maintainer sign-off.                    |
+
+Protocol note: an additive, backward-compatible change is significant; anything that can break an existing
+project file or client is critical.
 
 ## 2. The standard sequence
 
@@ -61,7 +64,7 @@ A useful PR is small, explained and evidenced.
 
 **Required**
 
-- A title that follows the commit convention.
+- A clear, descriptive title (a conventional prefix is recommended, matching history).
 - What changed, why, and how it was verified.
 - The task class when it is significant or critical.
 - Test evidence: the commands run and their real result. Never paste an expected result you did not see.

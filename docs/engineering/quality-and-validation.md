@@ -92,16 +92,16 @@ manifest. It is a **gate**, not a full quality review: still watch the output.
 
 ## 6. Studio and contributor experience
 
-| Area                   | Check                                                                                            |
-| ---------------------- | ------------------------------------------------------------------------------------------------ |
-| Usability              | Plan → edit → preview → record → play → export works without a hidden step.                      |
-| Accessibility          | Full keyboard path, visible focus, labeled controls, contrast, reduced-motion respect.           |
-| Responsiveness         | Usable at 1280px wide and on the default 1080p layout; no clipped panels.                        |
-| Error handling         | Invalid URL, unreachable target, failed record and canceled job each show an actionable message. |
-| Installation           | A clean checkout follows the README without undocumented steps.                                  |
-| Documentation accuracy | Every documented command exists and does what it says.                                           |
-| Developer setup        | `pnpm install && pnpm build && pnpm test` works from scratch on a supported OS.                  |
-| First contribution     | A newcomer can complete a trivial change using only CONTRIBUTING.md.                             |
+| Area                   | Check                                                                                                                              |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Usability              | Plan → edit → preview → record → play → export works without a hidden step.                                                        |
+| Accessibility          | Full keyboard path, visible focus, labeled controls, contrast, reduced-motion respect.                                             |
+| Responsiveness         | Usable at 1280px wide and on the default 1080p layout; no clipped panels.                                                          |
+| Error handling         | Invalid URL, unreachable target, failed record and canceled job each show an actionable message.                                   |
+| Installation           | A clean checkout follows the README without undocumented steps.                                                                    |
+| Documentation accuracy | Every documented command exists and does what it says.                                                                             |
+| Developer setup        | `pnpm install && pnpm build`, the Playwright install from CONTRIBUTING.md, then `pnpm test`, works from scratch on a supported OS. |
+| First contribution     | A newcomer can complete a trivial change using only CONTRIBUTING.md.                                                               |
 
 ## 7. Branding and art direction
 
@@ -121,7 +121,7 @@ Journey's identity (logo, palette, direction) is liked and preserved. Refinement
 
 | Change touches                | Minimum validation                                                              |
 | ----------------------------- | ------------------------------------------------------------------------------- |
-| Docs only                     | `pnpm format:check`; links checked                                              |
+| Docs only                     | `pnpm format:check` and `pnpm check:links`                                      |
 | Protocol / schema             | `pnpm verify`; round-trip and backward-compatibility tests                      |
 | Planner / explorer / actor    | `pnpm verify`; integration test against fixtures; watch a preview               |
 | Motion / compositor / capture | `pnpm verify`; `pnpm record:e2e`; inspect frames and `ffprobe`; watch the video |

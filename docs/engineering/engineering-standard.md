@@ -138,7 +138,7 @@ classification and required evidence are defined in [development-workflow.md](de
 
 - Scope control: a pull request does one thing. Drive-by refactors are split out.
 - Architecture decision records for decisions that are expensive to reverse (storage format, protocol
-  compatibility, rendering pipeline, security boundary, dependency choice).
+  compatibility, rendering pipeline, security boundary, architecturally significant dependency choice).
 - Meaningful evidence: the commands run and their real output; screenshots or video for visible output;
   measurements for performance claims.
 - Regression prevention: a bug fix adds a test that fails before and passes after, or explains why one is

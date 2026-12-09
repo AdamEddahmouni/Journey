@@ -58,7 +58,8 @@ pnpm journey studio     # serves the UI + API at http://127.0.0.1:4317
 Or develop the UI with hot reload:
 
 ```sh
-pnpm studio
+pnpm journey studio    # API on http://127.0.0.1:4317
+pnpm studio            # Vite dev UI on http://localhost:5173, proxying /api to the API
 ```
 
 Studio can plan from a URL, edit the step list, preview, record with live progress and cancellation, play back the result, re-export, and save/reopen projects.

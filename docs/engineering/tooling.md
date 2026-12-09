@@ -4,9 +4,10 @@ Journey's approved engineering toolchain. The rule is the same as for code: ever
 problem, come from a trusted source, and cost less than it gives. This is a registry, not an installation
 checklist.
 
-Classifications: **Required** (contributor cannot work without it), **Recommended** (default for
-maintainers or for certain work), **Optional** (personal preference), **Deferred** (revisit later),
-**Rejected** (decided against, with a reason), **Covered** (an existing tool already does this).
+Classifications: **Required** (the project cannot be developed, built or shipped without it),
+**Recommended** (default for maintainers or for certain work), **Optional** (personal preference),
+**Deferred** (revisit later), **Rejected** (decided against, with a reason), **Covered** (an existing
+tool already does this).
 
 ## 1. Baseline toolchain
 
@@ -43,15 +44,15 @@ lockfile are strict requirements. CI uses the runner image's versions.
 | GitHub MCP                       | Agent access to GitHub       | GitHub-hosted MCP                         | GitHub terms        | Free                  | **Optional**         | Convenient for agents in harnesses that support it; never required.                                                                                                    |
 | Playwright MCP                   | Browser tools for agents     | Microsoft-maintained MCP                  | Apache-2.0          | Free                  | **Optional**         | Useful for browser-centric agent work; Playwright is already a project dependency, so no new runtime dependency is introduced for humans.                              |
 | Context7                         | Current library docs         | Upstash-hosted MCP                        | Proprietary service | Free tier             | **Optional**         | Helps agents avoid stale API knowledge. Not required to contribute; do not make docs depend on it.                                                                     |
-| ReuseIQ                          | Reuse audits                 | Not available in this environment         | Unknown             | n/a                   | **Unavailable**      | Could not be inspected; the build-vs-reuse policy in the engineering standard stands on its own.                                                                       |
+| ReuseIQ                          | Reuse audits                 | Not available in this environment         | Unknown             | n/a                   | **Deferred**         | Could not be inspected here; revisit if it becomes available. The build-vs-reuse policy stands on its own.                                                             |
 | Shadow/simulated benchmark tools | n/a                          | n/a                                       | n/a                 | n/a                   | **Rejected**         | No tool is adopted without evidence it improves Journey.                                                                                                               |
 
 The final adoption test: does it remove a real class of mistake, or would it just add a badge?
 
 ## 3. What CI runs
 
-`pnpm verify` (build → lint → format check → typecheck → tests) on pushes to `main` and on pull
-requests, and the recording qualification (`pnpm record:e2e`) on pushes to `main` and on demand. See
+`pnpm verify` (build → lint → format check → link check → typecheck → tests) on pushes to `main` and on
+pull requests, and the recording qualification (`pnpm record:e2e`) on pushes to `main` and on demand. See
 [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml).
 
 ## 4. Plugin and MCP security

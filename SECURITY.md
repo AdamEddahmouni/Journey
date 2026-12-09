@@ -10,6 +10,10 @@ Do not open a public issue for a security problem. Report it privately to the ma
 - Reproduction steps or a proof of concept.
 - Impact and any suggested mitigation.
 
+Until a private reporting address is published, contact the maintainer through the GitHub profile at
+<https://github.com/AdamEddahmouni>. GitHub private vulnerability reporting will be enabled before the
+project is public.
+
 You should receive an acknowledgement, and coordinated disclosure can be arranged after a fix is available.
 
 ## Security model (initial)
