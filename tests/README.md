@@ -15,9 +15,7 @@ pnpm test
 The end-to-end recording test needs Chromium and FFmpeg, takes about a minute and is opt-in:
 
 ```sh
-# PowerShell
-$env:JOURNEY_E2E = '1'; pnpm test; Remove-Item Env:\JOURNEY_E2E
-
-# POSIX
-JOURNEY_E2E=1 pnpm test
+pnpm record:e2e
 ```
+
+It sets `JOURNEY_E2E=1` for you; running `JOURNEY_E2E=1 pnpm test` directly works too.

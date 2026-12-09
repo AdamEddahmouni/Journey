@@ -16,6 +16,8 @@
     "format:check": "prettier --check .",
     "test": "vitest run",
     "test:watch": "vitest",
+    "record:e2e": "node scripts/run-e2e.mjs",
+    "verify": "pnpm build && pnpm lint && pnpm format:check && pnpm typecheck && pnpm test",
     "journey": "pnpm --filter @journey/cli start",
     "studio": "pnpm --filter @journey/studio dev"
   },

@@ -124,6 +124,7 @@ and the two interfaces in `apps/cli` and `apps/studio`. See
 ## Documentation
 
 - [Usage guide](docs/usage/quick-start.md)
+- [Contributing](CONTRIBUTING.md) · [Engineering standard](docs/engineering/README.md)
 - [Architecture](docs/architecture/overview.md) · [Decision records](docs/decisions)
 - [v0.1.0 release notes](docs/release/v0.1.0.md) - installation, platform support, known limitations, troubleshooting
 - [MVP specification](docs/product/mvp-spec.md)
@@ -132,15 +133,17 @@ and the two interfaces in `apps/cli` and `apps/studio`. See
 ## Development
 
 ```sh
+pnpm verify        # everything CI runs: build, lint, format check, typecheck, tests
 pnpm build         # build all workspace packages
 pnpm typecheck     # strict TypeScript across the workspace
 pnpm lint          # ESLint
 pnpm test          # Vitest (unit, integration, Studio API)
 pnpm format        # Prettier
-
-# Full recording pipeline (needs Chromium + FFmpeg, about a minute)
-$env:JOURNEY_E2E = '1'; pnpm test
+pnpm record:e2e    # full recording pipeline (needs Chromium + FFmpeg, about a minute)
 ```
+
+Contributor setup, conventions and the review process are in [CONTRIBUTING.md](CONTRIBUTING.md); the
+engineering standard lives in [docs/engineering](docs/engineering/README.md).
 
 ## License
 
