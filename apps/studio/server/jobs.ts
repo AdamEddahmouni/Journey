@@ -1,0 +1,97 @@
+import { randomUUID } from 'node:crypto';
+import { EventEmitter } from 'node:events';
+import type { JobEvent, JobKind, JobResult, JobStatus, JobSummary } from '../shared/types.js';
+
+export interface Job {
+  id: string;
+  kind: JobKind;
+  status: JobStatus;
+  startedAt: string;
+  finishedAt: string | null;
+  events: JobEvent[];
+  emitter: EventEmitter;
+  controller: AbortController;
+  progress: number;
+  message: string | null;
+  result: JobResult | null;
+  error: string | null;
+}
+
+/** In-memory registry for preview, record and export jobs. */
+export class JobManager {
+  private readonly jobs = new Map<string, Job>();
+
+  create(kind: JobKind): Job {
+    const job: Job = {
+      id: randomUUID(),
+      kind,
+      status: 'running',
+      startedAt: new Date().toISOString(),
+      finishedAt: null,
+      events: [],
+      emitter: new EventEmitter(),
+      controller: new AbortController(),
+      progress: 0,
+      message: null,
+      result: null,
+      error: null,
+    };
+    job.emitter.setMaxListeners(50);
+    this.jobs.set(job.id, job);
+    return job;
+  }
+
+  get(id: string): Job | undefined {
+    return this.jobs.get(id);
+  }
+
+  emit(job: Job, event: JobEvent): void {
+    if (typeof event.progress === 'number') job.progress = event.progress;
+    if (event.message) job.message = event.message;
+    job.events.push(event);
+    job.emitter.emit('event', event);
+  }
+
+  complete(job: Job, result: JobResult): void {
+    job.result = result;
+    job.status = 'completed';
+    job.finishedAt = new Date().toISOString();
+    job.progress = 1;
+    this.emit(job, { type: 'done', status: 'completed', result });
+  }
+
+  fail(job: Job, error: unknown): void {
+    const cancelled = job.controller.signal.aborted;
+    job.error = error instanceof Error ? error.message : String(error);
+    job.status = cancelled ? 'cancelled' : 'failed';
+    job.finishedAt = new Date().toISOString();
+    this.emit(job, { type: 'done', status: job.status, error: job.error });
+  }
+
+  cancel(id: string): boolean {
+    const job = this.jobs.get(id);
+    if (!job || job.status !== 'running') return false;
+    job.controller.abort();
+    return true;
+  }
+
+  summary(job: Job): JobSummary {
+    return {
+      id: job.id,
+      kind: job.kind,
+      status: job.status,
+      startedAt: job.startedAt,
+      finishedAt: job.finishedAt,
+      progress: job.progress,
+      message: job.message,
+      result: job.result,
+      error: job.error,
+    };
+  }
+
+  list(): JobSummary[] {
+    return [...this.jobs.values()]
+      .sort((a, b) => b.startedAt.localeCompare(a.startedAt))
+      .map((job) => this.summary(job));
+  }
+}

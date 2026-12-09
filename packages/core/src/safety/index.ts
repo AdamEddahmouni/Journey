@@ -1,0 +1,68 @@
+/**
+ * Safety - action validation and execution safety.
+ *
+ * Journey operates real applications, so an accidental click can have real
+ * consequences. This module is the single place that decides whether an
+ * interaction is allowed to run.
+ */
+
+/** Labels that look consequential enough to require explicit approval. */
+export const BLOCKED_ACTION_PATTERNS: readonly RegExp[] = [
+  /\b(checkout|pay|purchase|buy|place order|confirm order)\b/i,
+  /\b(delete|remove|destroy|erase|reset)\b/i,
+  /\b(transfer|withdraw|deposit)\b/i,
+  /\b(submit|send|publish)\b/i,
+];
+
+export class SafetyError extends Error {
+  override name = 'SafetyError';
+}
+
+/** True when an element label should be blocked by default. */
+export function isPotentiallyDestructive(label: string): boolean {
+  return BLOCKED_ACTION_PATTERNS.some((pattern) => pattern.test(label));
+}
+
+/** Origins approved for this run. Navigation outside them is refused. */
+export type ApprovedOrigins = ReadonlySet<string>;
+
+export interface SafetyPolicy {
+  approvedOrigins: ApprovedOrigins;
+  /** Explicit opt-in for interactions the policy would otherwise block. */
+  allowConsequentialActions: boolean;
+}
+
+export function createSafetyPolicy(
+  targetUrl: string,
+  options: { allowConsequentialActions?: boolean | undefined } = {},
+): SafetyPolicy {
+  const { origin } = new URL(targetUrl);
+  return {
+    approvedOrigins: new Set([origin]),
+    allowConsequentialActions: options.allowConsequentialActions ?? false,
+  };
+}
+
+export function isApprovedUrl(url: string, approved: ApprovedOrigins): boolean {
+  try {
+    return approved.has(new URL(url).origin);
+  } catch {
+    return false;
+  }
+}
+
+export function assertApprovedNavigation(url: string, policy: SafetyPolicy): void {
+  if (!isApprovedUrl(url, policy.approvedOrigins)) {
+    throw new SafetyError(
+      `Navigation to "${url}" is outside the approved origins (${[...policy.approvedOrigins].join(', ')}).`,
+    );
+  }
+}
+
+export function assertActionAllowed(label: string, policy: SafetyPolicy): void {
+  if (!policy.allowConsequentialActions && isPotentiallyDestructive(label)) {
+    throw new SafetyError(
+      `Refusing consequential action on "${label}". Re-run with --allow-consequential-actions to permit it.`,
+    );
+  }
+}

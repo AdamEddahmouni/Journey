@@ -1,0 +1,26 @@
+{
+  "name": "@journey/cli",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The Journey command-line interface.",
+  "type": "module",
+  "bin": {
+    "journey": "./dist/bin.js"
+  },
+  "main": "./dist/index.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "node dist/bin.js"
+  },
+  "dependencies": {
+    "@journey/core": "workspace:*",
+    "@journey/protocol": "workspace:*",
+    "@journey/studio": "workspace:*",
+    "commander": "^15.1.0",
+    "pino": "^10.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11"
+  }
+}

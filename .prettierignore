@@ -1,0 +1,6 @@
+node_modules/
+dist/
+dist-server/
+coverage/
+pnpm-lock.yaml
+docs/product/mvp-spec.md

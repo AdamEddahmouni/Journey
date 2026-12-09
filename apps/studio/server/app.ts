@@ -1,0 +1,456 @@
+import { randomUUID } from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
+import { basename, isAbsolute, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import fastifyStatic from '@fastify/static';
+import {
+  CORE_VERSION,
+  aiProviderFromEnv,
+  discover,
+  exportRun,
+  listRuns,
+  plan,
+  previewProject,
+  recordProject,
+  type RunManifest,
+} from '@journey/core';
+import { projectSchema, type JourneyProject } from '@journey/protocol';
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import type {
+  CreateRunRequest,
+  CreateRunResponse,
+  ExportRequest,
+  ExportResponse,
+  JobEvent,
+  PlanRequest,
+  PlanResponse,
+  RunSummary,
+} from '../shared/types.js';
+import { JobManager, type Job } from './jobs.js';
+import { ProjectStore } from './projects.js';
+
+export interface StudioServerOptions {
+  port?: number | undefined;
+  host?: string | undefined;
+  /** Directory containing per-run artifacts (default: ./artifacts/runs). */
+  runsDir?: string | undefined;
+  /** Directory for saved Studio projects (default: ./artifacts/projects). */
+  projectsDir?: string | undefined;
+  /** Built Studio UI directory. */
+  uiDir?: string | undefined;
+  logger?: boolean | undefined;
+  openBrowser?: boolean | undefined;
+}
+
+export interface StudioServerHandle {
+  url: string;
+  app: FastifyInstance;
+  close: () => Promise<void>;
+}
+
+const httpUrl = z
+  .string()
+  .min(1)
+  .refine((value) => {
+    try {
+      const url = new URL(value);
+      return url.protocol === 'http:' || url.protocol === 'https:';
+    } catch {
+      return false;
+    }
+  }, 'Must be an http(s) URL');
+
+const planRequestSchema = z.object({
+  url: httpUrl,
+  goal: z.string().max(500).optional(),
+  mode: z.enum(['automatic', 'ai']).default('automatic'),
+});
+
+const discoverRequestSchema = z.object({ url: httpUrl });
+
+const createRunSchema = z.object({
+  project: projectSchema,
+  kind: z.enum(['preview', 'record']),
+  theme: z.enum(['light', 'dark']).optional(),
+  pace: z.enum(['fast', 'normal', 'slow']).optional(),
+  allowConsequentialActions: z.boolean().optional(),
+});
+
+const exportSchema = z.object({
+  theme: z.enum(['light', 'dark']).optional(),
+  pace: z.enum(['fast', 'normal', 'slow']).optional(),
+});
+
+const projectBodySchema = z.object({ project: projectSchema });
+
+/** Build the Studio API without listening, for tests and embedding. */
+export async function createStudioServer(
+  options: StudioServerOptions = {},
+): Promise<FastifyInstance> {
+  const runsDir = options.runsDir ?? join(process.cwd(), 'artifacts', 'runs');
+  const projectsDir = options.projectsDir ?? join(process.cwd(), 'artifacts', 'projects');
+  const uiDir = options.uiDir ?? fileURLToPath(new URL('../../dist', import.meta.url));
+
+  const app = Fastify({ logger: options.logger ?? false });
+  const jobs = new JobManager();
+  const projects = new ProjectStore(projectsDir);
+  const sessionToken = randomUUID();
+
+  // DNS-rebinding and CSRF protection for the local API.
+  app.addHook('onRequest', async (request, reply) => {
+    if (!hostAllowed(request.headers.host)) {
+      return reply.code(403).send({ error: 'Unexpected Host header.' });
+    }
+    if (!isMutating(request.method)) return;
+    const origin = request.headers.origin;
+    if (origin && !originAllowed(origin)) {
+      return reply.code(403).send({ error: 'Cross-origin request refused.' });
+    }
+    if (request.headers['x-journey-token'] !== sessionToken) {
+      return reply.code(403).send({ error: 'Missing or invalid session token.' });
+    }
+  });
+
+  app.get('/api/health', async () => ({
+    ok: true,
+    service: 'journey-studio',
+    version: CORE_VERSION,
+  }));
+
+  app.get('/api/session', async () => ({ token: sessionToken }));
+
+  app.post<{ Body: PlanRequest }>('/api/plan', async (request, reply) => {
+    const body = parseBody(planRequestSchema, request.body, reply);
+    if (!body) return;
+    const result = await plan({
+      url: body.url,
+      goal: body.goal,
+      mode: body.mode,
+      ai: aiProviderFromEnv(),
+    });
+    const project: JourneyProject = projectSchema.parse({
+      schemaVersion: 1,
+      name: `${new URL(body.url).hostname} demonstration`,
+      target: { url: body.url },
+      presentation: { width: 1920, height: 1080, fps: 30, theme: 'dark', motion: 'smooth' },
+      steps: result.steps,
+    });
+    const response: PlanResponse = { project, planner: result.planner, notes: result.notes };
+    return response;
+  });
+
+  app.post('/api/discover', async (request, reply) => {
+    const body = parseBody(discoverRequestSchema, request.body, reply);
+    if (!body) return;
+    return discover(body.url, {
+      maxPages: 10,
+      maxDepth: 2,
+      timeoutMs: 60_000,
+      headless: true,
+    });
+  });
+
+  app.get('/api/runs', async () => ({
+    runs: listRuns(runsDir).map((manifest): RunSummary => ({
+      id: manifest.id,
+      status: manifest.status,
+      createdAt: manifest.createdAt,
+      video: manifest.video,
+      durationMs: manifest.durationMs,
+      frames: manifest.frames,
+    })),
+  }));
+
+  app.get<{ Params: { id: string } }>('/api/runs/:id', async (request, reply) => {
+    const manifest = listRuns(runsDir).find((run) => run.id === request.params.id);
+    if (!manifest) return reply.code(404).send({ error: 'Run not found.' });
+    return manifest;
+  });
+
+  app.get<{ Params: { id: string } }>('/api/runs/:id/video', (request, reply) => {
+    const manifest = listRuns(runsDir).find((run) => run.id === request.params.id);
+    if (!manifest) return reply.code(404).send({ error: 'Run not found.' });
+    const videoPath = resolveRunVideo(runsDir, manifest);
+    if (!videoPath) return reply.code(404).send({ error: 'This run has no exported video.' });
+    return sendVideo(request, reply, videoPath);
+  });
+
+  app.post<{ Params: { id: string }; Body: ExportRequest }>(
+    '/api/runs/:id/export',
+    async (request, reply) => {
+      const manifest = listRuns(runsDir).find((run) => run.id === request.params.id);
+      if (!manifest) return reply.code(404).send({ error: 'Run not found.' });
+      const body = parseBody(exportSchema, request.body ?? {}, reply);
+      if (!body) return;
+
+      const job = jobs.create('export');
+      void (async () => {
+        try {
+          const videoPath = await exportRun(join(runsDir, manifest.id), {
+            theme: body.theme,
+            pace: body.pace,
+            signal: job.controller.signal,
+            onProgress: (fraction) =>
+              jobs.emit(job, { type: 'progress', message: 'Composing video', progress: fraction }),
+          });
+          jobs.complete(job, { runId: manifest.id, videoPath });
+        } catch (error) {
+          jobs.fail(job, error);
+        }
+      })();
+      const response: ExportResponse = { jobId: job.id };
+      return reply.code(202).send(response);
+    },
+  );
+
+  app.post<{ Body: CreateRunRequest }>('/api/runs', async (request, reply) => {
+    const body = parseBody(createRunSchema, request.body, reply);
+    if (!body) return;
+
+    const job = jobs.create(body.kind);
+    void executeRun(job, body, body.project, { jobs, runsDir });
+    const response: CreateRunResponse = { jobId: job.id };
+    return reply.code(202).send(response);
+  });
+
+  app.get('/api/jobs', async () => ({ jobs: jobs.list() }));
+
+  app.get<{ Params: { id: string } }>('/api/jobs/:id', async (request, reply) => {
+    const job = jobs.get(request.params.id);
+    if (!job) return reply.code(404).send({ error: 'Job not found.' });
+    return jobs.summary(job);
+  });
+
+  app.post<{ Params: { id: string } }>('/api/jobs/:id/cancel', async (request, reply) => {
+    const cancelled = jobs.cancel(request.params.id);
+    if (!cancelled) return reply.code(409).send({ error: 'Job is not running.' });
+    return { cancelled: true };
+  });
+
+  app.get<{ Params: { id: string } }>('/api/jobs/:id/events', (request, reply) => {
+    const job = jobs.get(request.params.id);
+    if (!job) return reply.code(404).send({ error: 'Job not found.' });
+
+    reply.hijack();
+    const raw = reply.raw;
+    raw.writeHead(200, {
+      'content-type': 'text/event-stream; charset=utf-8',
+      'cache-control': 'no-cache, no-transform',
+      connection: 'keep-alive',
+      'x-accel-buffering': 'no',
+    });
+    const write = (event: JobEvent) => raw.write(`data: ${JSON.stringify(event)}\n\n`);
+    for (const event of job.events) write(event);
+
+    if (job.status !== 'running') {
+      raw.end();
+      return reply;
+    }
+
+    const listener = (event: JobEvent) => {
+      write(event);
+      if (event.type === 'done') {
+        job.emitter.off('event', listener);
+        raw.end();
+      }
+    };
+    job.emitter.on('event', listener);
+    request.raw.on('close', () => job.emitter.off('event', listener));
+    return reply;
+  });
+
+  app.get('/api/projects', async () => ({ projects: projects.list() }));
+
+  app.get<{ Params: { id: string } }>('/api/projects/:id', async (request, reply) => {
+    const project = projects.get(request.params.id);
+    if (!project) return reply.code(404).send({ error: 'Project not found.' });
+    return { project };
+  });
+
+  app.post('/api/projects', async (request, reply) => {
+    const body = parseBody(projectBodySchema, request.body, reply);
+    if (!body) return;
+    return reply.code(201).send(projects.save(body.project));
+  });
+
+  app.put<{ Params: { id: string } }>('/api/projects/:id', async (request, reply) => {
+    const body = parseBody(projectBodySchema, request.body, reply);
+    if (!body) return;
+    if (!projects.get(request.params.id)) {
+      return reply.code(404).send({ error: 'Project not found.' });
+    }
+    return projects.save(body.project, request.params.id);
+  });
+
+  app.delete<{ Params: { id: string } }>('/api/projects/:id', async (request, reply) => {
+    if (!projects.remove(request.params.id)) {
+      return reply.code(404).send({ error: 'Project not found.' });
+    }
+    return reply.code(204).send();
+  });
+
+  if (existsSync(uiDir)) {
+    await app.register(fastifyStatic, { root: uiDir, wildcard: false });
+    app.setNotFoundHandler((request, reply) => {
+      if (request.url.startsWith('/api/')) {
+        return reply.code(404).send({ error: 'Not found.' });
+      }
+      return reply.type('text/html').send(readFileSync(join(uiDir, 'index.html')));
+    });
+  } else {
+    app.get('/', async () => ({
+      service: 'journey-studio',
+      message: 'The Studio UI is not built. Run: pnpm --filter @journey/studio build',
+    }));
+  }
+
+  return app;
+}
+
+/** Create and start the Studio server, optionally opening a browser. */
+export async function startStudioServer(
+  options: StudioServerOptions = {},
+): Promise<StudioServerHandle> {
+  const port = options.port ?? Number(process.env.JOURNEY_STUDIO_PORT ?? 4317);
+  const host = options.host ?? '127.0.0.1';
+  const app = await createStudioServer({ ...options, port, host });
+  await app.listen({ host, port });
+  const url = `http://127.0.0.1:${port}`;
+  if (options.openBrowser) openInBrowser(url);
+  return { url, app, close: () => app.close() };
+}
+
+interface RunContext {
+  jobs: JobManager;
+  runsDir: string;
+}
+
+async function executeRun(
+  job: Job,
+  request: CreateRunRequest,
+  project: JourneyProject,
+  context: RunContext,
+): Promise<void> {
+  try {
+    if (request.kind === 'preview') {
+      context.jobs.emit(job, { type: 'log', message: 'Opening a visible browser' });
+      await previewProject(project, {
+        headed: true,
+        pace: request.pace,
+        allowConsequentialActions: request.allowConsequentialActions,
+        signal: job.controller.signal,
+        onProgress: (message) => context.jobs.emit(job, { type: 'log', message }),
+      });
+      context.jobs.complete(job, {});
+      return;
+    }
+
+    const result = await recordProject(project, {
+      outputDir: context.runsDir,
+      theme: request.theme,
+      pace: request.pace,
+      allowConsequentialActions: request.allowConsequentialActions,
+      signal: job.controller.signal,
+      onProgress: (message, progress) =>
+        context.jobs.emit(job, { type: 'progress', message, progress }),
+    });
+    context.jobs.complete(job, {
+      runId: basename(result.runDir),
+      runDir: result.runDir,
+      videoPath: result.videoPath,
+      durationMs: result.durationMs,
+      frames: result.frameCount,
+    });
+  } catch (error) {
+    context.jobs.fail(job, error);
+  }
+}
+
+function parseBody<T>(schema: z.ZodType<T>, value: unknown, reply: FastifyReply): T | undefined {
+  const result = schema.safeParse(value);
+  if (!result.success) {
+    reply.code(400).send({
+      error: 'Invalid request body.',
+      issues: result.error.issues.map((issue) => ({
+        path: issue.path.join('.'),
+        message: issue.message,
+      })),
+    });
+    return undefined;
+  }
+  return result.data;
+}
+
+function hostAllowed(hostHeader: string | undefined): boolean {
+  if (!hostHeader) return false;
+  const host = hostHeader.toLowerCase();
+  return host.startsWith('127.0.0.1') || host.startsWith('localhost') || host.startsWith('[::1]');
+}
+
+function originAllowed(origin: string): boolean {
+  try {
+    const { hostname } = new URL(origin);
+    return hostname === '127.0.0.1' || hostname === 'localhost' || hostname === '::1';
+  } catch {
+    return false;
+  }
+}
+
+function isMutating(method: string): boolean {
+  return method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS';
+}
+
+function resolveRunVideo(runsDir: string, manifest: RunManifest): string | null {
+  if (!manifest.video) return null;
+  const videoPath = isAbsolute(manifest.video)
+    ? manifest.video
+    : join(runsDir, manifest.id, manifest.video);
+  return existsSync(videoPath) ? videoPath : null;
+}
+
+function sendVideo(request: FastifyRequest, reply: FastifyReply, filePath: string): FastifyReply {
+  const stats = statSync(filePath);
+  const range = request.headers.range;
+  const match = range ? /^bytes=(\d*)-(\d*)$/.exec(range) : null;
+
+  if (match) {
+    const start = match[1] ? Number(match[1]) : 0;
+    const end = match[2] ? Math.min(Number(match[2]), stats.size - 1) : stats.size - 1;
+    if (start <= end && end < stats.size) {
+      return reply
+        .code(206)
+        .headers({
+          'content-range': `bytes ${start}-${end}/${stats.size}`,
+          'accept-ranges': 'bytes',
+          'content-length': end - start + 1,
+          'content-type': 'video/mp4',
+        })
+        .send(createReadStream(filePath, { start, end }));
+    }
+  }
+
+  return reply
+    .headers({
+      'content-length': stats.size,
+      'accept-ranges': 'bytes',
+      'content-type': 'video/mp4',
+    })
+    .send(createReadStream(filePath));
+}
+
+function openInBrowser(url: string): void {
+  const [command, args] =
+    process.platform === 'win32'
+      ? (['cmd', ['/c', 'start', '', url]] as const)
+      : process.platform === 'darwin'
+        ? (['open', [url]] as const)
+        : (['xdg-open', [url]] as const);
+  try {
+    const child = spawn(command, args, { stdio: 'ignore', detached: true });
+    child.unref();
+  } catch {
+    // Opening a browser is best effort; the URL is printed anyway.
+  }
+}

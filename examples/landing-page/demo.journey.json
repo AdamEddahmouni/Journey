@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "name": "Landing page walkthrough",
+  "target": {
+    "url": "http://localhost:3000"
+  },
+  "presentation": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "theme": "dark",
+    "motion": "smooth"
+  },
+  "steps": [
+    {
+      "id": "step-001",
+      "action": "navigate",
+      "url": "http://localhost:3000"
+    },
+    {
+      "id": "step-002",
+      "action": "scroll",
+      "target": {
+        "strategy": "heading",
+        "name": "Features"
+      }
+    },
+    {
+      "id": "step-003",
+      "action": "hover",
+      "target": {
+        "strategy": "role",
+        "role": "link",
+        "name": "Pricing"
+      },
+      "motion": {
+        "durationMs": 500
+      }
+    },
+    {
+      "id": "step-004",
+      "action": "assert",
+      "target": {
+        "strategy": "heading",
+        "name": "Features"
+      },
+      "state": "visible"
+    },
+    {
+      "id": "step-005",
+      "action": "wait",
+      "durationMs": 750
+    }
+  ]
+}

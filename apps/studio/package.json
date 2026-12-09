@@ -1,0 +1,40 @@
+{
+  "name": "@journey/studio",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Journey Studio Lite: the lightweight local graphical interface.",
+  "type": "module",
+  "exports": {
+    "./server": {
+      "types": "./dist-server/server/app.d.ts",
+      "import": "./dist-server/server/app.js"
+    }
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -p tsconfig.json --noEmit && vite build && tsc -p tsconfig.server.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.server.json --noEmit",
+    "preview": "vite preview",
+    "server": "node dist-server/server/main.js"
+  },
+  "dependencies": {
+    "@fastify/static": "^11.0.0",
+    "@journey/core": "workspace:*",
+    "@journey/protocol": "workspace:*",
+    "clsx": "^2.1.1",
+    "fastify": "^5.12.8",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwind-merge": "^3.7.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "tailwindcss": "^4.3.5",
+    "vite": "^8.4.1"
+  }
+}

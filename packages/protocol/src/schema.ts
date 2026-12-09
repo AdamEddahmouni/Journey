@@ -1,0 +1,155 @@
+import { z } from 'zod';
+
+/** Version of the Journey project and action protocol. */
+export const SCHEMA_VERSION = 1;
+
+/**
+ * Supported action names. Keep this list in sync with `stepSchema`.
+ *
+ * The action protocol is deliberately closed: no arbitrary JavaScript,
+ * shell commands, file uploads or OS automation can be expressed.
+ */
+export const ACTION_NAMES = [
+  'navigate',
+  'click',
+  'hover',
+  'scroll',
+  'type',
+  'select',
+  'wait',
+  'focus',
+  'assert',
+] as const;
+
+export type ActionName = (typeof ACTION_NAMES)[number];
+
+const idSchema = z
+  .string()
+  .min(1)
+  .max(64)
+  .regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/, 'IDs may only contain letters, digits, "-" and "_"');
+
+/**
+ * An http(s) URL. Hostnames are intentionally permissive: Journey is
+ * local-first, so localhost, private IPs and IPv6 literals are valid targets.
+ * Origin authorization is enforced by the Actor's safety policy instead.
+ */
+const httpUrlSchema = z.url({
+  protocol: /^https?$/,
+  hostname: /^[a-zA-Z0-9.:[\]_-]{1,253}$/,
+});
+
+/**
+ * How an element is located. Prefer accessible semantics and stable test IDs
+ * over CSS selectors or coordinates.
+ */
+export const targetSchema = z.discriminatedUnion('strategy', [
+  z.object({ strategy: z.literal('role'), role: z.string().min(1), name: z.string().min(1) }),
+  z.object({ strategy: z.literal('label'), name: z.string().min(1) }),
+  z.object({ strategy: z.literal('heading'), name: z.string().min(1) }),
+  z.object({ strategy: z.literal('testId'), value: z.string().min(1) }),
+  z.object({ strategy: z.literal('text'), text: z.string().min(1) }),
+  z.object({ strategy: z.literal('css'), selector: z.string().min(1) }),
+]);
+
+export type ElementTarget = z.infer<typeof targetSchema>;
+
+/** Per-step cinematic overrides. Bounds match the default motion profile. */
+export const motionSchema = z.object({
+  zoom: z.number().min(1).max(1.5).optional(),
+  durationMs: z.number().int().min(0).max(5_000).optional(),
+});
+
+export type StepMotion = z.infer<typeof motionSchema>;
+
+const stepBase = {
+  id: idSchema,
+  motion: motionSchema.optional(),
+};
+
+export const stepSchema = z.discriminatedUnion('action', [
+  z.object({
+    ...stepBase,
+    action: z.literal('navigate'),
+    url: httpUrlSchema,
+  }),
+  z.object({
+    ...stepBase,
+    action: z.literal('click'),
+    target: targetSchema,
+  }),
+  z.object({
+    ...stepBase,
+    action: z.literal('hover'),
+    target: targetSchema,
+  }),
+  z.object({
+    ...stepBase,
+    action: z.literal('scroll'),
+    target: targetSchema,
+    offsetY: z.number().int().min(-10_000).max(10_000).optional(),
+  }),
+  z.object({
+    ...stepBase,
+    action: z.literal('type'),
+    target: targetSchema,
+    text: z.string().max(500),
+  }),
+  z.object({
+    ...stepBase,
+    action: z.literal('select'),
+    target: targetSchema,
+    value: z.string().min(1).max(200),
+  }),
+  z.object({
+    ...stepBase,
+    action: z.literal('wait'),
+    durationMs: z.number().int().min(0).max(30_000),
+  }),
+  z.object({
+    ...stepBase,
+    action: z.literal('focus'),
+    target: targetSchema,
+  }),
+  z.object({
+    ...stepBase,
+    action: z.literal('assert'),
+    target: targetSchema,
+    state: z.enum(['visible', 'hidden']).optional(),
+    text: z.string().min(1).max(500).optional(),
+  }),
+]);
+
+export type JourneyStep = z.infer<typeof stepSchema>;
+
+export const presentationSchema = z.object({
+  width: z.number().int().min(320).max(7_680),
+  height: z.number().int().min(240).max(4_320),
+  fps: z.number().int().min(1).max(120),
+  theme: z.enum(['light', 'dark']),
+  motion: z.enum(['smooth', 'none']),
+});
+
+export type Presentation = z.infer<typeof presentationSchema>;
+
+export const projectSchema = z.object({
+  schemaVersion: z.literal(SCHEMA_VERSION),
+  name: z.string().min(1).max(120),
+  target: z.object({
+    url: httpUrlSchema,
+  }),
+  presentation: presentationSchema,
+  steps: z.array(stepSchema).min(1).max(500),
+});
+
+export type JourneyProject = z.infer<typeof projectSchema>;
+
+/** Parse untrusted input into a validated Journey project. */
+export function parseProject(input: unknown): JourneyProject {
+  return projectSchema.parse(input);
+}
+
+/** Non-throwing variant for UI and CLI validation flows. */
+export function safeParseProject(input: unknown): z.ZodSafeParseResult<JourneyProject> {
+  return projectSchema.safeParse(input);
+}

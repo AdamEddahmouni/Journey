@@ -1,0 +1,102 @@
+/** API contract shared by the Studio server and the Studio UI. */
+import type { JourneyProject } from '@journey/protocol';
+
+export interface HealthResponse {
+  ok: boolean;
+  service: string;
+  version: string;
+}
+
+export interface SessionResponse {
+  token: string;
+}
+
+export type JobKind = 'preview' | 'record' | 'export';
+export type JobStatus = 'running' | 'completed' | 'failed' | 'cancelled';
+export type Pace = 'fast' | 'normal' | 'slow';
+
+export interface JobEvent {
+  type: 'progress' | 'log' | 'done';
+  message?: string | undefined;
+  /** 0..1 */
+  progress?: number | undefined;
+  status?: JobStatus | undefined;
+  result?: JobResult | undefined;
+  error?: string | undefined;
+}
+
+export interface JobResult {
+  runId?: string | undefined;
+  runDir?: string | undefined;
+  videoPath?: string | null | undefined;
+  durationMs?: number | undefined;
+  frames?: number | undefined;
+}
+
+export interface JobSummary {
+  id: string;
+  kind: JobKind;
+  status: JobStatus;
+  startedAt: string;
+  finishedAt: string | null;
+  progress: number;
+  message: string | null;
+  result: JobResult | null;
+  error: string | null;
+}
+
+export interface RunSummary {
+  id: string;
+  status: string;
+  createdAt: string;
+  video: string | null;
+  durationMs: number | null;
+  frames: number;
+}
+
+export interface StoredProjectSummary {
+  id: string;
+  name: string;
+  savedAt: string;
+}
+
+export interface PlanRequest {
+  url: string;
+  goal?: string | undefined;
+  mode: 'automatic' | 'ai';
+}
+
+export interface PlanResponse {
+  project: JourneyProject;
+  planner: string;
+  notes: string[];
+}
+
+export interface DiscoverRequest {
+  url: string;
+}
+
+export interface CreateRunRequest {
+  project: JourneyProject;
+  kind: 'preview' | 'record';
+  theme?: 'light' | 'dark' | undefined;
+  pace?: Pace | undefined;
+  allowConsequentialActions?: boolean | undefined;
+}
+
+export interface CreateRunResponse {
+  jobId: string;
+}
+
+export interface ExportRequest {
+  theme?: 'light' | 'dark' | undefined;
+  pace?: Pace | undefined;
+}
+
+export interface ExportResponse {
+  jobId: string;
+}
+
+export interface ApiError {
+  error: string;
+}

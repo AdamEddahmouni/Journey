@@ -1,0 +1,18 @@
+/**
+ * Journey core engine.
+ *
+ * One shared engine, two interfaces (CLI and Studio Lite), one versioned
+ * action protocol. See docs/architecture/overview.md.
+ */
+
+export const CORE_VERSION = '0.1.0';
+
+export * from './timeline.js';
+export * from './explorer/index.js';
+export * from './director/index.js';
+export * from './actor/index.js';
+export * from './motion/index.js';
+export * from './capture/index.js';
+export * from './capture/compositor.js';
+export * from './replay/index.js';
+export * from './safety/index.js';

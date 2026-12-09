@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Acme Analytics - Landing fixture</title>
+    <style>
+      :root {
+        color-scheme: light;
+        font-family: ui-sans-serif, system-ui, 'Segoe UI', sans-serif;
+        line-height: 1.5;
+        color: #14202b;
+        background: #f7f9fb;
+      }
+      body {
+        margin: 0;
+      }
+      header,
+      footer {
+        padding: 1rem 2rem;
+        background: #ffffff;
+        border-bottom: 1px solid #e3e8ee;
+      }
+      nav {
+        display: flex;
+        gap: 1.25rem;
+      }
+      nav a {
+        color: #2457a6;
+        text-decoration: none;
+        font-weight: 600;
+      }
+      main {
+        max-width: 70rem;
+        margin: 0 auto;
+        padding: 2rem;
+      }
+      h1 {
+        font-size: 2.5rem;
+        margin: 0.5rem 0;
+      }
+      h2 {
+        margin-top: 2.5rem;
+        font-size: 1.5rem;
+      }
+      section {
+        padding: 1rem 0 2rem;
+        border-bottom: 1px solid #e3e8ee;
+      }
+      .hero {
+        padding: 3rem 0;
+      }
+      .button {
+        display: inline-block;
+        padding: 0.7rem 1.2rem;
+        border-radius: 0.5rem;
+        background: #2457a6;
+        color: #fff;
+        text-decoration: none;
+        font-weight: 600;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 1rem;
+      }
+      .card {
+        padding: 1.25rem;
+        background: #fff;
+        border: 1px solid #e3e8ee;
+        border-radius: 0.75rem;
+      }
+      blockquote {
+        margin: 0;
+        padding: 1rem 1.25rem;
+        background: #eef4ff;
+        border-left: 4px solid #2457a6;
+      }
+      footer {
+        border-top: 1px solid #e3e8ee;
+        border-bottom: 0;
+        margin-top: 2rem;
+      }
+      input {
+        padding: 0.5rem;
+        border: 1px solid #c9d2dc;
+        border-radius: 0.4rem;
+      }
+      button {
+        padding: 0.55rem 1rem;
+        border-radius: 0.4rem;
+        border: 1px solid #2457a6;
+        background: #2457a6;
+        color: #fff;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <nav aria-label="Main">
+        <a href="./">Home</a>
+        <a href="pricing.html">Pricing</a>
+        <a href="docs.html">Docs</a>
+      </nav>
+    </header>
+
+    <main>
+      <section class="hero">
+        <h1>Understand your product analytics</h1>
+        <p>Acme turns raw events into answers your whole team can read.</p>
+        <a href="signup.html" role="button" class="button">Start free</a>
+      </section>
+
+      <section aria-labelledby="features-heading">
+        <h2 id="features-heading">Features</h2>
+        <div class="grid">
+          <div class="card">
+            <h3>Funnels</h3>
+            <p>See where people drop off, step by step, without writing SQL.</p>
+          </div>
+          <div class="card">
+            <h3>Retention</h3>
+            <p>Understand who comes back and what they do when they do.</p>
+          </div>
+          <div class="card">
+            <h3>Alerts</h3>
+            <p>Get told when a metric moves, not after the quarterly review.</p>
+          </div>
+        </div>
+      </section>
+
+      <section aria-labelledby="workflow-heading">
+        <h2 id="workflow-heading">How teams use Acme</h2>
+        <ol>
+          <li>Send events from your app with the one-line SDK.</li>
+          <li>Explore funnels, retention and paths in the dashboard.</li>
+          <li>Share a read-only view with the rest of the company.</li>
+          <li>Set alerts so nobody hears about a drop-off a month late.</li>
+        </ol>
+      </section>
+
+      <section aria-labelledby="testimonials-heading">
+        <h2 id="testimonials-heading">What customers say</h2>
+        <blockquote>
+          "We replaced three spreadsheets and a weekly meeting with Acme. The first funnel took ten
+          minutes."
+          <footer>- A very satisfied fixture customer</footer>
+        </blockquote>
+      </section>
+
+      <section aria-labelledby="pricing-teaser-heading">
+        <h2 id="pricing-teaser-heading">Pricing that scales with you</h2>
+        <p>Start free, upgrade when your event volume grows. No per-seat surprises.</p>
+        <a href="pricing.html" role="button" class="button">See plans</a>
+      </section>
+
+      <section aria-labelledby="faq-heading">
+        <h2 id="faq-heading">Frequently asked questions</h2>
+        <h3>Is my data mine?</h3>
+        <p>Yes. You can export or delete it at any time.</p>
+        <h3>Do I need an engineer to install it?</h3>
+        <p>One snippet, or ask your engineer nicely. It takes a minute.</p>
+        <h3>Can I try it first?</h3>
+        <p>The starter tier is free forever for small projects.</p>
+      </section>
+
+      <section aria-labelledby="newsletter-heading">
+        <h2 id="newsletter-heading">Stay in the loop</h2>
+        <form aria-label="Newsletter">
+          <label for="email">Email</label>
+          <input id="email" name="email" type="email" />
+          <button type="submit">Subscribe</button>
+        </form>
+      </section>
+    </main>
+
+    <footer>
+      <p>Fixture application for Journey tests. Not a real product.</p>
+    </footer>
+  </body>
+</html>
