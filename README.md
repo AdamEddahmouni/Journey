@@ -11,6 +11,7 @@ a planned story, and smooth motion.
 [![TypeScript](https://img.shields.io/badge/TypeScript-6-3178C6?logo=typescript&logoColor=white&labelColor=0B0F14)](https://www.typescriptlang.org)
 [![Playwright](https://img.shields.io/badge/Playwright-Chromium-2EAD33?logo=playwright&logoColor=white&labelColor=0B0F14)](https://playwright.dev)
 [![Version](https://img.shields.io/badge/version-v0.1.0-65D6E8?labelColor=0B0F14)](CHANGELOG.md)
+[![Website](https://img.shields.io/badge/website-live-65D6E8?labelColor=0B0F14)](https://adameddahmouni.github.io/journey/)
 [![Platform](https://img.shields.io/badge/Windows%2011-verified-0078D4?logo=windows&logoColor=white&labelColor=0B0F14)](docs/release/v0.1.0.md)
 
 </div>
