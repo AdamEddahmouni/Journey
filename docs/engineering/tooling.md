@@ -25,6 +25,8 @@ maintainers or for certain work), **Optional** (personal preference), **Deferred
 | GitHub CLI (`gh`)     | 2.92                     | Recommended    | Maintainer operations: issues, PRs, labels, settings checks |
 
 FFmpeg is a system dependency, not an npm package. `journey doctor` reports whether it is on `PATH`.
+Versions in this table are what the baseline machine observed; only `engines` in `package.json` and the
+lockfile are strict requirements. CI uses the runner image's versions.
 
 ## 2. Candidate evaluation
 
@@ -48,8 +50,8 @@ The final adoption test: does it remove a real class of mistake, or would it jus
 
 ## 3. What CI runs
 
-`pnpm verify` (build → lint → format check → typecheck → tests) on every push and pull request, and the
-recording qualification (`pnpm record:e2e`) on demand and on `main` where configured. See
+`pnpm verify` (build → lint → format check → typecheck → tests) on pushes to `main` and on pull
+requests, and the recording qualification (`pnpm record:e2e`) on pushes to `main` and on demand. See
 [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml).
 
 ## 4. Plugin and MCP security

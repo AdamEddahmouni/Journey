@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -48,6 +49,42 @@ describe.skipIf(!enabled)('end-to-end recording', () => {
       };
       expect(manifest.status).toBe('completed');
       expect(manifest.video).toBe('demo.mp4');
+
+      // Enforce the documented media contract, not just "a file exists".
+      // ffprobe ships with FFmpeg, which this opt-in test already requires.
+      const probe = JSON.parse(
+        execFileSync(
+          'ffprobe',
+          [
+            '-v',
+            'error',
+            '-show_entries',
+            'stream=codec_name,codec_type,width,height,r_frame_rate:format=duration',
+            '-of',
+            'json',
+            result.videoPath!,
+          ],
+          { encoding: 'utf8' },
+        ),
+      ) as {
+        streams?: Array<{
+          codec_name?: string;
+          codec_type?: string;
+          width?: number;
+          height?: number;
+          r_frame_rate?: string;
+        }>;
+        format?: { duration?: string };
+      };
+
+      const video = probe.streams?.find((stream) => stream.codec_type === 'video');
+      expect(video?.codec_name).toBe('h264');
+      expect(video?.width).toBe(1920);
+      expect(video?.height).toBe(1080);
+      const [fpsNumerator, fpsDenominator] = (video?.r_frame_rate ?? '0/1').split('/').map(Number);
+      expect((fpsNumerator ?? 0) / (fpsDenominator ?? 1)).toBeCloseTo(30, 0);
+      expect(probe.streams?.some((stream) => stream.codec_type === 'audio')).toBe(false);
+      expect(Number(probe.format?.duration)).toBeGreaterThan(1);
     } finally {
       rmSync(outputDir, { recursive: true, force: true });
       await closeServer(server);

@@ -72,16 +72,17 @@ publishes are addressed by publishing a fixed version.
 These are GitHub settings, not repository files. They require the maintainer to apply them in the GitHub
 UI/API - none are changed by this campaign:
 
-| Setting                              | Proposal                                                 | Why                                         |
-| ------------------------------------ | -------------------------------------------------------- | ------------------------------------------- |
-| Branch protection on `main`          | Require CI to pass; require a PR for non-trivial changes | Keeps main releasable                       |
-| Require approvals                    | 1 approval once there is more than one maintainer        | Meaningful only with another reviewer       |
-| Secret scanning + push protection    | Enable before public launch                              | Prevent leaked credentials                  |
-| Private vulnerability reporting      | Enable                                                   | Gives reporters a private channel           |
-| Dependabot alerts / security updates | Enable                                                   | Act with the Dependabot config              |
-| CodeQL default setup                 | Enable at public launch                                  | Free, zero workflow upkeep                  |
-| Delete branch on merge               | Enable                                                   | Keeps the branch list short                 |
-| Wiki                                 | Decide: disable unless used                              | Avoid a second, stale documentation surface |
+| Setting                              | Proposal                                                 | Why                                                                             |
+| ------------------------------------ | -------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Branch protection on `main`          | Require CI to pass; require a PR for non-trivial changes | Keeps main releasable                                                           |
+| Require approvals                    | 1 approval once there is more than one maintainer        | Meaningful only with another reviewer                                           |
+| Secret scanning + push protection    | Enable before public launch                              | Prevent leaked credentials                                                      |
+| Private vulnerability reporting      | Enable                                                   | Gives reporters a private channel                                               |
+| Dependabot alerts / security updates | Enable                                                   | Act with the Dependabot config                                                  |
+| CodeQL default setup                 | Enable at public launch                                  | Free, zero workflow upkeep                                                      |
+| Delete branch on merge               | Enable                                                   | Keeps the branch list short                                                     |
+| Pages environment                    | Restrict deployment branches to `main`                   | `workflow_dispatch` could otherwise deploy an arbitrary branch to the live site |
+| Wiki                                 | Decide: disable unless used                              | Avoid a second, stale documentation surface                                     |
 
 ## Open blockers (require founder decisions)
 

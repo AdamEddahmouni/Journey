@@ -2,6 +2,9 @@
  * Cross-platform runner for the opt-in end-to-end recording test.
  * Sets JOURNEY_E2E=1 for the child process so the same command works in
  * PowerShell, cmd and POSIX shells: `pnpm record:e2e`.
+ *
+ * The command is a fixed string - do not interpolate user or repository input
+ * into it. `shell: true` is only needed so Windows resolves `pnpm` to `pnpm.cmd`.
  */
 import { spawnSync } from 'node:child_process';
 
@@ -10,5 +13,9 @@ const result = spawnSync('pnpm exec vitest run tests/e2e', {
   shell: true,
   env: { ...process.env, JOURNEY_E2E: '1' },
 });
+
+if (result.error) {
+  throw result.error;
+}
 
 process.exit(result.status ?? 1);
