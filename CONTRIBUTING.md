@@ -43,18 +43,19 @@ pnpm journey doctor
 
 ## Commands
 
-| Command            | What it does                                                       |
-| ------------------ | ------------------------------------------------------------------ |
-| `pnpm build`       | Build all workspace packages                                       |
-| `pnpm lint`        | ESLint                                                             |
-| `pnpm format`      | Prettier write; `format:check` verifies without writing            |
-| `pnpm typecheck`   | Strict TypeScript across the workspace                             |
-| `pnpm test`        | Vitest: unit, integration, Studio API                              |
-| `pnpm record:e2e`  | Opt-in full recording pipeline (Chromium + FFmpeg, about a minute) |
-| `pnpm verify`      | Everything CI runs: build, lint, format, links, typecheck, tests   |
-| `pnpm check:links` | Verify every local Markdown link resolves                          |
-| `pnpm journey ...` | Run the CLI from the repo root (`doctor`, `plan`, `record`, ...)   |
-| `pnpm studio`      | Studio UI with hot reload; needs `pnpm journey studio` for the API |
+| Command                | What it does                                                       |
+| ---------------------- | ------------------------------------------------------------------ |
+| `pnpm build`           | Build all workspace packages                                       |
+| `pnpm lint`            | ESLint                                                             |
+| `pnpm format`          | Prettier write; `format:check` verifies without writing            |
+| `pnpm typecheck`       | Strict TypeScript across the workspace                             |
+| `pnpm test`            | Vitest: unit, integration, Studio API                              |
+| `pnpm record:e2e`      | Opt-in full recording pipeline (Chromium + FFmpeg, about a minute) |
+| `pnpm record:e2e:keep` | Same, keeping the video and frames under `artifacts/e2e/`          |
+| `pnpm verify`          | Everything CI runs: build, lint, format, links, typecheck, tests   |
+| `pnpm check:links`     | Verify every local Markdown link resolves                          |
+| `pnpm journey ...`     | Run the CLI from the repo root (`doctor`, `plan`, `record`, ...)   |
+| `pnpm studio`          | Studio UI with hot reload; needs `pnpm journey studio` for the API |
 
 Run `pnpm verify` before opening a pull request. If you changed the capture, motion, compositor or encoder
 path, also run `pnpm record:e2e` and watch the result.
@@ -110,10 +111,14 @@ You never have to reveal private agent conversations or use a particular agent t
 
 ## Licensing
 
-The project has not yet selected a public distribution license - that is a founder decision and a
-public-launch blocker. By contributing you confirm you wrote the work (or have the rights to submit it) and
-that it may be distributed under the project's eventual license. The contribution terms (DCO/CLA) will be
-documented before public release. If that matters to you, ask in your PR first.
+No public distribution license has been selected yet, so **the project does not currently accept
+external code contributions** - code cannot be accepted under an unspecified future license. This is a
+founder decision and a public-launch blocker, tracked in
+[docs/engineering/release-and-maintenance.md](docs/engineering/release-and-maintenance.md#open-blockers-require-founder-decisions).
+
+What is welcome in the meantime: bug reports, feature proposals, documentation suggestions, and discussion.
+When a license and the contribution terms (DCO or CLA) are published, this section will state exactly how
+code contributions are accepted.
 
 ## Getting stuck
 

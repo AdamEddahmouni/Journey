@@ -215,28 +215,14 @@ sketch the smallest version; get maintainer acceptance before implementation.
 **Evidence** A decision on the issue.
 **Done** Accepted with acceptance criteria, or declined with the reason and the roadmap pointer.
 
-### S4. Branch and commit management
+### S4-S6. Branch, commit, pull request and review
 
-**When** starting or finishing work. See [development-workflow.md §3-4](development-workflow.md#3-branches).
-**Evidence** A clean `git status` and focused commits.
-**Done** The branch contains only the intended change.
-
-### S5. Pull request preparation
-
-**When** the change is ready.
-**Steps** Fill the template; include evidence; self-review; ensure CI is green; mark significant or critical
-notes; request review.
-**Evidence** The PR description.
-**Done** A reviewer can understand and verify it without asking you for context.
-
-### S6. Pull request review
-
-**When** reviewing.
-**Steps** Read the issue and PR first; check scope, correctness, tests, security, readability and evidence
-in that order; run it locally when behavior is subtle; write actionable, respectful comments; distinguish
-blocking from optional.
-**Evidence** Review comments; approval or request-changes with reasons.
-**Done** The decision is clear and justified.
+**When** moving work from a branch to a merged change.
+**Steps** Follow [development-workflow.md §3-6](development-workflow.md#3-branches) for branches, commits, PR
+content, review order and merge. Stewardship additions only: ensure CI is green before requesting review,
+and distinguish blocking comments from optional ones.
+**Evidence** A clean `git status`, a PR description with real verification, and review comments.
+**Done** The change is reviewable without extra context and the review decision is clear.
 
 ### S7. Contributor communication
 

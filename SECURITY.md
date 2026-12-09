@@ -29,4 +29,5 @@ See section 9 of the [MVP specification](docs/product/mvp-spec.md) for the full 
 
 ## Supported versions
 
-Journey is pre-release. Only the latest `main` is supported.
+Journey is pre-1.0. Only the latest `main` and the newest tagged release are supported. No public package is
+distributed yet, so releases are installed from source.

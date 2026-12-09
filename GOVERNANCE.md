@@ -40,7 +40,7 @@ issue tracker. It changes by maintainer decision, not by unilateral PR.
 ## Licensing
 
 The final public distribution license has not been selected and is a founder decision. Until it is, the
-repository stays private and contributions are accepted with the understanding described in
+repository stays private and **external code contributions are not accepted**; see
 [CONTRIBUTING.md](CONTRIBUTING.md#licensing).
 
 ## Changing this document

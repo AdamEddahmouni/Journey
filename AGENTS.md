@@ -22,7 +22,8 @@ Read [docs/architecture/overview.md](docs/architecture/overview.md) before chang
 ## Ground rules
 
 - The [MVP specification](docs/product/mvp-spec.md) is the product contract. Do not expand scope without
-  justification; excluded features stay excluded until v0.1.0 ships.
+  justification; v0.1.0 is the current qualified release, so excluded features stay excluded until a later
+  milestone explicitly adds them.
 - `packages/protocol` is the single source of truth for actions and project shape. Any new action or field
   starts there, with validation and tests.
 - AI never controls the browser directly. Models may propose steps; the Actor validates and executes them.

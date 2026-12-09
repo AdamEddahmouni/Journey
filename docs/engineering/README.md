@@ -18,3 +18,10 @@ Start with [CONTRIBUTING.md](../../CONTRIBUTING.md) for setup. Agents start with
 
 Rules of the road: one authoritative location per instruction, commands are tested, and documents are
 formatted with Prettier like everything else.
+
+## Deferred improvements
+
+Tracked for later campaigns, not part of the current foundation:
+
+- `journey doctor` should detect the Playwright Chromium browser (it currently checks Node.js and FFmpeg
+  only) - developer experience workstream.
