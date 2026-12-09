@@ -14,7 +14,8 @@ pnpm test
 The end-to-end recording test needs Chromium and FFmpeg, takes about a minute and is opt-in:
 
 ```sh
-pnpm record:e2e
+pnpm record:e2e       # run and discard the output
+pnpm record:e2e:keep  # keep the video and frames under artifacts/e2e/ for inspection
 ```
 
 It sets `JOURNEY_E2E=1` for you; running `JOURNEY_E2E=1 pnpm test` directly works too.

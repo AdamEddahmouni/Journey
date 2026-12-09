@@ -30,11 +30,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @journey/core exec playwright install --with-deps chromium
-      - run: pnpm build
-      - run: pnpm lint
-      - run: pnpm format:check
-      - run: pnpm typecheck
-      - run: pnpm test
+      # One command, same as local: no drift between CI and `pnpm verify`.
+      - run: pnpm verify
 
   # Full recording qualification (real Chromium capture + FFmpeg export).
   # Pull requests do not run it: they already exercise the pipeline's logic and
@@ -59,4 +56,11 @@ jobs:
       - run: pnpm --filter @journey/core exec playwright install --with-deps chromium
       - run: ffmpeg -version
       - run: pnpm build
-      - run: pnpm record:e2e
+      - run: pnpm record:e2e:keep
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: recording-qualification
+          path: artifacts/e2e
+          retention-days: 7
+          if-no-files-found: ignore

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { recordProject } from '@journey/core';
@@ -13,11 +13,16 @@ import { closeServer, startFixtureServer } from '../helpers/fixture-server.js';
  * Chromium and FFmpeg and takes about a minute.
  */
 const enabled = process.env.JOURNEY_E2E === '1';
+const keepArtifacts = process.env.JOURNEY_E2E_KEEP === '1';
 
 describe.skipIf(!enabled)('end-to-end recording', () => {
   it('records a project and exports a playable 1080p MP4', async () => {
     const { server, origin } = await startFixtureServer();
-    const outputDir = mkdtempSync(join(tmpdir(), 'journey-e2e-'));
+    // Opt-in retention for visual inspection: artifacts/ is gitignored.
+    if (keepArtifacts) mkdirSync(join(process.cwd(), 'artifacts', 'e2e'), { recursive: true });
+    const outputDir = keepArtifacts
+      ? mkdtempSync(join(process.cwd(), 'artifacts', 'e2e', 'run-'))
+      : mkdtempSync(join(tmpdir(), 'journey-e2e-'));
     try {
       const project = projectSchema.parse({
         schemaVersion: 1,
@@ -86,7 +91,11 @@ describe.skipIf(!enabled)('end-to-end recording', () => {
       expect(probe.streams?.some((stream) => stream.codec_type === 'audio')).toBe(false);
       expect(Number(probe.format?.duration)).toBeGreaterThan(1);
     } finally {
-      rmSync(outputDir, { recursive: true, force: true });
+      if (keepArtifacts) {
+        console.log(`Recording artifacts kept in ${outputDir}`);
+      } else {
+        rmSync(outputDir, { recursive: true, force: true });
+      }
       await closeServer(server);
     }
   }, 240_000);

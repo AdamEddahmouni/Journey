@@ -17,6 +17,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "record:e2e": "node scripts/run-e2e.mjs",
+    "record:e2e:keep": "node scripts/run-e2e.mjs --keep",
     "check:links": "node scripts/check-links.mjs",
     "verify": "pnpm build && pnpm lint && pnpm format:check && pnpm check:links && pnpm typecheck && pnpm test",
     "journey": "node apps/cli/dist/bin.js",

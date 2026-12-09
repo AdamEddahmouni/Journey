@@ -19,6 +19,8 @@ concurrency:
 
 jobs:
   deploy:
+    # Only main may deploy. Manual dispatch from any other branch runs nothing.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:

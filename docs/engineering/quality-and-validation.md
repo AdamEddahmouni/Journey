@@ -74,7 +74,9 @@ and once at 2× for pacing. Compare dark and light themes.
 | Perceptual quality          | Extracted frames are sharp; no tearing, banding beyond source, or wrong colors.                    |
 
 The opt-in E2E test (`pnpm record:e2e`) proves the pipeline produces a playable 1080p MP4 with a completed
-manifest. It is a **gate**, not a full quality review: still watch the output.
+manifest and asserts the media contract with `ffprobe`. It is a **gate**, not a full quality review: still
+watch the output. `pnpm record:e2e:keep` retains the MP4 and frames under `artifacts/e2e/` (gitignored) for
+inspection, and the CI recording job uploads the same directory as a short-lived artifact.
 
 ## 5. Software quality
 
