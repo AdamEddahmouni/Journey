@@ -9,17 +9,16 @@ Goal: leave with a one-paragraph map of the area - packages, entry point, tests,
 of the repository.
 
 1. Read `AGENTS.md` (canonical rules) and, for anything non-trivial,
-   `docs/engineering/development-workflow.md` (task classes and the change sequence).
-2. Identify the owning package from the layout:
-   - `packages/protocol` - action and project schema, validation.
-   - `packages/core` - engine modules: `explorer`, `director`, `actor`, `motion`, `capture`, `replay`, `safety`.
-   - `apps/cli` - the `journey` command. `apps/studio` - UI plus loopback API.
-   - `tests/` - fixtures, integration and E2E tests.
-3. Read the owning package's entry point (`src/index.ts`) and the module's `*.test.ts`. Read
-   `docs/architecture/overview.md` for the data flow; `docs/product/mvp-spec.md` for the product contract.
+   `docs/engineering/development-workflow.md`.
+2. Identify the owning area from `AGENTS.md` or `docs/architecture/overview.md`.
+3. Read the entry point for that area, then the module's `*.test.ts`:
+   - `packages/<pkg>/src/index.ts` (engine and protocol)
+   - `apps/cli/src/bin.ts` (CLI executable)
+   - `apps/studio/src/main.tsx` (Studio UI) or `apps/studio/server/app.ts` (Studio API)
 4. Trace one example end to end - a test in `tests/integration` or `tests/e2e` is the fastest path.
-5. Check history for the area: `git log --oneline -10 -- <path>` and `git log -p -1 -- <path>`.
-6. Check the working environment: `git status`, `pnpm journey doctor` when browser/FFmpeg behavior matters.
+5. Check history for the area: `git log --oneline -10 -- <path>`.
+6. Check the environment after `pnpm install && pnpm build`: `git status`, and `pnpm journey doctor`
+   when browser or FFmpeg behavior matters.
 
-Then state the orientation: owning package, data in/out, tests, command to exercise it, and anything that
-looks risky or undocumented. If the area is not covered by tests, say so before proposing changes.
+Then state the orientation: owning area, data in and out, tests, the command that exercises it, and
+anything risky or undocumented. If the area has no tests, say so before proposing changes.

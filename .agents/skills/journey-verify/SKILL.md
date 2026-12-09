@@ -7,19 +7,18 @@ description: Choose and run the right validation for a Journey change, then repo
 
 Goal: the smallest set of real checks that proves this change, with output you can quote.
 
-1. **Baseline first** (especially after pulling): `pnpm install --frozen-lockfile`. Note any pre-existing
-   failure before blaming your change.
-2. **Classify the change** and pick the checks from the matrix in
-   `docs/engineering/quality-and-validation.md` (section 8):
-   - Docs only -> `pnpm format:check`.
-   - Code -> `pnpm verify` (build, lint, format check, typecheck, tests).
-   - Protocol/schema -> `pnpm verify` plus round-trip and compatibility tests.
-   - Capture / motion / compositor / encoder -> `pnpm verify` plus `pnpm record:e2e` (real Chromium +
-     FFmpeg, about a minute), then inspect the MP4 with `ffprobe` and watch it.
-   - Security boundary -> `pnpm verify` plus the targeted adversarial test.
-3. Run the commands. Capture the real tail of the output; never summarize a failure as a pass.
-4. For media, confirm at least: 1920x1080, H.264, ~30 fps, no audio, duration > 1 s, playable.
-5. Report exactly:
+1. **Baseline first**: `pnpm install --frozen-lockfile`. Note any pre-existing failure before blaming your
+   change.
+2. **Pick checks** from the validation matrix in `docs/engineering/quality-and-validation.md` (section 8) -
+   it is the authoritative list. In short: docs-only changes check formatting and links; code changes run
+   `pnpm verify`; protocol changes add compatibility tests; capture, motion, compositor or encoder changes
+   add `pnpm record:e2e` and media inspection; security-boundary changes add a targeted adversarial test,
+   independent review and maintainer authorization.
+3. **Run them.** Capture the real output; never summarize a failure as a pass.
+4. **For media**, confirm at least 1920x1080, H.264, ~30 fps, no audio, duration > 1 s and playability
+   (see the `ffprobe` recipe in the quality guide). Extract a few frames and inspect them; flag that a
+   human should still watch the final cut.
+5. **Report exactly**:
 
 ```
 Commands run:
@@ -33,6 +32,6 @@ Evidence:
 - <test names, ffprobe output, file paths>
 ```
 
-If a check fails: read the full error, fix the cause, re-run. Do not weaken a test to make it pass; if a test
-is wrong, fix it with an explanation. If a tool is unavailable (no Chromium, no FFmpeg, wrong OS), say so
-plainly and mark the item unverified.
+If a check fails: read the full error, fix the cause, re-run. Do not weaken a test to make it pass; if a
+test is wrong, fix it with an explanation. If a tool is unavailable (no Chromium, no FFmpeg, wrong OS),
+say so plainly and mark the item unverified.
