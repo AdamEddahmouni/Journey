@@ -21,7 +21,7 @@ You should receive an acknowledgement, and coordinated disclosure can be arrange
 - Webpage content and AI output are untrusted input and are validated before execution.
 - No telemetry or uploads by default; AI mode discloses what is sent to the configured provider.
 
-See section 9 of the [MVP specification](../docs/product/mvp-spec.md) for the full risk table.
+See section 9 of the [MVP specification](docs/product/mvp-spec.md) for the full risk table.
 
 ## Supported versions
 
