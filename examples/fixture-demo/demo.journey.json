@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "name": "Fixture landing walkthrough",
+  "target": {
+    "url": "http://127.0.0.1:4173/landing/"
+  },
+  "presentation": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "theme": "dark",
+    "motion": "smooth"
+  },
+  "steps": [
+    {
+      "id": "step-001",
+      "action": "navigate",
+      "url": "http://127.0.0.1:4173/landing/"
+    },
+    {
+      "id": "step-002",
+      "action": "scroll",
+      "target": {
+        "strategy": "heading",
+        "name": "Features"
+      }
+    },
+    {
+      "id": "step-003",
+      "action": "hover",
+      "target": {
+        "strategy": "role",
+        "role": "button",
+        "name": "Start free"
+      }
+    },
+    {
+      "id": "step-004",
+      "action": "click",
+      "target": {
+        "strategy": "role",
+        "role": "link",
+        "name": "Pricing"
+      }
+    },
+    {
+      "id": "step-005",
+      "action": "scroll",
+      "target": {
+        "strategy": "heading",
+        "name": "Starter"
+      }
+    },
+    {
+      "id": "step-006",
+      "action": "wait",
+      "durationMs": 800
+    }
+  ]
+}

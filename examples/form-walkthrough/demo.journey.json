@@ -1,0 +1,79 @@
+{
+  "schemaVersion": 1,
+  "name": "Form walkthrough",
+  "target": {
+    "url": "http://localhost:3000"
+  },
+  "presentation": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "theme": "dark",
+    "motion": "smooth"
+  },
+  "steps": [
+    {
+      "id": "step-001",
+      "action": "navigate",
+      "url": "http://localhost:3000"
+    },
+    {
+      "id": "step-002",
+      "action": "scroll",
+      "target": {
+        "strategy": "heading",
+        "name": "Contact"
+      }
+    },
+    {
+      "id": "step-003",
+      "action": "focus",
+      "target": {
+        "strategy": "label",
+        "name": "Name"
+      }
+    },
+    {
+      "id": "step-004",
+      "action": "type",
+      "target": {
+        "strategy": "label",
+        "name": "Name"
+      },
+      "text": "Ada Lovelace"
+    },
+    {
+      "id": "step-005",
+      "action": "type",
+      "target": {
+        "strategy": "label",
+        "name": "Email"
+      },
+      "text": "ada@example.com"
+    },
+    {
+      "id": "step-006",
+      "action": "select",
+      "target": {
+        "strategy": "label",
+        "name": "Topic"
+      },
+      "value": "Sales"
+    },
+    {
+      "id": "step-007",
+      "action": "assert",
+      "target": {
+        "strategy": "role",
+        "role": "button",
+        "name": "Send message"
+      },
+      "state": "visible"
+    },
+    {
+      "id": "step-008",
+      "action": "wait",
+      "durationMs": 750
+    }
+  ]
+}
