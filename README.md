@@ -1,79 +1,98 @@
-# Journey
+<div align="center">
 
-An intelligent, local-first presentation engine that transforms real websites and web applications into cinematic, repeatable product demonstrations.
+<img src="brand/journey-lockup.svg" alt="Journey" width="340" />
 
-Journey opens your app in a real browser, discovers what is actually there, plans a short presentation, performs the interactions with smooth cursor movement, scrolling, click emphasis and camera zoom, and exports a 1080p MP4 plus a reusable project file.
+### Cinematic product demonstrations, generated locally.
 
-## MVP features
+Turn any website or localhost app into a polished 1080p demo video - with a real browser,
+a planned story, and smooth motion.
 
-- **Discover** a deployed URL or localhost app (bounded, read-only, same-origin).
-- **Plan** automatically, with an optional AI-assisted planner, or edit steps by hand.
-- **Record** real browser interactions - never a reconstruction of the UI.
-- **Compose** cinematic motion: eased cursor, smooth scrolling, click feedback, intelligent zoom, dark/light stage presets and adjustable pacing.
-- **Export** H.264 MP4 at 1920x1080, 30 fps, with no audio or watermark.
-- **Replay** saved projects without AI; re-export with different styling.
-- **Studio Lite**: a local web interface for planning, editing, preview, recording, cancellation, playback, export and reopening projects.
-- **Safety first**: restricted action protocol, approved origins only, destructive/purchase actions blocked, fresh browser context, loopback-only Studio API with origin and session-token checks.
+[![Node 22+](https://img.shields.io/badge/Node-22%2B-5FA04E?logo=node.js&logoColor=white&labelColor=0B0F14)](https://nodejs.org)
+[![TypeScript](https://img.shields.io/badge/TypeScript-6-3178C6?logo=typescript&logoColor=white&labelColor=0B0F14)](https://www.typescriptlang.org)
+[![Playwright](https://img.shields.io/badge/Playwright-Chromium-2EAD33?logo=playwright&logoColor=white&labelColor=0B0F14)](https://playwright.dev)
+[![Version](https://img.shields.io/badge/version-v0.1.0-65D6E8?labelColor=0B0F14)](CHANGELOG.md)
+[![Platform](https://img.shields.io/badge/Windows%2011-verified-0078D4?logo=windows&logoColor=white&labelColor=0B0F14)](docs/release/v0.1.0.md)
 
-## Stack
+</div>
 
-TypeScript · Node.js LTS · pnpm workspaces · Playwright (Chromium) · Zod · Fastify · React + Vite · Tailwind CSS · shadcn/ui conventions · Commander.js · Pino · FFmpeg · Vitest
+![Journey Studio](.github/assets/studio.png)
 
-## Repository layout
+<br />
 
-```
-apps/
-  cli/        Journey command-line interface
-  studio/     Studio Lite (React UI + loopback Fastify API)
-packages/
-  core/       Explorer, Director, Actor, Motion, Capture, Replay, Safety
-  protocol/   Versioned action and project schema
-tests/        Fixtures, integration, e2e and benchmarks
-examples/     Example Journey projects
-docs/         Product, architecture, decisions and usage docs
-```
+## What it does
 
-## Getting started
+Give Journey a URL - deployed or `localhost` - and optionally an objective like
+_"show how customers customize a piece of jewelry"_. It inspects the running application,
+plans an ordered sequence of meaningful interactions, records them in a real browser with
+eased cursor movement, smooth scrolling, click emphasis and camera zoom, then exports a
+1080p MP4 plus a reusable project file.
 
-Requires Node.js 22+, pnpm, and FFmpeg on `PATH` for video export.
+- **Real, not reconstructed.** Footage comes from the actual browser rendering.
+- **Local-first.** No account, no subscription, no cloud rendering. Your app and your data stay on your machine.
+- **Repeatable.** The project captures the exact steps; re-record or re-style without redoing the work.
+- **Optional AI.** Deterministic planning works with no model at all; an OpenAI-compatible provider can improve the story when configured.
+- **Safe by design.** A closed action protocol, approved origins only, and purchase/destructive actions blocked by default.
+
+## See it move
+
+![Journey demo](.github/assets/demo.gif)
+
+More examples - dark and light, fast and normal pacing - in [`examples/videos`](examples/videos).
+
+## Features
+
+| Area       | What you get                                                                                       |
+| ---------- | -------------------------------------------------------------------------------------------------- |
+| Discovery  | Bounded, read-only crawl of same-origin pages (10 pages / depth 2 / 60 s by default)               |
+| Planning   | Automatic rules, AI-assisted (optional), or fully manual step editing                              |
+| Execution  | Playwright + Chromium; semantic targeting by role, label, heading, test id, text or CSS            |
+| Motion     | Eased cursor, smooth scroll, click ripples and highlights, intelligent zoom, dark/light stage      |
+| Pacing     | Fast / normal / slow profiles; per-step motion overrides                                           |
+| Output     | H.264 MP4, 1920x1080, 30 fps, no audio, no watermark; reusable `demo.journey.json`                 |
+| Interfaces | `journey` CLI and Studio Lite (local web UI)                                                       |
+| Safety     | Closed action set, origin allow-list, destructive-action blocking, loopback API with session token |
+
+## Quick start
+
+Requires **Node.js 22+**, **pnpm 11+**, and **FFmpeg** on `PATH`.
 
 ```sh
+git clone https://github.com/AdamEddahmouni/journey
+cd journey
 pnpm install
 pnpm build
-pnpm test
+pnpm --filter @journey/core exec playwright install chromium
+pnpm journey doctor
 ```
 
-### CLI
+### Record a demonstration
 
 ```sh
-pnpm journey --help
-pnpm journey doctor
+# Inspect and plan
+pnpm journey plan http://localhost:3000 --goal "Show the onboarding flow" -o demo.journey.json
 
-# Inspect and plan a demonstration
-pnpm journey plan http://localhost:3000 --goal "Show the main features"
-
-# Record it (writes artifacts/runs/<id>/demo.mp4)
+# Review, then record
+pnpm journey validate demo.journey.json
+pnpm journey preview demo.journey.json
 pnpm journey record demo.journey.json --theme dark --pace normal
 
-# Or do both, with approval
+# One-shot
 pnpm journey generate http://localhost:3000 --yes
-
-# Re-style an existing run without touching the browser
-pnpm journey export artifacts/runs/<id> --theme light --pace fast
 ```
+
+Runs land in `artifacts/runs/<timestamp>-<name>/` with the MP4, the executed project,
+raw frames, the interaction timeline and a manifest.
 
 ### Studio Lite
 
 ```sh
-pnpm studio          # Vite dev server for the UI
-pnpm journey studio  # builds' server: serves the UI + API at http://127.0.0.1:4317
+pnpm journey studio     # http://127.0.0.1:4317
 ```
 
-Studio needs the workspace built (`pnpm build`) so it can serve the compiled UI and API.
+Plan from a URL, edit the sequence, preview, record with live progress and cancellation,
+play the result, re-export and save/reopen projects.
 
 ### Optional AI planning
-
-Journey never requires an account or a model. To enable AI-assisted planning, set an OpenAI-compatible provider:
 
 ```sh
 JOURNEY_AI_BASE_URL=https://api.openai.com/v1
@@ -81,28 +100,56 @@ JOURNEY_AI_API_KEY=...
 JOURNEY_AI_MODEL=gpt-4o-mini
 ```
 
-The model only proposes steps in the same protocol schema as the deterministic planner; every proposal is validated before execution, and any failure falls back to deterministic planning. Page content is treated as untrusted data.
+Without these, Journey uses the deterministic planner. AI proposals go through the same
+schema validation as everything else - the model never touches the browser.
 
-## Useful commands
+## How it works
 
-| Command            | Purpose                            |
-| ------------------ | ---------------------------------- |
-| `pnpm build`       | Build every workspace package      |
-| `pnpm typecheck`   | Type-check every workspace package |
-| `pnpm lint`        | Lint the repository                |
-| `pnpm format`      | Format with Prettier               |
-| `pnpm test`        | Run the Vitest suite               |
-| `pnpm journey ...` | Invoke the CLI                     |
-| `pnpm studio`      | Start the Studio dev server        |
+```mermaid
+flowchart LR
+    U[URL or localhost app] --> E[Explorer<br/>bounded discovery]
+    E --> D[Director<br/>automatic / AI / manual]
+    D --> A[Actor<br/>real browser + safety]
+    A --> C[Capture<br/>screencast frames + timeline]
+    C --> M[Motion + compositor<br/>cursor · zoom · stage]
+    M --> F[FFmpeg<br/>1080p H.264 MP4]
+    F --> O[demo.mp4 + demo.journey.json]
+```
+
+The engine lives in `packages/core`, the versioned action format in `packages/protocol`,
+and the two interfaces in `apps/cli` and `apps/studio`. See
+[docs/architecture](docs/architecture/overview.md) for the module breakdown.
 
 ## Documentation
 
+- [Usage guide](docs/usage/quick-start.md)
+- [Architecture](docs/architecture/overview.md) · [Decision records](docs/decisions)
+- [v0.1.0 release notes](docs/release/v0.1.0.md) - installation, platform support, known limitations, troubleshooting
 - [MVP specification](docs/product/mvp-spec.md)
-- [Release notes v0.1.0](docs/release/v0.1.0.md)
-- [Architecture overview](docs/architecture/overview.md)
-- [Decision records](docs/decisions/)
-- [Usage](docs/usage/quick-start.md)
+- [Brand guidelines](brand/brand.md)
+
+## Development
+
+```sh
+pnpm build         # build all workspace packages
+pnpm typecheck     # strict TypeScript across the workspace
+pnpm lint          # ESLint
+pnpm test          # Vitest (unit, integration, Studio API)
+pnpm format        # Prettier
+
+# Full recording pipeline (needs Chromium + FFmpeg, about a minute)
+$env:JOURNEY_E2E = '1'; pnpm test
+```
 
 ## License
 
-Undecided. The repository is private during initial development; no public distribution license has been selected yet. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for dependency licensing notes.
+No public distribution license has been selected yet; the repository is private during
+initial development. Third-party licensing notes are in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+<div align="center">
+<br />
+<img src="brand/journey-mark.svg" alt="" width="36" />
+<br />
+<sub>Built with TypeScript, Playwright and FFmpeg.</sub>
+</div>

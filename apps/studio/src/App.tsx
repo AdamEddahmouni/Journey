@@ -10,6 +10,7 @@ import type {
 } from '@shared/types';
 import { useCallback, useEffect, useState } from 'react';
 import { ProjectsPanel } from '@/components/ProjectsPanel';
+import { Logo } from '@/components/Logo';
 import { StepList } from '@/components/StepList';
 import { useJobStream } from '@/hooks/useJobStream';
 import { api, postJson } from '@/lib/api';
@@ -213,10 +214,8 @@ export default function App() {
       <div className="mx-auto grid max-w-6xl gap-6 px-6 py-10">
         <header className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <p className="text-xs font-medium uppercase tracking-[0.2em] text-neutral-500">
-              Journey Studio
-            </p>
-            <h1 className="mt-2 text-3xl font-semibold tracking-tight">
+            <Logo />
+            <h1 className="mt-3 text-3xl font-semibold tracking-tight">
               From working app to product demonstration.
             </h1>
           </div>
@@ -385,7 +384,7 @@ export default function App() {
             </div>
             <div className="h-2 overflow-hidden rounded-full bg-neutral-800">
               <div
-                className="h-full rounded-full bg-sky-400 transition-[width] duration-300"
+                className="h-full rounded-full bg-[#65d6e8] transition-[width] duration-300"
                 style={{ width: `${Math.round(job.progress * 100)}%` }}
               />
             </div>
