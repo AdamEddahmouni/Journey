@@ -18,7 +18,7 @@
     "test:watch": "vitest",
     "record:e2e": "node scripts/run-e2e.mjs",
     "verify": "pnpm build && pnpm lint && pnpm format:check && pnpm typecheck && pnpm test",
-    "journey": "pnpm --filter @journey/cli start",
+    "journey": "node apps/cli/dist/bin.js",
     "studio": "pnpm --filter @journey/studio dev"
   },
   "devDependencies": {
