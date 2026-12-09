@@ -1,0 +1,74 @@
+# Tooling
+
+Journey's approved engineering toolchain. The rule is the same as for code: every tool must solve a real
+problem, come from a trusted source, and cost less than it gives. This is a registry, not an installation
+checklist.
+
+Classifications: **Required** (contributor cannot work without it), **Recommended** (default for
+maintainers or for certain work), **Optional** (personal preference), **Deferred** (revisit later),
+**Rejected** (decided against, with a reason), **Covered** (an existing tool already does this).
+
+## 1. Baseline toolchain
+
+| Tool                  | Version seen at baseline | Classification | Purpose                                                     |
+| --------------------- | ------------------------ | -------------- | ----------------------------------------------------------- |
+| Git                   | 2.55                     | Required       | Version control                                             |
+| Node.js               | 22 (engines `>=22`)      | Required       | Runtime for every package and script                        |
+| pnpm                  | 11.9 (`packageManager`)  | Required       | Workspace install, scripts, lockfile                        |
+| TypeScript            | 6.x                      | Required       | Language and type checking                                  |
+| ESLint                | 10.x                     | Required       | Static analysis                                             |
+| Prettier              | 3.x                      | Required       | Formatting (`pnpm format:check` in CI)                      |
+| Vitest                | 5.x                      | Required       | Unit, integration and E2E tests                             |
+| Playwright + Chromium | 1.65                     | Required       | Real-browser automation, capture and tests                  |
+| FFmpeg / ffprobe      | 9.0                      | Required       | Encoding and media qualification                            |
+| GitHub Actions        | n/a                      | Required       | CI                                                          |
+| GitHub CLI (`gh`)     | 2.92                     | Recommended    | Maintainer operations: issues, PRs, labels, settings checks |
+
+FFmpeg is a system dependency, not an npm package. `journey doctor` reports whether it is on `PATH`.
+
+## 2. Candidate evaluation
+
+| Candidate                        | Purpose                      | Availability / source                     | License             | Cost                  | Decision             | Reason                                                                                                                                                                 |
+| -------------------------------- | ---------------------------- | ----------------------------------------- | ------------------- | --------------------- | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Dependabot                       | Dependency + Actions updates | GitHub built-in, `.github/dependabot.yml` | GitHub terms        | Free                  | **Adopted**          | Zero-install, reduces stale/vulnerable deps; configured weekly for npm and Actions.                                                                                    |
+| CodeQL                           | Static security analysis     | GitHub code scanning (default setup)      | GitHub terms        | Free for public repos | **Deferred**         | Best enabled as GitHub default setup when the repo goes public; a committed workflow now adds noise for a private single-maintainer repo. Revisit at launch readiness. |
+| Gitleaks                         | Secret scanning              | Local binary / action                     | MIT                 | Free                  | **Deferred**         | GitHub secret scanning + push protection covers the hosted case when public. Local hook is optional; no secrets are committed today.                                   |
+| actionlint                       | Workflow linting             | Go binary / third-party action            | MIT                 | Free                  | **Deferred**         | Useful once workflows grow; today the two workflows are small and reviewed by hand.                                                                                    |
+| Knip                             | Unused deps/exports          | npm package                               | ISC                 | Free                  | **Deferred**         | Nice for a grown monorepo; current codebase is small and clean. Re-evaluate when packages multiply.                                                                    |
+| markdownlint                     | Markdown style               | npm package                               | MIT                 | Free                  | **Rejected for now** | Prettier already formats Markdown; remaining rules would be style opinions, not defects.                                                                               |
+| axe-core                         | Accessibility testing        | npm package                               | MPL-2.0             | Free                  | **Deferred**         | Belongs to the Studio UX campaign, where real UI exists to test.                                                                                                       |
+| Lighthouse                       | Web performance/quality      | npm package                               | Apache-2.0          | Free                  | **Deferred**         | The site is static; measure during the branding/site campaign.                                                                                                         |
+| GitHub MCP                       | Agent access to GitHub       | GitHub-hosted MCP                         | GitHub terms        | Free                  | **Optional**         | Convenient for agents in harnesses that support it; never required.                                                                                                    |
+| Playwright MCP                   | Browser tools for agents     | Microsoft-maintained MCP                  | Apache-2.0          | Free                  | **Optional**         | Useful for browser-centric agent work; Playwright is already a project dependency, so no new runtime dependency is introduced for humans.                              |
+| Context7                         | Current library docs         | Upstash-hosted MCP                        | Proprietary service | Free tier             | **Optional**         | Helps agents avoid stale API knowledge. Not required to contribute; do not make docs depend on it.                                                                     |
+| ReuseIQ                          | Reuse audits                 | Not available in this environment         | Unknown             | n/a                   | **Unavailable**      | Could not be inspected; the build-vs-reuse policy in the engineering standard stands on its own.                                                                       |
+| Shadow/simulated benchmark tools | n/a                          | n/a                                       | n/a                 | n/a                   | **Rejected**         | No tool is adopted without evidence it improves Journey.                                                                                                               |
+
+The final adoption test: does it remove a real class of mistake, or would it just add a badge?
+
+## 3. What CI runs
+
+`pnpm verify` (build → lint → format check → typecheck → tests) on every push and pull request, and the
+recording qualification (`pnpm record:e2e`) on demand and on `main` where configured. See
+[`.github/workflows/ci.yml`](../../.github/workflows/ci.yml).
+
+## 4. Plugin and MCP security
+
+Before an agent plugin, MCP server, skill or extension is activated in a contributor's environment:
+
+1. **Provenance** - known publisher, public source, verified creator; not an anonymous fork.
+2. **Permissions** - what files, shells, networks and credentials can it reach? Prefer read-only.
+3. **Execution** - read the install script and what it downloads. No unreviewed remote execution.
+4. **Network and data sharing** - what leaves the machine, to whom, and is it opt-in?
+5. **Credentials** - least privilege, scoped tokens, never committed; rotate after exposure.
+6. **Configuration** - least privilege, no unnecessary write access, no secrets in config files.
+
+Contributors must never be required to install an agent-specific plugin, buy a subscription, or share
+private agent conversations to contribute. Any integration that requires account authorization or
+elevated privileges is documented as optional, never assumed.
+
+## 5. Environment-dependent tools
+
+Some capabilities exist only in the maintainer's environment (a given agent harness, a browser MCP, a
+paid model). Documentation says what is optional and what the project actually depends on. If a tool is
+unavailable, the procedure falls back to the plain CLI or a manual check - never to an invented result.

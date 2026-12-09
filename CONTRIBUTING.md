@@ -1,0 +1,119 @@
+# Contributing to Journey
+
+Thanks for helping. Journey turns real websites into cinematic, repeatable product demonstrations, and it
+is built to stay understandable by one maintainer and many contributors - human or AI-assisted.
+
+You do **not** need an AI agent, a subscription or any proprietary tool to contribute. A terminal, Node and
+curiosity are enough.
+
+## Code of conduct
+
+Be decent. See [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). For security reports, use [SECURITY.md](SECURITY.md),
+never a public issue.
+
+## Ways to contribute
+
+- Report a bug with the issue template (include version, environment, steps, logs).
+- Propose a feature, or improve the docs, examples or website.
+- Pick a `good first issue` or a `help wanted` issue.
+- Improve a demonstration, add a fixture, or write tests.
+- Review a pull request.
+
+For anything larger than a small fix, **open an issue first**. It saves you from building something the
+project will not merge. v0.1.0 scope is frozen; post-release work follows the roadmap in the
+[MVP specification](docs/product/mvp-spec.md).
+
+## Set up
+
+Prerequisites:
+
+- **Node.js 22+** and **pnpm 11+**
+- **FFmpeg** (with `ffprobe`) on `PATH` - needed to record and export video
+- A supported OS: Windows 11 is verified; Linux is expected to work but is qualified case by case
+
+```sh
+git clone https://github.com/AdamEddahmouni/journey
+cd journey
+pnpm install
+pnpm build
+pnpm --filter @journey/core exec playwright install chromium
+pnpm journey doctor
+```
+
+## Commands
+
+| Command            | What it does                                                       |
+| ------------------ | ------------------------------------------------------------------ |
+| `pnpm build`       | Build all workspace packages                                       |
+| `pnpm lint`        | ESLint                                                             |
+| `pnpm format`      | Prettier write; `format:check` verifies without writing            |
+| `pnpm typecheck`   | Strict TypeScript across the workspace                             |
+| `pnpm test`        | Vitest: unit, integration, Studio API                              |
+| `pnpm record:e2e`  | Opt-in full recording pipeline (Chromium + FFmpeg, about a minute) |
+| `pnpm verify`      | Everything CI runs: build, lint, format check, typecheck, tests    |
+| `pnpm journey ...` | Run the CLI (`doctor`, `plan`, `record`, `studio`, ...)            |
+| `pnpm studio`      | Start Studio Lite in development                                   |
+
+Run `pnpm verify` before opening a pull request. If you changed the capture, motion, compositor or encoder
+path, also run `pnpm record:e2e` and watch the result.
+
+## Make a change
+
+1. Open or find an issue and say you are taking it (for anything non-trivial).
+2. Branch from `main`: `git switch -c fix/short-slug`.
+3. Implement the smallest correct change. Add a test that protects the behavior.
+4. Run `pnpm verify` (and `pnpm record:e2e` when relevant).
+5. Read your own full diff. Remove debug output and unrelated edits.
+6. Commit with a conventional message (`fix:`, `feat:`, `docs:`, `test:`, `chore:` ...).
+7. Open a pull request using the template: what, why, how you verified it, and screenshots or video for
+   visible changes.
+
+Reviewers look for correctness, scope, tests, readability and honest evidence. Keep the PR focused - one
+change per PR. See [docs/engineering](docs/engineering/README.md) for the full standard, workflow and
+procedures.
+
+## Commit messages
+
+Conventional prefixes are recommended, matching the history:
+
+```
+fix(capture): keep the final frame when the page is static
+docs: explain the recording qualification command
+```
+
+Subject in the imperative, lowercase, no trailing period. Put the reason in the body, reference issues
+(`Fixes #12`).
+
+## Pull request expectations
+
+- CI must be green; a red PR is not ready for review.
+- Explain how you tested it - real command output, not a description of intent.
+- New protocol actions or fields start in `packages/protocol` with validation and tests.
+- Update docs when behavior or commands change.
+- Do not commit secrets, personal data or generated media (`artifacts/` is ignored).
+- Backward compatibility matters: the project file format and CLI are contracts.
+
+## AI-assisted contributions
+
+AI assistance is welcome. The responsibility is yours, not the model's:
+
+- Understand every line you submit and be able to answer review questions about it.
+- Verify the behavior yourself; do not trust an agent's claim that tests pass.
+- Disclose significant agent involvement in the PR description if it helps review (for example,
+  "generated with <agent>, reviewed and tested by me").
+- Ensure you have the rights to the code you submit and that it contains no copied incompatible material.
+- Low-quality, unreviewed agent output may be closed without detailed review.
+
+You never have to reveal private agent conversations or use a particular agent to contribute.
+
+## Licensing
+
+The project has not yet selected a public distribution license - that is a founder decision and a
+public-launch blocker. By contributing you confirm you wrote the work (or have the rights to submit it) and
+that it may be distributed under the project's eventual license. The contribution terms (DCO/CLA) will be
+documented before public release. If that matters to you, ask in your PR first.
+
+## Getting stuck
+
+Open a discussion or an issue. Include the command, the full error and your environment - that is usually
+enough for someone to help.
