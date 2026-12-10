@@ -17,8 +17,7 @@
     "@journey/core": "workspace:*",
     "@journey/protocol": "workspace:*",
     "@journey/studio": "workspace:*",
-    "commander": "^15.1.0",
-    "pino": "^10.4.0"
+    "commander": "^15.1.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.11"
