@@ -54,7 +54,7 @@ export const targetSchema = z.discriminatedUnion('strategy', [
 
 export type ElementTarget = z.infer<typeof targetSchema>;
 
-/** Per-step cinematic overrides. Bounds match the default motion profile. */
+/** Per-step cinematic overrides. Reserved: the current engine does not apply them yet. */
 export const motionSchema = z.object({
   zoom: z.number().min(1).max(1.5).optional(),
   durationMs: z.number().int().min(0).max(5_000).optional(),
@@ -123,14 +123,25 @@ export const stepSchema = z.discriminatedUnion('action', [
 export type JourneyStep = z.infer<typeof stepSchema>;
 
 export const presentationSchema = z.object({
+  /** Output stage size. The capture pipeline currently uses a fixed 1920x1080 stage. */
   width: z.number().int().min(320).max(7_680),
   height: z.number().int().min(240).max(4_320),
   fps: z.number().int().min(1).max(120),
   theme: z.enum(['light', 'dark']),
+  /** Reserved: motion follows the pace profile; this value is not applied yet. */
   motion: z.enum(['smooth', 'none']),
 });
 
 export type Presentation = z.infer<typeof presentationSchema>;
+
+/** Presentation used when a demonstration is generated without explicit settings. */
+export const DEFAULT_PRESENTATION: Presentation = {
+  width: 1_920,
+  height: 1_080,
+  fps: 30,
+  theme: 'dark',
+  motion: 'smooth',
+};
 
 export const projectSchema = z.object({
   schemaVersion: z.literal(SCHEMA_VERSION),

@@ -42,12 +42,20 @@ export interface RecordResult {
 
 export interface RunManifest {
   schemaVersion: 1;
+  /** Run identity. Always equal to the run's directory name. */
   id: string;
   createdAt: string;
   status: 'completed' | 'failed' | 'cancelled';
+  /** Project file name stored inside the run directory. */
   project: string;
+  /**
+   * Exported video, relative to the run directory with POSIX separators, or
+   * null when the run has not produced one. Never an absolute path.
+   */
   video: string | null;
+  /** Wall-clock length of the recorded interactions, not the encoded media. */
   durationMs: number | null;
+  /** Raw browser frames captured; the encoded video has one frame per 1/fps. */
   frames: number;
   viewport: { width: number; height: number };
   error?: string | undefined;
@@ -131,7 +139,6 @@ export async function recordProject(
     const endedAtMs = now();
     const timeline: Timeline = {
       viewport: CAPTURE_VIEWPORT,
-      startedAtMs: 0,
       endedAtMs,
       events: [...actor.recordedEvents],
     };
@@ -197,7 +204,7 @@ export async function previewProject(
 ): Promise<{ events: TimelineEvent[] }> {
   const project = projectSchema.parse(projectInput);
   const startMs = Date.now();
-  const browser = await chromium.launch({ headless: !(options.headed ?? true) });
+  const browser = await chromium.launch({ headless: options.headed !== true });
 
   try {
     const context = await browser.newContext({
@@ -247,11 +254,14 @@ export async function exportRun(runDirInput: string, options: ExportOptions = {}
     throw new Error(`"${runDir}" is not a Journey run (missing timeline.json or frames.json).`);
   }
 
+  // Run artifacts are untrusted input: validate the shape and bounds before
+  // the timeline drives the render loop, and never trust run.json blindly.
   const timeline = JSON.parse(readFileSync(timelinePath, 'utf8')) as Timeline;
+  timelineSchema.parse(timeline);
   const frames = parseFrameList(JSON.parse(readFileSync(framesPath, 'utf8')));
   const manifestPath = join(runDir, 'run.json');
   const manifest = existsSync(manifestPath)
-    ? (JSON.parse(readFileSync(manifestPath, 'utf8')) as RunManifest)
+    ? (runManifestSchema.safeParse(JSON.parse(readFileSync(manifestPath, 'utf8'))).data ?? null)
     : null;
   const theme = options.theme ?? 'dark';
   const outputPath = options.outputPath ?? join(runDir, `export-${timestampId()}.mp4`);
@@ -316,6 +326,20 @@ const runManifestSchema = z.object({
 });
 
 /**
+ * Structural bounds for a persisted timeline. The event payloads are consumed
+ * defensively downstream, but an unbounded `endedAtMs` would make the export
+ * loop effectively infinite.
+ */
+const timelineSchema = z.object({
+  viewport: z.object({ width: z.number().positive(), height: z.number().positive() }),
+  endedAtMs: z
+    .number()
+    .nonnegative()
+    .max(60 * 60 * 1_000),
+  events: z.array(z.record(z.string(), z.unknown())),
+});
+
+/**
  * A frame file name safe to join under the run's frames directory: one path
  * segment, no traversal, no separators.
  */
@@ -338,8 +362,13 @@ function parseFrameList(value: unknown): CapturedFrame[] {
   return value as CapturedFrame[];
 }
 
+/**
+ * Filesystem-safe timestamp with millisecond precision. Second precision
+ * would let two runs of the same project in the same second share a directory
+ * (and overwrite each other's frames and manifest).
+ */
 function timestampId(): string {
-  return new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  return new Date().toISOString().replace(/[:.]/g, '-').slice(0, 23);
 }
 
 function slug(value: string): string {

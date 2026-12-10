@@ -8,7 +8,13 @@
  */
 
 import { stepSchema, type JourneyStep } from '@journey/protocol';
-import { discover, type DiscoveryResult, type DiscoveredPage } from '../explorer/index.js';
+import {
+  discover,
+  DEFAULT_EXPLORER_OPTIONS,
+  type DiscoveryResult,
+  type DiscoveredPage,
+} from '../explorer/index.js';
+import { stripFragment } from '../url.js';
 
 export type PlannerMode = 'automatic' | 'ai' | 'manual';
 
@@ -31,6 +37,22 @@ export function aiProviderFromEnv(
   const model = env.JOURNEY_AI_MODEL;
   if (!baseUrl || !apiKey || !model) return undefined;
   return { baseUrl, apiKey, model };
+}
+
+/**
+ * Where AI planning would send data, for disclosure. `origin` is null when the
+ * configured URL is malformed; `local` says whether it is a loopback endpoint.
+ */
+export function describeAiEndpoint(baseUrl: string): { origin: string | null; local: boolean } {
+  let origin: string | null = null;
+  try {
+    origin = new URL(baseUrl).origin;
+  } catch {
+    // Malformed URL: the planner falls back, but disclosure still happens.
+  }
+  const local =
+    origin !== null && /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(origin);
+  return { origin, local };
 }
 
 export interface PlanRequest {
@@ -66,10 +88,8 @@ export async function plan(request: PlanRequest): Promise<PlanResult> {
   const discovery =
     request.discovery ??
     (await discover(request.url, {
-      maxPages: 10,
-      maxDepth: 2,
-      timeoutMs: request.explorerTimeoutMs ?? 60_000,
-      headless: true,
+      ...DEFAULT_EXPLORER_OPTIONS,
+      timeoutMs: request.explorerTimeoutMs ?? DEFAULT_EXPLORER_OPTIONS.timeoutMs,
     }));
 
   const deterministic = planDeterministic(discovery, maxSteps);
@@ -168,17 +188,18 @@ function pickHeadings(page: DiscoveredPage): string[] {
   const unique = [...new Set(page.headings)];
   // Prefer section headings over the hero title, and cap the amount of scrolling.
   const sections = unique.filter((heading) => heading.length <= 80);
-  return sections.slice(1, 3).length > 0 ? sections.slice(1, 3) : sections.slice(0, 2);
+  const secondary = sections.slice(1, 3);
+  return secondary.length > 0 ? secondary : sections.slice(0, 2);
 }
 
 function findLinkLabel(page: DiscoveredPage, targetUrl: string): string | null {
-  const normalizedTarget = stripHash(targetUrl);
+  const normalizedTarget = stripFragment(targetUrl);
   const matching = page.elements.find(
     (element) =>
       element.role === 'link' &&
       !element.sensitive &&
       element.href !== null &&
-      stripHash(element.href) === normalizedTarget &&
+      stripFragment(element.href) === normalizedTarget &&
       element.name.length > 0,
   );
   if (matching) return matching.name;
@@ -191,21 +212,24 @@ function findLinkLabel(page: DiscoveredPage, targetUrl: string): string | null {
   return segment ?? null;
 }
 
-function stripHash(url: string): string {
-  const parsed = new URL(url);
-  parsed.hash = '';
-  return parsed.toString();
-}
-
 function validateSteps(steps: JourneyStep[]): JourneyStep[] {
   const seen = new Set<string>();
   return steps.map((step, index) => {
     const parsed = stepSchema.parse(step);
-    if (seen.has(parsed.id)) {
-      return { ...parsed, id: `step-${String(index + 1).padStart(3, '0')}` };
+    if (!seen.has(parsed.id)) {
+      seen.add(parsed.id);
+      return parsed;
     }
-    seen.add(parsed.id);
-    return parsed;
+    // Renumber a duplicate to the first free generated id; the replacement
+    // must also be unique against ids that appear later in the list.
+    let counter = index + 1;
+    let id = `step-${String(counter).padStart(3, '0')}`;
+    while (seen.has(id)) {
+      counter += 1;
+      id = `step-${String(counter).padStart(3, '0')}`;
+    }
+    seen.add(id);
+    return { ...parsed, id };
   });
 }
 

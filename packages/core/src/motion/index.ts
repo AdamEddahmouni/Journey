@@ -6,13 +6,7 @@
  * exported video should look intentional rather than like a raw browser test.
  */
 
-import type {
-  Box,
-  CursorEvent,
-  PointerActionEvent,
-  TimelineEvent,
-  ViewportSize,
-} from '../timeline.js';
+import type { Box, PointerActionEvent, TimelineEvent, ViewportSize } from '../timeline.js';
 
 export interface MotionProfile {
   cursorMinMs: number;
@@ -209,9 +203,7 @@ export function clickRipples(events: TimelineEvent[]): ClickRipple[] {
   return ripples;
 }
 
-type FramingEvent = PointerActionEvent;
-
-function isFramingEvent(event: TimelineEvent): event is FramingEvent {
+function isFramingEvent(event: TimelineEvent): event is PointerActionEvent {
   return (
     event.type === 'click' ||
     event.type === 'focus' ||
@@ -220,13 +212,12 @@ function isFramingEvent(event: TimelineEvent): event is FramingEvent {
   );
 }
 
-function hasPoint(event: TimelineEvent): event is PointerActionEvent | CursorEvent {
+function hasPoint(event: TimelineEvent): event is PointerActionEvent {
   return (
     event.type === 'click' ||
     event.type === 'hover' ||
     event.type === 'type' ||
     event.type === 'select' ||
-    event.type === 'focus' ||
-    event.type === 'cursor'
+    event.type === 'focus'
   );
 }

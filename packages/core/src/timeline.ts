@@ -12,13 +12,6 @@ export interface ViewportSize {
   height: number;
 }
 
-export interface CursorEvent {
-  type: 'cursor';
-  tMs: number;
-  x: number;
-  y: number;
-}
-
 export interface PointerActionEvent {
   type: 'click' | 'hover' | 'type' | 'select' | 'focus';
   tMs: number;
@@ -48,12 +41,10 @@ export interface WaitEvent {
   durationMs: number;
 }
 
-export type TimelineEvent =
-  CursorEvent | PointerActionEvent | ScrollEvent | NavigateEvent | WaitEvent;
+export type TimelineEvent = PointerActionEvent | ScrollEvent | NavigateEvent | WaitEvent;
 
 export interface Timeline {
   viewport: ViewportSize;
-  startedAtMs: number;
   endedAtMs: number;
   events: TimelineEvent[];
 }

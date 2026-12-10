@@ -10,6 +10,7 @@
 import { chromium, type Page } from 'playwright';
 import { installNavigationGuard } from '../actor/containment.js';
 import { isPotentiallyDestructive } from '../safety/index.js';
+import { stripFragment } from '../url.js';
 
 export interface ExplorerOptions {
   /** Maximum number of same-origin pages to visit. */
@@ -95,7 +96,7 @@ export async function discover(
         if (response && !response.ok()) continue;
         await page.waitForLoadState('networkidle', { timeout: 3_000 }).catch(() => {});
 
-        const resolvedUrl = stripHash(page.url());
+        const resolvedUrl = stripFragment(page.url());
         seen.add(resolvedUrl);
         const info = await extractPage(page);
         // Never follow links whose label marks them as consequential: a
@@ -103,15 +104,18 @@ export async function discover(
         // badly designed GET endpoint.
         const links = info.links
           .filter((link) => !isPotentiallyDestructive(link.name))
-          .map((link) => stripHash(link.href))
+          .map((link) => stripFragment(link.href))
           .filter((link) => new URL(link).origin === origin && !seen.has(link));
 
         pages.push({
           url: resolvedUrl,
           title: info.title,
           headings: info.headings,
+          // Sensitivity is decided on the full label; the stored name is
+          // shortened only for display and prompts.
           elements: info.elements.map((element) => ({
             ...element,
+            name: element.name.slice(0, 120),
             sensitive: isPotentiallyDestructive(element.name),
           })),
           links: [...new Set(links)],
@@ -138,8 +142,7 @@ async function extractPage(page: Page): Promise<RawPageInfo> {
     const label = (el: Element): string =>
       [el.getAttribute('aria-label'), el.textContent, (el as HTMLInputElement).placeholder]
         .map((part) => (part ?? '').replace(/\s+/g, ' ').trim())
-        .find((part) => part.length > 0)
-        ?.slice(0, 120) ?? '(unlabeled)';
+        .find((part) => part.length > 0) ?? '(unlabeled)';
 
     const roleOf = (el: Element): string => {
       const explicit = el.getAttribute('role');
@@ -179,10 +182,4 @@ async function extractPage(page: Page): Promise<RawPageInfo> {
 
     return { title: document.title, headings, elements, links };
   });
-}
-
-function stripHash(url: string): string {
-  const parsed = new URL(url);
-  parsed.hash = '';
-  return parsed.toString();
 }

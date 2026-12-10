@@ -34,7 +34,6 @@ export interface ActorOptions {
   /** Hard length bound for one recording (default 180s, per the MVP). */
   maxDurationMs?: number | undefined;
   signal?: AbortSignal | undefined;
-  onEvent?: (event: TimelineEvent) => void;
   onProgress?: ((message: string) => void) | undefined;
 }
 
@@ -52,13 +51,14 @@ export class Actor {
     return this.events;
   }
 
-  async run(steps: JourneyStep[]): Promise<JourneyStep[]> {
-    const completed: JourneyStep[] = [];
-
+  async run(steps: JourneyStep[]): Promise<void> {
     for (const step of steps) {
       this.throwIfAborted();
-      if (this.now() > (this.options.maxDurationMs ?? 180_000)) {
-        throw new Error('Maximum recording duration (180 s) exceeded.');
+      const maxDurationMs = this.options.maxDurationMs ?? 180_000;
+      if (this.now() > maxDurationMs) {
+        throw new Error(
+          `Maximum recording duration (${Math.round(maxDurationMs / 1000)} s) exceeded.`,
+        );
       }
       this.options.onProgress?.(`${step.action} (${step.id})`);
 
@@ -93,7 +93,6 @@ export class Actor {
       }
 
       this.assertApprovedPage();
-      completed.push(step);
 
       if (step.action !== 'wait') {
         await this.hold(
@@ -102,8 +101,6 @@ export class Actor {
         );
       }
     }
-
-    return completed;
   }
 
   private async navigate(url: string): Promise<void> {
@@ -132,7 +129,7 @@ export class Actor {
   private async focus(target: ElementTarget): Promise<void> {
     const locator = await this.prepare(target);
     this.recordPointer('focus', locator, await this.describe(locator));
-    await locator.focus({ timeout: this.timeout }).catch(() => {});
+    await locator.focus({ timeout: this.timeout });
   }
 
   private async type(target: ElementTarget, text: string): Promise<void> {
@@ -252,7 +249,7 @@ export class Actor {
       .join(' ')
       .replace(/\s+/g, ' ')
       .trim();
-    return label.slice(0, 200) || '(unlabeled element)';
+    return label || '(unlabeled element)';
   }
 
   private async recordPointer(
@@ -262,12 +259,12 @@ export class Actor {
   ): Promise<void> {
     const box: Box | null = await locator.boundingBox();
     const point = box ? centerOf(box) : { x: 0, y: 0 };
-    this.record({ type, tMs: this.now(), x: point.x, y: point.y, box, label });
+    // The safety policy checked the full label; the timeline keeps a short one.
+    this.record({ type, tMs: this.now(), x: point.x, y: point.y, box, label: label.slice(0, 200) });
   }
 
   private record(event: TimelineEvent): void {
     this.events.push(event);
-    this.options.onEvent?.(event);
   }
 
   private now(): number {

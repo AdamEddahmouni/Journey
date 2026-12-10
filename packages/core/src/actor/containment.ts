@@ -25,6 +25,7 @@
  *   newline; Playwright splits them again when fulfilling.
  */
 import type { BrowserContext, Page, Route } from 'playwright';
+import { stripFragment } from '../url.js';
 
 export interface NavigationGuardOptions {
   approvedOrigins: ReadonlySet<string>;
@@ -131,7 +132,7 @@ async function handleRoute(
   // A redirect that only adds a fragment can never make progress: fragments
   // are not sent to the server, so the same URL is requested again. A real
   // browser loops here too; refuse it instead of leaving a trampoline page.
-  if (withoutFragment(target.href) === withoutFragment(url.href)) {
+  if (stripFragment(target.href) === stripFragment(url.href)) {
     options.onBlocked?.(target.href);
     await blockRedirect(route, 'The redirect points back to the same URL.');
     return;
@@ -143,7 +144,7 @@ async function handleRoute(
   const page = request.frame().page();
   const previous = chains.get(page);
   const continues =
-    previous !== undefined && withoutFragment(previous.expectedUrl) === withoutFragment(url.href);
+    previous !== undefined && stripFragment(previous.expectedUrl) === stripFragment(url.href);
   const hops = continues ? previous.hops + 1 : 1;
   if (hops > MAX_REDIRECT_HOPS) {
     options.onBlocked?.(target.href);
@@ -176,10 +177,4 @@ async function blockRedirect(route: Route, reason: string): Promise<void> {
     contentType: 'text/html; charset=utf-8',
     body: `<!doctype html><meta charset="utf-8"><title>Blocked by Journey</title><h1>Redirect blocked</h1><p>${reason}</p>`,
   });
-}
-
-function withoutFragment(href: string): string {
-  const parsed = new URL(href);
-  parsed.hash = '';
-  return parsed.href;
 }
