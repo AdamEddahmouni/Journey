@@ -7,6 +7,8 @@ import fastifyStatic from '@fastify/static';
 import {
   CORE_VERSION,
   aiProviderFromEnv,
+  DEFAULT_EXPLORER_OPTIONS,
+  describeAiEndpoint,
   discover,
   exportRun,
   listRuns,
@@ -15,7 +17,7 @@ import {
   recordProject,
   type RunManifest,
 } from '@journey/core';
-import { projectSchema, type JourneyProject } from '@journey/protocol';
+import { DEFAULT_PRESENTATION, projectSchema, type JourneyProject } from '@journey/protocol';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type {
@@ -115,13 +117,28 @@ export async function createStudioServer(
     }
   });
 
+  // Thrown route errors must use the same { error } envelope the UI reads;
+  // Fastify's default body has a different shape.
+  app.setErrorHandler((error: Error & { statusCode?: number }, _request, reply) => {
+    const statusCode =
+      error.statusCode && error.statusCode >= 400 && error.statusCode < 500
+        ? error.statusCode
+        : 500;
+    return reply.code(statusCode).send({ error: error.message });
+  });
+
   app.get('/api/health', async () => {
     const ai = aiProviderFromEnv();
+    const endpoint = ai ? describeAiEndpoint(ai.baseUrl) : null;
     return {
       ok: true,
       service: 'journey-studio',
       version: CORE_VERSION,
-      ai: { configured: Boolean(ai), endpoint: ai ? endpointOrigin(ai.baseUrl) : null },
+      ai: {
+        configured: Boolean(ai),
+        endpoint: endpoint?.origin ?? null,
+        local: endpoint?.local ?? false,
+      },
     };
   });
 
@@ -140,7 +157,7 @@ export async function createStudioServer(
       schemaVersion: 1,
       name: `${new URL(body.url).hostname} demonstration`,
       target: { url: body.url },
-      presentation: { width: 1920, height: 1080, fps: 30, theme: 'dark', motion: 'smooth' },
+      presentation: DEFAULT_PRESENTATION,
       steps: result.steps,
     });
     const response: PlanResponse = { project, planner: result.planner, notes: result.notes };
@@ -150,12 +167,7 @@ export async function createStudioServer(
   app.post('/api/discover', async (request, reply) => {
     const body = parseBody(discoverRequestSchema, request.body, reply);
     if (!body) return;
-    return discover(body.url, {
-      maxPages: 10,
-      maxDepth: 2,
-      timeoutMs: 60_000,
-      headless: true,
-    });
+    return discover(body.url, DEFAULT_EXPLORER_OPTIONS);
   });
 
   app.get('/api/runs', async () => ({
@@ -169,14 +181,17 @@ export async function createStudioServer(
     })),
   }));
 
+  const findRun = (id: string): RunManifest | undefined =>
+    listRuns(runsDir).find((run) => run.id === id);
+
   app.get<{ Params: { id: string } }>('/api/runs/:id', async (request, reply) => {
-    const manifest = listRuns(runsDir).find((run) => run.id === request.params.id);
+    const manifest = findRun(request.params.id);
     if (!manifest) return reply.code(404).send({ error: 'Run not found.' });
     return manifest;
   });
 
   app.get<{ Params: { id: string } }>('/api/runs/:id/video', (request, reply) => {
-    const manifest = listRuns(runsDir).find((run) => run.id === request.params.id);
+    const manifest = findRun(request.params.id);
     if (!manifest) return reply.code(404).send({ error: 'Run not found.' });
     const videoPath = resolveRunVideo(runsDir, manifest);
     if (!videoPath) return reply.code(404).send({ error: 'This run has no exported video.' });
@@ -186,7 +201,7 @@ export async function createStudioServer(
   app.post<{ Params: { id: string }; Body: ExportRequest }>(
     '/api/runs/:id/export',
     async (request, reply) => {
-      const manifest = listRuns(runsDir).find((run) => run.id === request.params.id);
+      const manifest = findRun(request.params.id);
       if (!manifest) return reply.code(404).send({ error: 'Run not found.' });
       const body = parseBody(exportSchema, request.body ?? {}, reply);
       if (!body) return;
@@ -323,7 +338,12 @@ export async function startStudioServer(
   const host = options.host ?? '127.0.0.1';
   const app = await createStudioServer({ ...options, port, host });
   await app.listen({ host, port });
-  const url = `http://127.0.0.1:${port}`;
+  // Report the port that was actually bound (an ephemeral port is only known
+  // after listen), and a browser-friendly loopback host for wildcard binds.
+  const address = app.server.address();
+  const boundPort = typeof address === 'object' && address !== null ? address.port : port;
+  const displayHost = host === '0.0.0.0' || host === '::' ? '127.0.0.1' : host;
+  const url = `http://${displayHost.includes(':') ? `[${displayHost}]` : displayHost}:${boundPort}`;
   if (options.openBrowser) openInBrowser(url);
   return { url, app, close: () => app.close() };
 }
@@ -439,15 +459,6 @@ function originAllowed(origin: string): boolean {
 
 function isMutating(method: string): boolean {
   return method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS';
-}
-
-/** Origin of a configured AI endpoint, or null when the URL is malformed. */
-function endpointOrigin(baseUrl: string): string | null {
-  try {
-    return new URL(baseUrl).origin;
-  } catch {
-    return null;
-  }
 }
 
 /**

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { StoredProjectSummary } from '@shared/types';
 import { api } from '@/lib/api';
+import { errorMessage } from '@/lib/utils';
 
 export function ProjectsPanel({
   refreshKey,
@@ -18,7 +19,7 @@ export function ProjectsPanel({
       setProjects(payload.projects);
       setError(null);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(errorMessage(cause));
     }
   }, []);
 
@@ -31,7 +32,7 @@ export function ProjectsPanel({
       await api(`/api/projects/${encodeURIComponent(id)}`, { method: 'DELETE' });
       await load();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(errorMessage(cause));
     }
   };
 

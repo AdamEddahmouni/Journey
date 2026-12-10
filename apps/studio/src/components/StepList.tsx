@@ -6,6 +6,7 @@ import {
 } from '@journey/protocol';
 import { useState, type FormEvent } from 'react';
 import { describeStep, newStepId } from '@/lib/steps';
+import { errorMessage } from '@/lib/utils';
 
 const TARGET_STRATEGIES = ['heading', 'role', 'label', 'testId', 'text', 'css'] as const;
 type TargetStrategyName = (typeof TARGET_STRATEGIES)[number];
@@ -153,7 +154,7 @@ function StepForm({ onAdd }: { onAdd: (step: JourneyStep) => void }) {
       setPayload('');
       setError(null);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(errorMessage(cause));
     }
   };
 

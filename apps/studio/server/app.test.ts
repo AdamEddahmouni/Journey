@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { createStudioServer } from './app.js';
+import { createStudioServer, startStudioServer } from './app.js';
 
 const exampleProject = {
   schemaVersion: 1,
@@ -52,8 +52,25 @@ describe('Studio API', () => {
       expect((response.json() as { ai: unknown }).ai).toEqual({
         configured: true,
         endpoint: 'https://api.example.com',
+        local: false,
       });
       expect(response.body).not.toContain('secret-key');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('marks a loopback AI endpoint as local', async () => {
+    vi.stubEnv('JOURNEY_AI_BASE_URL', 'http://127.0.0.1:11434/v1');
+    vi.stubEnv('JOURNEY_AI_API_KEY', 'secret-key');
+    vi.stubEnv('JOURNEY_AI_MODEL', 'model');
+    try {
+      const response = await app.inject({ method: 'GET', url: '/api/health', headers: host });
+      expect((response.json() as { ai: unknown }).ai).toEqual({
+        configured: true,
+        endpoint: 'http://127.0.0.1:11434',
+        local: true,
+      });
     } finally {
       vi.unstubAllEnvs();
     }
@@ -115,6 +132,49 @@ describe('Studio API', () => {
     expect(removed.statusCode).toBe(204);
     const empty = await app.inject({ method: 'GET', url: '/api/projects', headers: host });
     expect((empty.json() as { projects: unknown[] }).projects).toHaveLength(0);
+  });
+
+  it('accepts an IPv6 loopback Origin for mutations', async () => {
+    const session = await app.inject({ method: 'GET', url: '/api/session', headers: host });
+    const { token } = session.json() as { token: string };
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/projects',
+      headers: { ...host, 'x-journey-token': token, origin: 'http://[::1]:4317' },
+      payload: { project: exampleProject },
+    });
+    expect(response.statusCode).toBe(201);
+  });
+
+  it('normalizes thrown errors to the { error } envelope', async () => {
+    const session = await app.inject({ method: 'GET', url: '/api/session', headers: host });
+    const { token } = session.json() as { token: string };
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/projects',
+      headers: { ...host, 'x-journey-token': token, 'content-type': 'application/json' },
+      payload: '{not json',
+    });
+    expect(response.statusCode).toBe(400);
+    expect((response.json() as { error?: string }).error).toBeTypeOf('string');
+  });
+});
+
+describe('Studio server lifecycle', () => {
+  it('reports the actually bound port for an ephemeral listener', async () => {
+    const handle = await startStudioServer({
+      port: 0,
+      openBrowser: false,
+      runsDir: join(tmpdir(), 'journey-lifecycle-runs'),
+      projectsDir: join(tmpdir(), 'journey-lifecycle-projects'),
+      uiDir: join(tmpdir(), 'journey-lifecycle-missing-ui'),
+    });
+    try {
+      expect(handle.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+      expect(Number(new URL(handle.url).port)).toBeGreaterThan(0);
+    } finally {
+      await handle.close();
+    }
   });
 });
 

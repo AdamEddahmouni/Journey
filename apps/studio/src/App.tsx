@@ -2,6 +2,7 @@ import type { JourneyProject } from '@journey/protocol';
 import type {
   CreateRunResponse,
   ExportResponse,
+  HealthResponse,
   JobEvent,
   JobSummary,
   PlanResponse,
@@ -14,6 +15,7 @@ import { Logo } from '@/components/Logo';
 import { StepList } from '@/components/StepList';
 import { useJobStream } from '@/hooks/useJobStream';
 import { api, postJson } from '@/lib/api';
+import { errorMessage } from '@/lib/utils';
 
 const primaryButton =
   'rounded-md bg-neutral-100 px-4 py-2 text-sm font-medium text-neutral-950 hover:bg-white disabled:cursor-not-allowed disabled:opacity-40';
@@ -39,13 +41,11 @@ export default function App() {
   const [events, setEvents] = useState<JobEvent[]>([]);
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
 
-  const [busy, setBusy] = useState<string | null>(null);
+  const [busy, setBusy] = useState<'plan' | 'save' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [runs, setRuns] = useState<RunSummary[]>([]);
   const [projectRefresh, setProjectRefresh] = useState(0);
-  const [aiInfo, setAiInfo] = useState<{ configured: boolean; endpoint: string | null } | null>(
-    null,
-  );
+  const [aiInfo, setAiInfo] = useState<HealthResponse['ai'] | null>(null);
 
   const refreshRuns = useCallback(async () => {
     try {
@@ -65,9 +65,7 @@ export default function App() {
   useEffect(() => {
     void (async () => {
       try {
-        const health = await api<{
-          ai?: { configured: boolean; endpoint: string | null };
-        }>('/api/health');
+        const health = await api<HealthResponse>('/api/health');
         setAiInfo(health.ai ?? null);
       } catch {
         // Generic disclosure wording is used if health is unavailable.
@@ -77,18 +75,31 @@ export default function App() {
 
   const handleJobEvent = useCallback(
     (event: JobEvent) => {
-      setEvents((previous) => [...previous, event]);
+      // Keep a bounded log; the panel only shows the tail.
+      setEvents((previous) => [...previous, event].slice(-50));
+      setJob((previous) => {
+        if (!previous) return previous;
+        if (event.type === 'progress') {
+          return {
+            ...previous,
+            progress: event.progress ?? previous.progress,
+            message: event.message ?? previous.message,
+          };
+        }
+        if (event.type === 'log') {
+          return { ...previous, message: event.message ?? previous.message };
+        }
+        return {
+          ...previous,
+          status: event.status ?? previous.status,
+          progress: event.status === 'completed' ? 1 : previous.progress,
+          message: event.message ?? previous.message,
+          result: event.result ?? previous.result,
+          error: event.error ?? null,
+          finishedAt: new Date().toISOString(),
+        };
+      });
       if (event.type !== 'done') return;
-      setJob((previous) =>
-        previous
-          ? {
-              ...previous,
-              status: event.status ?? previous.status,
-              progress: event.status === 'completed' ? 1 : previous.progress,
-              error: event.error ?? null,
-            }
-          : previous,
-      );
       if (event.result?.runId) {
         setVideoUrl(`/api/runs/${encodeURIComponent(event.result.runId)}/video?t=${Date.now()}`);
       }
@@ -98,8 +109,6 @@ export default function App() {
   );
 
   useJobStream(jobId, handleJobEvent);
-
-  const message = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
 
   const startJob = (kind: JobSummary['kind'], jobIdFromServer: string) => {
     setEvents([]);
@@ -136,7 +145,7 @@ export default function App() {
       setJobId(null);
       setVideoUrl(null);
     } catch (cause) {
-      setError(message(cause));
+      setError(errorMessage(cause));
     } finally {
       setBusy(null);
     }
@@ -154,7 +163,7 @@ export default function App() {
       });
       startJob(kind, response.jobId);
     } catch (cause) {
-      setError(message(cause));
+      setError(errorMessage(cause));
     }
   };
 
@@ -167,7 +176,7 @@ export default function App() {
       );
       startJob('export', response.jobId);
     } catch (cause) {
-      setError(message(cause));
+      setError(errorMessage(cause));
     }
   };
 
@@ -176,7 +185,7 @@ export default function App() {
     try {
       await postJson(`/api/jobs/${encodeURIComponent(jobId)}/cancel`, {});
     } catch (cause) {
-      setError(message(cause));
+      setError(errorMessage(cause));
     }
   };
 
@@ -194,7 +203,7 @@ export default function App() {
       setSavedId(saved.id);
       setProjectRefresh((value) => value + 1);
     } catch (cause) {
-      setError(message(cause));
+      setError(errorMessage(cause));
     } finally {
       setBusy(null);
     }
@@ -214,7 +223,7 @@ export default function App() {
       setJobId(null);
       setVideoUrl(null);
     } catch (cause) {
-      setError(message(cause));
+      setError(errorMessage(cause));
     }
   };
 
@@ -317,10 +326,7 @@ export default function App() {
                 {aiInfo?.endpoint ? (
                   <>
                     <code className="text-neutral-300">{aiInfo.endpoint}</code> (
-                    {/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(aiInfo.endpoint)
-                      ? 'local model endpoint'
-                      : 'remote AI provider'}
-                    )
+                    {aiInfo.local ? 'local model endpoint' : 'remote AI provider'})
                   </>
                 ) : (
                   'the provider configured in JOURNEY_AI_BASE_URL'
