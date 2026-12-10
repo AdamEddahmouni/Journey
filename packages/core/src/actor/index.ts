@@ -12,6 +12,8 @@ import { motionProfileForPace, type Pace } from '../motion/index.js';
 import {
   assertActionAllowed,
   assertApprovedNavigation,
+  isApprovedUrl,
+  SafetyError,
   type SafetyPolicy,
 } from '../safety/index.js';
 import { centerOf, type Box, type TimelineEvent } from '../timeline.js';
@@ -90,6 +92,7 @@ export class Actor {
           break;
       }
 
+      this.assertApprovedPage();
       completed.push(step);
 
       if (step.action !== 'wait') {
@@ -269,6 +272,19 @@ export class Actor {
 
   private now(): number {
     return Math.round(this.options.now());
+  }
+
+  /**
+   * Defense in depth after every action. The navigation guard should have
+   * prevented leaving the approved origins; if a browser path slipped through
+   * anyway, stop the run instead of continuing on an unauthorized page.
+   */
+  private assertApprovedPage(): void {
+    const url = this.page.url();
+    if (!/^https?:/i.test(url)) return;
+    if (!isApprovedUrl(url, this.options.policy.approvedOrigins)) {
+      throw new SafetyError(`The browser left the approved origins: "${url}".`);
+    }
   }
 
   private async hold(ms: number): Promise<void> {

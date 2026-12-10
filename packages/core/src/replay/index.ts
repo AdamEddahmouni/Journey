@@ -7,10 +7,12 @@
  */
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { projectSchema, type JourneyProject } from '@journey/protocol';
 import { chromium } from 'playwright';
+import { z } from 'zod';
 import { Actor, ActorAbortError } from '../actor/index.js';
+import { installNavigationGuard } from '../actor/containment.js';
 import { startFrameCapture, type CapturedFrame } from '../capture/index.js';
 import { composeVideo, type ThemeName } from '../capture/compositor.js';
 import { motionProfileForPace, type Pace } from '../motion/index.js';
@@ -48,7 +50,7 @@ export interface RunManifest {
   durationMs: number | null;
   frames: number;
   viewport: { width: number; height: number };
-  error?: string;
+  error?: string | undefined;
 }
 
 export const CAPTURE_VIEWPORT = { width: 1_920, height: 1_080 } as const;
@@ -86,12 +88,20 @@ export async function recordProject(
       viewport: CAPTURE_VIEWPORT,
       deviceScaleFactor: 2,
       acceptDownloads: false,
+      // A service worker can serve requests that routing never sees; demos do
+      // not need one, and blocking it keeps the navigation guard airtight.
+      serviceWorkers: 'block',
     });
     const page = await context.newPage();
     await page.goto('about:blank');
 
     const policy = createSafetyPolicy(project.target.url, {
       allowConsequentialActions: options.allowConsequentialActions,
+    });
+    await installNavigationGuard(context, {
+      approvedOrigins: policy.approvedOrigins,
+      onBlocked: (url) =>
+        options.onProgress?.(`Blocked navigation outside approved origins: ${url}`),
     });
 
     options.onProgress?.('Starting capture');
@@ -193,13 +203,20 @@ export async function previewProject(
     const context = await browser.newContext({
       viewport: CAPTURE_VIEWPORT,
       acceptDownloads: false,
+      serviceWorkers: 'block',
     });
     const page = await context.newPage();
+    const policy = createSafetyPolicy(project.target.url, {
+      allowConsequentialActions: options.allowConsequentialActions,
+    });
+    await installNavigationGuard(context, {
+      approvedOrigins: policy.approvedOrigins,
+      onBlocked: (url) =>
+        options.onProgress?.(`Blocked navigation outside approved origins: ${url}`),
+    });
     const actor = new Actor(page, {
       now: () => Date.now() - startMs,
-      policy: createSafetyPolicy(project.target.url, {
-        allowConsequentialActions: options.allowConsequentialActions,
-      }),
+      policy,
       pace: options.pace,
       signal: options.signal,
       onProgress: options.onProgress,
@@ -231,7 +248,7 @@ export async function exportRun(runDirInput: string, options: ExportOptions = {}
   }
 
   const timeline = JSON.parse(readFileSync(timelinePath, 'utf8')) as Timeline;
-  const frames = JSON.parse(readFileSync(framesPath, 'utf8')) as CapturedFrame[];
+  const frames = parseFrameList(JSON.parse(readFileSync(framesPath, 'utf8')));
   const manifestPath = join(runDir, 'run.json');
   const manifest = existsSync(manifestPath)
     ? (JSON.parse(readFileSync(manifestPath, 'utf8')) as RunManifest)
@@ -252,7 +269,13 @@ export async function exportRun(runDirInput: string, options: ExportOptions = {}
   });
 
   if (manifest) {
-    writeFileSync(manifestPath, `${JSON.stringify({ ...manifest, video: outputPath }, null, 2)}\n`);
+    // Record only videos that live inside the run directory: the Studio serves
+    // them from there, and a manifest must never point at arbitrary files.
+    const relativeVideo = relative(runDir, resolve(outputPath));
+    const insideRun =
+      relativeVideo !== '' && !relativeVideo.startsWith('..') && !isAbsolute(relativeVideo);
+    const video = insideRun ? relativeVideo.split(sep).join('/') : manifest.video;
+    writeFileSync(manifestPath, `${JSON.stringify({ ...manifest, video }, null, 2)}\n`);
   }
 
   return outputPath;
@@ -266,12 +289,53 @@ export function listRuns(outputDir: string): RunManifest[] {
     const manifestPath = join(outputDir, entry.name, 'run.json');
     if (!existsSync(manifestPath)) continue;
     try {
-      runs.push(JSON.parse(readFileSync(manifestPath, 'utf8')) as RunManifest);
+      const parsed = runManifestSchema.safeParse(JSON.parse(readFileSync(manifestPath, 'utf8')));
+      if (!parsed.success) continue; // Ignore corrupt manifests.
+      // The directory name is the run's identity. A manifest is data on disk,
+      // so it must not be able to point the Studio at another directory.
+      runs.push({ ...parsed.data, id: entry.name });
     } catch {
-      // Ignore corrupt manifests.
+      // Ignore unreadable manifests.
     }
   }
   return runs.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+/** Fields a manifest must provide before any of its paths are used. */
+const runManifestSchema = z.object({
+  schemaVersion: z.literal(1),
+  id: z.string(),
+  createdAt: z.string(),
+  status: z.enum(['completed', 'failed', 'cancelled']),
+  project: z.string(),
+  video: z.string().nullable(),
+  durationMs: z.number().nullable(),
+  frames: z.number(),
+  viewport: z.object({ width: z.number(), height: z.number() }),
+  error: z.string().optional(),
+});
+
+/**
+ * A frame file name safe to join under the run's frames directory: one path
+ * segment, no traversal, no separators.
+ */
+const frameFileSchema = z
+  .string()
+  .regex(/^(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9._-]*$/, 'expected a plain frame file name');
+
+/**
+ * Run artifacts are untrusted input: `frames.json` could name a file outside
+ * the run directory, and the compositor would read it. Only plain file names
+ * with a timestamp are accepted.
+ */
+function parseFrameList(value: unknown): CapturedFrame[] {
+  const parsed = z
+    .array(z.object({ file: frameFileSchema, tMs: z.number() }).loose())
+    .safeParse(value);
+  if (!parsed.success) {
+    throw new Error('frames.json is invalid: every frame needs a plain file name and a timestamp.');
+  }
+  return value as CapturedFrame[];
 }
 
 function timestampId(): string {

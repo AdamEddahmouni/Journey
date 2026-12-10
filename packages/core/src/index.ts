@@ -11,6 +11,7 @@ export * from './timeline.js';
 export * from './explorer/index.js';
 export * from './director/index.js';
 export * from './actor/index.js';
+export * from './actor/containment.js';
 export * from './motion/index.js';
 export * from './capture/index.js';
 export * from './capture/compositor.js';

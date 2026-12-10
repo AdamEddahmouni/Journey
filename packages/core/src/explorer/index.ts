@@ -8,6 +8,7 @@
  */
 
 import { chromium, type Page } from 'playwright';
+import { installNavigationGuard } from '../actor/containment.js';
 import { isPotentiallyDestructive } from '../safety/index.js';
 
 export interface ExplorerOptions {
@@ -54,7 +55,7 @@ interface RawPageInfo {
   title: string;
   headings: string[];
   elements: Array<{ role: string; name: string; href: string | null }>;
-  links: string[];
+  links: Array<{ href: string; name: string }>;
 }
 
 /**
@@ -73,6 +74,9 @@ export async function discover(
 
   try {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    // Discovery is read-only and same-origin by contract: a redirect must not
+    // carry the crawl to another origin.
+    await installNavigationGuard(context, { approvedOrigins: new Set([origin]) });
     const page = await context.newPage();
     const seen = new Set<string>();
     const queue: Array<{ url: string; depth: number }> = [{ url: startUrl, depth: 0 }];
@@ -94,9 +98,13 @@ export async function discover(
         const resolvedUrl = stripHash(page.url());
         seen.add(resolvedUrl);
         const info = await extractPage(page);
+        // Never follow links whose label marks them as consequential: a
+        // read-only crawl must not trigger a purchase or deletion through a
+        // badly designed GET endpoint.
         const links = info.links
-          .map(stripHash)
-          .filter((link) => link.startsWith(origin) && !seen.has(link));
+          .filter((link) => !isPotentiallyDestructive(link.name))
+          .map((link) => stripHash(link.href))
+          .filter((link) => new URL(link).origin === origin && !seen.has(link));
 
         pages.push({
           url: resolvedUrl,
@@ -166,8 +174,8 @@ async function extractPage(page: Page): Promise<RawPageInfo> {
       }));
 
     const links = Array.from(document.querySelectorAll('a[href]'))
-      .map((anchor) => (anchor as HTMLAnchorElement).href)
-      .filter((href) => href.startsWith('http'));
+      .map((anchor) => ({ href: (anchor as HTMLAnchorElement).href, name: label(anchor) }))
+      .filter((link) => link.href.startsWith('http'));
 
     return { title: document.title, headings, elements, links };
   });
