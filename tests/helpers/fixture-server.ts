@@ -11,13 +11,24 @@ const contentTypes: Record<string, string> = {
 
 /**
  * Serve `tests/fixtures` on an ephemeral loopback port for integration and
- * e2e tests. Callers must close the returned server.
+ * e2e tests. Callers must close the returned server. `requests` records the
+ * pathname of every request served, so containment tests can assert that a
+ * forbidden route was never actually requested - absence from a discovery
+ * result alone would not prove that.
  */
-export async function startFixtureServer(): Promise<{ server: Server; origin: string }> {
+export async function startFixtureServer(): Promise<{
+  server: Server;
+  origin: string;
+  requests: string[];
+}> {
+  const requests: string[] = [];
   const server = createServer(async (request, response) => {
     try {
       const url = new URL(request.url ?? '/', 'http://127.0.0.1');
       let pathname = decodeURIComponent(url.pathname);
+      // Log the decoded path: it is what gets served, so an encoded request
+      // for a forbidden route cannot hide behind its encoding.
+      requests.push(pathname);
       if (pathname.endsWith('/')) pathname += 'index.html';
       const file = normalize(join(fixtureRoot, pathname));
       if (!file.startsWith(fixtureRoot + sep) && file !== fixtureRoot) {
@@ -37,7 +48,7 @@ export async function startFixtureServer(): Promise<{ server: Server; origin: st
   await new Promise<void>((resolveListening) => server.listen(0, '127.0.0.1', resolveListening));
   const address = server.address();
   if (address === null || typeof address === 'string') throw new Error('No server address.');
-  return { server, origin: `http://127.0.0.1:${address.port}` };
+  return { server, origin: `http://127.0.0.1:${address.port}`, requests };
 }
 
 export function closeServer(server: Server): Promise<void> {
