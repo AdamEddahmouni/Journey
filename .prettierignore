@@ -2,5 +2,8 @@ node_modules/
 dist/
 dist-server/
 coverage/
+artifacts/
+playwright-report/
+test-results/
 pnpm-lock.yaml
 docs/product/mvp-spec.md

@@ -1,6 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import { discover } from '@journey/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { listenOnLoopback } from '../helpers/fixture-server.js';
 
 /**
  * Discovery must stay on its starting origin even when the application
@@ -13,13 +14,6 @@ let bServer: Server;
 let aOrigin: string;
 let bOrigin: string;
 let bHits = 0;
-
-const listen = async (server: Server): Promise<number> => {
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const address = server.address();
-  if (address === null || typeof address === 'string') throw new Error('No server address.');
-  return address.port;
-};
 
 beforeAll(async () => {
   const a = createServer((req, res) => {
@@ -41,8 +35,8 @@ beforeAll(async () => {
     bHits += 1;
     res.writeHead(200, { 'content-type': 'text/html' }).end('<h1>OTHER ORIGIN SECRET</h1>');
   });
-  aOrigin = `http://127.0.0.1:${await listen(a)}`;
-  bOrigin = `http://127.0.0.1:${await listen(b)}`;
+  aOrigin = `http://127.0.0.1:${await listenOnLoopback(a)}`;
+  bOrigin = `http://127.0.0.1:${await listenOnLoopback(b)}`;
   aServer = a;
   bServer = b;
 });

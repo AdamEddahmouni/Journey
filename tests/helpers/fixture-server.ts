@@ -7,7 +7,19 @@ const contentTypes: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
 };
+
+/** Listen on an ephemeral loopback port and return it. */
+export async function listenOnLoopback(server: Server): Promise<number> {
+  await new Promise<void>((resolveListening) => server.listen(0, '127.0.0.1', resolveListening));
+  const address = server.address();
+  if (address === null || typeof address === 'string') throw new Error('No server address.');
+  return address.port;
+}
 
 /**
  * Serve `tests/fixtures` on an ephemeral loopback port for integration and
@@ -45,10 +57,8 @@ export async function startFixtureServer(): Promise<{
       response.writeHead(404).end('Not found');
     }
   });
-  await new Promise<void>((resolveListening) => server.listen(0, '127.0.0.1', resolveListening));
-  const address = server.address();
-  if (address === null || typeof address === 'string') throw new Error('No server address.');
-  return { server, origin: `http://127.0.0.1:${address.port}`, requests };
+  const port = await listenOnLoopback(server);
+  return { server, origin: `http://127.0.0.1:${port}`, requests };
 }
 
 export function closeServer(server: Server): Promise<void> {

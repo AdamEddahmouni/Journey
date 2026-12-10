@@ -3,6 +3,7 @@ import { installNavigationGuard, previewProject } from '@journey/core';
 import type { JourneyProject } from '@journey/protocol';
 import { chromium, type Browser, type BrowserContext } from 'playwright';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { listenOnLoopback } from '../helpers/fixture-server.js';
 
 /**
  * Regression suite for origin containment (J010-S3).
@@ -21,13 +22,6 @@ let aOrigin: string;
 let bOrigin: string;
 let bHits = 0;
 let browser: Browser;
-
-const listen = async (server: Server): Promise<number> => {
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const address = server.address();
-  if (address === null || typeof address === 'string') throw new Error('No server address.');
-  return address.port;
-};
 
 beforeAll(async () => {
   const a = createServer((req, res) => {
@@ -101,8 +95,8 @@ beforeAll(async () => {
     bHits += 1;
     res.writeHead(200, { 'content-type': 'text/html' }).end('<h1>UNAUTHORIZED ORIGIN</h1>');
   });
-  aOrigin = `http://127.0.0.1:${await listen(a)}`;
-  bOrigin = `http://127.0.0.1:${await listen(b)}`;
+  aOrigin = `http://127.0.0.1:${await listenOnLoopback(a)}`;
+  bOrigin = `http://127.0.0.1:${await listenOnLoopback(b)}`;
   aServer = a;
   bServer = b;
   browser = await chromium.launch({ headless: true });
