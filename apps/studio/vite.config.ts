@@ -15,7 +15,9 @@ export default defineConfig({
     // The Studio API runs separately (`pnpm journey studio`, 127.0.0.1:4317).
     // Proxying keeps the UI's relative /api requests working under hot reload.
     proxy: {
-      '/api': 'http://127.0.0.1:4317',
+      // changeOrigin rewrites Host to the API's own address; the API only
+      // accepts loopback Hosts on its listening port.
+      '/api': { target: 'http://127.0.0.1:4317', changeOrigin: true },
     },
   },
 });

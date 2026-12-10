@@ -5,6 +5,8 @@ export interface HealthResponse {
   ok: boolean;
   service: string;
   version: string;
+  /** AI planner configuration, origin only - never the key or full URL. */
+  ai?: { configured: boolean; endpoint: string | null } | undefined;
 }
 
 export interface SessionResponse {

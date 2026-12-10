@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
-import { basename, isAbsolute, join } from 'node:path';
+import { createReadStream, existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { basename, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import fastifyStatic from '@fastify/static';
 import {
@@ -97,10 +97,12 @@ export async function createStudioServer(
   const jobs = new JobManager();
   const projects = new ProjectStore(projectsDir);
   const sessionToken = randomUUID();
+  // An ephemeral port (0) is only known after listen, so it is not pinned.
+  const expectedPort = options.port === 0 ? null : (options.port ?? 4317);
 
   // DNS-rebinding and CSRF protection for the local API.
   app.addHook('onRequest', async (request, reply) => {
-    if (!hostAllowed(request.headers.host)) {
+    if (!hostAllowed(request.headers.host, expectedPort)) {
       return reply.code(403).send({ error: 'Unexpected Host header.' });
     }
     if (!isMutating(request.method)) return;
@@ -113,11 +115,15 @@ export async function createStudioServer(
     }
   });
 
-  app.get('/api/health', async () => ({
-    ok: true,
-    service: 'journey-studio',
-    version: CORE_VERSION,
-  }));
+  app.get('/api/health', async () => {
+    const ai = aiProviderFromEnv();
+    return {
+      ok: true,
+      service: 'journey-studio',
+      version: CORE_VERSION,
+      ai: { configured: Boolean(ai), endpoint: ai ? endpointOrigin(ai.baseUrl) : null },
+    };
+  });
 
   app.get('/api/session', async () => ({ token: sessionToken }));
 
@@ -383,16 +389,49 @@ function parseBody<T>(schema: z.ZodType<T>, value: unknown, reply: FastifyReply)
   return result.data;
 }
 
-function hostAllowed(hostHeader: string | undefined): boolean {
-  if (!hostHeader) return false;
-  const host = hostHeader.toLowerCase();
-  return host.startsWith('127.0.0.1') || host.startsWith('localhost') || host.startsWith('[::1]');
+/**
+ * Loopback hostnames accepted by the Studio API, in the form a Host header
+ * carries them. Studio is a single-user loopback service; it never claims a
+ * public interface, so anything else is refused.
+ */
+const LOOPBACK_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]']);
+/** A save-directory name: no separators, no traversal, no leading dot. */
+const RUN_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
+
+/**
+ * Validate the Host header of a local API request.
+ *
+ * The header is parsed rather than prefix-matched, because `localhost` is a
+ * prefix of `localhost.attacker.example` - exactly the hostname a
+ * DNS-rebinding page would send. The port must be the port Studio listens on
+ * (an ephemeral port is not known before listen, so it is not pinned).
+ * IPv6 loopback is accepted in its URL form for forward compatibility even
+ * though the default listener binds IPv4 loopback only.
+ */
+function hostAllowed(hostHeader: string | undefined, expectedPort: number | null): boolean {
+  if (!hostHeader || hostHeader.includes(',')) return false; // missing or duplicated header
+  let parsed: URL;
+  try {
+    parsed = new URL(`http://${hostHeader}`);
+  } catch {
+    return false;
+  }
+  if (parsed.username || parsed.password || parsed.pathname !== '/') return false;
+  const port = parsed.port ? Number(parsed.port) : 80;
+  const portMatches = expectedPort === null || port === expectedPort;
+  return LOOPBACK_HOSTNAMES.has(parsed.hostname.toLowerCase()) && portMatches;
 }
 
+/**
+ * The Origin header of a mutation must be a loopback page: any port is
+ * accepted because the Vite dev server proxies the UI from a different port
+ * than the API. The session token, not this check, is the CSRF barrier.
+ */
 function originAllowed(origin: string): boolean {
   try {
+    // IPv6 hosts are bracketed in WHATWG URLs: "[::1]", never "::1".
     const { hostname } = new URL(origin);
-    return hostname === '127.0.0.1' || hostname === 'localhost' || hostname === '::1';
+    return LOOPBACK_HOSTNAMES.has(hostname.toLowerCase());
   } catch {
     return false;
   }
@@ -402,12 +441,46 @@ function isMutating(method: string): boolean {
   return method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS';
 }
 
+/** Origin of a configured AI endpoint, or null when the URL is malformed. */
+function endpointOrigin(baseUrl: string): string | null {
+  try {
+    return new URL(baseUrl).origin;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Resolve the video file for a run manifest.
+ *
+ * `run.json` is local data, but it is untrusted input: it can be crafted, or
+ * arrive with a shared artifact directory. Only an existing regular MP4 whose
+ * resolved path stays inside the run's own directory is served. Absolute
+ * paths, traversal, and symlinks or junctions pointing elsewhere are rejected;
+ * legacy manifests that recorded an absolute path inside the run directory
+ * still work.
+ */
 function resolveRunVideo(runsDir: string, manifest: RunManifest): string | null {
-  if (!manifest.video) return null;
-  const videoPath = isAbsolute(manifest.video)
-    ? manifest.video
-    : join(runsDir, manifest.id, manifest.video);
-  return existsSync(videoPath) ? videoPath : null;
+  if (!manifest.video || !RUN_ID_PATTERN.test(manifest.id)) return null;
+  const runDir = resolve(runsDir, manifest.id);
+  const candidate = resolve(runDir, manifest.video);
+  let realRunDir: string;
+  let realCandidate: string;
+  try {
+    realRunDir = realpathSync(runDir);
+    realCandidate = realpathSync(candidate);
+  } catch {
+    return null;
+  }
+  const relativePath = relative(realRunDir, realCandidate);
+  if (relativePath === '' || relativePath.startsWith('..') || isAbsolute(relativePath)) return null;
+  if (extname(realCandidate).toLowerCase() !== '.mp4') return null;
+  try {
+    if (!statSync(realCandidate).isFile()) return null;
+  } catch {
+    return null;
+  }
+  return realCandidate;
 }
 
 function sendVideo(request: FastifyRequest, reply: FastifyReply, filePath: string): FastifyReply {

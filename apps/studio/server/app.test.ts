@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createStudioServer } from './app.js';
 
 const exampleProject = {
@@ -12,6 +12,8 @@ const exampleProject = {
   presentation: { width: 1920, height: 1080, fps: 30, theme: 'dark', motion: 'smooth' },
   steps: [{ id: 'step-001', action: 'navigate', url: 'http://localhost:3000' }],
 };
+
+const host = { host: '127.0.0.1:4317' };
 
 describe('Studio API', () => {
   let app: FastifyInstance;
@@ -33,36 +35,56 @@ describe('Studio API', () => {
   });
 
   it('reports health', async () => {
-    const response = await app.inject({ method: 'GET', url: '/api/health' });
+    const response = await app.inject({ method: 'GET', url: '/api/health', headers: host });
     expect(response.statusCode).toBe(200);
+    const body = response.json() as { ai?: { configured: boolean; endpoint: string | null } };
     expect(response.json()).toMatchObject({ ok: true, service: 'journey-studio' });
+    expect(body.ai).toHaveProperty('configured');
+    expect(body.ai).toHaveProperty('endpoint');
+  });
+
+  it('reports the AI endpoint origin without the key', async () => {
+    vi.stubEnv('JOURNEY_AI_BASE_URL', 'https://api.example.com/v1');
+    vi.stubEnv('JOURNEY_AI_API_KEY', 'secret-key');
+    vi.stubEnv('JOURNEY_AI_MODEL', 'model');
+    try {
+      const response = await app.inject({ method: 'GET', url: '/api/health', headers: host });
+      expect((response.json() as { ai: unknown }).ai).toEqual({
+        configured: true,
+        endpoint: 'https://api.example.com',
+      });
+      expect(response.body).not.toContain('secret-key');
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('refuses mutations without the session token', async () => {
     const response = await app.inject({
       method: 'POST',
       url: '/api/projects',
+      headers: host,
       payload: { project: exampleProject },
     });
     expect(response.statusCode).toBe(403);
   });
 
   it('refuses cross-origin mutations even with a token', async () => {
-    const session = await app.inject({ method: 'GET', url: '/api/session' });
+    const session = await app.inject({ method: 'GET', url: '/api/session', headers: host });
     const { token } = session.json() as { token: string };
     const response = await app.inject({
       method: 'POST',
       url: '/api/projects',
-      headers: { 'x-journey-token': token, origin: 'http://evil.example' },
+      headers: { ...host, 'x-journey-token': token, origin: 'http://evil.example' },
       payload: { project: exampleProject },
     });
     expect(response.statusCode).toBe(403);
   });
 
   it('saves, lists, reopens and deletes a project', async () => {
-    const session = await app.inject({ method: 'GET', url: '/api/session' });
+    const session = await app.inject({ method: 'GET', url: '/api/session', headers: host });
     const { token } = session.json() as { token: string };
-    const headers = { 'x-journey-token': token };
+    const headers = { ...host, 'x-journey-token': token };
 
     const created = await app.inject({
       method: 'POST',
@@ -74,10 +96,14 @@ describe('Studio API', () => {
     const saved = created.json() as { id: string; name: string };
     expect(saved.name).toBe('Studio test project');
 
-    const listed = await app.inject({ method: 'GET', url: '/api/projects' });
+    const listed = await app.inject({ method: 'GET', url: '/api/projects', headers: host });
     expect((listed.json() as { projects: unknown[] }).projects).toHaveLength(1);
 
-    const reopened = await app.inject({ method: 'GET', url: `/api/projects/${saved.id}` });
+    const reopened = await app.inject({
+      method: 'GET',
+      url: `/api/projects/${saved.id}`,
+      headers: host,
+    });
     expect(reopened.statusCode).toBe(200);
     expect((reopened.json() as { project: typeof exampleProject }).project.steps).toHaveLength(1);
 
@@ -87,7 +113,56 @@ describe('Studio API', () => {
       headers,
     });
     expect(removed.statusCode).toBe(204);
-    const empty = await app.inject({ method: 'GET', url: '/api/projects' });
+    const empty = await app.inject({ method: 'GET', url: '/api/projects', headers: host });
     expect((empty.json() as { projects: unknown[] }).projects).toHaveLength(0);
+  });
+});
+
+describe('Studio Host validation', () => {
+  let app: FastifyInstance;
+
+  beforeAll(async () => {
+    app = await createStudioServer({
+      port: 4317,
+      runsDir: join(tmpdir(), 'journey-host-runs'),
+      projectsDir: join(tmpdir(), 'journey-host-projects'),
+      uiDir: join(tmpdir(), 'journey-host-missing-ui'),
+    });
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  const request = (hostHeader: string) =>
+    app.inject({ method: 'GET', url: '/api/health', headers: { host: hostHeader } });
+
+  it.each(['localhost:4317', '127.0.0.1:4317', '[::1]:4317'])('accepts %s', async (value) => {
+    expect((await request(value)).statusCode).toBe(200);
+  });
+
+  it.each([
+    'localhost.evil.example:4317',
+    '127.0.0.1.evil.example:4317',
+    'evil.example:4317',
+    'localhost:9999',
+    'localhost',
+    '127.0.0.1',
+    'localhost:4317, evil.example:4317',
+    'bad host',
+    'localhost:99999',
+    '',
+  ])('refuses Host %j', async (value) => {
+    expect((await request(value)).statusCode).toBe(403);
+  });
+
+  it('does not leak the session token to a rebinding-style host', async () => {
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/session',
+      headers: { host: 'localhost.evil.example:4317' },
+    });
+    expect(response.statusCode).toBe(403);
+    expect(response.body).not.toContain('token');
   });
 });
