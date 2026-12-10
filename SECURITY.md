@@ -33,9 +33,12 @@ known today.
 
 - Only top-level (main-frame) navigation is contained. Redirect hops are inspected before the browser
   follows them, and a redirect leaving the approved origins is refused. Subresources, embedded frames and
-  WebSockets are not restricted, so an embedded third-party frame can load content from another origin.
-- A 307/308 redirect that must preserve a POST body loses it; 302/303 semantics are preserved. Cookies
-  set on a redirect are forwarded.
+  WebSockets are not restricted. Chromium's Local Network Access policy still applies to them: because an
+  intercepted document has no address space, cross-origin requests from a recorded page to loopback or
+  private hosts may be refused by the browser, and Journey deliberately does not work around that.
+- A 307/308 redirect of a non-GET request is refused rather than replayed with a different method or
+  without its body; 301/302/303 redirects keep ordinary browser semantics. Cookies set on a redirect are
+  forwarded.
 - Consequential actions are blocked by label matching, which is a heuristic, not a guarantee.
 - Discovery is read-only and same-origin: it never submits forms and never follows links labelled as
   consequential, but a route that performs a destructive GET without such a label could still be visited.

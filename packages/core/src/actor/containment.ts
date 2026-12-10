@@ -13,19 +13,18 @@
  * again - the browser never follows a redirect on its own.
  *
  * Only main-frame navigations are restricted. Subresources, embedded frames
- * and WebSockets are left alone so ordinary applications keep working; the
- * boundaries are documented in SECURITY.md.
+ * and WebSockets are left alone; the boundaries are documented in SECURITY.md.
+ * Journey deliberately does not work around Chromium's Local Network Access
+ * check: intercepted documents have no address space, so cross-origin requests
+ * to loopback or private hosts may be refused by the browser itself.
  *
  * Known limitations:
- * - A 307/308 redirect that must preserve a POST body loses that body when the
- *   trampoline re-navigates with GET (302/303 semantics are preserved).
+ * - A 307/308 redirect to a non-GET request is refused: the trampoline cannot
+ *   preserve a request body, and silently changing the method would be worse.
  * - Multiple Set-Cookie headers on one redirect are forwarded joined by a
- *   newline, which Chromium accepts today.
- * - Responses fetched through the local-network workaround below are
- *   buffered, so a streaming response from a cross-origin local host would
- *   not be delivered incrementally.
+ *   newline; Playwright splits them again when fulfilling.
  */
-import type { BrowserContext, Page, Request, Route } from 'playwright';
+import type { BrowserContext, Page, Route } from 'playwright';
 
 export interface NavigationGuardOptions {
   approvedOrigins: ReadonlySet<string>;
@@ -35,6 +34,8 @@ export interface NavigationGuardOptions {
 
 /** Redirect statuses a browser follows automatically. */
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+/** Statuses that require the original method and body to be replayed. */
+const METHOD_PRESERVING_STATUSES = new Set([307, 308]);
 /** Upper bound for one chain of same-origin redirects, so loops terminate. */
 const MAX_REDIRECT_HOPS = 10;
 
@@ -67,7 +68,7 @@ async function handleRoute(
 ): Promise<void> {
   const request = route.request();
   if (!request.isNavigationRequest() || request.frame().parentFrame() !== null) {
-    await continueOrWorkAroundLocalNetwork(route, options);
+    await route.continue();
     return;
   }
 
@@ -105,13 +106,25 @@ async function handleRoute(
     target = new URL(location, url);
   } catch {
     options.onBlocked?.(location);
-    await blockRedirect(route);
+    await blockRedirect(route, 'The redirect target is not a valid URL.');
     return;
   }
 
   if (!options.approvedOrigins.has(target.origin)) {
     options.onBlocked?.(target.href);
-    await blockRedirect(route);
+    await blockRedirect(route, 'The redirect leaves this demonstration\u2019s approved origins.');
+    return;
+  }
+
+  // A 307/308 asks the client to repeat the exact method and body. The
+  // trampoline is a plain GET navigation, so anything else is refused rather
+  // than silently converted into a different request.
+  if (METHOD_PRESERVING_STATUSES.has(response.status()) && request.method() !== 'GET') {
+    options.onBlocked?.(target.href);
+    await blockRedirect(
+      route,
+      `Journey cannot preserve a ${request.method()} request across this redirect (HTTP ${response.status()}).`,
+    );
     return;
   }
 
@@ -120,7 +133,7 @@ async function handleRoute(
   // browser loops here too; refuse it instead of leaving a trampoline page.
   if (withoutFragment(target.href) === withoutFragment(url.href)) {
     options.onBlocked?.(target.href);
-    await blockRedirect(route);
+    await blockRedirect(route, 'The redirect points back to the same URL.');
     return;
   }
 
@@ -134,7 +147,7 @@ async function handleRoute(
   const hops = continues ? previous.hops + 1 : 1;
   if (hops > MAX_REDIRECT_HOPS) {
     options.onBlocked?.(target.href);
-    await blockRedirect(route);
+    await blockRedirect(route, 'The redirect chain does not end.');
     return;
   }
   chains.set(page, { expectedUrl: target.href, hops });
@@ -157,78 +170,11 @@ async function handleRoute(
   });
 }
 
-/**
- * Chromium's Local Network Access check compares the address space of the
- * initiator with the target. A document delivered by `route.fulfill` has no
- * remote address, so Chromium treats it as non-local and refuses its
- * cross-origin requests to loopback and private hosts. Fetching those requests
- * ourselves keeps local development setups (an application on one port calling
- * an API on another) working.
- *
- * This deliberately performs the request from Node, where the browser's check
- * does not apply, so it is scoped as narrowly as possible: only when the
- * initiating document is one of the approved origins, only for loopback and
- * RFC 1918 targets (never link-local, which includes cloud metadata services),
- * and only when the request is cross-origin. Everything else is continued
- * untouched so large and streaming responses keep their native behavior.
- */
-async function continueOrWorkAroundLocalNetwork(
-  route: Route,
-  options: NavigationGuardOptions,
-): Promise<void> {
-  if (!needsLocalNetworkWorkaround(route.request(), options.approvedOrigins)) {
-    await route.continue();
-    return;
-  }
-  try {
-    await route.fulfill({ response: await route.fetch() });
-  } catch {
-    await route.abort('blockedbyclient');
-  }
-}
-
-function needsLocalNetworkWorkaround(
-  request: Request,
-  approvedOrigins: ReadonlySet<string>,
-): boolean {
-  let target: URL;
-  let initiator: URL;
-  try {
-    target = new URL(request.url());
-    const frame = request.frame();
-    initiator = new URL(
-      request.isNavigationRequest() ? (frame.parentFrame()?.url() ?? frame.url()) : frame.url(),
-    );
-  } catch {
-    return false;
-  }
-  if (!approvedOrigins.has(initiator.origin)) return false;
-  if (target.origin === initiator.origin) return false;
-  return isLocalNetworkHost(target.hostname);
-}
-
-/**
- * Loopback and RFC 1918 hosts, which Local Network Access guards. Link-local
- * (169.254.0.0/16, fe80::/10) and CGNAT (100.64.0.0/10) are deliberately not
- * included: the workaround above must not become a path to metadata services.
- */
-function isLocalNetworkHost(hostname: string): boolean {
-  const host = hostname.replace(/^\[|\]$/g, '').toLowerCase();
-  if (host === 'localhost' || host.endsWith('.localhost')) return true;
-  if (host.includes(':')) {
-    return host === '::1' || /^(fc|fd)/.test(host);
-  }
-  const parts = host.split('.').map(Number);
-  if (parts.length !== 4 || parts.some((part) => !Number.isInteger(part))) return false;
-  const [a, b] = parts as [number, number, number, number];
-  return a === 127 || a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
-}
-
-async function blockRedirect(route: Route): Promise<void> {
+async function blockRedirect(route: Route, reason: string): Promise<void> {
   await route.fulfill({
     status: 403,
     contentType: 'text/html; charset=utf-8',
-    body: '<!doctype html><meta charset="utf-8"><title>Blocked by Journey</title><h1>Redirect blocked</h1><p>Journey stopped a redirect to an origin outside this demonstration\u2019s approved scope.</p>',
+    body: `<!doctype html><meta charset="utf-8"><title>Blocked by Journey</title><h1>Redirect blocked</h1><p>${reason}</p>`,
   });
 }
 

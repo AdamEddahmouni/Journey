@@ -43,8 +43,44 @@ beforeAll(async () => {
       res.writeHead(302, { location: `${aOrigin}/redirect-loop` }).end();
     } else if (req.url === '/redirect-fragment-loop') {
       res.writeHead(302, { location: `${aOrigin}/redirect-fragment-loop#again` }).end();
+    } else if (req.url === '/cookie-redirect') {
+      res
+        .writeHead(302, [
+          ['set-cookie', 'first=one; Path=/'],
+          ['set-cookie', 'second=two; Path=/'],
+          ['location', `${aOrigin}/landed`],
+        ])
+        .end();
+    } else if (req.url === '/post-page') {
+      res.writeHead(200, { 'content-type': 'text/html' })
+        .end(`<form id="form" method="post" action="${aOrigin}/post-307">
+                 <button id="submit307">307</button></form>
+               <form id="form302" method="post" action="${aOrigin}/post-302">
+                 <button id="submit302">302</button></form>`);
+    } else if (req.url === '/post-307') {
+      res.writeHead(307, { location: `${aOrigin}/landed` }).end();
+    } else if (req.url === '/post-302') {
+      res.writeHead(302, { location: `${aOrigin}/landed` }).end();
+    } else if (req.url === '/first') {
+      res.writeHead(200, { 'content-type': 'text/html' }).end('<h1>FIRST PAGE</h1>');
     } else if (req.url === '/landed') {
       res.writeHead(200, { 'content-type': 'text/html' }).end('<h1>LANDED SAME ORIGIN</h1>');
+    } else if (req.url === '/embedded') {
+      res.writeHead(200, { 'content-type': 'text/html' }).end('<h1>EMBEDDED SAME ORIGIN</h1>');
+    } else if (req.url === '/assets') {
+      res.writeHead(200, { 'content-type': 'text/html' }).end(
+        `<link rel="stylesheet" href="/style.css">
+         <script src="/x.js"></script>
+         <h1 id="styled">Assets page</h1>`,
+      );
+    } else if (req.url === '/style.css') {
+      res.writeHead(200, { 'content-type': 'text/css' }).end('#styled { color: rgb(255, 0, 0); }');
+    } else if (req.url === '/x.js') {
+      res.writeHead(200, { 'content-type': 'text/javascript' }).end('window.__loaded = 1;');
+    } else if (req.url === '/frame') {
+      res
+        .writeHead(200, { 'content-type': 'text/html' })
+        .end(`<iframe src="/embedded"></iframe><h1>Frame host</h1>`);
     } else if (req.url === '/page') {
       res.writeHead(200, { 'content-type': 'text/html' }).end(
         `<h1>A page</h1>
@@ -57,29 +93,13 @@ beforeAll(async () => {
       res
         .writeHead(200, { 'content-type': 'text/html' })
         .end(`<meta http-equiv="refresh" content="0;url=${bOrigin}/goal"><h1>Meta</h1>`);
-    } else if (req.url === '/assets') {
-      res.writeHead(200, { 'content-type': 'text/html' }).end(
-        `<link rel="stylesheet" href="${bOrigin}/style.css">
-         <script src="${bOrigin}/x.js"></script>
-         <h1 id="styled">Assets page</h1>`,
-      );
-    } else if (req.url === '/frame') {
-      res
-        .writeHead(200, { 'content-type': 'text/html' })
-        .end(`<iframe src="${bOrigin}/goal"></iframe><h1>Frame host</h1>`);
     } else {
       res.writeHead(200, { 'content-type': 'text/html' }).end('<h1>A page</h1>');
     }
   });
-  const b = createServer((req, res) => {
+  const b = createServer((_req, res) => {
     bHits += 1;
-    if (req.url === '/style.css') {
-      res.writeHead(200, { 'content-type': 'text/css' }).end('#styled { color: rgb(255, 0, 0); }');
-    } else if (req.url === '/x.js') {
-      res.writeHead(200, { 'content-type': 'text/javascript' }).end('window.__loaded = 1;');
-    } else {
-      res.writeHead(200, { 'content-type': 'text/html' }).end('<h1>UNAUTHORIZED ORIGIN</h1>');
-    }
+    res.writeHead(200, { 'content-type': 'text/html' }).end('<h1>UNAUTHORIZED ORIGIN</h1>');
   });
   aOrigin = `http://127.0.0.1:${await listen(a)}`;
   bOrigin = `http://127.0.0.1:${await listen(b)}`;
@@ -232,13 +252,69 @@ describe('navigation guard', () => {
     }
   });
 
-  it('keeps ordinary cross-origin subresources working', async () => {
+  it('keeps one history entry for an approved redirect', async () => {
+    const context = await guardedContext();
+    try {
+      const page = await context.newPage();
+      await page.goto(`${aOrigin}/first`);
+      await page.goto(`${aOrigin}/redirect-same`);
+      expect(page.url()).toBe(`${aOrigin}/landed`);
+      await page.goBack();
+      // One back step returns to the page before the redirect, not to a
+      // trampoline document in between.
+      expect(page.url()).toBe(`${aOrigin}/first`);
+    } finally {
+      await context.close();
+    }
+  });
+
+  it('forwards cookies set on an approved redirect', async () => {
+    const context = await guardedContext();
+    try {
+      const page = await context.newPage();
+      await page.goto(`${aOrigin}/cookie-redirect`);
+      expect(page.url()).toBe(`${aOrigin}/landed`);
+      const cookies = await page.evaluate(() => document.cookie);
+      expect(cookies).toContain('first=one');
+      expect(cookies).toContain('second=two');
+    } finally {
+      await context.close();
+    }
+  });
+
+  it('refuses a 307 redirect of a POST instead of changing its method', async () => {
+    const context = await guardedContext();
+    try {
+      const page = await context.newPage();
+      await page.goto(`${aOrigin}/post-page`);
+      await page.click('#submit307');
+      expect(await page.textContent('h1')).toBe('Redirect blocked');
+      expect(await page.textContent('p')).toMatch(/cannot preserve a POST request/);
+    } finally {
+      await context.close();
+    }
+  });
+
+  it('follows a 302 redirect of a POST as a GET', async () => {
+    const context = await guardedContext();
+    try {
+      const page = await context.newPage();
+      await page.goto(`${aOrigin}/post-page`);
+      await page.click('#submit302');
+      await page.waitForURL(`${aOrigin}/landed`);
+      expect(page.url()).toBe(`${aOrigin}/landed`);
+      expect(await page.textContent('h1')).toBe('LANDED SAME ORIGIN');
+    } finally {
+      await context.close();
+    }
+  });
+
+  it('keeps same-origin subresources working after a guarded navigation', async () => {
     const context = await guardedContext();
     try {
       const page = await context.newPage();
       await page.goto(`${aOrigin}/assets`);
       await page.waitForFunction(() => (window as unknown as { __loaded?: number }).__loaded === 1);
-      expect(bHits).toBeGreaterThanOrEqual(2);
       expect(
         await page.evaluate(() => getComputedStyle(document.querySelector('#styled')!).color),
       ).toBe('rgb(255, 0, 0)');
@@ -247,14 +323,12 @@ describe('navigation guard', () => {
     }
   });
 
-  it('does not restrict embedded frames (documented boundary)', async () => {
+  it('does not interfere with embedded frames', async () => {
     const context = await guardedContext();
     try {
       const page = await context.newPage();
       await page.goto(`${aOrigin}/frame`);
-      await page.waitForTimeout(800);
-      expect(bHits).toBe(1);
-      expect(await page.frames()[1]?.textContent('h1')).toBe('UNAUTHORIZED ORIGIN');
+      expect(await page.frames()[1]?.textContent('h1')).toBe('EMBEDDED SAME ORIGIN');
     } finally {
       await context.close();
     }
