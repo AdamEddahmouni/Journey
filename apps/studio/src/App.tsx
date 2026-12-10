@@ -43,6 +43,9 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [runs, setRuns] = useState<RunSummary[]>([]);
   const [projectRefresh, setProjectRefresh] = useState(0);
+  const [aiInfo, setAiInfo] = useState<{ configured: boolean; endpoint: string | null } | null>(
+    null,
+  );
 
   const refreshRuns = useCallback(async () => {
     try {
@@ -56,6 +59,21 @@ export default function App() {
   useEffect(() => {
     void refreshRuns();
   }, [refreshRuns]);
+
+  // What the AI planner would send, and where - shown before anything leaves
+  // the machine. The endpoint is an origin; the key never reaches the UI.
+  useEffect(() => {
+    void (async () => {
+      try {
+        const health = await api<{
+          ai?: { configured: boolean; endpoint: string | null };
+        }>('/api/health');
+        setAiInfo(health.ai ?? null);
+      } catch {
+        // Generic disclosure wording is used if health is unavailable.
+      }
+    })();
+  }, []);
 
   const handleJobEvent = useCallback(
     (event: JobEvent) => {
@@ -292,6 +310,27 @@ export default function App() {
                 </select>
               </label>
             </div>
+            {mode === 'ai' && (
+              <p className="text-xs leading-relaxed text-neutral-500">
+                AI-assisted planning sends the discovered application map (page URLs, titles,
+                headings and control labels - never typed values, cookies or screenshots) to{' '}
+                {aiInfo?.endpoint ? (
+                  <>
+                    <code className="text-neutral-300">{aiInfo.endpoint}</code> (
+                    {/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(aiInfo.endpoint)
+                      ? 'local model endpoint'
+                      : 'remote AI provider'}
+                    )
+                  </>
+                ) : (
+                  'the provider configured in JOURNEY_AI_BASE_URL'
+                )}
+                {aiInfo && !aiInfo.configured
+                  ? ' - none configured, so deterministic planning will be used'
+                  : ''}
+                .
+              </p>
+            )}
             <div>
               <button
                 type="button"

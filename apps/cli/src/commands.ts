@@ -9,6 +9,7 @@ import {
   plan,
   previewProject,
   recordProject,
+  type AiProviderConfig,
   type PlannerMode,
   type Pace,
   type ThemeName,
@@ -95,12 +96,15 @@ export function registerCommands(program: Command): void {
         url: string,
         options: { goal?: string; planner: string; maxSteps: string; out: string; name: string },
       ) => {
+        const mode = parsePlannerMode(options.planner);
+        const ai = aiFromEnv();
+        if (mode === 'ai') discloseAi(ai);
         const result = await plan({
           url,
           goal: options.goal,
-          mode: parsePlannerMode(options.planner),
+          mode,
           maxSteps: Number(options.maxSteps),
-          ai: aiFromEnv(),
+          ai,
         });
         const project = buildProject(url, options.name, result.steps);
         writeFileSync(resolve(options.out), `${JSON.stringify(project, null, 2)}\n`);
@@ -223,12 +227,15 @@ export function registerCommands(program: Command): void {
         },
       ) => {
         progress(`Planning demonstration for ${url}`);
+        const mode = parsePlannerMode(options.planner);
+        const ai = aiFromEnv();
+        if (mode === 'ai') discloseAi(ai);
         const result = await plan({
           url,
           goal: options.goal,
-          mode: parsePlannerMode(options.planner),
+          mode,
           maxSteps: Number(options.maxSteps),
-          ai: aiFromEnv(),
+          ai,
         });
         printPlan(result.steps, result.notes);
 
@@ -372,6 +379,34 @@ function parsePace(value: string | undefined): Pace | undefined {
 
 function aiFromEnv() {
   return aiProviderFromEnv();
+}
+
+/**
+ * Tell the user what leaves the machine before AI planning runs. The
+ * application map contains URLs, titles, headings and control labels - never
+ * typed field values, cookies or screenshots.
+ */
+function discloseAi(ai: AiProviderConfig | undefined): void {
+  if (!ai) {
+    console.log('AI planner: no provider configured; using deterministic planning.');
+    return;
+  }
+  let endpoint: string | null = null;
+  try {
+    endpoint = new URL(ai.baseUrl).origin;
+  } catch {
+    // Malformed JOURNEY_AI_BASE_URL: planning will fall back, but say so.
+  }
+  if (endpoint === null) {
+    console.log(
+      'AI planner: sending the discovered application map (page URLs, titles, headings and control labels - no typed values, cookies or screenshots) to the configured AI provider (JOURNEY_AI_BASE_URL is not a valid URL).',
+    );
+    return;
+  }
+  const local = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(endpoint);
+  console.log(
+    `AI planner: sending the discovered application map (page URLs, titles, headings and control labels - no typed values, cookies or screenshots) to ${endpoint} (${local ? 'local model endpoint' : 'remote AI provider'}).`,
+  );
 }
 
 function progress(message: string, fraction?: number): void {
