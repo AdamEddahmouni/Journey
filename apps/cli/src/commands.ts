@@ -4,6 +4,8 @@ import { resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import {
   aiProviderFromEnv,
+  DEFAULT_EXPLORER_OPTIONS,
+  describeAiEndpoint,
   discover,
   exportRun,
   plan,
@@ -12,9 +14,11 @@ import {
   type AiProviderConfig,
   type PlannerMode,
   type Pace,
+  type PlanResult,
   type ThemeName,
 } from '@journey/core';
 import {
+  DEFAULT_PRESENTATION,
   parseProject,
   projectSchema,
   type ElementTarget,
@@ -39,13 +43,7 @@ export function registerCommands(program: Command): void {
         schemaVersion: 1,
         name: options.name,
         target: { url: options.url },
-        presentation: {
-          width: 1920,
-          height: 1080,
-          fps: 30,
-          theme: 'dark',
-          motion: 'smooth',
-        },
+        presentation: DEFAULT_PRESENTATION,
         steps: [
           { id: 'step-001', action: 'navigate', url: options.url },
           { id: 'step-002', action: 'wait', durationMs: 1_000 },
@@ -61,12 +59,7 @@ export function registerCommands(program: Command): void {
     .option('--json', 'print the raw discovery result')
     .action(async (url: string, options: { json?: boolean }) => {
       progress(`Discovering ${url}`);
-      const result = await discover(url, {
-        maxPages: 10,
-        maxDepth: 2,
-        timeoutMs: 60_000,
-        headless: true,
-      });
+      const result = await discover(url, DEFAULT_EXPLORER_OPTIONS);
       if (options.json) {
         console.log(JSON.stringify(result, null, 2));
         return;
@@ -83,35 +76,19 @@ export function registerCommands(program: Command): void {
       }
     });
 
-  program
-    .command('plan <url>')
-    .description('Generate a demonstration sequence')
-    .option('--goal <goal>', 'demonstration objective')
-    .option('--planner <mode>', 'automatic | ai | manual', 'automatic')
-    .option('--max-steps <count>', 'maximum steps', '12')
-    .option('-o, --out <file>', 'output project file', 'demo.journey.json')
-    .option('--name <name>', 'project name', 'Product demonstration')
-    .action(
-      async (
-        url: string,
-        options: { goal?: string; planner: string; maxSteps: string; out: string; name: string },
-      ) => {
-        const mode = parsePlannerMode(options.planner);
-        const ai = aiFromEnv();
-        if (mode === 'ai') discloseAi(ai);
-        const result = await plan({
-          url,
-          goal: options.goal,
-          mode,
-          maxSteps: Number(options.maxSteps),
-          ai,
-        });
-        const project = buildProject(url, options.name, result.steps);
-        writeFileSync(resolve(options.out), `${JSON.stringify(project, null, 2)}\n`);
-        printPlan(result.steps, result.notes);
-        console.log(`\nWrote ${options.out}`);
-      },
-    );
+  addPlanOptions(
+    program
+      .command('plan <url>')
+      .description('Generate a demonstration sequence')
+      .option('-o, --out <file>', 'output project file', 'demo.journey.json')
+      .option('--name <name>', 'project name', 'Product demonstration'),
+  ).action(async (url: string, options: PlanOptions & { out: string; name: string }) => {
+    const result = await planFromOptions(url, options);
+    const project = buildProject(url, options.name, result.steps);
+    writeFileSync(resolve(options.out), `${JSON.stringify(project, null, 2)}\n`);
+    printPlan(result.steps, result.notes);
+    console.log(`\nWrote ${options.out}`);
+  });
 
   program
     .command('validate <file>')
@@ -144,41 +121,16 @@ export function registerCommands(program: Command): void {
       },
     );
 
-  program
-    .command('record <file>')
-    .description('Execute and capture the demonstration')
-    .option('-o, --out <dir>', 'runs directory', 'artifacts/runs')
-    .option('--theme <theme>', 'light | dark')
-    .option('--pace <pace>', 'fast | normal | slow')
-    .option('--headed', 'show the browser while recording')
-    .option('--allow-consequential-actions', 'permit clicks the safety policy blocks by default')
-    .option('--no-export', 'capture only; do not compose a video')
-    .action(
-      async (
-        file: string,
-        options: {
-          out: string;
-          theme?: string;
-          pace?: string;
-          headed?: boolean;
-          allowConsequentialActions?: boolean;
-          export?: boolean;
-        },
-      ) => {
-        const project = readProject(file);
-        const result = await recordProject(project, {
-          outputDir: resolve(options.out),
-          headed: Boolean(options.headed),
-          theme: parseTheme(options.theme),
-          pace: parsePace(options.pace),
-          allowConsequentialActions: Boolean(options.allowConsequentialActions),
-          skipExport: options.export === false,
-          onProgress: progress,
-        });
-        console.log(`\nRun:   ${result.runDir}`);
-        if (result.videoPath) console.log(`Video: ${result.videoPath}`);
-      },
-    );
+  addRecordingOptions(
+    program
+      .command('record <file>')
+      .description('Execute and capture the demonstration')
+      .option('-o, --out <dir>', 'runs directory', 'artifacts/runs')
+      .option('--no-export', 'capture only; do not compose a video'),
+  ).action(async (file: string, options: RecordOptions & { out: string; export?: boolean }) => {
+    const project = readProject(file);
+    await recordFromOptions(project, options, options.export === false);
+  });
 
   program
     .command('export <run>')
@@ -197,66 +149,33 @@ export function registerCommands(program: Command): void {
       console.log(`\nExported ${output}`);
     });
 
-  program
-    .command('generate <url>')
-    .description('Generate a plan and, after approval, export a demonstration')
-    .option('--goal <goal>', 'demonstration objective')
-    .option('--planner <mode>', 'automatic | ai | manual', 'automatic')
-    .option('--max-steps <count>', 'maximum steps', '12')
-    .option('--name <name>', 'project name', 'Generated demonstration')
-    .option('-o, --out <dir>', 'runs directory', 'artifacts/runs')
-    .option('--yes', 'record without asking for confirmation')
-    .option('--headed', 'show the browser while recording')
-    .option('--theme <theme>', 'light | dark')
-    .option('--pace <pace>', 'fast | normal | slow')
-    .option('--allow-consequential-actions', 'permit clicks the safety policy blocks by default')
-    .action(
-      async (
-        url: string,
-        options: {
-          goal?: string;
-          planner: string;
-          maxSteps: string;
-          name: string;
-          out: string;
-          yes?: boolean;
-          headed?: boolean;
-          theme?: string;
-          pace?: string;
-          allowConsequentialActions?: boolean;
-        },
-      ) => {
-        progress(`Planning demonstration for ${url}`);
-        const mode = parsePlannerMode(options.planner);
-        const ai = aiFromEnv();
-        if (mode === 'ai') discloseAi(ai);
-        const result = await plan({
-          url,
-          goal: options.goal,
-          mode,
-          maxSteps: Number(options.maxSteps),
-          ai,
-        });
-        printPlan(result.steps, result.notes);
+  addRecordingOptions(
+    addPlanOptions(
+      program
+        .command('generate <url>')
+        .description('Generate a plan and, after approval, export a demonstration')
+        .option('--name <name>', 'project name', 'Generated demonstration')
+        .option('-o, --out <dir>', 'runs directory', 'artifacts/runs')
+        .option('--yes', 'record without asking for confirmation'),
+    ),
+  ).action(
+    async (
+      url: string,
+      options: PlanOptions & RecordOptions & { name: string; out: string; yes?: boolean },
+    ) => {
+      progress(`Planning demonstration for ${url}`);
+      const result = await planFromOptions(url, options);
+      printPlan(result.steps, result.notes);
 
-        if (!options.yes && !(await confirm('Record this demonstration?'))) {
-          console.log('Not recorded. Adjust --goal or --planner and try again.');
-          return;
-        }
+      if (!options.yes && !(await confirm('Record this demonstration?'))) {
+        console.log('Not recorded. Adjust --goal or --planner and try again.');
+        return;
+      }
 
-        const project = buildProject(url, options.name, result.steps);
-        const run = await recordProject(project, {
-          outputDir: resolve(options.out),
-          headed: Boolean(options.headed),
-          theme: parseTheme(options.theme),
-          pace: parsePace(options.pace),
-          allowConsequentialActions: Boolean(options.allowConsequentialActions),
-          onProgress: progress,
-        });
-        console.log(`\nRun:   ${run.runDir}`);
-        if (run.videoPath) console.log(`Video: ${run.videoPath}`);
-      },
-    );
+      const project = buildProject(url, options.name, result.steps);
+      await recordFromOptions(project, options);
+    },
+  );
 
   program
     .command('studio')
@@ -266,7 +185,7 @@ export function registerCommands(program: Command): void {
     .action(async (options: { port: string; open?: boolean }) => {
       const { startStudioServer } = await import('@journey/studio/server');
       const handle = await startStudioServer({
-        port: Number(options.port),
+        port: parseInteger(options.port, 'port', 0),
         openBrowser: options.open !== false,
       });
       console.log(`Journey Studio running at ${handle.url}`);
@@ -284,12 +203,73 @@ export function registerCommands(program: Command): void {
     .action(runDoctor);
 }
 
+interface PlanOptions {
+  goal?: string | undefined;
+  planner: string;
+  maxSteps: string;
+}
+
+interface RecordOptions {
+  theme?: string | undefined;
+  pace?: string | undefined;
+  headed?: boolean | undefined;
+  allowConsequentialActions?: boolean | undefined;
+}
+
+/** Options shared by every command that produces a plan. */
+function addPlanOptions(command: Command): Command {
+  return command
+    .option('--goal <goal>', 'demonstration objective')
+    .option('--planner <mode>', 'automatic | ai | manual', 'automatic')
+    .option('--max-steps <count>', 'maximum steps', '12');
+}
+
+/** Options shared by every command that records a demonstration. */
+function addRecordingOptions(command: Command): Command {
+  return command
+    .option('--theme <theme>', 'light | dark')
+    .option('--pace <pace>', 'fast | normal | slow')
+    .option('--headed', 'show the browser while recording')
+    .option('--allow-consequential-actions', 'permit clicks the safety policy blocks by default');
+}
+
+async function planFromOptions(url: string, options: PlanOptions): Promise<PlanResult> {
+  const mode = parsePlannerMode(options.planner);
+  const ai = aiProviderFromEnv();
+  if (mode === 'ai') discloseAi(ai);
+  return plan({
+    url,
+    goal: options.goal,
+    mode,
+    maxSteps: parseInteger(options.maxSteps, 'max-steps', 1),
+    ai,
+  });
+}
+
+async function recordFromOptions(
+  project: JourneyProject,
+  options: RecordOptions & { out: string },
+  skipExport = false,
+): Promise<void> {
+  const run = await recordProject(project, {
+    outputDir: resolve(options.out),
+    headed: Boolean(options.headed),
+    theme: parseTheme(options.theme),
+    pace: parsePace(options.pace),
+    allowConsequentialActions: Boolean(options.allowConsequentialActions),
+    skipExport,
+    onProgress: progress,
+  });
+  console.log(`\nRun:   ${run.runDir}`);
+  if (run.videoPath) console.log(`Video: ${run.videoPath}`);
+}
+
 function buildProject(url: string, name: string, steps: JourneyStep[]): JourneyProject {
   return projectSchema.parse({
     schemaVersion: 1,
     name,
     target: { url },
-    presentation: { width: 1920, height: 1080, fps: 30, theme: 'dark', motion: 'smooth' },
+    presentation: DEFAULT_PRESENTATION,
     steps,
   });
 }
@@ -377,8 +357,12 @@ function parsePace(value: string | undefined): Pace | undefined {
   return fail(`Unknown pace "${value}". Use fast, normal or slow.`);
 }
 
-function aiFromEnv() {
-  return aiProviderFromEnv();
+function parseInteger(value: string, option: string, min: number): number {
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed < min) {
+    return fail(`--${option} must be an integer >= ${min}, got "${value}".`);
+  }
+  return parsed;
 }
 
 /**
@@ -391,21 +375,15 @@ function discloseAi(ai: AiProviderConfig | undefined): void {
     console.log('AI planner: no provider configured; using deterministic planning.');
     return;
   }
-  let endpoint: string | null = null;
-  try {
-    endpoint = new URL(ai.baseUrl).origin;
-  } catch {
-    // Malformed JOURNEY_AI_BASE_URL: planning will fall back, but say so.
-  }
-  if (endpoint === null) {
+  const { origin, local } = describeAiEndpoint(ai.baseUrl);
+  if (origin === null) {
     console.log(
       'AI planner: sending the discovered application map (page URLs, titles, headings and control labels - no typed values, cookies or screenshots) to the configured AI provider (JOURNEY_AI_BASE_URL is not a valid URL).',
     );
     return;
   }
-  const local = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(endpoint);
   console.log(
-    `AI planner: sending the discovered application map (page URLs, titles, headings and control labels - no typed values, cookies or screenshots) to ${endpoint} (${local ? 'local model endpoint' : 'remote AI provider'}).`,
+    `AI planner: sending the discovered application map (page URLs, titles, headings and control labels - no typed values, cookies or screenshots) to ${origin} (${local ? 'local model endpoint' : 'remote AI provider'}).`,
   );
 }
 
