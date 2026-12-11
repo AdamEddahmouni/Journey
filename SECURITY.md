@@ -41,10 +41,12 @@ known today.
   forwarded.
 - Consequential actions are blocked by label matching, which is a heuristic, not a guarantee.
 - Discovery is read-only and same-origin: it never submits forms and never follows links labelled as
-  consequential, but a route that performs a destructive GET without such a label could still be visited.
-- AI planning sends the discovered application map - page URLs, titles, headings and control labels - to
-  the configured OpenAI-compatible endpoint. Typed field values, cookies and screenshots are not sent.
-  Deterministic planning sends nothing.
+  consequential or pointing at a URL that looks consequential (for example `/delete` or `/checkout`).
+  Both checks are heuristics: a route that performs a destructive GET with an innocent label and path
+  could still be visited.
+- AI planning sends the discovered application map - page URLs, titles, headings, landmarks and control
+  labels, roles and states - to the configured OpenAI-compatible endpoint. Typed field values, cookies
+  and screenshots are not sent. Deterministic planning sends nothing.
 - Service workers are blocked during recording and preview so that routing remains authoritative.
 
 See section 9 of the [MVP specification](docs/product/mvp-spec.md) for the full risk table.

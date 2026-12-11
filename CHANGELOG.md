@@ -4,6 +4,37 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+### Added
+
+- Explorer resolves element identity from the browser accessibility snapshot
+  (label associations, `aria-label`, `aria-labelledby`, wrapping labels, native
+  roles) and maps landmarks, heading positions, control state, options,
+  section context and uniqueness. Pages settle for client-rendered content
+  within a bounded window.
+- Shared plan validation used by automatic, AI-assisted and manual planning,
+  plus CLI `validate` and Studio run creation: initial navigation, approved
+  origins, unique ids, ARIA roles, consequential/sensitive targets, declared
+  duration and redundant actions.
+- Deterministic planner tours by relevance and document order, demonstrates
+  tabs, forms, selects, checkboxes and radios with synthetic values, switches
+  one view, follows one related page and paces late content. No minimum length.
+- CLI manual planning via `--steps` (project or step array), with clear errors
+  instead of an unhandled validation failure.
+- AI planning sends richer control semantics, validates through the shared
+  boundary, performs at most one repair request and falls back deterministically.
+
+### Changed
+
+- Protocol role targets reject unknown ARIA roles at parse time.
+- Discovery refuses links whose URL looks consequential, in addition to links
+  whose label does.
+
+### Fixed
+
+- Scroll actions that cannot move (already visible target, nested container at
+  its limit) are skipped entirely: no timeline event and no presentation hold.
+- Nested scroll containers are scrolled instead of the window.
+
 ## [0.1.0] - 2026-12-09
 
 First qualified MVP release. See [docs/release/v0.1.0.md](docs/release/v0.1.0.md) for installation, platform support, known limitations and troubleshooting.
