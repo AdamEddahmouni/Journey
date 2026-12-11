@@ -29,6 +29,14 @@ import {
 } from '../motion/index.js';
 import type { Box, Timeline, ViewportSize } from '../timeline.js';
 import type { CapturedFrame } from './index.js';
+import { framePresentationMs, orderFramesForComposition, sourceFrameAt } from './frames.js';
+import {
+  assertSupportedStage,
+  REFERENCE_STAGE,
+  stageLayout,
+  type StageLayout,
+  type StageSize,
+} from './layout.js';
 
 export type ThemeName = 'light' | 'dark';
 
@@ -39,17 +47,23 @@ export interface ComposeOptions {
   outputPath: string;
   theme?: ThemeName;
   fps?: number;
+  /** Output canvas size; the application viewport is independent of it. */
+  stage?: StageSize;
   profile?: MotionProfile | undefined;
   onProgress?: ((fraction: number) => void) | undefined;
   signal?: AbortSignal | undefined;
 }
 
 export interface ComposeResult {
+  /** Encoded media duration: rendered frames at the output rate. */
   durationMs: number;
   renderedFrames: number;
+  width: number;
+  height: number;
+  fps: number;
 }
 
-interface Theme {
+export interface Theme {
   bgTop: string;
   bgBottom: string;
   glow: string;
@@ -60,7 +74,7 @@ interface Theme {
   accent: string;
 }
 
-const THEMES: Record<ThemeName, Theme> = {
+export const THEMES: Record<ThemeName, Theme> = {
   dark: {
     bgTop: '#0a0d12',
     bgBottom: '#131923',
@@ -83,26 +97,39 @@ const THEMES: Record<ThemeName, Theme> = {
   },
 };
 
-const STAGE = { width: 1920, height: 1080 } as const;
-/** 16:9 page area with an even margin on the stage. */
-const PAGE = { x: 64, y: 36, width: 1792, height: 1008 } as const;
 const TAIL_MS = 1_200;
 
 export async function composeVideo(options: ComposeOptions): Promise<ComposeResult> {
   const { runDir, frames, timeline, outputPath } = options;
   const fps = options.fps ?? 30;
   const frameMs = 1000 / fps;
-  const durationMs = Math.max(1_000, Math.round(timeline.endedAtMs + TAIL_MS));
+  const stage = options.stage ?? REFERENCE_STAGE;
+  assertSupportedStage(stage);
+  const layout = stageLayout(stage, timeline.viewport);
+  const orderedFrames = orderFramesForComposition(frames);
+  const firstFrame = orderedFrames[0];
+  if (!firstFrame) {
+    throw new Error(
+      frames.length === 0
+        ? 'No captured frames to compose.'
+        : 'No captured frame has a usable timestamp.',
+    );
+  }
+
+  // Planned length: the recorded timeline plus a final hold. Extended if the
+  // last frame is stamped after the timeline ended (clock skew), so no frame
+  // is ever cut off.
+  const lastFrameMs = framePresentationMs(orderedFrames[orderedFrames.length - 1]!);
+  const durationMs = Math.max(
+    1_000,
+    Math.round(timeline.endedAtMs + TAIL_MS),
+    Math.round(lastFrameMs + TAIL_MS),
+  );
   const totalFrames = Math.ceil(durationMs / frameMs);
   const theme = THEMES[options.theme ?? 'dark'];
   const viewport = timeline.viewport;
 
-  const firstFrame = frames[0];
-  if (!firstFrame) {
-    throw new Error('No captured frames to compose.');
-  }
-
-  const canvas = createCanvas(STAGE.width, STAGE.height);
+  const canvas = createCanvas(stage.width, stage.height);
   const context = canvas.getContext('2d');
   const profile = options.profile ?? DEFAULT_MOTION_PROFILE;
   const cameraKeyframes = planCamera(timeline.events, viewport, profile);
@@ -120,7 +147,7 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
     '-pixel_format',
     'rgba',
     '-video_size',
-    `${STAGE.width}x${STAGE.height}`,
+    `${stage.width}x${stage.height}`,
     '-framerate',
     String(fps),
     '-i',
@@ -146,7 +173,11 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
   });
 
   const finished = new Promise<void>((resolve, reject) => {
-    ffmpeg.on('error', reject);
+    ffmpeg.on('error', (error: NodeJS.ErrnoException) => {
+      reject(
+        error.code === 'ENOENT' ? new Error('FFmpeg is not installed or not on PATH.') : error,
+      );
+    });
     ffmpeg.on('close', (code) => {
       if (code === 0) {
         resolve();
@@ -156,7 +187,6 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
     });
   });
 
-  let nextFrameIndex = 0;
   let currentImage: Awaited<ReturnType<typeof loadImage>> | null = null;
   let decodedFile: string | null = null;
 
@@ -165,17 +195,15 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
       if (options.signal?.aborted) throw new Error('Export cancelled.');
 
       const t = frameIndex * frameMs;
-      while (nextFrameIndex < frames.length && frames[nextFrameIndex]!.tMs <= t) {
-        nextFrameIndex += 1;
-      }
-      const source = frames[Math.max(0, nextFrameIndex - 1)] ?? firstFrame;
-      if (source.file !== decodedFile) {
+      const source = sourceFrameAt(orderedFrames, t);
+      if (source && source.file !== decodedFile) {
         currentImage = await loadImage(readFileSync(join(runDir, 'frames', source.file)));
         decodedFile = source.file;
       }
 
       drawStage(context, {
-        image: currentImage!,
+        image: source ? currentImage : null,
+        layout,
         viewport,
         tMs: t,
         theme,
@@ -186,7 +214,7 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
         ripples,
       });
 
-      const pixels = context.getImageData(0, 0, STAGE.width, STAGE.height).data;
+      const pixels = context.getImageData(0, 0, stage.width, stage.height).data;
       await writeToStream(
         ffmpeg.stdin,
         Buffer.from(pixels.buffer, pixels.byteOffset, pixels.byteLength),
@@ -199,15 +227,28 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
     await finished;
   } catch (error) {
     ffmpeg.kill();
+    // The close handler rejects; consume it so the original error is the one
+    // the caller sees instead of an unhandled rejection.
+    await finished.catch(() => {});
     throw error;
   }
 
   options.onProgress?.(1);
-  return { durationMs, renderedFrames: totalFrames };
+  return {
+    // The actual encoded length is the rendered frame count at the output
+    // rate, not the planned duration (which is up to one frame longer).
+    durationMs: (totalFrames * 1_000) / fps,
+    renderedFrames: totalFrames,
+    width: stage.width,
+    height: stage.height,
+    fps,
+  };
 }
 
-interface DrawState {
-  image: Awaited<ReturnType<typeof loadImage>>;
+export interface DrawState {
+  /** Null before the first captured frame: nothing is invented. */
+  image: Awaited<ReturnType<typeof loadImage>> | null;
+  layout: StageLayout;
   viewport: ViewportSize;
   tMs: number;
   theme: Theme;
@@ -252,47 +293,57 @@ export function stagePoint(transform: StageTransform, page: Box, x: number, y: n
   };
 }
 
-function drawStage(ctx: SKRSContext2D, state: DrawState): void {
-  const { image, viewport, tMs, theme } = state;
+export function drawStage(ctx: SKRSContext2D, state: DrawState): void {
+  const { image, layout, viewport, tMs, theme } = state;
+  const { stage, page, scale: designScale } = layout;
 
-  const background = ctx.createLinearGradient(0, 0, 0, STAGE.height);
+  const background = ctx.createLinearGradient(0, 0, 0, stage.height);
   background.addColorStop(0, theme.bgTop);
   background.addColorStop(1, theme.bgBottom);
   ctx.fillStyle = background;
-  ctx.fillRect(0, 0, STAGE.width, STAGE.height);
+  ctx.fillRect(0, 0, stage.width, stage.height);
 
-  const glow = ctx.createRadialGradient(STAGE.width / 2, -240, 80, STAGE.width / 2, -240, 1_400);
+  const glow = ctx.createRadialGradient(
+    stage.width / 2,
+    -240 * designScale,
+    80 * designScale,
+    stage.width / 2,
+    -240 * designScale,
+    1_400 * designScale,
+  );
   glow.addColorStop(0, theme.glow);
   glow.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = glow;
-  ctx.fillRect(0, 0, STAGE.width, STAGE.height);
+  ctx.fillRect(0, 0, stage.width, stage.height);
 
   const camera = cameraAt(state.cameraKeyframes, tMs);
-  const transform = stageTransform(viewport, camera, PAGE);
+  const transform = stageTransform(viewport, camera, page);
   const { scale, cx, cy } = transform;
 
   // Window shadow and backdrop.
   ctx.save();
   ctx.shadowColor = theme.shadow;
-  ctx.shadowBlur = 70;
-  ctx.shadowOffsetY = 26;
-  roundedRect(ctx, PAGE.x, PAGE.y, PAGE.width, PAGE.height, 16);
+  ctx.shadowBlur = 70 * designScale;
+  ctx.shadowOffsetY = 26 * designScale;
+  roundedRect(ctx, page.x, page.y, page.width, page.height, layout.cornerRadius);
   ctx.fillStyle = theme.pageBackdrop;
   ctx.fill();
   ctx.restore();
 
-  const toScreen = (x: number, y: number): Point => stagePoint(transform, PAGE, x, y);
+  const toScreen = (x: number, y: number): Point => stagePoint(transform, page, x, y);
 
   ctx.save();
-  roundedRect(ctx, PAGE.x, PAGE.y, PAGE.width, PAGE.height, 16);
+  roundedRect(ctx, page.x, page.y, page.width, page.height, layout.cornerRadius);
   ctx.clip();
 
-  ctx.save();
-  ctx.translate(PAGE.x + PAGE.width / 2, PAGE.y + PAGE.height / 2);
-  ctx.scale(scale, scale);
-  ctx.translate(-cx, -cy);
-  ctx.drawImage(image, 0, 0, viewport.width, viewport.height);
-  ctx.restore();
+  if (image) {
+    ctx.save();
+    ctx.translate(page.x + page.width / 2, page.y + page.height / 2);
+    ctx.scale(scale, scale);
+    ctx.translate(-cx, -cy);
+    ctx.drawImage(image, 0, 0, viewport.width, viewport.height);
+    ctx.restore();
+  }
 
   drawTargetHighlights(ctx, state, toScreen);
   drawRipples(ctx, state, toScreen);
@@ -300,18 +351,18 @@ function drawStage(ctx: SKRSContext2D, state: DrawState): void {
 
   ctx.restore();
 
-  roundedRect(ctx, PAGE.x, PAGE.y, PAGE.width, PAGE.height, 16);
+  roundedRect(ctx, page.x, page.y, page.width, page.height, layout.cornerRadius);
   ctx.strokeStyle = theme.windowBorder;
   ctx.lineWidth = 1;
   ctx.stroke();
 
   ctx.fillStyle = theme.caption;
-  ctx.font = '500 16px "Segoe UI", system-ui, sans-serif';
+  ctx.font = `500 ${layout.captionFontPx}px "Segoe UI", system-ui, sans-serif`;
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
-  ctx.fillText(state.caption, PAGE.x, 1_062);
+  ctx.fillText(state.caption, page.x, layout.captionY);
   ctx.textAlign = 'right';
-  ctx.fillText('Made with Journey', PAGE.x + PAGE.width, 1_062);
+  ctx.fillText('Made with Journey', page.x + page.width, layout.captionY);
   ctx.textAlign = 'left';
 }
 
@@ -326,16 +377,17 @@ function drawTargetHighlights(
     const progress = elapsed / state.profile.clickHighlightMs;
     const topLeft = toScreen(ripple.box.x, ripple.box.y);
     const bottomRight = toScreen(ripple.box.x + ripple.box.width, ripple.box.y + ripple.box.height);
+    const scale = state.layout.scale;
     ctx.globalAlpha = (1 - progress) * 0.9;
     ctx.strokeStyle = state.theme.accent;
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 2 * scale;
     roundedRect(
       ctx,
-      topLeft.x - 4,
-      topLeft.y - 4,
-      bottomRight.x - topLeft.x + 8,
-      bottomRight.y - topLeft.y + 8,
-      8,
+      topLeft.x - 4 * scale,
+      topLeft.y - 4 * scale,
+      bottomRight.x - topLeft.x + 8 * scale,
+      bottomRight.y - topLeft.y + 8 * scale,
+      8 * scale,
     );
     ctx.stroke();
     ctx.globalAlpha = 1;
@@ -352,11 +404,12 @@ function drawRipples(
     if (elapsed < 0 || elapsed > state.profile.clickHighlightMs) continue;
     const progress = elapsed / state.profile.clickHighlightMs;
     const point = toScreen(ripple.x, ripple.y);
+    const scale = state.layout.scale;
     ctx.beginPath();
-    ctx.arc(point.x, point.y, 10 + 30 * progress, 0, Math.PI * 2);
+    ctx.arc(point.x, point.y, (10 + 30 * progress) * scale, 0, Math.PI * 2);
     ctx.strokeStyle = state.theme.accent;
     ctx.globalAlpha = (1 - progress) * 0.65;
-    ctx.lineWidth = 3 * (1 - progress) + 1;
+    ctx.lineWidth = (3 * (1 - progress) + 1) * scale;
     ctx.stroke();
     ctx.globalAlpha = 1;
   }
@@ -384,14 +437,14 @@ function drawCursor(
         if (past.opacity <= 0 || travelled < 1.5) return null;
         const pastCamera = cameraAt(state.cameraKeyframes, pastAt);
         const pastPoint = stagePoint(
-          stageTransform(state.viewport, pastCamera, PAGE),
-          PAGE,
+          stageTransform(state.viewport, pastCamera, state.layout.page),
+          state.layout.page,
           past.x,
           past.y,
         );
         return {
           point: pastPoint,
-          radius: 4.6 - index * 1.1,
+          radius: (4.6 - index * 1.1) * state.layout.scale,
           alpha: cursor.opacity * (0.5 - index * 0.14),
         };
       });
@@ -412,7 +465,7 @@ function drawCursor(
 
   ctx.save();
   ctx.translate(point.x, point.y);
-  ctx.scale(1.15, 1.15);
+  ctx.scale(1.15 * state.layout.scale, 1.15 * state.layout.scale);
   ctx.globalAlpha = cursor.opacity;
   ctx.beginPath();
   ctx.moveTo(0, 0);

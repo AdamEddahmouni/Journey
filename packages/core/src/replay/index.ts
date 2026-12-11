@@ -172,6 +172,7 @@ export async function recordProject(
         outputPath: videoPath,
         theme: options.theme ?? project.presentation.theme,
         fps: project.presentation.fps,
+        stage: { width: project.presentation.width, height: project.presentation.height },
         profile: motionProfileForMode(options.pace ?? 'normal', project.presentation.motion),
         signal: options.signal,
         onProgress: (fraction) => options.onProgress?.('Composing video', Math.min(0.99, fraction)),
