@@ -2,6 +2,37 @@
 
 All notable changes to this project are documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project intends to follow [Semantic Versioning](https://semver.org/).
 
+## [0.2.0-rc] - Unreleased
+
+Release candidate for Journey v0.2.0 "Intelligent Demonstrations". It is not
+published: the final license and publication need founder approval. See
+[docs/release/v0.2.0-rc.md](docs/release/v0.2.0-rc.md).
+
+### Added
+
+- WebM (VP9) and GIF export in addition to MP4, through the engine, `journey export
+--format` and Studio; GIF is explicitly bounded to 1280x720 at 20 fps.
+- Authorized browser sessions: `journey session save/clear` and `--storage-state`
+  for discovery, planning, preview and recording. Session state stays local and
+  is never written into a project or sent to an AI provider.
+- Optional `scene` grouping on steps, edited and displayed in Studio.
+- Goal-focused deterministic tours: a stated objective narrows which page
+  sections are toured, with no LLM required.
+- Studio step editing in place, duplication, motion/assertion/scroll fields,
+  presentation presets and controls, undo/redo, and project JSON import/export.
+
+### Changed
+
+- The click ripple and target highlight mark the browser's measured input
+  dispatch time instead of the earlier timeline record.
+- Run manifests report stored frame bytes, and capture stops with a clear error
+  below 512 MB free disk instead of filling the volume.
+
+### Fixed
+
+- The J015 second-round review fixes (heading target semantics, per-page AI
+  grounding, safety deny-list parity) are integrated into the release chain.
+
 ## [Unreleased]
 
 ### Added

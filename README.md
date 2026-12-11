@@ -10,7 +10,7 @@ a planned story, and smooth motion. 1920x1080 at 30 fps by default.
 [![Node 22+](https://img.shields.io/badge/Node-22%2B-5FA04E?logo=node.js&logoColor=white&labelColor=0B0F14)](https://nodejs.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-6-3178C6?logo=typescript&logoColor=white&labelColor=0B0F14)](https://www.typescriptlang.org)
 [![Playwright](https://img.shields.io/badge/Playwright-Chromium-2EAD33?logo=playwright&logoColor=white&labelColor=0B0F14)](https://playwright.dev)
-[![Version](https://img.shields.io/badge/version-v0.1.0-65D6E8?labelColor=0B0F14)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-v0.2.0--rc-65D6E8?labelColor=0B0F14)](CHANGELOG.md)
 [![Website](https://img.shields.io/badge/website-live-65D6E8?labelColor=0B0F14)](https://adameddahmouni.github.io/journey/)
 [![Platform](https://img.shields.io/badge/Windows%2011-verified-0078D4?logo=windows&logoColor=white&labelColor=0B0F14)](docs/release/v0.1.0.md)
 
@@ -127,6 +127,7 @@ and the two interfaces in `apps/cli` and `apps/studio`. See
 - [Contributing](CONTRIBUTING.md) · [Engineering standard](docs/engineering/README.md)
 - [Architecture](docs/architecture/overview.md) · [Decision records](docs/decisions)
 - [v0.1.0 release notes](docs/release/v0.1.0.md) - installation, platform support, known limitations, troubleshooting
+- [v0.2.0-rc candidate notes](docs/release/v0.2.0-rc.md) - unpublished release candidate (not a release)
 - [MVP specification](docs/product/mvp-spec.md)
 - [Brand guidelines](brand/brand.md)
 
