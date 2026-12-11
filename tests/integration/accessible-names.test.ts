@@ -148,7 +148,7 @@ describe('accessible target resolution', () => {
     expect(scrolls[0]?.fromY).not.toBe(scrolls[0]?.toY);
   }, 120_000);
 
-  it('scrolls a nested container instead of the window', async () => {
+  it('scrolls a nested container and suppresses a repeat scroll', async () => {
     const project: JourneyProject = {
       schemaVersion: 1,
       name: 'Nested scroll',
@@ -161,11 +161,26 @@ describe('accessible target resolution', () => {
           action: 'scroll',
           target: { strategy: 'role', role: 'button', name: 'Deep action' },
         },
+        // The first scroll brought the target into view: repeating it must
+        // not animate or record a zero-distance scroll.
+        {
+          id: 'deep-again',
+          action: 'scroll',
+          target: { strategy: 'role', role: 'button', name: 'Deep action' },
+        },
+        {
+          id: 'click-deep',
+          action: 'click',
+          target: { strategy: 'role', role: 'button', name: 'Deep action' },
+        },
       ],
     };
     const { events } = await previewProject(project, { headed: false });
     const scrolls = events.filter((event) => event.type === 'scroll');
     expect(scrolls).toHaveLength(1);
     expect(scrolls[0]?.fromY).not.toBe(scrolls[0]?.toY);
+    // The container really moved before the click, and the click landed.
+    expect(scrolls[0]?.toY).toBeGreaterThan(scrolls[0]?.fromY ?? 0);
+    expect(events.some((event) => event.type === 'click')).toBe(true);
   }, 120_000);
 });

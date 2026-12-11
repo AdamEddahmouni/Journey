@@ -356,4 +356,19 @@ describe('fixture suite', () => {
     ]);
     await expect(previewProject(project, { headed: false })).resolves.toBeTruthy();
   }, 120_000);
+
+  it('carries per-step motion overrides into the timeline', async () => {
+    const project = projectFor('/spa/', [
+      navigate('/spa/'),
+      {
+        id: 'step-settings',
+        action: 'click',
+        target: { strategy: 'role', role: 'button', name: 'Settings' },
+        motion: { zoom: 1.2, durationMs: 0 },
+      },
+    ]);
+    const { events } = await previewProject(project, { headed: false });
+    const click = events.find((event) => event.type === 'click');
+    expect(click).toMatchObject({ type: 'click', motion: { zoom: 1.2, durationMs: 0 } });
+  }, 120_000);
 });

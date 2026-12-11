@@ -21,11 +21,13 @@ import {
   planCamera,
   planCursor,
   type CameraKeyframe,
+  type CameraState,
   type ClickRipple,
-  type CursorKeyframe,
+  type CursorPlan,
   type MotionProfile,
+  type Point,
 } from '../motion/index.js';
-import type { Timeline, ViewportSize } from '../timeline.js';
+import type { Box, Timeline, ViewportSize } from '../timeline.js';
 import type { CapturedFrame } from './index.js';
 
 export type ThemeName = 'light' | 'dark';
@@ -104,7 +106,7 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
   const context = canvas.getContext('2d');
   const profile = options.profile ?? DEFAULT_MOTION_PROFILE;
   const cameraKeyframes = planCamera(timeline.events, viewport, profile);
-  const cursorKeyframes = planCursor(timeline.events, viewport);
+  const cursorPlan = planCursor(timeline.events, viewport, profile);
   const ripples = clickRipples(timeline.events);
   const caption = new URL(timelineCaptionUrl(timeline)).host;
 
@@ -180,7 +182,7 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
         caption,
         profile,
         cameraKeyframes,
-        cursorKeyframes,
+        cursorPlan,
         ripples,
       });
 
@@ -212,8 +214,42 @@ interface DrawState {
   caption: string;
   profile: MotionProfile;
   cameraKeyframes: CameraKeyframe[];
-  cursorKeyframes: CursorKeyframe[];
+  cursorPlan: CursorPlan;
   ripples: ClickRipple[];
+}
+
+export interface StageTransform {
+  scale: number;
+  cx: number;
+  cy: number;
+}
+
+/**
+ * Map the camera (viewport coordinates) onto the stage. One transform for the
+ * page, the cursor, the ripples and the highlights, so an overlay can never
+ * drift from the pixels it annotates.
+ */
+export function stageTransform(
+  viewport: ViewportSize,
+  camera: CameraState,
+  page: Box,
+): StageTransform {
+  const scale = (page.width / viewport.width) * camera.zoom;
+  const halfWidth = viewport.width / (2 * camera.zoom);
+  const halfHeight = viewport.height / (2 * camera.zoom);
+  return {
+    scale,
+    cx: clamp(camera.cx, halfWidth, viewport.width - halfWidth),
+    cy: clamp(camera.cy, halfHeight, viewport.height - halfHeight),
+  };
+}
+
+/** A viewport point in stage coordinates for a given transform. */
+export function stagePoint(transform: StageTransform, page: Box, x: number, y: number): Point {
+  return {
+    x: page.x + page.width / 2 + (x - transform.cx) * transform.scale,
+    y: page.y + page.height / 2 + (y - transform.cy) * transform.scale,
+  };
 }
 
 function drawStage(ctx: SKRSContext2D, state: DrawState): void {
@@ -232,11 +268,8 @@ function drawStage(ctx: SKRSContext2D, state: DrawState): void {
   ctx.fillRect(0, 0, STAGE.width, STAGE.height);
 
   const camera = cameraAt(state.cameraKeyframes, tMs);
-  const scale = (PAGE.width / viewport.width) * camera.zoom;
-  const halfWidth = viewport.width / (2 * camera.zoom);
-  const halfHeight = viewport.height / (2 * camera.zoom);
-  const cx = clamp(camera.cx, halfWidth, viewport.width - halfWidth);
-  const cy = clamp(camera.cy, halfHeight, viewport.height - halfHeight);
+  const transform = stageTransform(viewport, camera, PAGE);
+  const { scale, cx, cy } = transform;
 
   // Window shadow and backdrop.
   ctx.save();
@@ -248,10 +281,7 @@ function drawStage(ctx: SKRSContext2D, state: DrawState): void {
   ctx.fill();
   ctx.restore();
 
-  const toScreen = (x: number, y: number): { x: number; y: number } => ({
-    x: PAGE.x + PAGE.width / 2 + (x - cx) * scale,
-    y: PAGE.y + PAGE.height / 2 + (y - cy) * scale,
-  });
+  const toScreen = (x: number, y: number): Point => stagePoint(transform, PAGE, x, y);
 
   ctx.save();
   roundedRect(ctx, PAGE.x, PAGE.y, PAGE.width, PAGE.height, 16);
@@ -335,14 +365,55 @@ function drawRipples(
 function drawCursor(
   ctx: SKRSContext2D,
   state: DrawState,
-  toScreen: (x: number, y: number) => { x: number; y: number },
+  toScreen: (x: number, y: number) => Point,
 ): void {
-  const cursor = cursorAt(state.cursorKeyframes, state.tMs, state.profile);
+  const cursor = cursorAt(state.cursorPlan, state.tMs, state.profile);
+  if (cursor.opacity <= 0) return;
   const point = toScreen(cursor.x, cursor.y);
+
+  // A short dotted trail behind the moving cursor: the brand's eased path,
+  // only while the cursor actually travels, fading with distance. Each dot is
+  // projected with the camera of its own moment so a panning camera cannot
+  // smear the trail.
+  const trail = !state.profile.cursorAnimated
+    ? []
+    : [70, 140, 210].map((backMs, index) => {
+        const pastAt = state.tMs - backMs;
+        const past = cursorAt(state.cursorPlan, pastAt, state.profile);
+        const travelled = Math.hypot(past.x - cursor.x, past.y - cursor.y);
+        if (past.opacity <= 0 || travelled < 1.5) return null;
+        const pastCamera = cameraAt(state.cameraKeyframes, pastAt);
+        const pastPoint = stagePoint(
+          stageTransform(state.viewport, pastCamera, PAGE),
+          PAGE,
+          past.x,
+          past.y,
+        );
+        return {
+          point: pastPoint,
+          radius: 4.6 - index * 1.1,
+          alpha: cursor.opacity * (0.5 - index * 0.14),
+        };
+      });
+  for (const dot of trail) {
+    if (!dot) continue;
+    ctx.beginPath();
+    ctx.arc(dot.point.x, dot.point.y, dot.radius, 0, Math.PI * 2);
+    ctx.fillStyle = state.theme.accent;
+    ctx.globalAlpha = dot.alpha;
+    ctx.fill();
+    // A faint ink edge keeps the dots readable over light application pages
+    // as well as the dark stage.
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.35)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
 
   ctx.save();
   ctx.translate(point.x, point.y);
   ctx.scale(1.15, 1.15);
+  ctx.globalAlpha = cursor.opacity;
   ctx.beginPath();
   ctx.moveTo(0, 0);
   ctx.lineTo(0, 17);

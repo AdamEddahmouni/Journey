@@ -162,7 +162,11 @@ export const targetSchema = z.discriminatedUnion('strategy', [
 
 export type ElementTarget = z.infer<typeof targetSchema>;
 
-/** Per-step cinematic overrides. Reserved: the current engine does not apply them yet. */
+/**
+ * Per-step cinematic overrides. `zoom` caps the camera framing for the step
+ * (1 = overview; the engine never crops the target to honour it) and
+ * `durationMs` overrides the hold on the step's result.
+ */
 export const motionSchema = z.object({
   zoom: z.number().min(1).max(1.5).optional(),
   durationMs: z.number().int().min(0).max(5_000).optional(),
@@ -236,7 +240,7 @@ export const presentationSchema = z.object({
   height: z.number().int().min(240).max(4_320),
   fps: z.number().int().min(1).max(120),
   theme: z.enum(['light', 'dark']),
-  /** Reserved: motion follows the pace profile; this value is not applied yet. */
+  /** `smooth` animates camera and cursor; `none` keeps the overview and snaps the cursor. */
   motion: z.enum(['smooth', 'none']),
 });
 

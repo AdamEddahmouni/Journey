@@ -8,7 +8,7 @@
 
 import type { ElementTarget, JourneyStep } from '@journey/protocol';
 import type { Locator, Page } from 'playwright';
-import { motionProfileForPace, type Pace } from '../motion/index.js';
+import { clamp, motionProfileForPace, type Pace } from '../motion/index.js';
 import {
   assertActionAllowed,
   assertApprovedNavigation,
@@ -16,7 +16,7 @@ import {
   SafetyError,
   type SafetyPolicy,
 } from '../safety/index.js';
-import { centerOf, type Box, type TimelineEvent } from '../timeline.js';
+import { centerOf, type Box, type PointerMotion, type TimelineEvent } from '../timeline.js';
 
 export class ActorAbortError extends Error {
   override name = 'ActorAbortError';
@@ -70,25 +70,25 @@ export class Actor {
           await this.navigate(step.url);
           break;
         case 'click':
-          await this.click(step.target);
+          await this.click(step.target, step.motion);
           break;
         case 'hover':
-          await this.hover(step.target);
+          await this.hover(step.target, step.motion);
           break;
         case 'scroll':
           effective = await this.scrollTo(step.target, step.offsetY ?? 0);
           break;
         case 'type':
-          await this.type(step.target, step.text);
+          await this.type(step.target, step.text, step.motion);
           break;
         case 'select':
-          await this.select(step.target, step.value);
+          await this.select(step.target, step.value, step.motion);
           break;
         case 'wait':
           await this.wait(step.durationMs);
           break;
         case 'focus':
-          await this.focus(step.target);
+          await this.focus(step.target, step.motion);
           break;
         case 'assert':
           await this.assert(step.target, step.state, step.text);
@@ -98,10 +98,13 @@ export class Actor {
       this.assertApprovedPage();
 
       if (step.action !== 'wait' && effective) {
-        await this.hold(
+        // A step's explicit duration overrides the default hold; otherwise
+        // each action type gets its own viewing time.
+        const hold =
+          step.motion?.durationMs ??
           this.options.postInteractionHoldMs ??
-            motionProfileForPace(this.options.pace ?? 'normal').postInteractionHoldMs,
-        );
+          holdForAction(step.action, this.options.pace);
+        await this.hold(hold);
       }
     }
   }
@@ -110,46 +113,51 @@ export class Actor {
     assertApprovedNavigation(url, this.options.policy);
     this.record({ type: 'navigate', tMs: this.now(), url });
     await this.page.goto(url, { waitUntil: 'load', timeout: this.timeout });
-    await this.hold(400);
   }
 
-  private async click(target: ElementTarget): Promise<void> {
+  private async click(target: ElementTarget, motion?: PointerMotion): Promise<void> {
     const locator = await this.prepare(target);
     const label = await this.describe(locator);
     assertActionAllowed(label, this.options.policy);
-    this.recordPointer('click', locator, label);
+    await this.recordPointer('click', locator, label, motion);
     await locator.click({ timeout: this.timeout });
     await this.page.waitForLoadState('domcontentloaded', { timeout: 3_000 }).catch(() => {});
-    await this.hold(300);
+    await this.settle();
   }
 
-  private async hover(target: ElementTarget): Promise<void> {
+  private async hover(target: ElementTarget, motion?: PointerMotion): Promise<void> {
     const locator = await this.prepare(target);
-    this.recordPointer('hover', locator, await this.describe(locator));
+    await this.recordPointer('hover', locator, await this.describe(locator), motion);
     await locator.hover({ timeout: this.timeout });
   }
 
-  private async focus(target: ElementTarget): Promise<void> {
+  private async focus(target: ElementTarget, motion?: PointerMotion): Promise<void> {
     const locator = await this.prepare(target);
-    this.recordPointer('focus', locator, await this.describe(locator));
+    await this.recordPointer('focus', locator, await this.describe(locator), motion);
     await locator.focus({ timeout: this.timeout });
   }
 
-  private async type(target: ElementTarget, text: string): Promise<void> {
+  private async type(target: ElementTarget, text: string, motion?: PointerMotion): Promise<void> {
     const locator = await this.prepare(target);
-    this.recordPointer('type', locator, await this.describe(locator));
+    await this.recordPointer('type', locator, await this.describe(locator), motion);
     await locator.click({ timeout: this.timeout });
     await locator.pressSequentially(text, { delay: 45, timeout: this.timeout });
+    await this.settle();
   }
 
-  private async select(target: ElementTarget, value: string): Promise<void> {
+  private async select(
+    target: ElementTarget,
+    value: string,
+    motion?: PointerMotion,
+  ): Promise<void> {
     const locator = await this.prepare(target);
     const label = await this.describe(locator);
     // Choosing an option can change application state (or submit a form on
     // change), so the chosen value is part of the safety decision.
     assertActionAllowed(`${label} ${value}`, this.options.policy);
-    this.recordPointer('select', locator, label);
+    await this.recordPointer('select', locator, label, motion);
     await locator.selectOption(value, { timeout: this.timeout });
+    await this.settle();
   }
 
   /**
@@ -229,9 +237,12 @@ export class Actor {
     if (measured.skip) return false;
 
     const durationMs = Math.round(
-      Math.min(
+      clamp(
+        profile.scrollMinMs +
+          (profile.scrollMaxMs - profile.scrollMinMs) *
+            Math.min(1, Math.abs(measured.toY - measured.fromY) / 1_600),
+        profile.scrollMinMs,
         profile.scrollMaxMs,
-        Math.max(profile.scrollMinMs, Math.abs(measured.toY - measured.fromY) * 0.5),
       ),
     );
     this.record({
@@ -275,7 +286,9 @@ export class Actor {
           const tick = (now: number) => {
             const progress = Math.min(1, (now - start) / Math.max(1, duration));
             const eased =
-              progress < 0.5 ? 2 * progress * progress : 1 - Math.pow(-2 * progress + 2, 2) / 2;
+              progress < 0.5
+                ? 4 * progress * progress * progress
+                : 1 - Math.pow(-2 * progress + 2, 3) / 2;
             setY(startY + (endY - startY) * eased);
             if (progress < 1) {
               requestAnimationFrame(tick);
@@ -293,7 +306,6 @@ export class Actor {
         nested: measured.nested,
       },
     );
-    await this.hold(150);
     return true;
   }
 
@@ -367,11 +379,21 @@ export class Actor {
     type: 'click' | 'hover' | 'type' | 'select' | 'focus',
     locator: Locator,
     label: string,
+    motion?: PointerMotion,
   ): Promise<void> {
     const box: Box | null = await locator.boundingBox();
     const point = box ? centerOf(box) : { x: 0, y: 0 };
     // The safety policy checked the full label; the timeline keeps a short one.
-    this.record({ type, tMs: this.now(), x: point.x, y: point.y, box, label: label.slice(0, 200) });
+    const event: TimelineEvent = {
+      type,
+      tMs: this.now(),
+      x: point.x,
+      y: point.y,
+      box,
+      label: label.slice(0, 200),
+    };
+    if (motion) event.motion = motion;
+    this.record(event);
   }
 
   private record(event: TimelineEvent): void {
@@ -401,6 +423,55 @@ export class Actor {
     await this.page.waitForTimeout(ms);
   }
 
+  /**
+   * Wait for the DOM to go quiet after an action, bounded. This gives a
+   * delayed application the time it actually needs without adding a fixed
+   * cinematic delay to fast ones. A navigation destroys the context; the
+   * following step re-establishes it.
+   */
+  private async settle(): Promise<void> {
+    await this.page
+      .evaluate(
+        ({ quietMs, timeoutMs }) =>
+          new Promise<void>((resolve) => {
+            const start = performance.now();
+            let lastChange = start;
+            let finished = false;
+            const observer = new MutationObserver(() => {
+              lastChange = performance.now();
+            });
+            observer.observe(document, {
+              subtree: true,
+              childList: true,
+              attributes: true,
+              characterData: true,
+            });
+            const finish = (): void => {
+              if (finished) return;
+              finished = true;
+              observer.disconnect();
+              resolve();
+            };
+            // A fallback timer: requestAnimationFrame is paused in hidden
+            // pages, and a recording must never hang on a minimized window.
+            const timer = setTimeout(finish, timeoutMs + 50);
+            const tick = (): void => {
+              if (finished) return;
+              const now = performance.now();
+              if (now - lastChange >= quietMs || now - start >= timeoutMs) {
+                clearTimeout(timer);
+                finish();
+              } else {
+                requestAnimationFrame(tick);
+              }
+            };
+            requestAnimationFrame(tick);
+          }),
+        { quietMs: Math.round(140 * (this.options.pace === 'slow' ? 1.3 : 1)), timeoutMs: 700 },
+      )
+      .catch(() => {});
+  }
+
   private get timeout(): number {
     return this.options.timeoutMs ?? 10_000;
   }
@@ -410,4 +481,32 @@ export class Actor {
       throw new ActorAbortError('Run cancelled.');
     }
   }
+}
+
+/**
+ * How long to leave an action's result on screen before the next step.
+ * A click that changed state deserves more viewing time than a hover; typing
+ * already consumed time while the text appeared.
+ */
+function holdForAction(action: JourneyStep['action'], pace?: Pace): number {
+  const base = motionProfileForPace(pace ?? 'normal').postInteractionHoldMs;
+  const factor =
+    action === 'click'
+      ? 1.15
+      : action === 'select'
+        ? 1.1
+        : action === 'type'
+          ? 0.6
+          : action === 'hover'
+            ? 0.5
+            : action === 'focus'
+              ? 0.6
+              : action === 'scroll'
+                ? 0.45
+                : action === 'navigate'
+                  ? 0.8
+                  : action === 'assert'
+                    ? 0.3
+                    : 1;
+  return Math.round(base * factor);
 }

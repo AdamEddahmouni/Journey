@@ -12,6 +12,12 @@ export interface ViewportSize {
   height: number;
 }
 
+/** Per-step presentation overrides carried from the project into the timeline. */
+export interface PointerMotion {
+  zoom?: number | undefined;
+  durationMs?: number | undefined;
+}
+
 export interface PointerActionEvent {
   type: 'click' | 'hover' | 'type' | 'select' | 'focus';
   tMs: number;
@@ -19,6 +25,7 @@ export interface PointerActionEvent {
   y: number;
   box: Box | null;
   label: string | null;
+  motion?: PointerMotion;
 }
 
 export interface ScrollEvent {

@@ -15,7 +15,7 @@ import { Actor, ActorAbortError } from '../actor/index.js';
 import { installNavigationGuard } from '../actor/containment.js';
 import { startFrameCapture, type CapturedFrame } from '../capture/index.js';
 import { composeVideo, type ThemeName } from '../capture/compositor.js';
-import { motionProfileForPace, type Pace } from '../motion/index.js';
+import { motionProfileForMode, type Pace } from '../motion/index.js';
 import { createSafetyPolicy } from '../safety/index.js';
 import type { Timeline, TimelineEvent } from '../timeline.js';
 import { assertValidProject } from '../validation/index.js';
@@ -170,7 +170,7 @@ export async function recordProject(
         outputPath: videoPath,
         theme: options.theme ?? project.presentation.theme,
         fps: project.presentation.fps,
-        profile: motionProfileForPace(options.pace ?? 'normal'),
+        profile: motionProfileForMode(options.pace ?? 'normal', project.presentation.motion),
         signal: options.signal,
         onProgress: (fraction) => options.onProgress?.('Composing video', Math.min(0.99, fraction)),
       });
@@ -248,6 +248,8 @@ export interface ExportOptions {
   theme?: ThemeName | undefined;
   fps?: number | undefined;
   pace?: Pace | undefined;
+  /** Override the project's `presentation.motion` setting. */
+  motion?: 'smooth' | 'none' | undefined;
   onProgress?: ((fraction: number) => void) | undefined;
   signal?: AbortSignal | undefined;
 }
@@ -272,6 +274,10 @@ export async function exportRun(runDirInput: string, options: ExportOptions = {}
     : null;
   const theme = options.theme ?? 'dark';
   const outputPath = options.outputPath ?? join(runDir, `export-${timestampId()}.mp4`);
+  // A run directory is untrusted input: only a valid stored project may
+  // influence presentation, and an explicit option always wins.
+  const storedMotion = readStoredMotion(runDir);
+  const motion = options.motion ?? storedMotion;
 
   await composeVideo({
     runDir,
@@ -280,7 +286,7 @@ export async function exportRun(runDirInput: string, options: ExportOptions = {}
     outputPath,
     theme,
     fps: options.fps ?? 30,
-    profile: motionProfileForPace(options.pace ?? 'normal'),
+    profile: motionProfileForMode(options.pace ?? 'normal', motion),
     signal: options.signal,
     onProgress: options.onProgress,
   });
@@ -367,6 +373,21 @@ function parseFrameList(value: unknown): CapturedFrame[] {
     throw new Error('frames.json is invalid: every frame needs a plain file name and a timestamp.');
   }
   return value as CapturedFrame[];
+}
+
+/**
+ * The stored project's motion setting, if the file is present and valid.
+ * Anything unreadable falls back to the default rather than failing an export.
+ */
+function readStoredMotion(runDir: string): 'smooth' | 'none' {
+  const projectPath = join(runDir, 'demo.journey.json');
+  if (!existsSync(projectPath)) return 'smooth';
+  try {
+    const parsed = projectSchema.safeParse(JSON.parse(readFileSync(projectPath, 'utf8')));
+    return parsed.success ? parsed.data.presentation.motion : 'smooth';
+  } catch {
+    return 'smooth';
+  }
 }
 
 /**
