@@ -119,6 +119,7 @@ describe('run directories', () => {
       status: 'completed',
       video: 'demo.mp4',
       durationMs: 5_000,
+      framesBytes: 1_234_567,
       output: { width: 1_280, height: 720, fps: 30, frames: 150 },
     });
     write('unknown-status', {
@@ -130,6 +131,7 @@ describe('run directories', () => {
     write('corrupt', '{not json');
 
     expect(listRuns(runsDir).map((run) => run.id)).toEqual(['exported', 'captured', 'legacy']);
+    expect(listRuns(runsDir).find((run) => run.id === 'exported')?.framesBytes).toBe(1_234_567);
   });
 
   it('returns an empty list for a missing output directory', () => {

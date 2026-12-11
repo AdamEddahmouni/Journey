@@ -324,6 +324,23 @@ describe('motion math', () => {
     expect(clickRipples(events)[0]?.tMs).toBe(1_000);
   });
 
+  it('marks the click when the browser dispatched it, not when it was recorded', () => {
+    const dispatched: TimelineEvent[] = [
+      {
+        type: 'click',
+        tMs: 1_000,
+        x: 120,
+        y: 140,
+        box: box(100, 100, 40, 40),
+        label: null,
+        dispatchedAtMs: 1_180,
+      },
+    ];
+    expect(clickRipples(dispatched)[0]?.tMs).toBe(1_180);
+    // Legacy timelines without the measurement keep the recorded time.
+    expect(clickRipples([pointer('click', 1_000, box(100, 100, 40, 40))])[0]?.tMs).toBe(1_000);
+  });
+
   it('places the click ripple where the cursor is at that instant', () => {
     const plan = planCursor(events, viewport);
     const ripple = clickRipples(events)[0]!;

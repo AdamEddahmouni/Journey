@@ -371,4 +371,21 @@ describe('fixture suite', () => {
     const click = events.find((event) => event.type === 'click');
     expect(click).toMatchObject({ type: 'click', motion: { zoom: 1.2, durationMs: 0 } });
   }, 120_000);
+
+  it('records when the browser actually dispatched a click', async () => {
+    const project = projectFor('/spa/', [
+      navigate('/spa/'),
+      {
+        id: 'step-settings',
+        action: 'click',
+        target: { strategy: 'role', role: 'button', name: 'Settings' },
+      },
+    ]);
+    const { events } = await previewProject(project, { headed: false });
+    const click = events.find((event) => event.type === 'click');
+    if (click?.type !== 'click') throw new Error('expected one click event');
+    // The indicator must be placed at the real input, never before the record.
+    expect(click.dispatchedAtMs).toBeTypeOf('number');
+    expect(click.dispatchedAtMs!).toBeGreaterThanOrEqual(click.tMs);
+  }, 120_000);
 });

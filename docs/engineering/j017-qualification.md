@@ -141,6 +141,11 @@ timestamp that a clock step made wrong, so times are never clamped forward.
 - Frame storage failures (for example a full disk) no longer throw inside the
   screencast callback, which would leave the frame unacknowledged. They are
   recorded and reported as a run failure after the actor finishes.
+- Frame storage is also bounded by free disk: the capture checks the volume
+  every 30 frames and stops storing below 512 MB free with a clear error,
+  instead of filling the disk or failing on a cryptic write. The floor covers
+  the following encode, which writes its video to the same volume; it is not a
+  product limit on recording length. The manifest reports `framesBytes`.
 - Frames delivered after `screencast.stop()` are not possible: Playwright drops
   `onFrame` before awaiting the stop, and the callback is synchronous.
 
@@ -212,6 +217,7 @@ timestamp that a clock step made wrong, so times are never clamped forward.
 | Field               | Meaning                                                                   |
 | ------------------- | ------------------------------------------------------------------------- |
 | `frames`            | Raw browser frames captured (damage-driven, not the video's frame count). |
+| `framesBytes`       | JPEG bytes stored for the run's frames. New, optional.                    |
 | `captureDurationMs` | Wall-clock interaction span on the run clock. New, optional.              |
 | `durationMs`        | Encoded media duration; null when no video exists.                        |
 | `output`            | Encoded width, height, fps and frame count. New, optional.                |
@@ -386,10 +392,11 @@ resolution:
   throttle on Chromium. An output rate above the capture rate repeats real
   frames; it never invents content.
 - The 180 s recording bound is unchanged and was not exercised again in J017.
-- The click ripple is emitted at the recorded event time, which precedes the
-  actual Playwright click by a measured 32-50 ms (116 ms on the first click) -
-  within one to two output frames. The cursor and camera are intentionally
-  settled earlier by the J016 choreography.
+- The click ripple is emitted at the browser's measured input dispatch time
+  (`dispatchedAtMs`), which can trail the recorded event by tens to hundreds of
+  milliseconds; see the synchronization correction below. Legacy timelines
+  without the measurement fall back to the recorded time. The cursor and camera
+  are intentionally settled earlier by the J016 choreography.
 - Browser-timestamp mapping assumes a shared system clock and no wall-clock
   step during a run.
 - Composition is single-process and CPU-bound; 4K exports are supported but
@@ -409,6 +416,24 @@ Do not merge out of order. Restore Actions, confirm PR #41, then integrate the
 linear chain in order (fast-forward is possible) and re-run `pnpm verify` plus
 `pnpm record:e2e:keep` at the final tip. J017 adds no protocol change and no
 dependency, so it integrates as another layer of the same chain.
+
+## Synchronization correction (v0.2.0 follow-up)
+
+The original statement that click latency is "within one to two output frames"
+was based on the total duration of `locator.click()` (32-50 ms, 116 ms on the
+first click), not on when the browser delivered the input. An instrumented
+probe (`artifacts/j017/probes/click-dispatch.mjs`, ten clicks, one local run)
+measures the trusted `click` event inside the page: dispatch happened
+**48-354 ms** after the event was recorded (the first interaction took 344 ms,
+the first click on the second target 150 ms), and the application's DOM changed
+**0-12 ms** after dispatch. At 30 fps, 354 ms is about ten frame intervals, so
+the earlier claim is withdrawn.
+
+The Actor now records `dispatchedAtMs` from the real in-page event, and the
+click ripple and target highlight use it. Cursor arrival and camera framing
+still lead the interaction by design; the encoded output quantizes all of this
+to 1/fps. The measurement is load-sensitive, which is exactly why the indicator
+uses the observed dispatch rather than a fixed estimate.
 
 ## Recommended J018-J019 scope
 

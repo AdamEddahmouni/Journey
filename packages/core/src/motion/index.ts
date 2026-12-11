@@ -675,7 +675,14 @@ export function clickRipples(events: TimelineEvent[]): ClickRipple[] {
   const ripples: ClickRipple[] = [];
   for (const event of events) {
     if (event.type === 'click') {
-      ripples.push({ tMs: event.tMs, x: event.x, y: event.y, box: event.box });
+      // The indicator marks the browser's real input, not the earlier intent:
+      // dispatch is measured in-page and can lag the record by several frames.
+      ripples.push({
+        tMs: event.dispatchedAtMs ?? event.tMs,
+        x: event.x,
+        y: event.y,
+        box: event.box,
+      });
     }
   }
   return ripples;

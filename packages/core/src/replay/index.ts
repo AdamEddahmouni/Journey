@@ -73,6 +73,8 @@ export interface RunManifest {
   captureDurationMs?: number | undefined;
   /** Raw browser frames captured; the encoded video has one frame per 1/fps. */
   frames: number;
+  /** Bytes of JPEG frame storage for this run, when measured. */
+  framesBytes?: number | undefined;
   viewport: { width: number; height: number };
   /** Encoded output properties, present once a video exists. */
   output?: { width: number; height: number; fps: number; frames: number } | undefined;
@@ -199,6 +201,7 @@ export async function recordProject(
     writeFileSync(join(runDir, 'timeline.json'), `${JSON.stringify(timeline, null, 2)}\n`);
     writeFileSync(join(runDir, 'frames.json'), `${JSON.stringify(capture.frames, null, 2)}\n`);
     manifest.frames = capture.frames.length;
+    manifest.framesBytes = capture.bytes();
     manifest.captureDurationMs = endedAtMs;
 
     if (failure !== undefined) {
@@ -472,6 +475,7 @@ const runManifestSchema = z.object({
   video: z.string().nullable(),
   durationMs: z.number().nullable(),
   captureDurationMs: z.number().nonnegative().optional(),
+  framesBytes: z.number().int().nonnegative().optional(),
   frames: z.number(),
   viewport: z.object({ width: z.number(), height: z.number() }),
   output: z

@@ -21,6 +21,13 @@ export interface PointerMotion {
 export interface PointerActionEvent {
   type: 'click' | 'hover' | 'type' | 'select' | 'focus';
   tMs: number;
+  /**
+   * When the browser actually delivered the trusted input event, on the run
+   * clock. `tMs` is when the step was recorded, before dispatch; the gap is
+   * tens to hundreds of milliseconds. Absent for legacy timelines and when
+   * the event could not be observed (for example a click that navigated).
+   */
+  dispatchedAtMs?: number;
   x: number;
   y: number;
   box: Box | null;

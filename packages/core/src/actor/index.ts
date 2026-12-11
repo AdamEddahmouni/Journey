@@ -16,7 +16,13 @@ import {
   SafetyError,
   type SafetyPolicy,
 } from '../safety/index.js';
-import { centerOf, type Box, type PointerMotion, type TimelineEvent } from '../timeline.js';
+import {
+  centerOf,
+  type Box,
+  type PointerActionEvent,
+  type PointerMotion,
+  type TimelineEvent,
+} from '../timeline.js';
 
 export class ActorAbortError extends Error {
   override name = 'ActorAbortError';
@@ -119,8 +125,10 @@ export class Actor {
     const locator = await this.prepare(target);
     const label = await this.describe(locator);
     assertActionAllowed(label, this.options.policy);
-    await this.recordPointer('click', locator, label, motion);
+    const event = await this.recordPointer('click', locator, label, motion);
+    await this.armDispatchProbe();
     await locator.click({ timeout: this.timeout });
+    await this.readDispatchProbe(event);
     await this.page.waitForLoadState('domcontentloaded', { timeout: 3_000 }).catch(() => {});
     await this.settle();
   }
@@ -380,11 +388,11 @@ export class Actor {
     locator: Locator,
     label: string,
     motion?: PointerMotion,
-  ): Promise<void> {
+  ): Promise<PointerActionEvent> {
     const box: Box | null = await locator.boundingBox();
     const point = box ? centerOf(box) : { x: 0, y: 0 };
     // The safety policy checked the full label; the timeline keeps a short one.
-    const event: TimelineEvent = {
+    const event: PointerActionEvent = {
       type,
       tMs: this.now(),
       x: point.x,
@@ -394,6 +402,46 @@ export class Actor {
     };
     if (motion) event.motion = motion;
     this.record(event);
+    return event;
+  }
+
+  /**
+   * Observe when the browser actually delivers the next trusted click.
+   * `tMs` is recorded before Playwright's actionability checks and input
+   * dispatch, a gap measured at tens to hundreds of milliseconds; the
+   * indicator must not claim the click happened earlier than it did. The
+   * marker is read-only and removes itself. A click that navigates discards
+   * it, in which case the event keeps its recorded time.
+   */
+  private async armDispatchProbe(): Promise<void> {
+    await this.page
+      .evaluate(() => {
+        const state = window as unknown as { __journeyDispatchAt?: number | null };
+        state.__journeyDispatchAt = null;
+        const handler = (event: MouseEvent): void => {
+          if (!event.isTrusted) return;
+          state.__journeyDispatchAt = Date.now();
+          document.removeEventListener('click', handler, true);
+        };
+        document.addEventListener('click', handler, true);
+      })
+      .catch(() => {});
+  }
+
+  private async readDispatchProbe(event: PointerActionEvent): Promise<void> {
+    const dispatched = await this.page
+      .evaluate(
+        () =>
+          (window as unknown as { __journeyDispatchAt?: number | null }).__journeyDispatchAt ??
+          null,
+      )
+      .catch(() => null);
+    if (typeof dispatched !== 'number') return;
+    // The page and Node share the system clock: measure how long ago the
+    // browser dispatched, then place it on the run's monotonic clock.
+    const elapsed = Date.now() - dispatched;
+    const atMs = this.now() - elapsed;
+    if (Number.isFinite(atMs) && atMs >= event.tMs) event.dispatchedAtMs = Math.round(atMs);
   }
 
   private record(event: TimelineEvent): void {

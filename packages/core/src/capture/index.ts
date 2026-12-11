@@ -7,7 +7,7 @@
  * without repeating every browser interaction.
  */
 
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, statfsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from 'playwright';
 import type { RunClock } from './clock.js';
@@ -35,6 +35,25 @@ export interface FrameCapture {
   stop: () => Promise<void>;
   /** The first failure while storing a frame, if any. */
   error: () => Error | null;
+  /** Total JPEG bytes stored on disk for this run. */
+  bytes: () => number;
+}
+
+/**
+ * Stop storing frames below this much free space. The encode writes its video
+ * to the same volume, and a half-written run is worse than a clear failure.
+ * This is a technical safety floor, not a product limit on recording length.
+ */
+export const MIN_FREE_DISK_BYTES = 512 * 1024 * 1024;
+
+function freeDiskBytes(path: string): number | null {
+  try {
+    const stats = statfsSync(path);
+    return stats.bavail * stats.bsize;
+  } catch {
+    // A filesystem that cannot report free space must not block recording.
+    return null;
+  }
 }
 
 export interface CaptureSettings {
@@ -66,6 +85,7 @@ export async function startFrameCapture(
   const viewport = page.viewportSize() ?? { width: 1_280, height: 720 };
   let index = 0;
   let captureError: Error | null = null;
+  let bytesWritten = 0;
 
   await page.screencast.start({
     fps: settings.fps,
@@ -81,8 +101,20 @@ export async function startFrameCapture(
       if (captureError) return;
       try {
         index += 1;
+        // Check the volume periodically rather than on every frame: a full
+        // disk must become a clear run failure, not a cryptic write error or
+        // a truncated frame file.
+        if (index === 1 || index % 30 === 0) {
+          const free = freeDiskBytes(framesDir);
+          if (free !== null && free < MIN_FREE_DISK_BYTES) {
+            throw new Error(
+              `Recording stopped storing frames: only ${Math.round(free / (1024 * 1024))} MB free on disk.`,
+            );
+          }
+        }
         const file = `${String(index).padStart(5, '0')}.jpg`;
         writeFileSync(join(framesDir, file), frame.data);
+        bytesWritten += frame.data.length;
         // Floor, never round up: a stored time must not be later than the
         // browser's own timestamp.
         const presentedAtMs = Math.floor(clock.fromBrowserWallTime(frame.timestamp));
@@ -105,5 +137,6 @@ export async function startFrameCapture(
       await page.screencast.stop();
     },
     error: () => captureError,
+    bytes: () => bytesWritten,
   };
 }
