@@ -7,8 +7,8 @@
  */
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { projectSchema, type JourneyProject } from '@journey/protocol';
+import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { projectSchema, type JourneyProject, type Presentation } from '@journey/protocol';
 import { chromium } from 'playwright';
 import { z } from 'zod';
 import { Actor, ActorAbortError } from '../actor/index.js';
@@ -16,6 +16,7 @@ import { installNavigationGuard } from '../actor/containment.js';
 import { createRunClock } from '../capture/clock.js';
 import { startFrameCapture, type CapturedFrame } from '../capture/index.js';
 import { composeVideo, type ThemeName } from '../capture/compositor.js';
+import { assertSupportedStage, REFERENCE_STAGE } from '../capture/layout.js';
 import { motionProfileForMode, type Pace } from '../motion/index.js';
 import { createSafetyPolicy } from '../safety/index.js';
 import type { Timeline, TimelineEvent } from '../timeline.js';
@@ -47,7 +48,12 @@ export interface RunManifest {
   /** Run identity. Always equal to the run's directory name. */
   id: string;
   createdAt: string;
-  status: 'completed' | 'failed' | 'cancelled';
+  /**
+   * Terminal outcome: `completed` means every requested artifact exists,
+   * `captured` means the browser recording finished and no export was
+   * requested, `failed` and `cancelled` are errors.
+   */
+  status: 'completed' | 'failed' | 'cancelled' | 'captured';
   /** Project file name stored inside the run directory. */
   project: string;
   /**
@@ -55,11 +61,18 @@ export interface RunManifest {
    * null when the run has not produced one. Never an absolute path.
    */
   video: string | null;
-  /** Wall-clock length of the recorded interactions, not the encoded media. */
+  /**
+   * Encoded media length when a video was exported, null otherwise. This is
+   * the composed output, not the browser interaction span.
+   */
   durationMs: number | null;
+  /** Wall-clock length of the recorded interactions (run clock). */
+  captureDurationMs?: number | undefined;
   /** Raw browser frames captured; the encoded video has one frame per 1/fps. */
   frames: number;
   viewport: { width: number; height: number };
+  /** Encoded output properties, present once a video exists. */
+  output?: { width: number; height: number; fps: number; frames: number } | undefined;
   error?: string | undefined;
 }
 
@@ -73,15 +86,19 @@ export async function recordProject(
   assertValidProject(project, {
     allowConsequentialActions: options.allowConsequentialActions,
   });
-  const runId = `${timestampId()}-${slug(project.name)}`;
-  const runDir = join(options.outputDir, runId);
+  // Fail before a browser starts if the requested output cannot be produced.
+  assertSupportedStage({ width: project.presentation.width, height: project.presentation.height });
+
+  // One run directory per run, never shared: a same-millisecond pair of runs
+  // gets a numeric suffix instead of overwriting frames and manifests.
+  const runDir = createRunDirectory(options.outputDir, `${timestampId()}-${slug(project.name)}`);
+  const runId = basename(runDir);
   const framesDir = join(runDir, 'frames');
-  mkdirSync(framesDir, { recursive: true });
+  mkdirSync(framesDir);
   writeFileSync(join(runDir, 'demo.journey.json'), `${JSON.stringify(project, null, 2)}\n`);
 
   // One monotonic clock for interactions and browser frames (see clock.ts).
-  const clock = createRunClock();
-  const now = clock.now;
+  // It starts with the capture below, not with process or browser setup.
   const manifest: RunManifest = {
     schemaVersion: 1,
     id: runId,
@@ -92,6 +109,9 @@ export async function recordProject(
     durationMs: null,
     frames: 0,
     viewport: CAPTURE_VIEWPORT,
+  };
+  const writeManifest = (): void => {
+    writeFileSync(join(runDir, 'run.json'), `${JSON.stringify(manifest, null, 2)}\n`);
   };
 
   options.onProgress?.('Launching browser');
@@ -119,6 +139,10 @@ export async function recordProject(
     });
 
     options.onProgress?.('Starting capture');
+    // The recording clock starts with the capture, not with process setup:
+    // browser launch time is not part of the demonstration.
+    const clock = createRunClock();
+    const now = clock.now;
     const capture = await startFrameCapture(page, framesDir, clock);
     // Let the first frame arrive before interactions start so the timeline
     // and footage share an origin.
@@ -136,10 +160,21 @@ export async function recordProject(
     try {
       await actor.run(project.steps);
     } catch (error) {
-      status = error instanceof ActorAbortError ? 'cancelled' : 'failed';
+      // An abort can surface as a browser error rather than ActorAbortError;
+      // the signal is the authority on whether the user cancelled.
+      status = error instanceof ActorAbortError || options.signal?.aborted ? 'cancelled' : 'failed';
       failure = error;
     } finally {
-      await capture.stop();
+      // A crashed page can make stop fail; the frames already on disk and the
+      // original failure are more useful than a secondary error.
+      await capture.stop().catch(() => {});
+    }
+    // A frame that could not be stored is a capture failure even when the
+    // browser interactions themselves succeeded.
+    const captureFailure = capture.error();
+    if (failure === undefined && captureFailure) {
+      status = 'failed';
+      failure = captureFailure;
     }
 
     const endedAtMs = now();
@@ -151,38 +186,64 @@ export async function recordProject(
     writeFileSync(join(runDir, 'timeline.json'), `${JSON.stringify(timeline, null, 2)}\n`);
     writeFileSync(join(runDir, 'frames.json'), `${JSON.stringify(capture.frames, null, 2)}\n`);
     manifest.frames = capture.frames.length;
+    manifest.captureDurationMs = Math.round(endedAtMs);
 
     if (failure !== undefined) {
       manifest.status = status;
       manifest.error = failure instanceof Error ? failure.message : String(failure);
-      writeFileSync(join(runDir, 'run.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+      writeManifest();
       throw failure;
     }
 
     await context.close();
 
     let videoPath: string | null = null;
-    if (!options.skipExport && capture.frames.length > 0) {
-      options.onProgress?.('Composing video', 0);
-      videoPath = join(runDir, 'demo.mp4');
-      const composed = await composeVideo({
-        runDir,
-        frames: capture.frames,
-        timeline,
-        outputPath: videoPath,
-        theme: options.theme ?? project.presentation.theme,
-        fps: project.presentation.fps,
-        stage: { width: project.presentation.width, height: project.presentation.height },
-        profile: motionProfileForMode(options.pace ?? 'normal', project.presentation.motion),
-        signal: options.signal,
-        onProgress: (fraction) => options.onProgress?.('Composing video', Math.min(0.99, fraction)),
-      });
-      manifest.durationMs = composed.durationMs;
-      manifest.video = 'demo.mp4';
+    if (!options.skipExport) {
+      if (capture.frames.length === 0) {
+        // Export was requested and there is nothing to encode: reporting a
+        // completed run here would hand back a manifest with no video.
+        const error = new Error('No browser frames were captured; nothing to export.');
+        manifest.status = 'failed';
+        manifest.error = error.message;
+        writeManifest();
+        throw error;
+      }
+      try {
+        options.onProgress?.('Composing video', 0);
+        videoPath = join(runDir, 'demo.mp4');
+        const composed = await composeVideo({
+          runDir,
+          frames: capture.frames,
+          timeline,
+          outputPath: videoPath,
+          theme: options.theme ?? project.presentation.theme,
+          fps: project.presentation.fps,
+          stage: { width: project.presentation.width, height: project.presentation.height },
+          profile: motionProfileForMode(options.pace ?? 'normal', project.presentation.motion),
+          signal: options.signal,
+          onProgress: (fraction) =>
+            options.onProgress?.('Composing video', Math.min(0.99, fraction)),
+        });
+        manifest.durationMs = composed.durationMs;
+        manifest.video = 'demo.mp4';
+        manifest.output = {
+          width: composed.width,
+          height: composed.height,
+          fps: composed.fps,
+          frames: composed.renderedFrames,
+        };
+      } catch (error) {
+        manifest.status = options.signal?.aborted ? 'cancelled' : 'failed';
+        manifest.error = error instanceof Error ? error.message : String(error);
+        writeManifest();
+        throw error;
+      }
     }
 
-    manifest.status = 'completed';
-    writeFileSync(join(runDir, 'run.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+    // `captured` is an honest terminal state for a recording that was never
+    // meant to produce a video; `completed` always means the video exists.
+    manifest.status = options.skipExport ? 'captured' : 'completed';
+    writeManifest();
     options.onProgress?.('Run complete', 1);
 
     return {
@@ -194,6 +255,25 @@ export async function recordProject(
   } finally {
     await browser.close();
   }
+}
+
+/**
+ * Create a run directory that no other run shares. The base id already has
+ * millisecond precision; the suffix covers two runs starting in the same
+ * millisecond (concurrent CLI/Studio jobs) instead of silently overwriting.
+ */
+export function createRunDirectory(outputDir: string, baseId: string): string {
+  mkdirSync(outputDir, { recursive: true });
+  for (let attempt = 1; attempt <= 100; attempt += 1) {
+    const directory = join(outputDir, attempt === 1 ? baseId : `${baseId}-${attempt}`);
+    try {
+      mkdirSync(directory);
+      return directory;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    }
+  }
+  throw new Error(`Could not create a unique run directory for "${baseId}".`);
 }
 
 export interface PreviewOptions {
@@ -272,23 +352,28 @@ export async function exportRun(runDirInput: string, options: ExportOptions = {}
   timelineSchema.parse(timeline);
   const frames = parseFrameList(JSON.parse(readFileSync(framesPath, 'utf8')));
   const manifestPath = join(runDir, 'run.json');
-  const manifest = existsSync(manifestPath)
-    ? (runManifestSchema.safeParse(JSON.parse(readFileSync(manifestPath, 'utf8'))).data ?? null)
-    : null;
-  const theme = options.theme ?? 'dark';
-  const outputPath = options.outputPath ?? join(runDir, `export-${timestampId()}.mp4`);
+  // A manifest is metadata: a corrupt one must not block re-export.
+  const manifest = readManifest(manifestPath);
   // A run directory is untrusted input: only a valid stored project may
   // influence presentation, and an explicit option always wins.
-  const storedMotion = readStoredMotion(runDir);
-  const motion = options.motion ?? storedMotion;
+  const stored = readStoredPresentation(runDir);
+  const theme = options.theme ?? stored?.theme ?? 'dark';
+  const fps = options.fps ?? stored?.fps ?? 30;
+  const motion = options.motion ?? stored?.motion ?? 'smooth';
+  const stage = {
+    width: stored?.width ?? REFERENCE_STAGE.width,
+    height: stored?.height ?? REFERENCE_STAGE.height,
+  };
+  const outputPath = options.outputPath ?? join(runDir, `export-${timestampId()}.mp4`);
 
-  await composeVideo({
+  const composed = await composeVideo({
     runDir,
     frames,
     timeline,
     outputPath,
     theme,
-    fps: options.fps ?? 30,
+    fps,
+    stage,
     profile: motionProfileForMode(options.pace ?? 'normal', motion),
     signal: options.signal,
     onProgress: options.onProgress,
@@ -300,8 +385,22 @@ export async function exportRun(runDirInput: string, options: ExportOptions = {}
     const relativeVideo = relative(runDir, resolve(outputPath));
     const insideRun =
       relativeVideo !== '' && !relativeVideo.startsWith('..') && !isAbsolute(relativeVideo);
-    const video = insideRun ? relativeVideo.split(sep).join('/') : manifest.video;
-    writeFileSync(manifestPath, `${JSON.stringify({ ...manifest, video }, null, 2)}\n`);
+    if (insideRun) {
+      const updated: RunManifest = {
+        ...manifest,
+        // A capture-only run that is now exported has produced its video.
+        status: manifest.status === 'captured' ? 'completed' : manifest.status,
+        video: relativeVideo.split(sep).join('/'),
+        durationMs: composed.durationMs,
+        output: {
+          width: composed.width,
+          height: composed.height,
+          fps: composed.fps,
+          frames: composed.renderedFrames,
+        },
+      };
+      writeFileSync(manifestPath, `${JSON.stringify(updated, null, 2)}\n`);
+    }
   }
 
   return outputPath;
@@ -332,12 +431,21 @@ const runManifestSchema = z.object({
   schemaVersion: z.literal(1),
   id: z.string(),
   createdAt: z.string(),
-  status: z.enum(['completed', 'failed', 'cancelled']),
+  status: z.enum(['completed', 'failed', 'cancelled', 'captured']),
   project: z.string(),
   video: z.string().nullable(),
   durationMs: z.number().nullable(),
+  captureDurationMs: z.number().nonnegative().optional(),
   frames: z.number(),
   viewport: z.object({ width: z.number(), height: z.number() }),
+  output: z
+    .object({
+      width: z.number().int().positive(),
+      height: z.number().int().positive(),
+      fps: z.number().positive(),
+      frames: z.number().int().nonnegative(),
+    })
+    .optional(),
   error: z.string().optional(),
 });
 
@@ -379,17 +487,28 @@ function parseFrameList(value: unknown): CapturedFrame[] {
 }
 
 /**
- * The stored project's motion setting, if the file is present and valid.
- * Anything unreadable falls back to the default rather than failing an export.
+ * The stored project's presentation settings, if the file is present and
+ * valid. Anything unreadable falls back to the documented defaults rather
+ * than failing an export.
  */
-function readStoredMotion(runDir: string): 'smooth' | 'none' {
+function readStoredPresentation(runDir: string): Presentation | null {
   const projectPath = join(runDir, 'demo.journey.json');
-  if (!existsSync(projectPath)) return 'smooth';
+  if (!existsSync(projectPath)) return null;
   try {
     const parsed = projectSchema.safeParse(JSON.parse(readFileSync(projectPath, 'utf8')));
-    return parsed.success ? parsed.data.presentation.motion : 'smooth';
+    return parsed.success ? parsed.data.presentation : null;
   } catch {
-    return 'smooth';
+    return null;
+  }
+}
+
+/** A valid stored manifest, or null for a missing or corrupt one. */
+function readManifest(path: string): RunManifest | null {
+  if (!existsSync(path)) return null;
+  try {
+    return runManifestSchema.safeParse(JSON.parse(readFileSync(path, 'utf8'))).data ?? null;
+  } catch {
+    return null;
   }
 }
 

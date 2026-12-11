@@ -9,7 +9,7 @@
  */
 
 import { spawn } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, statSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { createCanvas, loadImage, type SKRSContext2D } from '@napi-rs/canvas';
 import {
@@ -136,6 +136,10 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
   const cursorPlan = planCursor(timeline.events, viewport, profile);
   const ripples = clickRipples(timeline.events);
   const caption = new URL(timelineCaptionUrl(timeline)).host;
+  // FFmpeg writes a partial file that only replaces the real output after a
+  // successful encode: a cancelled or failed export never leaves a truncated
+  // MP4 where a valid one used to be.
+  const partialPath = `${outputPath}.part.mp4`;
 
   const ffmpeg = spawn('ffmpeg', [
     '-y',
@@ -163,7 +167,7 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
     'yuv420p',
     '-movflags',
     '+faststart',
-    outputPath,
+    partialPath,
   ]);
 
   const stderr: string[] = [];
@@ -171,6 +175,10 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
     stderr.push(chunk.toString());
     if (stderr.length > 200) stderr.shift();
   });
+  // A dying encoder also errors the stdin stream; the write callback reports
+  // it and `finished` carries the real FFmpeg message, so this event must not
+  // crash the process as an unhandled 'error'.
+  ffmpeg.stdin.on('error', () => {});
 
   const finished = new Promise<void>((resolve, reject) => {
     ffmpeg.on('error', (error: NodeJS.ErrnoException) => {
@@ -214,11 +222,11 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
         ripples,
       });
 
-      const pixels = context.getImageData(0, 0, stage.width, stage.height).data;
-      await writeToStream(
-        ffmpeg.stdin,
-        Buffer.from(pixels.buffer, pixels.byteOffset, pixels.byteLength),
-      );
+      // The stage starts with an opaque full-frame background, so every pixel
+      // is opaque and the canvas's stored (premultiplied) RGBA bytes are
+      // exactly what FFmpeg expects. This avoids a per-frame getImageData
+      // copy; the buffer is consumed before the next frame is drawn.
+      await writeToStream(ffmpeg.stdin, canvas.data());
 
       if (frameIndex % 15 === 0) options.onProgress?.(frameIndex / totalFrames);
     }
@@ -229,9 +237,28 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
     ffmpeg.kill();
     // The close handler rejects; consume it so the original error is the one
     // the caller sees instead of an unhandled rejection.
-    await finished.catch(() => {});
-    throw error;
+    const encoderError = await finished.then(
+      () => null,
+      (reason: unknown) => reason,
+    );
+    try {
+      if (existsSync(partialPath)) unlinkSync(partialPath);
+    } catch {
+      // Best effort: a leftover partial file is still never the real output.
+    }
+    // A broken pipe is a symptom of the encoder dying; its own message
+    // ("No such file or directory", codec error) is the useful one. A
+    // cancellation is the user's action, so it keeps its own message.
+    throw options.signal?.aborted ? error : (encoderError ?? error);
   }
+
+  // The encoder can exit 0 without a usable file; the output is only real if
+  // it exists, is non-empty, and can replace the previous export atomically.
+  if (statSync(partialPath).size === 0) {
+    unlinkSync(partialPath);
+    throw new Error('FFmpeg produced an empty video file.');
+  }
+  renameSync(partialPath, outputPath);
 
   options.onProgress?.(1);
   return {
