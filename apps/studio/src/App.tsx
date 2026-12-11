@@ -1,4 +1,4 @@
-import type { JourneyProject } from '@journey/protocol';
+import { safeParseProject, type JourneyProject } from '@journey/protocol';
 import type {
   CreateRunResponse,
   ExportResponse,
@@ -9,7 +9,7 @@ import type {
   RunSummary,
   StoredProjectSummary,
 } from '@shared/types';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { ProjectsPanel } from '@/components/ProjectsPanel';
 import { Logo } from '@/components/Logo';
 import { StepList } from '@/components/StepList';
@@ -24,6 +24,19 @@ const secondaryButton =
 const fieldClass =
   'w-full rounded-md border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 placeholder:text-neutral-500 focus:border-neutral-400 focus:outline-none';
 const cardClass = 'grid gap-4 rounded-xl border border-neutral-800 bg-neutral-900/50 p-5';
+
+/** Common presentation stages. The application viewport is always 1920x1080. */
+const PRESETS = [
+  { label: 'Landscape 1080p (16:9)', width: 1920, height: 1080 },
+  { label: 'Landscape 720p (16:9)', width: 1280, height: 720 },
+  { label: 'Square 1080 (1:1)', width: 1080, height: 1080 },
+  { label: 'Portrait 1080p (9:16)', width: 1080, height: 1920 },
+  { label: 'Portrait 4:5', width: 1080, height: 1350 },
+] as const;
+
+function presetFor(width: number, height: number): string {
+  return PRESETS.find((preset) => preset.width === width && preset.height === height)?.label ?? '';
+}
 
 export default function App() {
   const [url, setUrl] = useState('http://localhost:3000');
@@ -48,6 +61,9 @@ export default function App() {
   const [runs, setRuns] = useState<RunSummary[]>([]);
   const [projectRefresh, setProjectRefresh] = useState(0);
   const [aiInfo, setAiInfo] = useState<HealthResponse['ai'] | null>(null);
+  const [undoStack, setUndoStack] = useState<JourneyProject[]>([]);
+  const [redoStack, setRedoStack] = useState<JourneyProject[]>([]);
+  const importInput = useRef<HTMLInputElement | null>(null);
 
   const refreshRuns = useCallback(async () => {
     try {
@@ -143,6 +159,8 @@ export default function App() {
       setProject(response.project);
       setSavedId(null);
       setNotes(response.notes);
+      setUndoStack([]);
+      setRedoStack([]);
       setEvents([]);
       setJob(null);
       setJobId(null);
@@ -221,6 +239,8 @@ export default function App() {
       setProject(payload.project);
       setSavedId(projectId);
       setNotes([]);
+      setUndoStack([]);
+      setRedoStack([]);
       setEvents([]);
       setJob(null);
       setJobId(null);
@@ -231,7 +251,90 @@ export default function App() {
   };
 
   const updateProject = (patch: Partial<JourneyProject>) => {
-    setProject((previous) => (previous ? { ...previous, ...patch } : previous));
+    if (!project) return;
+    setUndoStack((stack) => [...stack.slice(-99), project]);
+    setRedoStack([]);
+    setProject({ ...project, ...patch });
+  };
+
+  const updatePresentation = (patch: Partial<JourneyProject['presentation']>) => {
+    if (!project) return;
+    updateProject({ presentation: { ...project.presentation, ...patch } });
+  };
+
+  const undo = () => {
+    const previous = undoStack[undoStack.length - 1];
+    if (!previous || !project) return;
+    setUndoStack(undoStack.slice(0, -1));
+    setRedoStack([...redoStack, project]);
+    setProject(previous);
+  };
+
+  const redo = () => {
+    const next = redoStack[redoStack.length - 1];
+    if (!next || !project) return;
+    setRedoStack(redoStack.slice(0, -1));
+    setUndoStack([...undoStack, project]);
+    setProject(next);
+  };
+
+  // Editor shortcuts stay out of text fields, where native undo is correct.
+  useEffect(() => {
+    const handler = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey)) return;
+      const target = event.target as HTMLElement | null;
+      if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
+      const key = event.key.toLowerCase();
+      if (key === 'z' && !event.shiftKey) {
+        event.preventDefault();
+        undo();
+      } else if ((key === 'z' && event.shiftKey) || key === 'y') {
+        event.preventDefault();
+        redo();
+      }
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  });
+
+  const exportProject = () => {
+    if (!project) return;
+    const blob = new Blob([`${JSON.stringify(project, null, 2)}\n`], {
+      type: 'application/json',
+    });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = `${project.name.replace(/[^\w.-]+/g, '-') || 'journey'}.journey.json`;
+    link.click();
+    URL.revokeObjectURL(link.href);
+  };
+
+  const importProject = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    // Allow importing the same file again after a correction.
+    event.target.value = '';
+    if (!file) return;
+    setError(null);
+    try {
+      const parsed = safeParseProject(JSON.parse(await file.text()));
+      if (!parsed.success) {
+        throw new Error(
+          parsed.error.issues
+            .map((issue) => `${issue.path.join('.') || 'project'}: ${issue.message}`)
+            .join('; '),
+        );
+      }
+      setProject(parsed.data);
+      setSavedId(null);
+      setNotes([]);
+      setUndoStack([]);
+      setRedoStack([]);
+      setJob(null);
+      setJobId(null);
+      setVideoUrl(null);
+    } catch (cause) {
+      setError(errorMessage(cause));
+    }
   };
 
   const logLines = events
@@ -377,8 +480,139 @@ export default function App() {
                   value={project.name}
                   onChange={(event) => updateProject({ name: event.target.value })}
                 />
+                <div className="grid gap-2 rounded-md border border-neutral-800 bg-neutral-900/40 p-3">
+                  <div className="flex flex-wrap items-end gap-3">
+                    <label className="grid gap-1 text-xs text-neutral-400">
+                      Preset
+                      <select
+                        aria-label="Presentation preset"
+                        className={fieldClass}
+                        value={presetFor(project.presentation.width, project.presentation.height)}
+                        onChange={(event) => {
+                          const preset = PRESETS.find(
+                            (candidate) => candidate.label === event.target.value,
+                          );
+                          if (preset) {
+                            updatePresentation({ width: preset.width, height: preset.height });
+                          }
+                        }}
+                      >
+                        <option value="">Custom</option>
+                        {PRESETS.map((preset) => (
+                          <option key={preset.label} value={preset.label}>
+                            {preset.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="grid gap-1 text-xs text-neutral-400">
+                      Width
+                      <input
+                        aria-label="Presentation width"
+                        type="number"
+                        min={320}
+                        max={7680}
+                        className={`${fieldClass} w-24`}
+                        value={project.presentation.width}
+                        onChange={(event) => {
+                          const value = event.target.valueAsNumber;
+                          if (Number.isInteger(value) && value >= 320 && value <= 7680) {
+                            updatePresentation({ width: value });
+                          }
+                        }}
+                      />
+                    </label>
+                    <label className="grid gap-1 text-xs text-neutral-400">
+                      Height
+                      <input
+                        aria-label="Presentation height"
+                        type="number"
+                        min={240}
+                        max={4320}
+                        className={`${fieldClass} w-24`}
+                        value={project.presentation.height}
+                        onChange={(event) => {
+                          const value = event.target.valueAsNumber;
+                          if (Number.isInteger(value) && value >= 240 && value <= 4320) {
+                            updatePresentation({ height: value });
+                          }
+                        }}
+                      />
+                    </label>
+                    <label className="grid gap-1 text-xs text-neutral-400">
+                      FPS
+                      <input
+                        aria-label="Presentation frame rate"
+                        type="number"
+                        min={1}
+                        max={120}
+                        className={`${fieldClass} w-20`}
+                        value={project.presentation.fps}
+                        onChange={(event) => {
+                          const value = event.target.valueAsNumber;
+                          if (Number.isInteger(value) && value >= 1 && value <= 120) {
+                            updatePresentation({ fps: value });
+                          }
+                        }}
+                      />
+                    </label>
+                    <label className="grid gap-1 text-xs text-neutral-400">
+                      Motion
+                      <select
+                        aria-label="Motion mode"
+                        className={fieldClass}
+                        value={project.presentation.motion}
+                        onChange={(event) =>
+                          updatePresentation({
+                            motion: event.target.value as 'smooth' | 'none',
+                          })
+                        }
+                      >
+                        <option value="smooth">Smooth</option>
+                        <option value="none">Reduced</option>
+                      </select>
+                    </label>
+                  </div>
+                  <p className="text-xs text-neutral-500">
+                    Output stage only: the application keeps its own viewport, so a different aspect
+                    ratio letterboxes rather than reflows the app.
+                  </p>
+                </div>
                 <StepList steps={project.steps} onChange={(steps) => updateProject({ steps })} />
                 <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    className={secondaryButton}
+                    disabled={undoStack.length === 0}
+                    onClick={undo}
+                  >
+                    Undo
+                  </button>
+                  <button
+                    type="button"
+                    className={secondaryButton}
+                    disabled={redoStack.length === 0}
+                    onClick={redo}
+                  >
+                    Redo
+                  </button>
+                  <button type="button" className={secondaryButton} onClick={exportProject}>
+                    Export JSON
+                  </button>
+                  <button
+                    type="button"
+                    className={secondaryButton}
+                    onClick={() => importInput.current?.click()}
+                  >
+                    Import JSON
+                  </button>
+                  <input
+                    ref={importInput}
+                    type="file"
+                    accept="application/json,.json"
+                    className="hidden"
+                    onChange={(event) => void importProject(event)}
+                  />
                   <button
                     type="button"
                     className={secondaryButton}
@@ -404,9 +638,28 @@ export default function App() {
                 </div>
               </>
             ) : (
-              <p className="text-sm text-neutral-500">
-                Plan a demonstration from a URL, or open a saved project below.
-              </p>
+              <div className="grid gap-2">
+                <p className="text-sm text-neutral-500">
+                  Plan a demonstration from a URL, open a saved project below, or import a project
+                  file.
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    className={secondaryButton}
+                    onClick={() => importInput.current?.click()}
+                  >
+                    Import JSON
+                  </button>
+                  <input
+                    ref={importInput}
+                    type="file"
+                    accept="application/json,.json"
+                    className="hidden"
+                    onChange={(event) => void importProject(event)}
+                  />
+                </div>
+              </div>
             )}
           </section>
         </div>

@@ -18,6 +18,17 @@ export function describeTarget(target: ElementTarget): string {
 }
 
 export function describeStep(step: JourneyStep): string {
+  const base = describeAction(step);
+  const motion = [
+    step.motion?.zoom === undefined ? null : `zoom ${step.motion.zoom}`,
+    step.motion?.durationMs === undefined ? null : `hold ${step.motion.durationMs} ms`,
+  ]
+    .filter((part): part is string => part !== null)
+    .join(', ');
+  return motion ? `${base} · ${motion}` : base;
+}
+
+function describeAction(step: JourneyStep): string {
   switch (step.action) {
     case 'navigate':
       return `navigate ${step.url}`;

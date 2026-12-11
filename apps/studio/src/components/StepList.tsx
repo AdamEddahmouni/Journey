@@ -1,5 +1,6 @@
 import {
   ACTION_NAMES,
+  stepSchema,
   type ActionName,
   type ElementTarget,
   type JourneyStep,
@@ -23,6 +24,8 @@ export function StepList({
   steps: JourneyStep[];
   onChange: (steps: JourneyStep[]) => void;
 }) {
+  const [editingIndex, setEditingIndex] = useState<number | null>(null);
+
   const move = (index: number, delta: number) => {
     const next = [...steps];
     const destination = index + delta;
@@ -30,6 +33,24 @@ export function StepList({
     const [item] = next.splice(index, 1);
     if (item) next.splice(destination, 0, item);
     onChange(next);
+  };
+
+  const duplicate = (index: number) => {
+    const source = steps[index];
+    if (!source) return;
+    const copy = { ...source, id: newStepId() } as JourneyStep;
+    const next = [...steps];
+    next.splice(index + 1, 0, copy);
+    onChange(next);
+  };
+
+  const save = (step: JourneyStep) => {
+    if (editingIndex === null) {
+      onChange([...steps, step]);
+      return;
+    }
+    onChange(steps.map((existing, index) => (index === editingIndex ? step : existing)));
+    setEditingIndex(null);
   };
 
   return (
@@ -46,6 +67,22 @@ export function StepList({
             </span>
             <span className="min-w-0 flex-1 truncate text-neutral-300">{describeStep(step)}</span>
             <span className="flex shrink-0 gap-1">
+              <button
+                type="button"
+                aria-label={`Edit step ${index + 1}`}
+                className={smallButtonClass}
+                onClick={() => setEditingIndex(index)}
+              >
+                ✎
+              </button>
+              <button
+                type="button"
+                aria-label={`Duplicate step ${index + 1}`}
+                className={smallButtonClass}
+                onClick={() => duplicate(index)}
+              >
+                ⧉
+              </button>
               <button
                 type="button"
                 aria-label={`Move step ${index + 1} up`}
@@ -68,7 +105,10 @@ export function StepList({
                 type="button"
                 aria-label={`Remove step ${index + 1}`}
                 className={smallButtonClass}
-                onClick={() => onChange(steps.filter((_, position) => position !== index))}
+                onClick={() => {
+                  onChange(steps.filter((_, position) => position !== index));
+                  if (editingIndex === index) setEditingIndex(null);
+                }}
               >
                 ✕
               </button>
@@ -81,18 +121,75 @@ export function StepList({
           </li>
         )}
       </ol>
-      <StepForm onAdd={(step) => onChange([...steps, step])} />
+      <StepForm
+        key={editingIndex ?? 'new'}
+        initial={editingIndex === null ? undefined : steps[editingIndex]}
+        onSubmit={save}
+        onCancel={editingIndex === null ? undefined : () => setEditingIndex(null)}
+      />
     </div>
   );
 }
 
-function StepForm({ onAdd }: { onAdd: (step: JourneyStep) => void }) {
-  const [action, setAction] = useState<ActionName>('scroll');
-  const [strategy, setStrategy] = useState<TargetStrategyName>('heading');
-  const [primary, setPrimary] = useState('');
-  const [role, setRole] = useState('button');
-  const [payload, setPayload] = useState('');
-  const [duration, setDuration] = useState('1000');
+/** Form fields for an existing target, so editing starts from its real shape. */
+function targetFields(target: ElementTarget): {
+  strategy: TargetStrategyName;
+  primary: string;
+  role: string;
+} {
+  switch (target.strategy) {
+    case 'role':
+      return { strategy: 'role', primary: target.name, role: target.role };
+    case 'label':
+      return { strategy: 'label', primary: target.name, role: 'button' };
+    case 'heading':
+      return { strategy: 'heading', primary: target.name, role: 'button' };
+    case 'testId':
+      return { strategy: 'testId', primary: target.value, role: 'button' };
+    case 'text':
+      return { strategy: 'text', primary: target.text, role: 'button' };
+    case 'css':
+      return { strategy: 'css', primary: target.selector, role: 'button' };
+  }
+}
+
+function StepForm({
+  initial,
+  onSubmit,
+  onCancel,
+}: {
+  initial?: JourneyStep | undefined;
+  onSubmit: (step: JourneyStep) => void;
+  onCancel?: (() => void) | undefined;
+}) {
+  const target = initial && 'target' in initial ? targetFields(initial.target) : null;
+  const [action, setAction] = useState<ActionName>(initial?.action ?? 'scroll');
+  const [strategy, setStrategy] = useState<TargetStrategyName>(target?.strategy ?? 'heading');
+  const [primary, setPrimary] = useState(
+    initial?.action === 'navigate' ? initial.url : (target?.primary ?? ''),
+  );
+  const [role, setRole] = useState(target?.role ?? 'button');
+  const [payload, setPayload] = useState(
+    initial?.action === 'type' ? initial.text : initial?.action === 'select' ? initial.value : '',
+  );
+  const [duration, setDuration] = useState(
+    initial?.action === 'wait' ? String(initial.durationMs) : '1000',
+  );
+  const [zoom, setZoom] = useState(
+    initial?.motion?.zoom === undefined ? '' : String(initial.motion.zoom),
+  );
+  const [motionDuration, setMotionDuration] = useState(
+    initial?.motion?.durationMs === undefined ? '' : String(initial.motion.durationMs),
+  );
+  const [assertState, setAssertState] = useState(
+    initial?.action === 'assert' ? (initial.state ?? '') : '',
+  );
+  const [assertText, setAssertText] = useState(
+    initial?.action === 'assert' ? (initial.text ?? '') : '',
+  );
+  const [offsetY, setOffsetY] = useState(
+    initial?.action === 'scroll' && initial.offsetY !== undefined ? String(initial.offsetY) : '',
+  );
   const [error, setError] = useState<string | null>(null);
 
   const needsTarget = action !== 'navigate' && action !== 'wait';
@@ -116,40 +213,68 @@ function StepForm({ onAdd }: { onAdd: (step: JourneyStep) => void }) {
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    const id = newStepId();
     try {
+      const id = initial?.id ?? newStepId();
+      const motion = (() => {
+        const parsedZoom = zoom.trim() === '' ? undefined : Number(zoom);
+        const parsedDuration = motionDuration.trim() === '' ? undefined : Number(motionDuration);
+        if (parsedZoom === undefined && parsedDuration === undefined) return undefined;
+        return {
+          ...(parsedZoom === undefined ? {} : { zoom: parsedZoom }),
+          ...(parsedDuration === undefined ? {} : { durationMs: parsedDuration }),
+        };
+      })();
+      const withMotion = motion ? { motion } : {};
+      let step: JourneyStep;
       if (action === 'navigate') {
         if (!primary.trim()) throw new Error('Enter a URL.');
-        onAdd({ id, action, url: primary.trim() });
+        step = { id, action, url: primary.trim(), ...withMotion };
       } else if (action === 'wait') {
-        const durationMs = Number(duration);
-        if (!Number.isFinite(durationMs) || durationMs < 0) {
-          throw new Error('Enter a valid duration.');
-        }
-        onAdd({ id, action, durationMs });
+        step = { id, action, durationMs: Number(duration), ...withMotion };
       } else {
         if (!primary.trim()) throw new Error('Enter a target name.');
-        const target = buildTarget();
+        const builtTarget = buildTarget();
         switch (action) {
-          case 'click':
-          case 'hover':
-          case 'scroll':
-          case 'focus':
-            onAdd({ id, action, target });
-            break;
           case 'type':
-            if (!payload) throw new Error('Enter text to type.');
-            onAdd({ id, action, target, text: payload });
+            step = { id, action, target: builtTarget, text: payload, ...withMotion };
             break;
           case 'select':
-            if (!payload) throw new Error('Enter an option value.');
-            onAdd({ id, action, target, value: payload });
+            step = { id, action, target: builtTarget, value: payload, ...withMotion };
             break;
           case 'assert':
-            onAdd({ id, action, target });
+            step = {
+              id,
+              action,
+              target: builtTarget,
+              ...(assertState === '' ? {} : { state: assertState as 'visible' | 'hidden' }),
+              ...(assertText.trim() === '' ? {} : { text: assertText }),
+              ...withMotion,
+            };
             break;
+          case 'scroll':
+            step = {
+              id,
+              action,
+              target: builtTarget,
+              ...(offsetY.trim() === '' ? {} : { offsetY: Number(offsetY) }),
+              ...withMotion,
+            };
+            break;
+          default:
+            step = { id, action, target: builtTarget, ...withMotion };
         }
       }
+      // One validated contract for CLI and Studio alike: the form does not
+      // duplicate the protocol's bounds.
+      const parsed = stepSchema.safeParse(step);
+      if (!parsed.success) {
+        throw new Error(
+          parsed.error.issues
+            .map((issue) => `${issue.path.join('.')}: ${issue.message}`)
+            .join('; '),
+        );
+      }
+      onSubmit(parsed.data);
       setPrimary('');
       setPayload('');
       setError(null);
@@ -163,6 +288,20 @@ function StepForm({ onAdd }: { onAdd: (step: JourneyStep) => void }) {
       onSubmit={submit}
       className="grid gap-3 rounded-md border border-neutral-800 bg-neutral-900/40 p-3"
     >
+      <div className="flex items-center justify-between">
+        <p className="text-xs font-medium uppercase tracking-wide text-neutral-500">
+          {initial ? `Editing step ${initial.id}` : 'Add a step'}
+        </p>
+        {onCancel && (
+          <button
+            type="button"
+            className="text-xs text-neutral-500 hover:text-neutral-300"
+            onClick={onCancel}
+          >
+            Cancel editing
+          </button>
+        )}
+      </div>
       <div className="flex flex-wrap items-center gap-2">
         <select
           aria-label="Action"
@@ -192,6 +331,7 @@ function StepForm({ onAdd }: { onAdd: (step: JourneyStep) => void }) {
             aria-label="Duration in milliseconds"
             type="number"
             min={0}
+            max={30_000}
             className={`${fieldClass} w-32`}
             value={duration}
             onChange={(event) => setDuration(event.target.value)}
@@ -237,14 +377,67 @@ function StepForm({ onAdd }: { onAdd: (step: JourneyStep) => void }) {
                 onChange={(event) => setPayload(event.target.value)}
               />
             )}
+            {action === 'assert' && (
+              <>
+                <select
+                  aria-label="Expected state"
+                  className={fieldClass}
+                  value={assertState}
+                  onChange={(event) => setAssertState(event.target.value)}
+                >
+                  <option value="">any state</option>
+                  <option value="visible">visible</option>
+                  <option value="hidden">hidden</option>
+                </select>
+                <input
+                  aria-label="Expected text"
+                  className={`${fieldClass} min-w-40`}
+                  placeholder="Expected text (optional)"
+                  value={assertText}
+                  onChange={(event) => setAssertText(event.target.value)}
+                />
+              </>
+            )}
+            {action === 'scroll' && (
+              <input
+                aria-label="Scroll offset"
+                type="number"
+                className={`${fieldClass} w-28`}
+                placeholder="offsetY"
+                value={offsetY}
+                onChange={(event) => setOffsetY(event.target.value)}
+              />
+            )}
           </>
         )}
+
+        <input
+          aria-label="Camera zoom override"
+          type="number"
+          step="0.05"
+          min={1}
+          max={1.5}
+          className={`${fieldClass} w-28`}
+          placeholder="zoom"
+          value={zoom}
+          onChange={(event) => setZoom(event.target.value)}
+        />
+        <input
+          aria-label="Hold override in milliseconds"
+          type="number"
+          min={0}
+          max={5_000}
+          className={`${fieldClass} w-28`}
+          placeholder="hold ms"
+          value={motionDuration}
+          onChange={(event) => setMotionDuration(event.target.value)}
+        />
 
         <button
           type="submit"
           className="rounded-md border border-neutral-600 px-3 py-1.5 text-sm font-medium text-neutral-200 hover:border-neutral-400"
         >
-          Add step
+          {initial ? 'Save step' : 'Add step'}
         </button>
       </div>
       {error && <p className="text-xs text-red-400">{error}</p>}
