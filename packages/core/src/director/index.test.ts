@@ -178,6 +178,25 @@ describe('deterministic planner', () => {
     });
   });
 
+  it('matches a link to a page that redirected to a trailing slash', () => {
+    const home = page({
+      url: 'http://localhost:3000/shop',
+      elements: [
+        element({ role: 'link', name: 'Pricing', href: 'http://localhost:3000/pricing', top: 40 }),
+      ],
+    });
+    const pricing = page({ url: 'http://localhost:3000/pricing/', title: 'Pricing' });
+    const steps = planDeterministic({ startUrl: home.url, pages: [home, pricing] });
+    expect(
+      steps.some(
+        (step) =>
+          step.action === 'click' &&
+          step.target.strategy === 'role' &&
+          step.target.name === 'Pricing',
+      ),
+    ).toBe(true);
+  });
+
   it('does not scroll to headings that are already visible', () => {
     const app = page({
       url: 'http://localhost:3000/short',

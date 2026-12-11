@@ -463,13 +463,13 @@ function chooseNextPage(
   page: DiscoveredPage,
 ): { link: DiscoveredElement; page: DiscoveredPage } | null {
   const byUrl = new Map(
-    context.discovery.pages.map((candidate) => [stripFragment(candidate.url), candidate]),
+    context.discovery.pages.map((candidate) => [urlKey(candidate.url), candidate]),
   );
   let best: { link: DiscoveredElement; page: DiscoveredPage; score: number } | null = null;
 
   for (const element of page.elements) {
     if (!element.targetable || element.sensitive || !element.href) continue;
-    const targetPage = byUrl.get(stripFragment(element.href));
+    const targetPage = byUrl.get(urlKey(element.href));
     if (!targetPage || context.visited.has(targetPage.url)) continue;
 
     let score = 0;
@@ -489,6 +489,19 @@ function chooseNextPage(
   }
 
   return best ? { link: best.link, page: best.page } : null;
+}
+
+/**
+ * Compare discovered URLs independent of a trailing slash, so a link to
+ * `/pricing` still matches a page that redirected to `/pricing/`.
+ */
+function urlKey(url: string): string {
+  try {
+    const parsed = new URL(stripFragment(url));
+    return `${parsed.origin}${parsed.pathname.replace(/\/+$/, '')}${parsed.search}`;
+  } catch {
+    return url;
+  }
 }
 
 const STOP_WORDS = new Set([

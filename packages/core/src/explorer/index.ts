@@ -215,8 +215,10 @@ export async function discover(
         const { dynamic, settleMs } = await settlePage(page, settleBudget);
 
         const resolvedUrl = stripFragment(page.url());
-        // A redirect may have normalised the URL: do not crawl it twice.
+        // A redirect may have normalised the URL: do not crawl the same
+        // resolved page twice under two spellings.
         seen.add(resolvedUrl);
+        if (pages.some((candidate) => candidate.url === resolvedUrl)) continue;
         const info = await extractPage(page);
 
         // Never follow links whose label or URL marks them as consequential:
