@@ -244,6 +244,12 @@ function tourPage(
 
   const targets = uniqueTargets(page);
   const sections = meaningfulSections(page);
+  // A stated objective narrows the tour to the sections that match it. With
+  // no goal, or no match, the page is toured in document order as before.
+  const goalSections = context.goal
+    ? sections.filter((heading) => wordOverlap(context.goal, heading.text) > 0)
+    : [];
+  const sectionPlan = goalSections.length > 0 ? goalSections : sections;
   const usedTargetKeys = new Set<string>();
   const usedSectionNames = new Set<string>();
 
@@ -271,7 +277,7 @@ function tourPage(
     heading?: string;
   }
   const moments: Moment[] = [];
-  for (const heading of sections.slice(0, options.sectionBudget)) {
+  for (const heading of sectionPlan.slice(0, options.sectionBudget)) {
     if (usedSectionNames.has(heading.text)) continue;
     moments.push({ top: heading.top, kind: 'section', heading: heading.text });
   }

@@ -105,6 +105,33 @@ describe('deterministic planner', () => {
     expect(JSON.stringify(steps)).not.toContain('Delete account');
   });
 
+  it('narrows the tour to sections that match the demonstration goal', () => {
+    const app = page({
+      url: 'http://localhost:3000/',
+      title: 'App',
+      headings: ['Intro', 'Features', 'Security', 'Pricing', 'Team', 'Contact'],
+      headingDetails: [
+        { text: 'Intro', level: 1, top: 80 },
+        { text: 'Features', level: 2, top: 1_000 },
+        { text: 'Security', level: 2, top: 1_700 },
+        { text: 'Pricing', level: 2, top: 2_400 },
+        { text: 'Team', level: 2, top: 3_100 },
+        { text: 'Contact', level: 2, top: 3_800 },
+      ],
+    });
+    const result: DiscoveryResult = { startUrl: app.url, pages: [app] };
+    const scrollNames = (goal?: string) =>
+      planDeterministic(result, 16, goal).flatMap((step) =>
+        step.action === 'scroll' && step.target.strategy === 'heading' ? [step.target.name] : [],
+      );
+    // Without a goal the first sections are toured in document order.
+    expect(scrollNames()).toContain('Features');
+    // With a goal, only the matching section is toured.
+    const focused = scrollNames('show the security model');
+    expect(focused).toContain('Security');
+    expect(focused).not.toContain('Features');
+  });
+
   it('follows the link to a discovered page', () => {
     const steps = planDeterministic(discovery);
     expect(
