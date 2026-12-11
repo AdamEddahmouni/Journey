@@ -397,6 +397,7 @@ async function executeRun(
       videoPath: result.videoPath,
       durationMs: result.durationMs,
       frames: result.frameCount,
+      output: result.output ?? undefined,
     });
   } catch (error) {
     context.jobs.fail(job, error);

@@ -469,7 +469,11 @@ export default function App() {
             />
             {job?.result?.durationMs != null && (
               <p className="text-xs text-neutral-500">
-                {(job.result.durationMs / 1000).toFixed(1)}s · 1920×1080 · 30 fps · H.264 MP4
+                {(job.result.durationMs / 1000).toFixed(1)}s
+                {job.result.output
+                  ? ` · ${job.result.output.width}×${job.result.output.height} · ${job.result.output.fps} fps`
+                  : ''}{' '}
+                · H.264 MP4
               </p>
             )}
           </section>

@@ -41,6 +41,8 @@ export interface RecordResult {
   videoPath: string | null;
   durationMs: number;
   frameCount: number;
+  /** Encoded output properties, null when no video was produced. */
+  output: { width: number; height: number; fps: number; frames: number } | null;
 }
 
 export interface RunManifest {
@@ -251,6 +253,7 @@ export async function recordProject(
       videoPath,
       durationMs: manifest.durationMs ?? endedAtMs,
       frameCount: capture.frames.length,
+      output: manifest.output ?? null,
     };
   } finally {
     await browser.close();

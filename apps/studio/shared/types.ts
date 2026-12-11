@@ -33,6 +33,8 @@ export interface JobResult {
   videoPath?: string | null | undefined;
   durationMs?: number | undefined;
   frames?: number | undefined;
+  /** Encoded output properties, when the job produced a video. */
+  output?: { width: number; height: number; fps: number; frames: number } | undefined;
 }
 
 export interface JobSummary {
