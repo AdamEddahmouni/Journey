@@ -17,6 +17,7 @@ import {
   type Pace,
   type PlanResult,
   type ThemeName,
+  type VideoFormat,
 } from '@journey/core';
 import {
   DEFAULT_PRESENTATION,
@@ -150,15 +151,24 @@ export function registerCommands(program: Command): void {
 
   program
     .command('export <run>')
-    .description('Render an existing recording into MP4')
+    .description('Render an existing recording into MP4, WebM or GIF')
     .option('--theme <theme>', 'light | dark')
     .option('--pace <pace>', 'fast | normal | slow')
     .option('--size <WxH>', 'output size override, e.g. 1280x720')
+    .option('--format <format>', 'mp4 | webm | gif', 'mp4')
+    .option('--fps <fps>', 'output frame rate override')
     .option('-o, --out <file>', 'output video file')
     .action(
       async (
         run: string,
-        options: { theme?: string; pace?: string; size?: string; out?: string },
+        options: {
+          theme?: string;
+          pace?: string;
+          size?: string;
+          format?: string;
+          fps?: string;
+          out?: string;
+        },
       ) => {
         progress('Composing video', 0);
         const stage = options.size ? parseStageSize(options.size) : undefined;
@@ -167,6 +177,8 @@ export function registerCommands(program: Command): void {
             theme: parseTheme(options.theme),
             pace: parsePace(options.pace),
             stage,
+            format: parseVideoFormat(options.format),
+            fps: options.fps === undefined ? undefined : parseInteger(options.fps, 'fps', 1),
             outputPath: options.out ? resolve(options.out) : undefined,
             signal,
             onProgress: (fraction) => progress('Composing video', fraction),
@@ -453,6 +465,12 @@ function parsePace(value: string | undefined): Pace | undefined {
   if (value === undefined) return undefined;
   if (value === 'fast' || value === 'normal' || value === 'slow') return value;
   return fail(`Unknown pace "${value}". Use fast, normal or slow.`);
+}
+
+function parseVideoFormat(value: string | undefined): VideoFormat | undefined {
+  if (value === undefined) return undefined;
+  if (value === 'mp4' || value === 'webm' || value === 'gif') return value;
+  return fail(`Unknown format "${value}". Use mp4, webm or gif.`);
 }
 
 function parseStageSize(value: string): { width: number; height: number } {

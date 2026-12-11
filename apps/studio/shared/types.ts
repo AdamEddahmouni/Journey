@@ -95,6 +95,9 @@ export interface CreateRunResponse {
 export interface ExportRequest {
   theme?: 'light' | 'dark' | undefined;
   pace?: Pace | undefined;
+  /** Container for the re-export; MP4 when omitted. */
+  format?: 'mp4' | 'webm' | 'gif' | undefined;
+  fps?: number | undefined;
 }
 
 export interface ExportResponse {

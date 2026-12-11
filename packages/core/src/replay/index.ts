@@ -16,7 +16,12 @@ import { installNavigationGuard } from '../actor/containment.js';
 import { createRunClock } from '../capture/clock.js';
 import { startFrameCapture, type CapturedFrame } from '../capture/index.js';
 import { MAX_FRAME_TIME_MS } from '../capture/frames.js';
-import { composeVideo, type ThemeName } from '../capture/compositor.js';
+import {
+  composeVideo,
+  videoFormatFromPath,
+  type ThemeName,
+  type VideoFormat,
+} from '../capture/compositor.js';
 import { assertSupportedStage, REFERENCE_STAGE } from '../capture/layout.js';
 import { motionProfileForMode, type Pace } from '../motion/index.js';
 import { createSafetyPolicy } from '../safety/index.js';
@@ -358,6 +363,8 @@ export async function previewProject(
 export interface ExportOptions {
   /** Output file; defaults to a timestamped file inside the run directory. */
   outputPath?: string | undefined;
+  /** Container to encode. Defaults to the output path's extension, then MP4. */
+  format?: VideoFormat | undefined;
   theme?: ThemeName | undefined;
   fps?: number | undefined;
   /** Override the stored presentation size (for example a legacy run). */
@@ -396,13 +403,21 @@ export async function exportRun(runDirInput: string, options: ExportOptions = {}
     width: stored?.width ?? REFERENCE_STAGE.width,
     height: stored?.height ?? REFERENCE_STAGE.height,
   };
-  const outputPath = options.outputPath ?? join(runDir, `export-${timestampId()}.mp4`);
+  const fromPath = options.outputPath ? videoFormatFromPath(options.outputPath) : null;
+  if (options.format && fromPath && options.format !== fromPath) {
+    throw new Error(
+      `Output "${options.outputPath}" has a ${fromPath} extension but the requested format is ${options.format}.`,
+    );
+  }
+  const format = options.format ?? fromPath ?? 'mp4';
+  const outputPath = options.outputPath ?? join(runDir, `export-${timestampId()}.${format}`);
 
   const composed = await composeVideo({
     runDir,
     frames,
     timeline,
     outputPath,
+    format,
     theme,
     fps,
     stage,

@@ -158,4 +158,10 @@ describe('journey CLI', () => {
       error.mockRestore();
     }
   });
+
+  it('rejects an unknown export format with the supported list', async () => {
+    await expect(run(['export', 'missing-run', '--format', 'avi'])).rejects.toThrow(
+      /Use mp4, webm or gif/,
+    );
+  });
 });

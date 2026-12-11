@@ -45,11 +45,76 @@ import {
 
 export type ThemeName = 'light' | 'dark';
 
+/** Supported local export containers. MP4 is the primary qualified format. */
+export const VIDEO_FORMATS = ['mp4', 'webm', 'gif'] as const;
+export type VideoFormat = (typeof VIDEO_FORMATS)[number];
+
+/** Infer the format from a file extension, or null when it is unrecognized. */
+export function videoFormatFromPath(path: string): VideoFormat | null {
+  const lower = path.toLowerCase();
+  if (lower.endsWith('.mp4')) return 'mp4';
+  if (lower.endsWith('.webm')) return 'webm';
+  if (lower.endsWith('.gif')) return 'gif';
+  return null;
+}
+
+/**
+ * GIF is a limited presentation format: a 30 fps 1080p GIF is enormous and
+ * plays poorly. These are technical bounds for a useful file, not a claim
+ * that GIF equals video quality.
+ */
+export const GIF_LIMITS = { maxWidth: 1_280, maxHeight: 720, maxFps: 20 } as const;
+
+function encoderArgs(format: VideoFormat): string[] {
+  switch (format) {
+    case 'webm':
+      return [
+        '-an',
+        '-c:v',
+        'libvpx-vp9',
+        '-b:v',
+        '0',
+        '-crf',
+        '32',
+        '-row-mt',
+        '1',
+        '-cpu-used',
+        '2',
+        '-pix_fmt',
+        'yuv420p',
+      ];
+    case 'gif':
+      return [
+        '-an',
+        '-vf',
+        'split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=3',
+        '-loop',
+        '0',
+      ];
+    case 'mp4':
+      return [
+        '-an',
+        '-c:v',
+        'libx264',
+        '-preset',
+        'medium',
+        '-crf',
+        '18',
+        '-pix_fmt',
+        'yuv420p',
+        '-movflags',
+        '+faststart',
+      ];
+  }
+}
+
 export interface ComposeOptions {
   runDir: string;
   frames: CapturedFrame[];
   timeline: Timeline;
   outputPath: string;
+  /** Container to encode. Defaults to the output path's extension, then MP4. */
+  format?: VideoFormat;
   theme?: ThemeName;
   fps?: number;
   /** Output canvas size; the application viewport is independent of it. */
@@ -111,6 +176,19 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
   const frameMs = 1000 / fps;
   const stage = options.stage ?? REFERENCE_STAGE;
   assertSupportedStage(stage);
+  const format = options.format ?? videoFormatFromPath(outputPath) ?? 'mp4';
+  if (format === 'gif') {
+    if (stage.width > GIF_LIMITS.maxWidth || stage.height > GIF_LIMITS.maxHeight) {
+      throw new Error(
+        `GIF export is limited to ${GIF_LIMITS.maxWidth}x${GIF_LIMITS.maxHeight}; use a smaller --size or export MP4/WebM.`,
+      );
+    }
+    if (fps > GIF_LIMITS.maxFps) {
+      throw new Error(
+        `GIF export is limited to ${GIF_LIMITS.maxFps} fps; pass --fps ${GIF_LIMITS.maxFps} or lower, or export MP4/WebM.`,
+      );
+    }
+  }
   const layout = stageLayout(stage, timeline.viewport);
   const orderedFrames = orderFramesForComposition(frames);
   const firstFrame = orderedFrames[0];
@@ -147,8 +225,9 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
   const caption = new URL(timelineCaptionUrl(timeline)).host;
   // FFmpeg writes a partial file that only replaces the real output after a
   // successful encode: a cancelled or failed export never leaves a truncated
-  // MP4 where a valid one used to be.
-  const partialPath = `${outputPath}.part.mp4`;
+  // video where a valid one used to be. The format suffix keeps FFmpeg's
+  // container inference correct for every supported format.
+  const partialPath = `${outputPath}.part.${format}`;
 
   const ffmpeg = spawn('ffmpeg', [
     '-y',
@@ -165,17 +244,7 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
     String(fps),
     '-i',
     '-',
-    '-an',
-    '-c:v',
-    'libx264',
-    '-preset',
-    'medium',
-    '-crf',
-    '18',
-    '-pix_fmt',
-    'yuv420p',
-    '-movflags',
-    '+faststart',
+    ...encoderArgs(format),
     partialPath,
   ]);
 

@@ -84,6 +84,8 @@ const createRunSchema = z.object({
 const exportSchema = z.object({
   theme: z.enum(['light', 'dark']).optional(),
   pace: z.enum(['fast', 'normal', 'slow']).optional(),
+  format: z.enum(['mp4', 'webm', 'gif']).optional(),
+  fps: z.number().int().min(1).max(120).optional(),
 });
 
 const projectBodySchema = z.object({ project: projectSchema });
@@ -213,6 +215,8 @@ export async function createStudioServer(
           const videoPath = await exportRun(join(runsDir, manifest.id), {
             theme: body.theme,
             pace: body.pace,
+            format: body.format,
+            fps: body.fps,
             signal: job.controller.signal,
             onProgress: (fraction) =>
               jobs.emit(job, { type: 'progress', message: 'Composing video', progress: fraction }),
@@ -428,6 +432,9 @@ const LOOPBACK_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]']);
 /** A save-directory name: no separators, no traversal, no leading dot. */
 const RUN_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
 
+/** Media the Studio may serve from a run directory; nothing else. */
+const SERVED_MEDIA_EXTENSIONS = new Set(['.mp4', '.webm', '.gif']);
+
 /**
  * Validate the Host header of a local API request.
  *
@@ -475,11 +482,11 @@ function isMutating(method: string): boolean {
  * Resolve the video file for a run manifest.
  *
  * `run.json` is local data, but it is untrusted input: it can be crafted, or
- * arrive with a shared artifact directory. Only an existing regular MP4 whose
- * resolved path stays inside the run's own directory is served. Absolute
- * paths, traversal, and symlinks or junctions pointing elsewhere are rejected;
- * legacy manifests that recorded an absolute path inside the run directory
- * still work.
+ * arrive with a shared artifact directory. Only an existing regular media file
+ * (MP4, WebM or GIF) whose resolved path stays inside the run's own directory
+ * is served. Absolute paths, traversal, and symlinks or junctions pointing
+ * elsewhere are rejected; legacy manifests that recorded an absolute path
+ * inside the run directory still work.
  */
 function resolveRunVideo(runsDir: string, manifest: RunManifest): string | null {
   if (!manifest.video || !RUN_ID_PATTERN.test(manifest.id)) return null;
@@ -495,7 +502,7 @@ function resolveRunVideo(runsDir: string, manifest: RunManifest): string | null 
   }
   const relativePath = relative(realRunDir, realCandidate);
   if (relativePath === '' || relativePath.startsWith('..') || isAbsolute(relativePath)) return null;
-  if (extname(realCandidate).toLowerCase() !== '.mp4') return null;
+  if (!SERVED_MEDIA_EXTENSIONS.has(extname(realCandidate).toLowerCase())) return null;
   try {
     if (!statSync(realCandidate).isFile()) return null;
   } catch {
@@ -508,6 +515,7 @@ function sendVideo(request: FastifyRequest, reply: FastifyReply, filePath: strin
   const stats = statSync(filePath);
   const range = request.headers.range;
   const match = range ? /^bytes=(\d*)-(\d*)$/.exec(range) : null;
+  const contentType = videoContentType(filePath);
 
   if (match) {
     const start = match[1] ? Number(match[1]) : 0;
@@ -519,7 +527,7 @@ function sendVideo(request: FastifyRequest, reply: FastifyReply, filePath: strin
           'content-range': `bytes ${start}-${end}/${stats.size}`,
           'accept-ranges': 'bytes',
           'content-length': end - start + 1,
-          'content-type': 'video/mp4',
+          'content-type': contentType,
         })
         .send(createReadStream(filePath, { start, end }));
     }
@@ -529,9 +537,17 @@ function sendVideo(request: FastifyRequest, reply: FastifyReply, filePath: strin
     .headers({
       'content-length': stats.size,
       'accept-ranges': 'bytes',
-      'content-type': 'video/mp4',
+      'content-type': contentType,
     })
     .send(createReadStream(filePath));
+}
+
+/** The manifest decides the actual container; it is not always MP4. */
+function videoContentType(filePath: string): string {
+  const lower = filePath.toLowerCase();
+  if (lower.endsWith('.webm')) return 'video/webm';
+  if (lower.endsWith('.gif')) return 'image/gif';
+  return 'video/mp4';
 }
 
 function openInBrowser(url: string): void {

@@ -42,16 +42,16 @@ More examples - dark and light, fast and normal pacing - in [`examples/videos`](
 
 ## Features
 
-| Area       | What you get                                                                                                                           |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| Discovery  | Bounded, read-only crawl of same-origin pages (10 pages / depth 2 / 60 s by default)                                                   |
-| Planning   | Automatic rules, AI-assisted (optional), or fully manual step editing                                                                  |
-| Execution  | Playwright + Chromium; semantic targeting by role, label, heading, test id, text or CSS                                                |
-| Motion     | Eased cursor, smooth scroll, click ripples and highlights, intelligent zoom, dark/light stage                                          |
-| Pacing     | Fast / normal / slow profiles; per-step motion overrides                                                                               |
-| Output     | H.264 MP4 at the project's presentation size (1920x1080 default), 30 fps default, no audio, no watermark; reusable `demo.journey.json` |
-| Interfaces | `journey` CLI and Studio Lite (local web UI)                                                                                           |
-| Safety     | Closed action set, origin allow-list, destructive-action blocking, loopback API with session token                                     |
+| Area       | What you get                                                                                                                                               |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Discovery  | Bounded, read-only crawl of same-origin pages (10 pages / depth 2 / 60 s by default)                                                                       |
+| Planning   | Automatic rules, AI-assisted (optional), or fully manual step editing                                                                                      |
+| Execution  | Playwright + Chromium; semantic targeting by role, label, heading, test id, text or CSS                                                                    |
+| Motion     | Eased cursor, smooth scroll, click ripples and highlights, intelligent zoom, dark/light stage                                                              |
+| Pacing     | Fast / normal / slow profiles; per-step motion overrides                                                                                                   |
+| Output     | H.264 MP4 at the project's presentation size (1920x1080 default), 30 fps default, no audio, no watermark; WebM/GIF re-export; reusable `demo.journey.json` |
+| Interfaces | `journey` CLI and Studio Lite (local web UI)                                                                                                               |
+| Safety     | Closed action set, origin allow-list, destructive-action blocking, loopback API with session token                                                         |
 
 ## Quick start
 

@@ -31,6 +31,7 @@ export default function App() {
   const [mode, setMode] = useState<'automatic' | 'ai'>('automatic');
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const [pace, setPace] = useState<'fast' | 'normal' | 'slow'>('normal');
+  const [exportFormat, setExportFormat] = useState<'mp4' | 'webm' | 'gif'>('mp4');
 
   const [project, setProject] = useState<JourneyProject | null>(null);
   const [savedId, setSavedId] = useState<string | null>(null);
@@ -40,6 +41,7 @@ export default function App() {
   const [job, setJob] = useState<JobSummary | null>(null);
   const [events, setEvents] = useState<JobEvent[]>([]);
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
+  const [videoFormat, setVideoFormat] = useState<'mp4' | 'webm' | 'gif'>('mp4');
 
   const [busy, setBusy] = useState<'plan' | 'save' | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -102,6 +104,7 @@ export default function App() {
       if (event.type !== 'done') return;
       if (event.result?.runId) {
         setVideoUrl(`/api/runs/${encodeURIComponent(event.result.runId)}/video?t=${Date.now()}`);
+        setVideoFormat(formatFromPath(event.result.videoPath) ?? 'mp4');
       }
       void refreshRuns();
     },
@@ -172,7 +175,7 @@ export default function App() {
     try {
       const response = await postJson<ExportResponse>(
         `/api/runs/${encodeURIComponent(runId)}/export`,
-        { theme, pace },
+        { theme, pace, format: exportFormat },
       );
       startJob('export', response.jobId);
     } catch (cause) {
@@ -462,18 +465,28 @@ export default function App() {
                 </button>
               )}
             </div>
-            <video
-              className="w-full rounded-lg border border-neutral-800"
-              controls
-              src={videoUrl}
-            />
+            {videoFormat === 'gif' ? (
+              // A GIF is an image, not a video stream: the video element would
+              // not animate it.
+              <img
+                className="w-full rounded-lg border border-neutral-800"
+                src={videoUrl}
+                alt="Demonstration GIF"
+              />
+            ) : (
+              <video
+                className="w-full rounded-lg border border-neutral-800"
+                controls
+                src={videoUrl}
+              />
+            )}
             {job?.result?.durationMs != null && (
               <p className="text-xs text-neutral-500">
                 {(job.result.durationMs / 1000).toFixed(1)}s
                 {job.result.output
                   ? ` · ${job.result.output.width}×${job.result.output.height} · ${job.result.output.fps} fps`
                   : ''}{' '}
-                · H.264 MP4
+                · {videoFormat === 'mp4' ? 'H.264 MP4' : videoFormat.toUpperCase()}
               </p>
             )}
           </section>
@@ -485,13 +498,30 @@ export default function App() {
               <h2 className="text-sm font-semibold uppercase tracking-wide text-neutral-400">
                 Recent runs
               </h2>
-              <button
-                type="button"
-                className="text-xs text-neutral-500 hover:text-neutral-300"
-                onClick={() => void refreshRuns()}
-              >
-                Refresh
-              </button>
+              <div className="flex items-center gap-2">
+                <label className="text-xs text-neutral-500" htmlFor="export-format">
+                  Export
+                </label>
+                <select
+                  id="export-format"
+                  value={exportFormat}
+                  onChange={(event) =>
+                    setExportFormat(event.target.value as 'mp4' | 'webm' | 'gif')
+                  }
+                  className="rounded border border-neutral-700 bg-neutral-950 px-1.5 py-0.5 text-xs text-neutral-300"
+                >
+                  <option value="mp4">MP4</option>
+                  <option value="webm">WebM</option>
+                  <option value="gif">GIF</option>
+                </select>
+                <button
+                  type="button"
+                  className="text-xs text-neutral-500 hover:text-neutral-300"
+                  onClick={() => void refreshRuns()}
+                >
+                  Refresh
+                </button>
+              </div>
             </div>
             {runs.length === 0 ? (
               <p className="text-sm text-neutral-500">No runs recorded yet.</p>
@@ -512,9 +542,12 @@ export default function App() {
                       type="button"
                       className="rounded border border-neutral-700 px-2 py-0.5 text-xs hover:border-neutral-500 disabled:opacity-40"
                       disabled={!run.video}
-                      onClick={() =>
-                        setVideoUrl(`/api/runs/${encodeURIComponent(run.id)}/video?t=${Date.now()}`)
-                      }
+                      onClick={() => {
+                        setVideoUrl(
+                          `/api/runs/${encodeURIComponent(run.id)}/video?t=${Date.now()}`,
+                        );
+                        setVideoFormat(formatFromPath(run.video) ?? 'mp4');
+                      }}
                     >
                       Play
                     </button>
@@ -541,4 +574,13 @@ export default function App() {
       </div>
     </main>
   );
+}
+
+/** Container of an exported file, for choosing the right player element. */
+function formatFromPath(path: string | null | undefined): 'mp4' | 'webm' | 'gif' | null {
+  const lower = path?.toLowerCase() ?? '';
+  if (lower.endsWith('.webm')) return 'webm';
+  if (lower.endsWith('.gif')) return 'gif';
+  if (lower.endsWith('.mp4')) return 'mp4';
+  return null;
 }

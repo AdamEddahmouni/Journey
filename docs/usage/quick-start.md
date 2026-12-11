@@ -36,6 +36,10 @@ pnpm journey export artifacts/runs/<run-id> --theme light --pace fast
 # Re-export at another size (the project's presentation size is the default)
 pnpm journey export artifacts/runs/<run-id> --size 1280x720
 
+# Other local formats (MP4 is the primary qualified format)
+pnpm journey export artifacts/runs/<run-id> --format webm
+pnpm journey export artifacts/runs/<run-id> --format gif --size 960x540 --fps 15
+
 # One-shot: plan + confirm + record
 pnpm journey generate http://localhost:3000 --yes
 ```
@@ -55,6 +59,10 @@ run.json            manifest: status (completed | captured | failed | cancelled)
 A run recorded with `--no-export` ends as `captured` (frames and timeline, no
 video); `completed` always means the requested video exists. A failed or
 cancelled export never replaces an earlier valid video.
+
+Exports are H.264 MP4 by default; `--format webm` (VP9) and `--format gif` are
+also supported locally. GIF is a limited presentation format: it is bounded to
+1280x720 at 20 fps or lower, and its 10 ms frame delay quantizes timing.
 
 ## Manual planning
 

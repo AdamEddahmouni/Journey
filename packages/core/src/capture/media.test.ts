@@ -94,7 +94,7 @@ interface Probe {
     nb_frames?: string;
     duration?: string;
   }>;
-  format?: { duration?: string };
+  format?: { duration?: string; format_name?: string };
 }
 
 function probe(file: string): Probe {
@@ -104,7 +104,7 @@ function probe(file: string): Probe {
       '-v',
       'error',
       '-show_entries',
-      'stream=codec_name,codec_type,width,height,r_frame_rate,nb_frames,duration:format=duration',
+      'stream=codec_name,codec_type,width,height,r_frame_rate,nb_frames,duration:format=format_name,duration',
       '-of',
       'json',
       file,
@@ -150,6 +150,52 @@ describe.skipIf(!hasFfmpeg)('media export', () => {
     expect(manifest.video).toBe('demo.mp4');
     expect(manifest.durationMs).toBeCloseTo(1_800, 5);
     expect(manifest.output).toEqual({ width: 1_280, height: 720, fps: 30, frames: 54 });
+  }, 60_000);
+
+  it('encodes WebM (VP9) with the configured size and a full decode', async () => {
+    const runDir = await makeRun({ frameTimes: [0, 100], endedAtMs: 200 });
+    const output = await exportRun(runDir, { format: 'webm' });
+    expect(output.endsWith('.webm')).toBe(true);
+    const media = probe(output);
+    const video = media.streams?.find((stream) => stream.codec_type === 'video');
+    expect(video?.codec_name).toBe('vp9');
+    expect(video?.width).toBe(1_280);
+    expect(video?.height).toBe(720);
+    expect(media.format?.format_name).toContain('webm');
+    const decode = spawnSync('ffmpeg', ['-v', 'error', '-i', output, '-f', 'null', '-'], {
+      encoding: 'utf8',
+    });
+    expect(decode.status).toBe(0);
+    expect(decode.stderr.trim()).toBe('');
+  }, 60_000);
+
+  it('encodes a limited GIF within its technical bounds', async () => {
+    const runDir = await makeRun({
+      frameTimes: [0, 100],
+      endedAtMs: 200,
+      presentation: { width: 640, height: 360, fps: 10 },
+    });
+    const output = await exportRun(runDir, { format: 'gif' });
+    expect(output.endsWith('.gif')).toBe(true);
+    const media = probe(output);
+    expect(media.format?.format_name).toBe('gif');
+    const video = media.streams?.find((stream) => stream.codec_type === 'video');
+    expect(video?.codec_name).toBe('gif');
+    expect(video?.width).toBe(640);
+    expect(video?.height).toBe(360);
+    const decode = spawnSync('ffmpeg', ['-v', 'error', '-i', output, '-f', 'null', '-'], {
+      encoding: 'utf8',
+    });
+    expect(decode.status).toBe(0);
+    expect(decode.stderr.trim()).toBe('');
+  }, 60_000);
+
+  it('rejects a GIF beyond its bounds and a conflicting output extension', async () => {
+    const runDir = await makeRun({ frameTimes: [0], endedAtMs: 100 });
+    await expect(exportRun(runDir, { format: 'gif' })).rejects.toThrow(/GIF export is limited/);
+    await expect(
+      exportRun(runDir, { format: 'gif', outputPath: join(runDir, 'conflict.webm') }),
+    ).rejects.toThrow(/extension/);
   }, 60_000);
 
   it('reports an encoder failure and leaves no output behind', async () => {

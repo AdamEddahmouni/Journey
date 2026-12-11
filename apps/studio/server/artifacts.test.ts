@@ -59,6 +59,9 @@ describe('run video containment', () => {
     const legacy = createRun('legacy', manifest('legacy', join(runsDir, 'legacy', 'demo.mp4')));
     writeFileSync(join(legacy, 'demo.mp4'), 'legacy-video');
 
+    const webm = createRun('webm', manifest('webm', 'demo.webm'));
+    writeFileSync(join(webm, 'demo.webm'), 'webm-video');
+
     const badid = createRun('badid', manifest('../outside', 'demo.mp4'));
     writeFileSync(join(badid, 'demo.mp4'), 'badid-video');
 
@@ -109,6 +112,13 @@ describe('run video containment', () => {
     expect(response.statusCode).toBe(200);
     expect(response.headers['content-type']).toBe('video/mp4');
     expect(response.body).toBe('valid-video');
+  });
+
+  it('serves a WebM export with its own content type', async () => {
+    const response = await video('webm');
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['content-type']).toBe('video/webm');
+    expect(response.body).toBe('webm-video');
   });
 
   it('serves a legacy manifest whose absolute path is inside the run', async () => {
