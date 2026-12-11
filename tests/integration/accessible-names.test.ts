@@ -97,6 +97,9 @@ describe('accessible target resolution', () => {
       role: 'button',
       targetable: true,
     });
+    // Playwright matches names by substring: "Save" would also match
+    // "Save draft", so only the longer, unambiguous name may be targeted.
+    expect(elements.find((element) => element.name === 'Save')?.targetable).toBe(false);
     expect(elements.find((element) => element.name === 'Full name')).toMatchObject({
       role: 'textbox',
       targetable: true,

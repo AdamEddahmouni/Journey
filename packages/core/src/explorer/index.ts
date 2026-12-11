@@ -13,7 +13,11 @@
 
 import { chromium, type Page } from 'playwright';
 import { installNavigationGuard } from '../actor/containment.js';
-import { isPotentiallyDestructive, isPotentiallyDestructiveUrl } from '../safety/index.js';
+import {
+  isPotentiallyDestructive,
+  isPotentiallyDestructiveUrl,
+  isSensitiveField,
+} from '../safety/index.js';
 import { stripFragment } from '../url.js';
 import { parseAriaSnapshot } from './accessible.js';
 
@@ -219,15 +223,22 @@ export async function discover(
         // resolved page twice under two spellings.
         seen.add(resolvedUrl);
         if (pages.some((candidate) => candidate.url === resolvedUrl)) continue;
-        const info = await extractPage(page);
+        const info = await extractPage(page, deadline);
 
-        // Never follow links whose label or URL marks them as consequential:
-        // a read-only crawl must not trigger a purchase or deletion through a
-        // badly designed GET endpoint.
+        // A link is only followed when every available signal says it is safe:
+        // its full in-page label, its URL, and the resolved element identity.
+        // A truncated accessible name cannot be proven safe, so it is skipped.
+        const unsafeHrefs = new Set(
+          info.elements
+            .filter((element) => element.href && (element.sensitive || element.nameTruncated))
+            .map((element) => element.href as string),
+        );
         const links = info.links
           .filter(
             (link) =>
-              !isPotentiallyDestructive(link.name) && !isPotentiallyDestructiveUrl(link.href),
+              !isPotentiallyDestructive(link.name) &&
+              !isPotentiallyDestructiveUrl(link.href) &&
+              !unsafeHrefs.has(link.href),
           )
           .map((link) => stripFragment(link.href))
           .filter((link) => new URL(link).origin === origin && !seen.has(link));
@@ -322,7 +333,7 @@ async function settlePage(
   return { dynamic: mutations > 0, settleMs: Date.now() - started };
 }
 
-async function extractPage(page: Page): Promise<PageInfo> {
+async function extractPage(page: Page, deadline: number): Promise<PageInfo> {
   const raw = await page.evaluate(
     ({ selector, probe, cap }) => {
       const clean = (value: string | null | undefined): string =>
@@ -427,13 +438,33 @@ async function extractPage(page: Page): Promise<PageInfo> {
         .slice(0, 20);
 
       const links = Array.from(document.querySelectorAll('a[href]'))
-        .map((anchor) => ({
-          href: (anchor as HTMLAnchorElement).href,
-          name:
-            clean(anchor.getAttribute('aria-label')) ||
-            clean(anchor.textContent) ||
-            clean(anchor.getAttribute('title')),
-        }))
+        .map((anchor) => {
+          // Safety uses everything a viewer could read as the link's purpose:
+          // its own text plus labels carried by descendants (an icon's alt
+          // text is often the only visible label).
+          const descendants = Array.from(
+            anchor.querySelectorAll('img[alt], svg title, [aria-label]'),
+          ).map(
+            (child) =>
+              child.getAttribute('alt') ??
+              child.getAttribute('aria-label') ??
+              child.textContent ??
+              '',
+          );
+          return {
+            href: (anchor as HTMLAnchorElement).href,
+            name: clean(
+              [
+                anchor.getAttribute('aria-label'),
+                anchor.textContent,
+                ...descendants,
+                anchor.getAttribute('title'),
+              ]
+                .filter(Boolean)
+                .join(' '),
+            ),
+          };
+        })
         .filter((link) => link.href.startsWith('http'));
 
       return {
@@ -452,9 +483,16 @@ async function extractPage(page: Page): Promise<PageInfo> {
   const elements: DiscoveredElement[] = [];
   try {
     for (const rawElement of raw.elements) {
+      const remainingMs = deadline - Date.now();
+      if (remainingMs < 250) {
+        // The discovery budget is a real bound, not a hint: stop resolving
+        // names and keep the element with an unresolved identity.
+        elements.push(toDiscoveredElement(rawElement, null));
+        continue;
+      }
       const snapshot = await page
         .locator(`[${PROBE_ATTRIBUTE}="${rawElement.index}"]`)
-        .ariaSnapshot({ timeout: 2_000 })
+        .ariaSnapshot({ timeout: Math.min(2_000, remainingMs) })
         .catch(() => '');
       const identity = parseAriaSnapshot(snapshot);
       elements.push(toDiscoveredElement(rawElement, identity));
@@ -467,17 +505,26 @@ async function extractPage(page: Page): Promise<PageInfo> {
       .catch(() => {});
   }
 
-  // Uniqueness is decided on the resolved locator identity: two buttons with
-  // the same accessible name cannot be targeted by role/name (strict mode).
-  const counts = new Map<string, number>();
+  // Uniqueness mirrors how the Actor resolves a target: Playwright matches
+  // role names by case-insensitive substring unless `exact` is set. An element
+  // is targetable only when no other element of the same role has a name that
+  // contains its name - "Save" is ambiguous next to "Save draft", while
+  // "Save draft" itself is not.
   for (const element of elements) {
-    if (element.name.length === 0) continue;
-    const key = `${element.role}\u0000${element.name}`;
-    counts.set(key, (counts.get(key) ?? 0) + 1);
+    if (element.name.length === 0) {
+      element.unique = false;
+      continue;
+    }
+    const needle = element.name.toLowerCase();
+    const matches = elements.filter(
+      (other) =>
+        other.role === element.role &&
+        other.name.length > 0 &&
+        other.name.toLowerCase().includes(needle),
+    );
+    element.unique = matches.length === 1;
   }
   for (const element of elements) {
-    const key = `${element.role}\u0000${element.name}`;
-    element.unique = element.name.length > 0 && (counts.get(key) ?? 0) === 1;
     element.targetable =
       element.unique &&
       !element.disabled &&
@@ -485,10 +532,6 @@ async function extractPage(page: Page): Promise<PageInfo> {
       !['generic', 'none', 'presentation'].includes(element.role);
   }
 
-  // Prefer the resolved accessible name for links too, so the crawl queue and
-  // the planner agree on what a link is called.
-  // Link safety is decided on the full in-page label above; the resolved name
-  // here is only for planning and may be capped.
   return {
     title: raw.title,
     headings: raw.headings,
@@ -514,9 +557,7 @@ function toDiscoveredElement(
     (href !== null && isPotentiallyDestructiveUrl(href)) ||
     raw.inputType === 'password' ||
     raw.inputType === 'file' ||
-    /\b(password|passcode|card number|credit card|cvv|cvc|ssn|social security|one[- ]time code|otp|secret|api key)\b/i.test(
-      `${fullName} ${raw.fieldHint}`,
-    );
+    isSensitiveField(`${fullName} ${raw.fieldHint}`);
 
   return {
     role: identity?.role ?? 'generic',

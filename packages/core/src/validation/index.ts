@@ -12,7 +12,7 @@
  */
 
 import type { JourneyProject, JourneyStep } from '@journey/protocol';
-import { isPotentiallyDestructive } from '../safety/index.js';
+import { isPotentiallyDestructive, isSensitiveField } from '../safety/index.js';
 
 export type ValidationSeverity = 'error' | 'warning';
 
@@ -63,13 +63,6 @@ export class PlanValidationError extends Error {
   }
 }
 
-/** Labels that mark a field whose value must never be typed automatically. */
-export function isSensitiveField(name: string): boolean {
-  return /\b(password|passcode|card number|credit card|cvv|cvc|ssn|social security|one[- ]time code|otp|secret|api key|token)\b/i.test(
-    name,
-  );
-}
-
 export function validateSteps(
   steps: JourneyStep[],
   options: PlanValidationOptions = {},
@@ -87,13 +80,22 @@ export function validateSteps(
     return issues;
   }
 
-  if ((options.requireInitialNavigation ?? true) && steps[0]?.action !== 'navigate') {
-    issues.push({
-      code: 'missing-initial-navigation',
-      severity: 'error',
-      message: 'The plan must begin with a navigate step to the application.',
-      ...(steps[0] ? { stepId: steps[0].id, index: 0 } : {}),
-    });
+  if (options.requireInitialNavigation ?? true) {
+    // A leading wait is harmless, but no interaction can run before the
+    // browser has navigated to the application.
+    const firstInteraction = steps.findIndex(
+      (step) => step.action !== 'wait' && step.action !== 'navigate',
+    );
+    const firstNavigate = steps.findIndex((step) => step.action === 'navigate');
+    if (firstInteraction !== -1 && (firstNavigate === -1 || firstNavigate > firstInteraction)) {
+      const offender = steps[firstInteraction];
+      issues.push({
+        code: 'missing-initial-navigation',
+        severity: 'error',
+        message: `The plan must navigate to the application before its first ${offender?.action ?? 'interaction'} step.`,
+        ...(offender ? { stepId: offender.id, index: firstInteraction } : {}),
+      });
+    }
   }
 
   if (options.maxSteps !== undefined && steps.length > options.maxSteps) {

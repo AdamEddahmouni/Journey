@@ -144,7 +144,11 @@ export class Actor {
 
   private async select(target: ElementTarget, value: string): Promise<void> {
     const locator = await this.prepare(target);
-    this.recordPointer('select', locator, await this.describe(locator));
+    const label = await this.describe(locator);
+    // Choosing an option can change application state (or submit a form on
+    // change), so the chosen value is part of the safety decision.
+    assertActionAllowed(`${label} ${value}`, this.options.policy);
+    this.recordPointer('select', locator, label);
     await locator.selectOption(value, { timeout: this.timeout });
   }
 

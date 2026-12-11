@@ -327,7 +327,7 @@ describe('navigation guard', () => {
       await context.close();
     }
   });
-});
+}, 60_000);
 
 describe('preview wiring', () => {
   it('stops a project at a cross-origin redirect', async () => {

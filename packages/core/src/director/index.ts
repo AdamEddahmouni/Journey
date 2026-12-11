@@ -17,7 +17,8 @@ import {
   type DiscoveryResult,
 } from '../explorer/index.js';
 import { stripFragment } from '../url.js';
-import { assertValidPlan, isSensitiveField, validateSteps } from '../validation/index.js';
+import { isSensitiveField } from '../safety/index.js';
+import { assertValidPlan, validateSteps } from '../validation/index.js';
 
 export type PlannerMode = 'automatic' | 'ai' | 'manual';
 
@@ -98,33 +99,37 @@ export async function plan(request: PlanRequest): Promise<PlanResult> {
     }));
 
   const deterministic = planDeterministic(discovery, maxSteps, request.goal);
+  // Every mode, including every fallback, returns this same validated plan.
+  const checkedDeterministic = keepValidSteps(deterministic, request.url);
+  const safeDeterministic =
+    checkedDeterministic.steps.length > 0 ? checkedDeterministic.steps : deterministic.slice(0, 1);
+  const fallbackNotes = checkedDeterministic.notes;
 
   if (request.mode === 'automatic') {
-    const checked = keepValidSteps(deterministic, request.url);
-    return {
-      steps: checked.steps.length > 0 ? checked.steps : deterministic.slice(0, 1),
-      planner: 'automatic',
-      notes: checked.notes,
-    };
+    return { steps: safeDeterministic, planner: 'automatic', notes: fallbackNotes };
   }
 
   if (!request.ai) {
     return {
-      steps: deterministic,
+      steps: safeDeterministic,
       planner: 'automatic',
-      notes: ['AI planning requested without a configured provider; used deterministic planning.'],
+      notes: [
+        'AI planning requested without a configured provider; used deterministic planning.',
+        ...fallbackNotes,
+      ],
     };
   }
 
   try {
     const outcome = await planWithAiOutcome(discovery, request.goal, request.ai, maxSteps);
     const accepted = keepValidSteps(outcome.steps, request.url);
-    if (accepted.steps.length === 0 || accepted.steps[0]?.action !== 'navigate') {
+    if (accepted.steps.length === 0) {
       return {
-        steps: deterministic,
+        steps: safeDeterministic,
         planner: 'automatic',
         notes: [
           'AI returned no valid steps; used deterministic planning.',
+          ...fallbackNotes,
           ...outcome.notes,
           ...accepted.notes,
         ],
@@ -137,10 +142,11 @@ export async function plan(request: PlanRequest): Promise<PlanResult> {
     };
   } catch (error) {
     return {
-      steps: deterministic,
+      steps: safeDeterministic,
       planner: 'automatic',
       notes: [
         `AI planning failed (${error instanceof Error ? error.message : String(error)}); used deterministic planning.`,
+        ...fallbackNotes,
       ],
     };
   }
@@ -181,9 +187,15 @@ export function planDeterministic(
   let counter = 0;
   const push = (step: Record<string, unknown>): boolean => {
     if (context.steps.length >= context.maxSteps) return false;
-    context.steps.push(
-      stepSchema.parse({ ...step, id: `step-${String(++counter).padStart(3, '0')}` }),
-    );
+    const parsed = stepSchema.safeParse({
+      ...step,
+      id: `step-${String(counter + 1).padStart(3, '0')}`,
+    });
+    // A discovered element can carry a role or value the protocol does not
+    // accept; skip that step instead of aborting the whole demonstration.
+    if (!parsed.success) return false;
+    counter += 1;
+    context.steps.push(parsed.data);
     return true;
   };
 
@@ -340,7 +352,9 @@ function addFieldStep(push: PushStep, element: DiscoveredElement): boolean {
   if (element.role === 'combobox' || element.tag === 'select') {
     const options = element.options ?? [];
     const current = element.state.value;
-    const choice = options.find((option) => option.length > 0 && option !== current);
+    const choice = options.find(
+      (option) => option.length > 0 && option.length <= 200 && option !== current,
+    );
     if (!choice) return false;
     return push({ action: 'select', target: targetFor(element), value: choice });
   }
@@ -517,7 +531,6 @@ const STOP_WORDS = new Set([
   'show',
   'main',
   'page',
-  'fixture',
   'application',
   'demonstrate',
 ]);
@@ -576,7 +589,7 @@ async function planWithAiOutcome(
 
   const notes: string[] = [];
   let content = await requestAiCompletion(ai, messages);
-  let parsed = parseAiSteps(content, maxSteps, discovery.startUrl);
+  let parsed = parseAiSteps(content, maxSteps, discovery);
 
   if (parsed.issues.length > 0) {
     notes.push(`AI plan had ${parsed.issues.length} issue(s); asked for one repair.`);
@@ -590,7 +603,7 @@ async function planWithAiOutcome(
       ].join('\n'),
     });
     content = await requestAiCompletion(ai, messages);
-    parsed = parseAiSteps(content, maxSteps, discovery.startUrl);
+    parsed = parseAiSteps(content, maxSteps, discovery);
     if (parsed.issues.length > 0) {
       notes.push('The repaired AI plan still had issues; invalid steps were dropped.');
     }
@@ -681,10 +694,11 @@ interface ParsedAiPlan {
 
 /**
  * AI output is untrusted. Each proposal is parsed by the protocol schema with
- * a Journey-assigned id (so duplicate or hostile ids cannot survive), then the
- * whole plan is checked by the shared semantic validator.
+ * a Journey-assigned id (so duplicate or hostile ids cannot survive), checked
+ * against what discovery actually found, then validated by the shared
+ * semantic validator.
  */
-function parseAiSteps(content: string, maxSteps: number, targetUrl: string): ParsedAiPlan {
+function parseAiSteps(content: string, maxSteps: number, discovery: DiscoveryResult): ParsedAiPlan {
   let parsed: unknown;
   try {
     parsed = JSON.parse(content);
@@ -715,21 +729,77 @@ function parseAiSteps(content: string, maxSteps: number, targetUrl: string): Par
     }
   });
 
-  const semantic = validateSteps(steps, { targetUrl, requireInitialNavigation: true });
+  // A model can invent an element that passes the schema. Only targets that
+  // discovery actually observed (and that resolve unambiguously) are kept.
+  const elements = discovery.pages.flatMap((page) => page.elements);
+  const headings = discovery.pages.flatMap((page) =>
+    page.headingDetails.map((heading) => heading.text),
+  );
+  const texts = discovery.pages.flatMap((page) => [
+    ...page.headings,
+    ...page.elements.map((element) => element.text),
+  ]);
+  const presentInMap = (step: JourneyStep): boolean => {
+    if (!('target' in step)) return true;
+    const target = step.target;
+    switch (target.strategy) {
+      case 'role': {
+        const matches = elements.filter(
+          (element) =>
+            element.role === target.role &&
+            element.name.toLowerCase().includes(target.name.toLowerCase()),
+        );
+        return matches.length === 1 && !matches[0]?.sensitive;
+      }
+      case 'heading':
+        return (
+          headings.filter((heading) => heading.toLowerCase().includes(target.name.toLowerCase()))
+            .length === 1
+        );
+      case 'label': {
+        const matches = elements.filter((element) =>
+          element.name.toLowerCase().includes(target.name.toLowerCase()),
+        );
+        return matches.length === 1 && !matches[0]?.sensitive;
+      }
+      case 'text': {
+        const needle = target.text.toLowerCase();
+        return texts.some((text) => text.toLowerCase().includes(needle));
+      }
+      default:
+        // css and testId cannot be verified from the application map.
+        return false;
+    }
+  };
+
+  const notInMap = new Set(steps.filter((step) => !presentInMap(step)).map((step) => step.id));
+  for (const id of notInMap) {
+    issues.push(`[${id}] The target is not present in the application map.`);
+  }
+
+  const semantic = validateSteps(steps, {
+    targetUrl: discovery.startUrl,
+    requireInitialNavigation: true,
+  });
   for (const issue of semantic.filter((entry) => entry.severity === 'error')) {
     issues.push(`${issue.stepId ? `[${issue.stepId}] ` : ''}${issue.message}`);
   }
 
-  // Keep only steps that the shared validator accepts. A plan that lost its
-  // opening navigation is unusable and is reported as such.
-  const rejected = new Set(
-    semantic
+  const rejected = new Set([
+    ...notInMap,
+    ...semantic
       .filter((issue) => issue.severity === 'error' && issue.stepId)
-      .map((issue) => issue.stepId),
-  );
+      .map((issue) => issue.stepId as string),
+  ]);
   const kept = steps.filter((step) => !rejected.has(step.id));
-  if (kept[0]?.action !== 'navigate') {
-    issues.push('The plan must begin with a navigate step.');
+  const remaining = validateSteps(kept, {
+    targetUrl: discovery.startUrl,
+    requireInitialNavigation: true,
+  }).filter((issue) => issue.severity === 'error');
+  if (kept.length === 0 || remaining.length > 0) {
+    for (const issue of remaining) {
+      issues.push(`${issue.stepId ? `[${issue.stepId}] ` : ''}${issue.message}`);
+    }
     return { steps: [], issues };
   }
   return { steps: kept, issues };

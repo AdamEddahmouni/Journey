@@ -50,6 +50,17 @@ export function isPotentiallyDestructiveUrl(href: string): boolean {
   }
 }
 
+/**
+ * Labels of fields whose values must never be typed automatically: secrets,
+ * payment data and identity numbers. One implementation is shared by
+ * discovery, planning and validation so they cannot drift.
+ */
+export function isSensitiveField(name: string): boolean {
+  return /\b(password|passcode|card number|credit card|cvv|cvc|ssn|social security|one[- ]time code|otp|secret|api key|token)\b/i.test(
+    name,
+  );
+}
+
 /** Origins approved for this run. Navigation outside them is refused. */
 export type ApprovedOrigins = ReadonlySet<string>;
 

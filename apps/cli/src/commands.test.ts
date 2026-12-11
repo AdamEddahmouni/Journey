@@ -100,7 +100,7 @@ describe('journey CLI', () => {
         '--out',
         join(dir, 'out.json'),
       ]),
-    ).rejects.toThrow(/must begin with a navigate step/);
+    ).rejects.toThrow(/must navigate to the application before/);
   });
 
   it('validate reports a valid project', async () => {

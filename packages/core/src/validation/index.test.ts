@@ -1,6 +1,7 @@
 import { stepSchema, type JourneyStep } from '@journey/protocol';
 import { describe, expect, it } from 'vitest';
-import { assertValidPlan, isSensitiveField, PlanValidationError, validateSteps } from './index.js';
+import { isSensitiveField } from '../safety/index.js';
+import { assertValidPlan, PlanValidationError, validateSteps } from './index.js';
 
 const target = 'http://localhost:3000';
 const step = (value: unknown): JourneyStep => stepSchema.parse(value);
@@ -26,7 +27,7 @@ describe('plan validation', () => {
     expect(codes([])).toContain('empty-plan');
   });
 
-  it('requires an initial navigation for an executable plan', () => {
+  it('requires a navigation before the first interaction', () => {
     const plan = [
       step({
         id: 'click',
@@ -38,6 +39,17 @@ describe('plan validation', () => {
     expect(codes(plan, { requireInitialNavigation: false })).not.toContain(
       'missing-initial-navigation',
     );
+    // A leading wait is harmless and stays valid.
+    const waited = [
+      step({ id: 'wait', action: 'wait', durationMs: 250 }),
+      navigate,
+      step({
+        id: 'hover',
+        action: 'hover',
+        target: { strategy: 'role', role: 'button', name: 'Go' },
+      }),
+    ];
+    expect(codes(waited)).not.toContain('missing-initial-navigation');
   });
 
   it('rejects navigation outside the approved origins', () => {

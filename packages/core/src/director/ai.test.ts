@@ -178,6 +178,32 @@ describe('AI-assisted planning', () => {
     expect(result.planner).toBe('ai');
   });
 
+  it('rejects targets that are not in the discovered application map', async () => {
+    const stub = await startStub([
+      {
+        content: JSON.stringify({
+          steps: [
+            navigate,
+            {
+              action: 'click',
+              target: { strategy: 'role', role: 'button', name: 'Launch rocket' },
+            },
+          ],
+        }),
+      },
+      { content: JSON.stringify({ steps: [navigate, clickStart] }) },
+    ]);
+    const result = await plan({
+      url: discovery.startUrl,
+      mode: 'ai',
+      discovery,
+      ai: { baseUrl: stub.baseUrl, apiKey: 'test', model: 'stub' },
+    });
+    expect(stub.requests).toHaveLength(2);
+    expect(result.planner).toBe('ai');
+    expect(JSON.stringify(result.steps)).not.toContain('Launch rocket');
+  });
+
   it('falls back to deterministic planning when the provider fails', async () => {
     const stub = await startStub([{ status: 500 }]);
     const result = await plan({
