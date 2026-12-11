@@ -11,6 +11,7 @@ import {
   plan,
   previewProject,
   recordProject,
+  validateProject,
   type AiProviderConfig,
   type PlannerMode,
   type Pace,
@@ -21,6 +22,7 @@ import {
   DEFAULT_PRESENTATION,
   parseProject,
   projectSchema,
+  stepSchema,
   type ElementTarget,
   type JourneyProject,
   type JourneyStep,
@@ -95,8 +97,19 @@ export function registerCommands(program: Command): void {
     .description('Validate a project')
     .action((file: string) => {
       const project = readProject(file);
+      const issues = validateProject(project);
+      const errors = issues.filter((issue) => issue.severity === 'error');
+      for (const issue of issues) {
+        const location = issue.stepId ? `[${issue.stepId}] ` : '';
+        console.log(`${issue.severity === 'error' ? 'FAIL' : 'WARN'}  ${location}${issue.message}`);
+      }
+      if (errors.length > 0) {
+        console.error(`\nInvalid project: ${errors.length} error(s).`);
+        process.exitCode = 1;
+        return;
+      }
       console.log(
-        `Valid project: ${project.name} (${project.steps.length} steps, target ${project.target.url})`,
+        `\nValid project: ${project.name} (${project.steps.length} steps, target ${project.target.url})`,
       );
     });
 
@@ -207,6 +220,8 @@ interface PlanOptions {
   goal?: string | undefined;
   planner: string;
   maxSteps: string;
+  /** Steps for manual planning: a project file or a JSON array. */
+  steps?: string | undefined;
 }
 
 interface RecordOptions {
@@ -221,7 +236,8 @@ function addPlanOptions(command: Command): Command {
   return command
     .option('--goal <goal>', 'demonstration objective')
     .option('--planner <mode>', 'automatic | ai | manual', 'automatic')
-    .option('--max-steps <count>', 'maximum steps', '12');
+    .option('--max-steps <count>', 'maximum steps', '16')
+    .option('--steps <file>', 'manual mode: a project file or a JSON array of steps');
 }
 
 /** Options shared by every command that records a demonstration. */
@@ -237,6 +253,16 @@ async function planFromOptions(url: string, options: PlanOptions): Promise<PlanR
   const mode = parsePlannerMode(options.planner);
   const ai = aiProviderFromEnv();
   if (mode === 'ai') discloseAi(ai);
+
+  if (mode === 'manual') {
+    if (!options.steps) {
+      return fail(
+        'Manual planning needs an action sequence. Create a draft with "journey init", edit it, then run "journey plan <url> --planner manual --steps <file>".',
+      );
+    }
+    return plan({ url, mode, manualSteps: readManualSteps(options.steps) });
+  }
+
   return plan({
     url,
     goal: options.goal,
@@ -244,6 +270,39 @@ async function planFromOptions(url: string, options: PlanOptions): Promise<PlanR
     maxSteps: parseInteger(options.maxSteps, 'max-steps', 1),
     ai,
   });
+}
+
+/**
+ * Manual planning operates on an editable project file. Accept either a full
+ * project (only its steps are used) or a bare JSON array of steps, and report
+ * exactly which step is malformed.
+ */
+function readManualSteps(file: string): JourneyStep[] {
+  const path = resolve(file);
+  if (!existsSync(path)) fail(`Steps file not found: ${path}`);
+  let value: unknown;
+  try {
+    value = JSON.parse(readFileSync(path, 'utf8'));
+  } catch (error) {
+    return fail(`Steps file ${path} is not valid JSON: ${formatError(error)}`);
+  }
+  const raw = Array.isArray(value)
+    ? value
+    : typeof value === 'object' && value !== null && 'steps' in value
+      ? (value as { steps?: unknown }).steps
+      : undefined;
+  if (!Array.isArray(raw)) {
+    return fail(`Steps file ${path} must contain a steps array or a Journey project.`);
+  }
+  const steps: JourneyStep[] = [];
+  raw.forEach((candidate, index) => {
+    const parsed = stepSchema.safeParse(candidate);
+    if (!parsed.success) {
+      return fail(`Step ${index + 1} in ${path} is invalid: ${formatError(parsed.error)}`);
+    }
+    steps.push(parsed.data);
+  });
+  return steps;
 }
 
 async function recordFromOptions(
@@ -375,15 +434,17 @@ function discloseAi(ai: AiProviderConfig | undefined): void {
     console.log('AI planner: no provider configured; using deterministic planning.');
     return;
   }
+  const what =
+    'the discovered application map (page URLs, titles, headings, landmarks and control labels, roles and states - no typed values, cookies or screenshots)';
   const { origin, local } = describeAiEndpoint(ai.baseUrl);
   if (origin === null) {
     console.log(
-      'AI planner: sending the discovered application map (page URLs, titles, headings and control labels - no typed values, cookies or screenshots) to the configured AI provider (JOURNEY_AI_BASE_URL is not a valid URL).',
+      `AI planner: sending ${what} to the configured AI provider (JOURNEY_AI_BASE_URL is not a valid URL).`,
     );
     return;
   }
   console.log(
-    `AI planner: sending the discovered application map (page URLs, titles, headings and control labels - no typed values, cookies or screenshots) to ${origin} (${local ? 'local model endpoint' : 'remote AI provider'}).`,
+    `AI planner: sending ${what} to ${origin} (${local ? 'local model endpoint' : 'remote AI provider'}).`,
   );
 }
 
@@ -441,7 +502,11 @@ function formatError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/**
+ * Report a user-facing failure by throwing. The executable entry point prints
+ * the message without a stack trace and sets a non-zero exit code, which also
+ * keeps commands testable in-process.
+ */
 function fail(message: string): never {
-  console.error(message);
-  process.exit(1);
+  throw new Error(message);
 }

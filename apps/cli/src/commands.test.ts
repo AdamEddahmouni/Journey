@@ -1,0 +1,161 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createProgram } from './index.js';
+
+/**
+ * CLI contract tests that need no browser: manual planning is file-based, and
+ * validate reports the shared semantic issues.
+ */
+
+const dirs: string[] = [];
+
+function tempDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'journey-cli-'));
+  dirs.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  process.exitCode = 0;
+});
+
+const url = 'http://localhost:3000';
+const navigate = { id: 'step-001', action: 'navigate', url };
+const validSteps = [
+  navigate,
+  { id: 'step-002', action: 'hover', target: { strategy: 'role', role: 'button', name: 'Start' } },
+];
+
+async function run(args: string[]): Promise<void> {
+  await createProgram().parseAsync(['node', 'journey', ...args]);
+}
+
+describe('journey CLI', () => {
+  it('explains how to use manual planning instead of crashing', async () => {
+    await expect(run(['plan', url, '--planner', 'manual'])).rejects.toThrow(
+      /Manual planning needs an action sequence/,
+    );
+  });
+
+  it('plans manually from a steps file and writes a project', async () => {
+    const dir = tempDir();
+    const stepsFile = join(dir, 'steps.json');
+    const outFile = join(dir, 'demo.journey.json');
+    writeFileSync(stepsFile, JSON.stringify(validSteps));
+
+    await run(['plan', url, '--planner', 'manual', '--steps', stepsFile, '--out', outFile]);
+
+    const project = JSON.parse(readFileSync(outFile, 'utf8')) as { steps: unknown[] };
+    expect(project.steps).toHaveLength(2);
+  });
+
+  it('rejects a malformed manual step with its position', async () => {
+    const dir = tempDir();
+    const stepsFile = join(dir, 'steps.json');
+    writeFileSync(
+      stepsFile,
+      JSON.stringify([
+        navigate,
+        { id: 'step-002', action: 'click', target: { strategy: 'role', role: 'buttn', name: 'X' } },
+      ]),
+    );
+    await expect(
+      run([
+        'plan',
+        url,
+        '--planner',
+        'manual',
+        '--steps',
+        stepsFile,
+        '--out',
+        join(dir, 'out.json'),
+      ]),
+    ).rejects.toThrow(/Step 2 .*Unknown ARIA role "buttn"/);
+  });
+
+  it('rejects a manual plan that cannot start', async () => {
+    const dir = tempDir();
+    const stepsFile = join(dir, 'steps.json');
+    writeFileSync(
+      stepsFile,
+      JSON.stringify([
+        {
+          id: 'step-001',
+          action: 'hover',
+          target: { strategy: 'role', role: 'button', name: 'X' },
+        },
+      ]),
+    );
+    await expect(
+      run([
+        'plan',
+        url,
+        '--planner',
+        'manual',
+        '--steps',
+        stepsFile,
+        '--out',
+        join(dir, 'out.json'),
+      ]),
+    ).rejects.toThrow(/must begin with a navigate step/);
+  });
+
+  it('validate reports a valid project', async () => {
+    const dir = tempDir();
+    const file = join(dir, 'project.json');
+    writeFileSync(
+      file,
+      JSON.stringify({
+        schemaVersion: 1,
+        name: 'CLI project',
+        target: { url },
+        presentation: { width: 1920, height: 1080, fps: 30, theme: 'dark', motion: 'smooth' },
+        steps: validSteps,
+      }),
+    );
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      await run(['validate', file]);
+      expect(log.mock.calls.flat().join('\n')).toMatch(/Valid project/);
+      expect(process.exitCode).toBe(0);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it('validate reports semantic errors and sets a failing exit code', async () => {
+    const dir = tempDir();
+    const file = join(dir, 'project.json');
+    writeFileSync(
+      file,
+      JSON.stringify({
+        schemaVersion: 1,
+        name: 'Bad project',
+        target: { url },
+        presentation: { width: 1920, height: 1080, fps: 30, theme: 'dark', motion: 'smooth' },
+        steps: [
+          navigate,
+          {
+            id: 'step-002',
+            action: 'click',
+            target: { strategy: 'role', role: 'button', name: 'Send message' },
+          },
+        ],
+      }),
+    );
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await run(['validate', file]);
+      expect(log.mock.calls.flat().join('\n')).toMatch(/Refusing consequential action/);
+      expect(error.mock.calls.flat().join('\n')).toMatch(/Invalid project/);
+      expect(process.exitCode).toBe(1);
+    } finally {
+      log.mockRestore();
+      error.mockRestore();
+    }
+  });
+});

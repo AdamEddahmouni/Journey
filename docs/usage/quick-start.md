@@ -48,6 +48,26 @@ demo.mp4            composed 1080p export
 run.json            manifest (status, duration, video path)
 ```
 
+## Manual planning
+
+Manual planning works on the project file, so it needs no AI and no browser:
+
+```sh
+# Start from a draft, then edit the steps array by hand or in Studio
+pnpm journey init -o my-demo.journey.json --url http://localhost:3000
+
+# A draft may be incomplete. Validate explains what is missing.
+pnpm journey validate my-demo.journey.json
+
+# Feed the edited sequence back through the shared planner boundary
+pnpm journey plan http://localhost:3000 --planner manual --steps my-demo.journey.json -o planned.journey.json
+
+pnpm journey preview planned.journey.json
+```
+
+`--steps` accepts a full project file or a bare JSON array of steps. `preview` and
+`record` refuse an invalid project before a browser starts.
+
 ## Use Studio Lite
 
 ```sh
@@ -74,7 +94,7 @@ JOURNEY_AI_API_KEY=...
 JOURNEY_AI_MODEL=gpt-4o-mini
 ```
 
-Without these variables, Journey silently uses the deterministic planner.
+Without these variables, Journey falls back to the deterministic planner and says so.
 
 ## Example project
 
