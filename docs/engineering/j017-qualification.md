@@ -18,10 +18,12 @@ excellence; human evaluation remains pending (see the J016 and J017 rubrics).
 
 ## Preservation and integration state
 
-- Local backup: `C:\Users\adame\Desktop\journey-backups\campaign-history-2026-12-10.bundle`
-  (git bundle of all local refs, 2,711,037 bytes). Verified with
-  `git bundle verify` ("records a complete history") and by cloning it into a
-  temporary directory and comparing the J016 tip (`71df9f3`).
+- Local backups in `C:\Users\adame\Desktop\journey-backups\`:
+  `campaign-history-2026-12-10.bundle` (all local refs through J016, 2,711,037
+  bytes) and `campaign-history-2026-12-11-j017.bundle` (through J017,
+  2,762,303 bytes). Both were verified with `git bundle verify` ("records a
+  complete history") and by cloning into a temporary directory and comparing
+  the expected tips (`71df9f3` and `fb5d1da`).
 - Integration order: `main` -> J000 `5fe4912` -> J010 `b1f31fe` ->
   J013-J014 `693e030` -> J015 `461327a` -> J016 `71df9f3` -> J017.
 - PR #41 (J000 into `main`) is open and mergeable, with no status checks. Its
