@@ -128,6 +128,7 @@ export function registerCommands(program: Command): void {
         await previewProject(project, {
           headed: !options.headless,
           allowConsequentialActions: Boolean(options.allowConsequentialActions),
+          signal: abortOnInterrupt().signal,
           onProgress: (message) => console.log(`  ${message}`),
         });
         console.log('Preview complete.');
@@ -157,6 +158,7 @@ export function registerCommands(program: Command): void {
         theme: parseTheme(options.theme),
         pace: parsePace(options.pace),
         outputPath: options.out ? resolve(options.out) : undefined,
+        signal: abortOnInterrupt().signal,
         onProgress: (fraction) => progress('Composing video', fraction),
       });
       console.log(`\nExported ${output}`);
@@ -317,10 +319,25 @@ async function recordFromOptions(
     pace: parsePace(options.pace),
     allowConsequentialActions: Boolean(options.allowConsequentialActions),
     skipExport,
+    signal: abortOnInterrupt().signal,
     onProgress: progress,
   });
   console.log(`\nRun:   ${run.runDir}`);
   if (run.videoPath) console.log(`Video: ${run.videoPath}`);
+}
+
+/**
+ * Ctrl+C on a recording or export aborts it through the engine's normal
+ * cancellation path, so the browser closes and the run manifest records
+ * `cancelled` instead of leaving a half-written run behind. A second Ctrl+C
+ * has no listener and terminates the process as usual.
+ */
+function abortOnInterrupt(): AbortController {
+  const controller = new AbortController();
+  for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+    process.once(signal, () => controller.abort());
+  }
+  return controller;
 }
 
 function buildProject(url: string, name: string, steps: JourneyStep[]): JourneyProject {
