@@ -25,6 +25,7 @@ import {
 import { assertSupportedStage, REFERENCE_STAGE } from '../capture/layout.js';
 import { motionProfileForMode, type Pace } from '../motion/index.js';
 import { createSafetyPolicy } from '../safety/index.js';
+import { validateStorageState } from '../session.js';
 import type { Timeline, TimelineEvent } from '../timeline.js';
 import { assertValidProject } from '../validation/index.js';
 
@@ -36,6 +37,8 @@ export interface RecordOptions {
   /** Demonstration pacing: fast, normal or slow. */
   pace?: Pace | undefined;
   allowConsequentialActions?: boolean | undefined;
+  /** Authorized session state file; stays local and out of the project. */
+  storageState?: string | undefined;
   signal?: AbortSignal | undefined;
   onProgress?: ((message: string, fraction?: number) => void) | undefined;
   /** Capture only; skip composition and encoding. */
@@ -145,6 +148,8 @@ export async function recordProject(
       // A service worker can serve requests that routing never sees; demos do
       // not need one, and blocking it keeps the navigation guard airtight.
       serviceWorkers: 'block',
+      // Authorized session state is local browser state, never project data.
+      ...(options.storageState ? { storageState: validateStorageState(options.storageState) } : {}),
     });
     const page = await context.newPage();
     await page.goto('about:blank');
@@ -315,6 +320,8 @@ export interface PreviewOptions {
   headed?: boolean | undefined;
   pace?: Pace | undefined;
   allowConsequentialActions?: boolean | undefined;
+  /** Authorized session state file; stays local and out of the project. */
+  storageState?: string | undefined;
   signal?: AbortSignal | undefined;
   onProgress?: ((message: string) => void) | undefined;
 }
@@ -336,6 +343,7 @@ export async function previewProject(
       viewport: CAPTURE_VIEWPORT,
       acceptDownloads: false,
       serviceWorkers: 'block',
+      ...(options.storageState ? { storageState: validateStorageState(options.storageState) } : {}),
     });
     const page = await context.newPage();
     const policy = createSafetyPolicy(project.target.url, {

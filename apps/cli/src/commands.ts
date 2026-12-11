@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import {
@@ -11,6 +11,7 @@ import {
   plan,
   previewProject,
   recordProject,
+  saveAuthorizedSession,
   validateProject,
   type AiProviderConfig,
   type PlannerMode,
@@ -60,9 +61,16 @@ export function registerCommands(program: Command): void {
     .command('discover <url>')
     .description('Inspect an application')
     .option('--json', 'print the raw discovery result')
-    .action(async (url: string, options: { json?: boolean }) => {
+    .option(
+      '--storage-state <file>',
+      'authorized browser session state for a logged-in application',
+    )
+    .action(async (url: string, options: { json?: boolean; storageState?: string }) => {
       progress(`Discovering ${url}`);
-      const result = await discover(url, DEFAULT_EXPLORER_OPTIONS);
+      const result = await discover(url, {
+        ...DEFAULT_EXPLORER_OPTIONS,
+        storageState: options.storageState,
+      });
       if (options.json) {
         console.log(JSON.stringify(result, null, 2));
         return;
@@ -79,12 +87,14 @@ export function registerCommands(program: Command): void {
       }
     });
 
-  addPlanOptions(
-    program
-      .command('plan <url>')
-      .description('Generate a demonstration sequence')
-      .option('-o, --out <file>', 'output project file', 'demo.journey.json')
-      .option('--name <name>', 'project name', 'Product demonstration'),
+  addSessionOption(
+    addPlanOptions(
+      program
+        .command('plan <url>')
+        .description('Generate a demonstration sequence')
+        .option('-o, --out <file>', 'output project file', 'demo.journey.json')
+        .option('--name <name>', 'project name', 'Product demonstration'),
+    ),
   ).action(async (url: string, options: PlanOptions & { out: string; name: string }) => {
     const result = await planFromOptions(url, options);
     const project = buildProject(url, options.name, result.steps);
@@ -119,10 +129,18 @@ export function registerCommands(program: Command): void {
     .description('Execute a visible preview')
     .option('--headless', 'run without a visible browser')
     .option('--allow-consequential-actions', 'permit clicks the safety policy blocks by default')
+    .option(
+      '--storage-state <file>',
+      'authorized browser session state for a logged-in application',
+    )
     .action(
       async (
         file: string,
-        options: { headless?: boolean; allowConsequentialActions?: boolean },
+        options: {
+          headless?: boolean;
+          allowConsequentialActions?: boolean;
+          storageState?: string;
+        },
       ) => {
         const project = readProject(file);
         progress(`Previewing ${project.name}`);
@@ -130,6 +148,7 @@ export function registerCommands(program: Command): void {
           previewProject(project, {
             headed: !options.headless,
             allowConsequentialActions: Boolean(options.allowConsequentialActions),
+            storageState: options.storageState,
             signal,
             onProgress: (message) => console.log(`  ${message}`),
           }),
@@ -138,12 +157,14 @@ export function registerCommands(program: Command): void {
       },
     );
 
-  addRecordingOptions(
-    program
-      .command('record <file>')
-      .description('Execute and capture the demonstration')
-      .option('-o, --out <dir>', 'runs directory', 'artifacts/runs')
-      .option('--no-export', 'capture only; do not compose a video'),
+  addSessionOption(
+    addRecordingOptions(
+      program
+        .command('record <file>')
+        .description('Execute and capture the demonstration')
+        .option('-o, --out <dir>', 'runs directory', 'artifacts/runs')
+        .option('--no-export', 'capture only; do not compose a video'),
+    ),
   ).action(async (file: string, options: RecordOptions & { out: string; export?: boolean }) => {
     const project = readProject(file);
     await recordFromOptions(project, options, options.export === false);
@@ -188,14 +209,16 @@ export function registerCommands(program: Command): void {
       },
     );
 
-  addRecordingOptions(
-    addPlanOptions(
-      program
-        .command('generate <url>')
-        .description('Generate a plan and, after approval, export a demonstration')
-        .option('--name <name>', 'project name', 'Generated demonstration')
-        .option('-o, --out <dir>', 'runs directory', 'artifacts/runs')
-        .option('--yes', 'record without asking for confirmation'),
+  addSessionOption(
+    addRecordingOptions(
+      addPlanOptions(
+        program
+          .command('generate <url>')
+          .description('Generate a plan and, after approval, export a demonstration')
+          .option('--name <name>', 'project name', 'Generated demonstration')
+          .option('-o, --out <dir>', 'runs directory', 'artifacts/runs')
+          .option('--yes', 'record without asking for confirmation'),
+      ),
     ),
   ).action(
     async (
@@ -240,6 +263,56 @@ export function registerCommands(program: Command): void {
     .command('doctor')
     .description('Diagnose installation and dependency problems')
     .action(runDoctor);
+
+  const session = program
+    .command('session')
+    .description('Manage authorized browser sessions (stored locally, never in a project)');
+
+  session
+    .command('save <url>')
+    .description('Open a browser, sign in, and save the session state')
+    .option('-o, --out <file>', 'session file', 'artifacts/sessions/session.json')
+    .action(async (url: string, options: { out: string }) => {
+      let parsed: URL;
+      try {
+        parsed = new URL(url);
+      } catch {
+        return fail(`Invalid URL "${url}".`);
+      }
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        return fail(`Session URLs must be http(s), got "${parsed.protocol}".`);
+      }
+      const out = resolve(options.out);
+      const readline = createInterface({ input: process.stdin, output: process.stdout });
+      try {
+        console.log('A browser window will open. Sign in, then return here.');
+        const saved = await saveAuthorizedSession(url, out, {
+          headed: true,
+          onOpened: (opened) => console.log(`Opened ${opened}`),
+          waitForUser: async () => {
+            await readline.question(
+              'Press Enter when the application shows the signed-in state... ',
+            );
+          },
+        });
+        console.log(`\nSession saved to ${saved}`);
+        console.log(
+          'This file grants access like a password. Keep it local, never commit it; delete it to revoke.',
+        );
+      } finally {
+        readline.close();
+      }
+    });
+
+  session
+    .command('clear <file>')
+    .description('Delete a saved session file (revokes it)')
+    .action((file: string) => {
+      const path = resolve(file);
+      if (!existsSync(path)) return fail(`No session file at ${path}.`);
+      unlinkSync(path);
+      console.log(`Removed ${path}.`);
+    });
 }
 
 interface PlanOptions {
@@ -248,6 +321,8 @@ interface PlanOptions {
   maxSteps: string;
   /** Steps for manual planning: a project file or a JSON array. */
   steps?: string | undefined;
+  /** Authorized session state file for a logged-in application. */
+  storageState?: string | undefined;
 }
 
 interface RecordOptions {
@@ -255,6 +330,8 @@ interface RecordOptions {
   pace?: string | undefined;
   headed?: boolean | undefined;
   allowConsequentialActions?: boolean | undefined;
+  /** Authorized session state file for a logged-in application. */
+  storageState?: string | undefined;
 }
 
 /** Options shared by every command that produces a plan. */
@@ -279,6 +356,14 @@ function addRecordingOptions(command: Command): Command {
     .option('--allow-consequential-actions', 'permit clicks the safety policy blocks by default');
 }
 
+/** Authorized session state, shared by discovery and recording commands. */
+function addSessionOption(command: Command): Command {
+  return command.option(
+    '--storage-state <file>',
+    'authorized browser session state for a logged-in application',
+  );
+}
+
 async function planFromOptions(url: string, options: PlanOptions): Promise<PlanResult> {
   const mode = parsePlannerMode(options.planner);
   const ai = aiProviderFromEnv();
@@ -299,6 +384,7 @@ async function planFromOptions(url: string, options: PlanOptions): Promise<PlanR
     mode,
     maxSteps: parseInteger(options.maxSteps, 'max-steps', 1),
     ai,
+    storageState: options.storageState,
   });
 }
 
@@ -347,6 +433,7 @@ async function recordFromOptions(
       theme: parseTheme(options.theme),
       pace: parsePace(options.pace),
       allowConsequentialActions: Boolean(options.allowConsequentialActions),
+      storageState: options.storageState,
       skipExport,
       signal,
       onProgress: progress,

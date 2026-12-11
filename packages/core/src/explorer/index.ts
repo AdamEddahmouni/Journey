@@ -19,6 +19,7 @@ import {
   isSensitiveField,
 } from '../safety/index.js';
 import { stripFragment } from '../url.js';
+import { validateStorageState } from '../session.js';
 import { parseAriaSnapshot } from './accessible.js';
 
 export interface ExplorerOptions {
@@ -32,6 +33,8 @@ export interface ExplorerOptions {
   headless: boolean;
   /** How long one page may keep changing before discovery reads it. */
   settleMaxMs?: number | undefined;
+  /** Authorized session state file for applications behind a login. */
+  storageState?: string | undefined;
 }
 
 export const DEFAULT_EXPLORER_OPTIONS: ExplorerOptions = {
@@ -196,7 +199,10 @@ export async function discover(
   const browser = await chromium.launch({ headless: options.headless });
 
   try {
-    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      ...(options.storageState ? { storageState: validateStorageState(options.storageState) } : {}),
+    });
     // Discovery is read-only and same-origin by contract: a redirect must not
     // carry the crawl to another origin.
     await installNavigationGuard(context, { approvedOrigins: new Set([origin]) });

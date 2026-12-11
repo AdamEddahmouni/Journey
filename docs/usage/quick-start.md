@@ -64,6 +64,25 @@ Exports are H.264 MP4 by default; `--format webm` (VP9) and `--format gif` are
 also supported locally. GIF is a limited presentation format: it is bounded to
 1280x720 at 20 fps or lower, and its 10 ms frame delay quantizes timing.
 
+## Demonstrating a signed-in application
+
+```sh
+# Opens a dedicated browser: sign in yourself, then press Enter.
+pnpm journey session save http://localhost:3000 -o artifacts/sessions/app.json
+
+# Use the saved state for discovery, planning, preview or recording.
+pnpm journey plan http://localhost:3000 --storage-state artifacts/sessions/app.json -o demo.journey.json
+pnpm journey record demo.journey.json --storage-state artifacts/sessions/app.json
+
+# Revoke the session by deleting its file.
+pnpm journey session clear artifacts/sessions/app.json
+```
+
+The session file holds cookies and local storage, so it is a secret: keep it
+local and never commit it. Journey never reads your personal browser profile,
+never writes session state into a project file, and never sends it to an AI
+provider.
+
 ## Manual planning
 
 Manual planning works on the project file, so it needs no AI and no browser:

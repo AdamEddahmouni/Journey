@@ -71,6 +71,8 @@ export interface PlanRequest {
   ai?: AiProviderConfig | undefined;
   maxSteps?: number | undefined;
   explorerTimeoutMs?: number | undefined;
+  /** Authorized session state file for discovering behind a login. */
+  storageState?: string | undefined;
 }
 
 export interface PlanResult {
@@ -96,6 +98,7 @@ export async function plan(request: PlanRequest): Promise<PlanResult> {
     (await discover(request.url, {
       ...DEFAULT_EXPLORER_OPTIONS,
       timeoutMs: request.explorerTimeoutMs ?? DEFAULT_EXPLORER_OPTIONS.timeoutMs,
+      storageState: request.storageState,
     }));
 
   const deterministic = planDeterministic(discovery, maxSteps, request.goal);
