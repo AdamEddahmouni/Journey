@@ -1,0 +1,61 @@
+/**
+ * Frame timing - which captured frame represents a moment.
+ *
+ * The screencast is damage-driven: frames arrive only when the page changes,
+ * at irregular intervals. Composition runs at a fixed output rate, so every
+ * output frame asks the same question: what did the page look like at time t?
+ * The answer must be causal - the newest frame captured at or before t, never
+ * a later one - while a static page legitimately reuses its last frame.
+ */
+
+import type { CapturedFrame } from './index.js';
+
+/**
+ * Presentation time of a frame on the run clock.
+ *
+ * New captures record the browser's own capture timestamp; legacy frame
+ * manifests only have the arrival time, which is slightly later and still
+ * causal for composition. NaN marks a frame whose time is unusable.
+ */
+export function framePresentationMs(frame: CapturedFrame): number {
+  const time = frame.presentedAtMs ?? frame.tMs;
+  return Number.isFinite(time) ? Math.max(0, time) : Number.NaN;
+}
+
+/**
+ * Frames in presentation order, ready for `sourceFrameAt`.
+ *
+ * Sorting repairs out-of-order delivery (frames can arrive out of capture
+ * order) and the stable sort keeps arrival order for equal timestamps, so the
+ * last delivered of two identical instants is the one selected. Frames with an
+ * unusable timestamp are left out of composition; they stay in the manifest.
+ */
+export function orderFramesForComposition(frames: readonly CapturedFrame[]): CapturedFrame[] {
+  return frames
+    .filter((frame) => Number.isFinite(framePresentationMs(frame)))
+    .slice()
+    .sort((a, b) => framePresentationMs(a) - framePresentationMs(b));
+}
+
+/**
+ * The frame that was on screen at `tMs`: the newest frame at or before it, or
+ * `undefined` before the first frame. Never returns a frame from the future.
+ */
+export function sourceFrameAt(
+  ordered: readonly CapturedFrame[],
+  tMs: number,
+): CapturedFrame | undefined {
+  let low = 0;
+  let high = ordered.length - 1;
+  let found = -1;
+  while (low <= high) {
+    const middle = (low + high) >> 1;
+    if (framePresentationMs(ordered[middle]!) <= tMs) {
+      found = middle;
+      low = middle + 1;
+    } else {
+      high = middle - 1;
+    }
+  }
+  return found >= 0 ? ordered[found] : undefined;
+}

@@ -14,6 +14,8 @@ export * from './actor/index.js';
 export * from './actor/containment.js';
 export * from './motion/index.js';
 export * from './capture/index.js';
+export * from './capture/clock.js';
+export * from './capture/frames.js';
 export * from './capture/compositor.js';
 export * from './replay/index.js';
 export * from './safety/index.js';

@@ -13,6 +13,7 @@ import { chromium } from 'playwright';
 import { z } from 'zod';
 import { Actor, ActorAbortError } from '../actor/index.js';
 import { installNavigationGuard } from '../actor/containment.js';
+import { createRunClock } from '../capture/clock.js';
 import { startFrameCapture, type CapturedFrame } from '../capture/index.js';
 import { composeVideo, type ThemeName } from '../capture/compositor.js';
 import { motionProfileForMode, type Pace } from '../motion/index.js';
@@ -78,8 +79,9 @@ export async function recordProject(
   mkdirSync(framesDir, { recursive: true });
   writeFileSync(join(runDir, 'demo.journey.json'), `${JSON.stringify(project, null, 2)}\n`);
 
-  const startMs = Date.now();
-  const now = () => Date.now() - startMs;
+  // One monotonic clock for interactions and browser frames (see clock.ts).
+  const clock = createRunClock();
+  const now = clock.now;
   const manifest: RunManifest = {
     schemaVersion: 1,
     id: runId,
@@ -117,7 +119,7 @@ export async function recordProject(
     });
 
     options.onProgress?.('Starting capture');
-    const capture = await startFrameCapture(page, framesDir, now);
+    const capture = await startFrameCapture(page, framesDir, clock);
     // Let the first frame arrive before interactions start so the timeline
     // and footage share an origin.
     await page.waitForTimeout(300);
@@ -210,7 +212,7 @@ export async function previewProject(
   assertValidProject(project, {
     allowConsequentialActions: options.allowConsequentialActions,
   });
-  const startMs = Date.now();
+  const clock = createRunClock();
   const browser = await chromium.launch({ headless: options.headed !== true });
 
   try {
@@ -229,7 +231,7 @@ export async function previewProject(
         options.onProgress?.(`Blocked navigation outside approved origins: ${url}`),
     });
     const actor = new Actor(page, {
-      now: () => Date.now() - startMs,
+      now: clock.now,
       policy,
       pace: options.pace,
       signal: options.signal,
