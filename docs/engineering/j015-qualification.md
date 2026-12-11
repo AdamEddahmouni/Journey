@@ -48,9 +48,9 @@ navigation), and still avoids every hostile control while following the safe
 link (hostile: 2 steps, 1 click).
 
 The baseline plan for the marketing site was 7 steps with 3 scrolls of which
-only 2 moved; the J015 plan is 7 steps with 3 state-changing actions, 3 scroll
-steps of which 2 moved (the remaining scroll step cannot move by construction
-and is skipped by the Actor), and a full tour before the newsletter
+only 2 moved; the J015 plan is 7 steps with 3 state-changing actions and 3
+scroll steps, one of which the Actor suppressed because the target was already
+visible (2 scroll events recorded), plus a full tour before the newsletter
 interaction.
 
 ## Reuse decisions
@@ -87,6 +87,22 @@ FFmpeg H.264 1080p30, `pace: fast`).
 - Held-out plan: `artifacts/j015/held-out/plan.json`
 
 `artifacts/` is gitignored; the recordings are local deliverables.
+
+## Repository and integration state
+
+- J015 is based on `refactor/j013-j014-simplification` @ `693e030`, which
+  contains J013/J014 and depends on `fix/j010-security-containment` @ `b1f31fe`
+  and `chore/engineering-foundation-j000` @ `5fe4912`.
+- PR #41 (J000 into `main`) was checked on 2026-12-10: open and mergeable, with
+  no CI status checks reported. The historical GitHub Actions startup failure
+  is unresolved.
+- No campaign has been merged. The security and simplification branches are
+  local-only, and the J015 branch `feat/j015-demonstration-intelligence` is
+  local-only as well.
+- Integration risk: each campaign is a dependent layer. They must be
+  integrated in order (J000, security, simplification, J015), re-verified after
+  each merge, and PR #41's CI must be repaired first. Do not merge without
+  maintainer authorization.
 
 ## Subjective evaluation (pending)
 
