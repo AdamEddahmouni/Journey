@@ -323,4 +323,13 @@ describe('motion math', () => {
     expect(clickRipples(events)).toHaveLength(1);
     expect(clickRipples(events)[0]?.tMs).toBe(1_000);
   });
+
+  it('places the click ripple where the cursor is at that instant', () => {
+    const plan = planCursor(events, viewport);
+    const ripple = clickRipples(events)[0]!;
+    const cursor = cursorAt(plan, ripple.tMs);
+    expect(cursor.x).toBeCloseTo(ripple.x, 5);
+    expect(cursor.y).toBeCloseTo(ripple.y, 5);
+    expect(cursor.opacity).toBe(1);
+  });
 });
