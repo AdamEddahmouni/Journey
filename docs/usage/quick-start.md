@@ -44,9 +44,14 @@ demo.journey.json   the exact project that was executed
 frames/             raw screencast JPEGs
 frames.json         frame timestamps
 timeline.json       interactions, cursor targets, scrolls
-demo.mp4            composed 1080p export
-run.json            manifest (status, duration, video path)
+demo.mp4            composed export at the project's presentation size
+run.json            manifest: status (completed | captured | failed | cancelled),
+                    capture and media duration, output size/fps/frame count
 ```
+
+A run recorded with `--no-export` ends as `captured` (frames and timeline, no
+video); `completed` always means the requested video exists. A failed or
+cancelled export never replaces an earlier valid video.
 
 ## Manual planning
 

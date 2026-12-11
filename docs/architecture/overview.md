@@ -22,7 +22,7 @@ URL / localhost app
     Motion ────► camera keyframes, cursor easing, click feedback
         │
         ▼
-    Compositor ─► 1920x1080 canvas frames streamed to FFmpeg
+    Compositor ─► canvas frames at the presentation size, streamed to FFmpeg
         │
         ▼
     FFmpeg ────► H.264 MP4 + reusable project + run manifest

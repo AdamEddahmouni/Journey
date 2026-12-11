@@ -235,7 +235,11 @@ export const stepSchema = z.discriminatedUnion('action', [
 export type JourneyStep = z.infer<typeof stepSchema>;
 
 export const presentationSchema = z.object({
-  /** Output stage size. The capture pipeline currently uses a fixed 1920x1080 stage. */
+  /**
+   * Output stage size, in pixels. The application viewport is independent of
+   * it; the composition scales into the stage. The renderer requires even
+   * dimensions and supports up to 3840x2160.
+   */
   width: z.number().int().min(320).max(7_680),
   height: z.number().int().min(240).max(4_320),
   fps: z.number().int().min(1).max(120),

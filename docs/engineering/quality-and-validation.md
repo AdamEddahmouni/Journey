@@ -66,7 +66,7 @@ and once at 2× for pacing. Compare dark and light themes.
 | Frame cadence               | `ffprobe` reports ~30 fps; compare frame count to duration × fps within a small tolerance.         |
 | Dropped / duplicated frames | Inspect `frames.json` timestamps for gaps; watch for stutter around scrolls.                       |
 | Synchronization             | Cursor/click emphasis aligns with the page change in the exported video.                           |
-| Export dimensions           | `ffprobe` width/height = 1920x1080.                                                                |
+| Export dimensions           | `ffprobe` width/height = the project's presentation size (1920x1080 default).                      |
 | Codec and container         | `codec_name=h264`, MP4 container, no audio stream, no watermark.                                   |
 | Duration                    | Matches `run.json` within a step's tolerance; > 1 s for any real demo; bounded by the 180 s limit. |
 | Encoding performance        | Wall time for encode vs video duration; report machine specs with any claim.                       |
