@@ -250,7 +250,11 @@ function addPlanOptions(command: Command): Command {
   return command
     .option('--goal <goal>', 'demonstration objective')
     .option('--planner <mode>', 'automatic | ai | manual', 'automatic')
-    .option('--max-steps <count>', 'maximum steps', '16')
+    .option(
+      '--max-steps <count>',
+      'maximum generated steps (manual plans keep their own length)',
+      '16',
+    )
     .option('--steps <file>', 'manual mode: a project file or a JSON array of steps');
 }
 

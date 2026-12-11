@@ -138,6 +138,12 @@ general heuristic, and a missing runtime check for selects. The review's
 remaining observations are the disclosed proxy metric and the gitignored
 artifacts, both described above.
 
+A second reviewer pass on the final tip found no blockers and three
+should-fix findings, all resolved: heading targets now follow the Actor's
+substring/accessible-name semantics, AI targets must be targetable on the page
+where they run, and the AI prompt only advertises target strategies that
+grounding can verify.
+
 ## Known limitations
 
 - Protocol compatibility: `SCHEMA_VERSION` stays 1. Role targets with a
@@ -152,6 +158,12 @@ artifacts, both described above.
   delimited, output validated), not a guarantee about a model's behavior.
 - The accessibility snapshot resolves names for the candidate set only
   (120 controls per page), and names longer than the storage cap are mapped but
-  never used as targets.
+  never used as targets. A duplicate beyond the candidate cap cannot be
+  detected; the cap is the documented bounded-exploration trade-off.
+- Native `<summary>` disclosures have no ARIA role that Playwright's role/name
+  locator can target, so they are not demonstrated automatically.
+- Nested-container scrolls are recorded in container coordinates. The motion
+  and capture layers do not consume scroll events today, but the semantic
+  ambiguity is kept for the J017 media work.
 - Manual planning is file-based in the CLI and Studio's step editor; there is no
   new manual-authoring screen.

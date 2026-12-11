@@ -197,6 +197,28 @@ describe('deterministic planner', () => {
     ).toBe(true);
   });
 
+  it('skips headings whose text target would be ambiguous or overridden', () => {
+    const app = page({
+      url: 'http://localhost:3000/content',
+      headingDetails: [
+        { text: 'Intro', level: 1, top: 50 },
+        { text: 'Features', level: 2, top: 1_000 },
+        { text: 'Features and pricing', level: 2, top: 1_700 },
+        { text: 'Visible heading text', level: 2, top: 2_400, override: true },
+      ],
+    });
+    const steps = planDeterministic({ startUrl: app.url, pages: [app] });
+    const scrolled = steps.flatMap((step) =>
+      step.action === 'scroll' && step.target.strategy === 'heading' ? [step.target.name] : [],
+    );
+
+    expect(scrolled).toContain('Features and pricing');
+    // Substring ambiguity: "Features" is also matched by "Features and pricing".
+    expect(scrolled).not.toContain('Features');
+    // The accessible name comes from aria-label, not the visible text.
+    expect(scrolled).not.toContain('Visible heading text');
+  });
+
   it('does not scroll to headings that are already visible', () => {
     const app = page({
       url: 'http://localhost:3000/short',

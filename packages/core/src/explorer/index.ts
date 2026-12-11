@@ -88,6 +88,11 @@ export interface HeadingInfo {
   level: number;
   /** Distance from the top of the document, in CSS pixels. */
   top: number;
+  /**
+   * The heading's accessible name may differ from its text (aria-label,
+   * labelledby or labelled descendants), so it is not used as a target.
+   */
+  override?: boolean;
 }
 
 export interface LandmarkInfo {
@@ -127,7 +132,6 @@ const CANDIDATE_SELECTOR = [
   'input:not([type="hidden"])',
   'select',
   'textarea',
-  'summary',
   '[role="button"]',
   '[role="link"]',
   '[role="tab"]',
@@ -152,6 +156,8 @@ interface RawElement {
   tag: string;
   inputType: string | null;
   text: string;
+  /** Visible text content, independent of the accessible name. */
+  visibleText: string;
   href: string | null;
   disabled: boolean;
   inViewport: boolean;
@@ -396,6 +402,7 @@ async function extractPage(page: Page, deadline: number): Promise<PageInfo> {
             clean(el.getAttribute('aria-label')) ||
             clean(el.textContent) ||
             clean(input?.placeholder),
+          visibleText: clean(el.textContent),
           href: el instanceof HTMLAnchorElement ? el.href : null,
           disabled:
             (el as HTMLButtonElement).disabled === true ||
@@ -420,6 +427,11 @@ async function extractPage(page: Page, deadline: number): Promise<PageInfo> {
           text: clean(el.textContent),
           level: Number(el.tagName.slice(1)),
           top: Math.round(el.getBoundingClientRect().top + window.scrollY),
+          override: Boolean(
+            el.getAttribute('aria-label') ||
+            el.getAttribute('aria-labelledby') ||
+            el.querySelector('[aria-label], img[alt], svg title'),
+          ),
         }))
         .filter((heading) => heading.text.length > 0)
         .slice(0, 60);
@@ -551,13 +563,15 @@ function toDiscoveredElement(
   const nameTruncated = fullName.length > MAX_NAME_LENGTH;
   const name = nameTruncated ? fullName.slice(0, MAX_NAME_LENGTH) : fullName;
   const href = raw.href;
+  // The Actor checks aria-label plus visible text at run time; discovery must
+  // not call a control safe when the visible text says otherwise.
   const sensitive =
     raw.submit ||
-    isPotentiallyDestructive(fullName) ||
+    isPotentiallyDestructive(`${fullName} ${raw.visibleText}`) ||
     (href !== null && isPotentiallyDestructiveUrl(href)) ||
     raw.inputType === 'password' ||
     raw.inputType === 'file' ||
-    isSensitiveField(`${fullName} ${raw.fieldHint}`);
+    isSensitiveField(`${fullName} ${raw.visibleText} ${raw.fieldHint}`);
 
   return {
     role: identity?.role ?? 'generic',

@@ -440,23 +440,29 @@ function isDemonstrableField(element: DiscoveredElement): boolean {
 function meaningfulSections(
   page: DiscoveredPage,
 ): Array<{ text: string; level: number; top: number }> {
-  const counts = new Map<string, number>();
-  for (const heading of page.headingDetails) {
-    counts.set(heading.text, (counts.get(heading.text) ?? 0) + 1);
-  }
   const threshold = page.viewport.height * 0.9;
   const candidates = page.headingDetails
     .filter(
       (heading) =>
-        counts.get(heading.text) === 1 &&
+        heading.text.length > 0 &&
         heading.text.length <= 90 &&
         heading.level >= 2 &&
-        heading.top > threshold,
+        heading.top > threshold &&
+        // An overridden accessible name would not match the text target.
+        heading.override !== true,
     )
     .sort((a, b) => a.top - b.top);
 
   const chosen: typeof candidates = [];
   for (const heading of candidates) {
+    const needle = heading.text.toLowerCase();
+    // The Actor matches headings by case-insensitive substring across the
+    // whole page: skip a heading whose text also matches any other heading,
+    // including one that was filtered out (h1, above the fold, overridden).
+    const matches = page.headingDetails.filter((other) =>
+      other.text.toLowerCase().includes(needle),
+    );
+    if (matches.length > 1) continue;
     // A sub-heading right below a chosen section heading is part of that
     // section, not a separate stop.
     if (chosen.some((prev) => prev.level < heading.level && heading.top - prev.top < 800)) {
@@ -618,7 +624,7 @@ function aiSystemPrompt(maxSteps: number): string {
     `Return at most ${maxSteps} steps as JSON: {"steps": [...]}.`,
     'Allowed actions and shapes:',
     'navigate {url}, click/hover/focus {target}, scroll {target, offsetY?}, type {target, text}, select {target, value}, wait {durationMs}, assert {target, state?, text?}.',
-    'target is one of: {strategy:"role", role, name} | {strategy:"label", name} | {strategy:"heading", name} | {strategy:"testId", value} | {strategy:"text", text} | {strategy:"css", selector}.',
+    'target is one of: {strategy:"role", role, name} | {strategy:"label", name} | {strategy:"heading", name} | {strategy:"text", text}.',
     'Start with navigate to the application. Then show what the application actually does: prefer meaningful state changes (tabs, form fields with synthetic values, selects, disclosures) over repeated scrolling or hovering. Group steps that belong to one page, and move to another page only when it adds something new.',
     'Only use elements that appear in the APPLICATION MAP, and only with the role and name given there. Never invent a selector.',
     'Only click read-only navigation or non-destructive controls. Never propose purchases, deletions, form submissions, account changes, or typing into password/payment fields.',
@@ -729,42 +735,42 @@ function parseAiSteps(content: string, maxSteps: number, discovery: DiscoveryRes
     }
   });
 
-  // A model can invent an element that passes the schema. Only targets that
-  // discovery actually observed (and that resolve unambiguously) are kept.
-  const elements = discovery.pages.flatMap((page) => page.elements);
-  const headings = discovery.pages.flatMap((page) =>
-    page.headingDetails.map((heading) => heading.text),
-  );
-  const texts = discovery.pages.flatMap((page) => [
-    ...page.headings,
-    ...page.elements.map((element) => element.text),
-  ]);
-  const presentInMap = (step: JourneyStep): boolean => {
+  // A model can invent an element that passes the schema. Walk the plan the
+  // way it would run: start on the first page, follow navigations and clicked
+  // links, and require every target to resolve unambiguously on the page that
+  // is current at that point.
+  const byUrl = new Map(discovery.pages.map((page) => [urlKey(page.url), page]));
+  let current = discovery.pages[0] ?? null;
+
+  const targetOnPage = (step: JourneyStep, page: DiscoveredPage): boolean => {
     if (!('target' in step)) return true;
     const target = step.target;
     switch (target.strategy) {
       case 'role': {
-        const matches = elements.filter(
+        const matches = page.elements.filter(
           (element) =>
             element.role === target.role &&
             element.name.toLowerCase().includes(target.name.toLowerCase()),
         );
-        return matches.length === 1 && !matches[0]?.sensitive;
+        return matches.length === 1 && matches[0]?.targetable === true;
       }
-      case 'heading':
-        return (
-          headings.filter((heading) => heading.toLowerCase().includes(target.name.toLowerCase()))
-            .length === 1
-        );
       case 'label': {
-        const matches = elements.filter((element) =>
+        const matches = page.elements.filter((element) =>
           element.name.toLowerCase().includes(target.name.toLowerCase()),
         );
-        return matches.length === 1 && !matches[0]?.sensitive;
+        return matches.length === 1 && matches[0]?.targetable === true;
+      }
+      case 'heading': {
+        const matches = page.headingDetails.filter((heading) =>
+          heading.text.toLowerCase().includes(target.name.toLowerCase()),
+        );
+        return matches.length === 1 && matches[0]?.override !== true;
       }
       case 'text': {
         const needle = target.text.toLowerCase();
-        return texts.some((text) => text.toLowerCase().includes(needle));
+        return [...page.headings, ...page.elements.map((element) => element.text)].some((text) =>
+          text.toLowerCase().includes(needle),
+        );
       }
       default:
         // css and testId cannot be verified from the application map.
@@ -772,9 +778,35 @@ function parseAiSteps(content: string, maxSteps: number, discovery: DiscoveryRes
     }
   };
 
-  const notInMap = new Set(steps.filter((step) => !presentInMap(step)).map((step) => step.id));
+  const linkedPage = (step: JourneyStep, page: DiscoveredPage): DiscoveredPage | null => {
+    if (step.action !== 'click' || !('target' in step)) return null;
+    const target = step.target;
+    if (target.strategy !== 'role' && target.strategy !== 'label') return null;
+    const element = page.elements.find(
+      (candidate) =>
+        (target.strategy === 'role' ? candidate.role === target.role : true) &&
+        candidate.name.toLowerCase().includes(target.name.toLowerCase()) &&
+        candidate.href !== null,
+    );
+    return element?.href ? (byUrl.get(urlKey(element.href)) ?? null) : null;
+  };
+
+  const notInMap = new Set<string>();
+  for (const step of steps) {
+    if (step.action === 'navigate') {
+      current = byUrl.get(urlKey(step.url)) ?? current;
+      continue;
+    }
+    if (!('target' in step)) continue;
+    if (!current || !targetOnPage(step, current)) {
+      notInMap.add(step.id);
+      continue;
+    }
+    const next = linkedPage(step, current);
+    if (next) current = next;
+  }
   for (const id of notInMap) {
-    issues.push(`[${id}] The target is not present in the application map.`);
+    issues.push(`[${id}] The target is not present on the page where it would run.`);
   }
 
   const semantic = validateSteps(steps, {
@@ -818,6 +850,6 @@ function keepValidSteps(
   );
   const kept = steps.filter((step) => !rejected.has(step.id));
   const notes: string[] = [];
-  if (rejected.size > 0) notes.push(`Dropped ${rejected.size} AI step(s) that failed validation.`);
+  if (rejected.size > 0) notes.push(`Dropped ${rejected.size} step(s) that failed validation.`);
   return { steps: kept, notes };
 }

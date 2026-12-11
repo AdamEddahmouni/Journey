@@ -67,13 +67,17 @@ describe('held-out application', () => {
     const scrolls = events.filter((event) => event.type === 'scroll');
     expect(scrolls.every((event) => event.fromY !== event.toY)).toBe(true);
 
-    const outputDir = join(process.cwd(), 'artifacts', 'j015', 'held-out');
-    mkdirSync(outputDir, { recursive: true });
-    writeFileSync(join(outputDir, 'plan.json'), `${JSON.stringify(steps, null, 2)}\n`);
-    writeFileSync(join(outputDir, 'discovery.json'), `${JSON.stringify(discovery, null, 2)}\n`);
-    writeFileSync(
-      join(outputDir, 'execution.json'),
-      `${JSON.stringify({ events: events.length, scrolls: scrolls.length }, null, 2)}\n`,
-    );
+    // Keep the local evidence for this campaign, but never let a later tree
+    // silently overwrite it: evidence is written only on request.
+    if (process.env.JOURNEY_KEEP_ARTIFACTS === '1') {
+      const outputDir = join(process.cwd(), 'artifacts', 'j015', 'held-out');
+      mkdirSync(outputDir, { recursive: true });
+      writeFileSync(join(outputDir, 'plan.json'), `${JSON.stringify(steps, null, 2)}\n`);
+      writeFileSync(join(outputDir, 'discovery.json'), `${JSON.stringify(discovery, null, 2)}\n`);
+      writeFileSync(
+        join(outputDir, 'execution.json'),
+        `${JSON.stringify({ events: events.length, scrolls: scrolls.length }, null, 2)}\n`,
+      );
+    }
   }, 180_000);
 });

@@ -24,6 +24,8 @@ describe('safety policy', () => {
     expect(isPotentiallyDestructiveUrl('http://localhost:3000/docs/delete-a-project')).toBe(true);
     expect(isPotentiallyDestructiveUrl('http://localhost:3000/shop/delete.html')).toBe(true);
     expect(isPotentiallyDestructiveUrl('http://localhost:3000/account/reset.password')).toBe(true);
+    expect(isPotentiallyDestructiveUrl('http://localhost:3000/cart/buy')).toBe(true);
+    expect(isPotentiallyDestructiveUrl('http://localhost:3000/orders/refund')).toBe(true);
     expect(isPotentiallyDestructiveUrl('http://localhost:3000/docs/getting-started')).toBe(false);
     expect(isPotentiallyDestructiveUrl('http://localhost:3000/payment-methods')).toBe(false);
     expect(isPotentiallyDestructiveUrl('not a url')).toBe(false);

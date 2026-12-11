@@ -36,7 +36,7 @@ export function isPotentiallyDestructive(label: string): boolean {
  * submits forms.
  */
 const CONSEQUENTIAL_URL_PATTERN =
-  /(?:^|[/?&_.-])(?:delete|destroy|remove|revoke|reset|logout|log-out|signout|sign-out|unsubscribe|checkout|purchase|pay|transfer|withdraw|deposit)(?:[/?&=_.-]|$)/i;
+  /(?:^|[/?&_.-])(?:delete|destroy|remove|revoke|reset|logout|log-out|signout|sign-out|unsubscribe|checkout|purchase|buy|cancel|refund|archive|purge|pay|transfer|withdraw|deposit)(?:[/?&=_.-]|$)/i;
 
 /** True when a URL looks like it performs a consequential operation. */
 export function isPotentiallyDestructiveUrl(href: string): boolean {
