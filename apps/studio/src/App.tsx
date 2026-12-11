@@ -322,7 +322,8 @@ export default function App() {
             {mode === 'ai' && (
               <p className="text-xs leading-relaxed text-neutral-500">
                 AI-assisted planning sends the discovered application map (page URLs, titles,
-                headings and control labels - never typed values, cookies or screenshots) to{' '}
+                headings, landmarks and control labels, roles and states - never typed values,
+                cookies or screenshots) to{' '}
                 {aiInfo?.endpoint ? (
                   <>
                     <code className="text-neutral-300">{aiInfo.endpoint}</code> (

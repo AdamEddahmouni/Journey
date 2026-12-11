@@ -15,6 +15,7 @@ import {
   plan,
   previewProject,
   recordProject,
+  validateProject,
   type RunManifest,
 } from '@journey/core';
 import { DEFAULT_PRESENTATION, projectSchema, type JourneyProject } from '@journey/protocol';
@@ -229,6 +230,14 @@ export async function createStudioServer(
   app.post<{ Body: CreateRunRequest }>('/api/runs', async (request, reply) => {
     const body = parseBody(createRunSchema, request.body, reply);
     if (!body) return;
+
+    // Reject an invalid plan before a job (and a browser) starts.
+    const errors = validateProject(body.project, {
+      allowConsequentialActions: body.allowConsequentialActions,
+    }).filter((issue) => issue.severity === 'error');
+    if (errors.length > 0) {
+      return reply.code(400).send({ error: errors.map((issue) => issue.message).join(' ') });
+    }
 
     const job = jobs.create(body.kind);
     void executeRun(job, body, body.project, { jobs, runsDir });
