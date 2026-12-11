@@ -47,10 +47,21 @@ for late content (delayed), keeps the unreliable page minimal (broken: one
 navigation), and still avoids every hostile control while following the safe
 link (hostile: 2 steps, 1 click).
 
-The baseline plan for the marketing site was 7 steps with 1 of 3 scrolls
-moving; the J015 plan is 7 steps with 3 state-changing actions, 3 scrolls of
-which 2 moved (the remaining scroll step cannot move by construction but is
-skipped by the Actor), and a full tour before the newsletter interaction.
+The baseline plan for the marketing site was 7 steps with 3 scrolls of which
+only 2 moved; the J015 plan is 7 steps with 3 state-changing actions, 3 scroll
+steps of which 2 moved (the remaining scroll step cannot move by construction
+and is skipped by the Actor), and a full tour before the newsletter
+interaction.
+
+## Reuse decisions
+
+- Accessible names: Playwright's own `ariaSnapshot` (already a dependency) is
+  the authoritative mechanism. Journey parses its one-line YAML output instead
+  of reimplementing the accessible-name algorithm or adding a library.
+- Browser observation, element identification and validation use the existing
+  Playwright/Zod stack. No new dependency was added for planning, relevance or
+  workflow discovery: the heuristics are small, readable and measured here.
+- No machine-learning infrastructure or custom model was introduced.
 
 ## Held-out generalization
 
@@ -92,6 +103,9 @@ fix.
 
 ## Known limitations
 
+- Protocol compatibility: `SCHEMA_VERSION` stays 1. Role targets with a
+  non-standard role name are now rejected when the project is parsed; such a
+  target could never be executed by Playwright, so no working project breaks.
 - The label and URL heuristics cannot identify every destructive GET endpoint;
   discovery remains same-origin, read-only, form-free and conservative.
 - Static plan validation cannot prove that a target exists or an assertion
