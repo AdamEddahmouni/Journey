@@ -117,6 +117,27 @@ change, so no-op-heavy baseline runs contain as few as 3 frames while the J015
 forms run contains 98. This is a capture/media-semantics finding, not a J015
 fix.
 
+## Independent review
+
+A separate read-only reviewer examined the diff against `693e030`. It found no
+blocking issues. The should-fix findings were resolved before closeout:
+
+- target uniqueness now mirrors Playwright's substring name matching;
+- AI proposals must exist unambiguously in the discovered map;
+- every fallback returns the same validated deterministic plan;
+- step construction uses safe parsing and bounded select values;
+- link safety also considers descendant labels, resolved identity and
+  truncated names, and discovery honours its deadline during name resolution;
+- the sensitive-field heuristic is shared, and select actions include their
+  value in the runtime safety check;
+- initial navigation is required before the first interaction, not
+  necessarily as step one.
+
+Nits fixed: stale comment, duplicated heuristic, evaluation vocabulary in a
+general heuristic, and a missing runtime check for selects. The review's
+remaining observations are the disclosed proxy metric and the gitignored
+artifacts, both described above.
+
 ## Known limitations
 
 - Protocol compatibility: `SCHEMA_VERSION` stays 1. Role targets with a
