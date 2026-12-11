@@ -4,8 +4,8 @@
 
 ### Cinematic product demonstrations, generated locally.
 
-Turn any website or localhost app into a polished 1080p demo video - with a real browser,
-a planned story, and smooth motion.
+Turn any website or localhost app into a polished demo video - with a real browser,
+a planned story, and smooth motion. 1920x1080 at 30 fps by default.
 
 [![Node 22+](https://img.shields.io/badge/Node-22%2B-5FA04E?logo=node.js&logoColor=white&labelColor=0B0F14)](https://nodejs.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-6-3178C6?logo=typescript&logoColor=white&labelColor=0B0F14)](https://www.typescriptlang.org)
@@ -25,8 +25,8 @@ a planned story, and smooth motion.
 Give Journey a URL - deployed or `localhost` - and optionally an objective like
 _"show how customers customize a piece of jewelry"_. It inspects the running application,
 plans an ordered sequence of meaningful interactions, records them in a real browser with
-eased cursor movement, smooth scrolling, click emphasis and camera zoom, then exports a
-1080p MP4 plus a reusable project file.
+eased cursor movement, smooth scrolling, click emphasis and camera zoom, then exports an
+MP4 at the project's presentation size (1920x1080 by default) plus a reusable project file.
 
 - **Real, not reconstructed.** Footage comes from the actual browser rendering.
 - **Local-first.** No account, no subscription, no cloud rendering. Your app and your data stay on your machine.
@@ -113,7 +113,7 @@ flowchart LR
     D --> A[Actor<br/>real browser + safety]
     A --> C[Capture<br/>screencast frames + timeline]
     C --> M[Motion + compositor<br/>cursor · zoom · stage]
-    M --> F[FFmpeg<br/>1080p H.264 MP4]
+    M --> F[FFmpeg<br/>stage-sized H.264 MP4]
     F --> O[demo.mp4 + demo.journey.json]
 ```
 

@@ -19,7 +19,7 @@ A release is a **release-class** change: every step is checked, and the maintain
 1. **Scope** - confirm the version and what it contains. No unreviewed work rides along.
 2. **Green baseline** - `pnpm install --frozen-lockfile`, then `pnpm verify` on the release commit.
 3. **Recording qualification** - `pnpm record:e2e` must pass on a machine with Chromium and FFmpeg. Inspect
-   the produced MP4 (`ffprobe`: 1920x1080, H.264, 30 fps, no audio) and watch a sample. If the release does
+   the produced MP4 (`ffprobe`: the project's presentation size, H.264, its fps, no audio) and watch a sample. If the release does
    not change capture/motion/encoding, the latest recorded qualification may be cited with its date and
    commit; a release that changes the pipeline always re-runs it.
 4. **Docs** - README, quick start, release notes, `CHANGELOG.md`, and any changed command are accurate.

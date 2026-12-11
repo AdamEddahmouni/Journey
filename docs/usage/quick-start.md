@@ -33,6 +33,9 @@ pnpm journey record demo.journey.json --theme dark --pace normal
 # Re-style an existing run without re-running the browser
 pnpm journey export artifacts/runs/<run-id> --theme light --pace fast
 
+# Re-export at another size (the project's presentation size is the default)
+pnpm journey export artifacts/runs/<run-id> --size 1280x720
+
 # One-shot: plan + confirm + record
 pnpm journey generate http://localhost:3000 --yes
 ```
