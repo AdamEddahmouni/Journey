@@ -11,15 +11,24 @@
 import type { CapturedFrame } from './index.js';
 
 /**
+ * Longest usable frame time. It matches the persisted timeline bound: a run is
+ * limited to one hour, so a frame stamped later cannot be real and must not be
+ * able to extend composition indefinitely.
+ */
+export const MAX_FRAME_TIME_MS = 60 * 60 * 1_000;
+
+/**
  * Presentation time of a frame on the run clock.
  *
  * New captures record the browser's own capture timestamp; legacy frame
  * manifests only have the arrival time, which is slightly later and still
- * causal for composition. NaN marks a frame whose time is unusable.
+ * causal for composition. Times are used as recorded (never clamped forward,
+ * which would turn a later frame into an earlier one): a negative value is
+ * simply before the run origin. NaN marks a frame whose time is unusable.
  */
 export function framePresentationMs(frame: CapturedFrame): number {
   const time = frame.presentedAtMs ?? frame.tMs;
-  return Number.isFinite(time) ? Math.max(0, time) : Number.NaN;
+  return Number.isFinite(time) ? time : Number.NaN;
 }
 
 /**

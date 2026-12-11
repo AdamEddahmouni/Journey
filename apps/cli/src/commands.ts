@@ -125,12 +125,14 @@ export function registerCommands(program: Command): void {
       ) => {
         const project = readProject(file);
         progress(`Previewing ${project.name}`);
-        await previewProject(project, {
-          headed: !options.headless,
-          allowConsequentialActions: Boolean(options.allowConsequentialActions),
-          signal: abortOnInterrupt().signal,
-          onProgress: (message) => console.log(`  ${message}`),
-        });
+        await withInterruptCancellation((signal) =>
+          previewProject(project, {
+            headed: !options.headless,
+            allowConsequentialActions: Boolean(options.allowConsequentialActions),
+            signal,
+            onProgress: (message) => console.log(`  ${message}`),
+          }),
+        );
         console.log('Preview complete.');
       },
     );
@@ -151,18 +153,28 @@ export function registerCommands(program: Command): void {
     .description('Render an existing recording into MP4')
     .option('--theme <theme>', 'light | dark')
     .option('--pace <pace>', 'fast | normal | slow')
+    .option('--size <WxH>', 'output size override, e.g. 1280x720')
     .option('-o, --out <file>', 'output video file')
-    .action(async (run: string, options: { theme?: string; pace?: string; out?: string }) => {
-      progress('Composing video', 0);
-      const output = await exportRun(resolve(run), {
-        theme: parseTheme(options.theme),
-        pace: parsePace(options.pace),
-        outputPath: options.out ? resolve(options.out) : undefined,
-        signal: abortOnInterrupt().signal,
-        onProgress: (fraction) => progress('Composing video', fraction),
-      });
-      console.log(`\nExported ${output}`);
-    });
+    .action(
+      async (
+        run: string,
+        options: { theme?: string; pace?: string; size?: string; out?: string },
+      ) => {
+        progress('Composing video', 0);
+        const stage = options.size ? parseStageSize(options.size) : undefined;
+        const output = await withInterruptCancellation((signal) =>
+          exportRun(resolve(run), {
+            theme: parseTheme(options.theme),
+            pace: parsePace(options.pace),
+            stage,
+            outputPath: options.out ? resolve(options.out) : undefined,
+            signal,
+            onProgress: (fraction) => progress('Composing video', fraction),
+          }),
+        );
+        console.log(`\nExported ${output}`);
+      },
+    );
 
   addRecordingOptions(
     addPlanOptions(
@@ -312,32 +324,38 @@ async function recordFromOptions(
   options: RecordOptions & { out: string },
   skipExport = false,
 ): Promise<void> {
-  const run = await recordProject(project, {
-    outputDir: resolve(options.out),
-    headed: Boolean(options.headed),
-    theme: parseTheme(options.theme),
-    pace: parsePace(options.pace),
-    allowConsequentialActions: Boolean(options.allowConsequentialActions),
-    skipExport,
-    signal: abortOnInterrupt().signal,
-    onProgress: progress,
-  });
+  const run = await withInterruptCancellation((signal) =>
+    recordProject(project, {
+      outputDir: resolve(options.out),
+      headed: Boolean(options.headed),
+      theme: parseTheme(options.theme),
+      pace: parsePace(options.pace),
+      allowConsequentialActions: Boolean(options.allowConsequentialActions),
+      skipExport,
+      signal,
+      onProgress: progress,
+    }),
+  );
   console.log(`\nRun:   ${run.runDir}`);
   if (run.videoPath) console.log(`Video: ${run.videoPath}`);
 }
 
 /**
- * Ctrl+C on a recording or export aborts it through the engine's normal
- * cancellation path, so the browser closes and the run manifest records
- * `cancelled` instead of leaving a half-written run behind. A second Ctrl+C
- * has no listener and terminates the process as usual.
+ * Ctrl+C during a recording or export aborts it through the engine's normal
+ * cancellation path, so the browser closes, the encoder stops and the run
+ * manifest records `cancelled` instead of leaving a half-written run behind.
+ * The listeners are removed afterwards; a second Ctrl+C terminates as usual.
  */
-function abortOnInterrupt(): AbortController {
+async function withInterruptCancellation<T>(work: (signal: AbortSignal) => Promise<T>): Promise<T> {
   const controller = new AbortController();
-  for (const signal of ['SIGINT', 'SIGTERM'] as const) {
-    process.once(signal, () => controller.abort());
+  const abort = (): void => controller.abort();
+  const signals = ['SIGINT', 'SIGTERM'] as const;
+  for (const signal of signals) process.once(signal, abort);
+  try {
+    return await work(controller.signal);
+  } finally {
+    for (const signal of signals) process.off(signal, abort);
   }
-  return controller;
 }
 
 function buildProject(url: string, name: string, steps: JourneyStep[]): JourneyProject {
@@ -431,6 +449,12 @@ function parsePace(value: string | undefined): Pace | undefined {
   if (value === undefined) return undefined;
   if (value === 'fast' || value === 'normal' || value === 'slow') return value;
   return fail(`Unknown pace "${value}". Use fast, normal or slow.`);
+}
+
+function parseStageSize(value: string): { width: number; height: number } {
+  const match = /^(\d{2,5})x(\d{2,5})$/i.exec(value.trim());
+  if (!match) return fail(`--size must look like 1280x720, got "${value}".`);
+  return { width: Number(match[1]), height: Number(match[2]) };
 }
 
 function parseInteger(value: string, option: string, min: number): number {

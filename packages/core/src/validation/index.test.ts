@@ -1,7 +1,7 @@
-import { stepSchema, type JourneyStep } from '@journey/protocol';
+import { projectSchema, stepSchema, type JourneyStep } from '@journey/protocol';
 import { describe, expect, it } from 'vitest';
 import { isSensitiveField } from '../safety/index.js';
-import { assertValidPlan, PlanValidationError, validateSteps } from './index.js';
+import { assertValidPlan, PlanValidationError, validateProject, validateSteps } from './index.js';
 
 const target = 'http://localhost:3000';
 const step = (value: unknown): JourneyStep => stepSchema.parse(value);
@@ -137,5 +137,30 @@ describe('plan validation', () => {
       );
       expect((error as Error).message).toContain('The plan is not valid');
     }
+  });
+});
+
+describe('presentation validation', () => {
+  const project = (width: number, height: number) =>
+    projectSchema.parse({
+      schemaVersion: 1,
+      name: 'Presentation',
+      target: { url: target },
+      presentation: { width, height, fps: 30, theme: 'dark', motion: 'smooth' },
+      steps: [navigate],
+    });
+
+  it('accepts a stage the renderer can encode', () => {
+    expect(validateProject(project(1_280, 720))).toEqual([]);
+    expect(validateProject(project(1_920, 1_080))).toEqual([]);
+  });
+
+  it('rejects an unsupported stage before a browser starts', () => {
+    expect(validateProject(project(1_921, 1_080)).map((issue) => issue.code)).toContain(
+      'unsupported-presentation',
+    );
+    expect(validateProject(project(7_680, 4_320)).map((issue) => issue.code)).toContain(
+      'unsupported-presentation',
+    );
   });
 });

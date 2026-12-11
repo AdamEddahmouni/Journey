@@ -187,8 +187,73 @@ describe.skipIf(!hasFfmpeg)('media export', () => {
     expect(existsSync(`${output}.part.mp4`)).toBe(false);
   }, 60_000);
 
+  it('reports the real cause when a frame file is missing', async () => {
+    const runDir = await makeRun({ frameTimes: [0], endedAtMs: 100 });
+    rmSync(join(runDir, 'frames', '00001.jpg'));
+    // The decoder error explains the problem; the encoder error caused by
+    // killing FFmpeg afterwards must not replace it.
+    await expect(exportRun(runDir, { outputPath: join(runDir, 'demo.mp4') })).rejects.toThrow(
+      /ENOENT|no such file/i,
+    );
+    expect(existsSync(join(runDir, 'demo.mp4'))).toBe(false);
+  }, 60_000);
+
   it('refuses to compose a run without frames', async () => {
     const runDir = await makeRun({ frameTimes: [], endedAtMs: 500 });
     await expect(exportRun(runDir)).rejects.toThrow(/No captured frames/);
+  }, 60_000);
+
+  it('extends the media to cover a frame stamped after the timeline end', async () => {
+    const runDir = await makeRun({ frameTimes: [0, 2_500], endedAtMs: 300 });
+    const output = await exportRun(runDir, { outputPath: join(runDir, 'demo.mp4') });
+    const media = probe(output);
+    // max(timeline end, last frame) + 1200 ms tail = 3700 ms.
+    expect(Number(media.format?.duration)).toBeCloseTo(3.7, 1);
+  }, 60_000);
+
+  it('reconciles a failed export when a re-export succeeds', async () => {
+    const runDir = await makeRun({ frameTimes: [0, 200], endedAtMs: 300 });
+    const manifestPath = join(runDir, 'run.json');
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as Record<string, unknown>;
+    writeFileSync(
+      manifestPath,
+      JSON.stringify({
+        ...manifest,
+        status: 'failed',
+        failureStage: 'export',
+        error: 'FFmpeg is not installed',
+      }),
+    );
+
+    await exportRun(runDir, { outputPath: join(runDir, 'demo.mp4') });
+
+    const updated = JSON.parse(readFileSync(manifestPath, 'utf8')) as Record<string, unknown>;
+    expect(updated.status).toBe('completed');
+    expect(updated.failureStage).toBeUndefined();
+    expect(updated.error).toBeUndefined();
+    expect(updated.video).toBe('demo.mp4');
+  }, 60_000);
+
+  it('keeps a capture failure when re-exporting its partial footage', async () => {
+    const runDir = await makeRun({ frameTimes: [0, 200], endedAtMs: 300 });
+    const manifestPath = join(runDir, 'run.json');
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as Record<string, unknown>;
+    writeFileSync(
+      manifestPath,
+      JSON.stringify({
+        ...manifest,
+        status: 'failed',
+        failureStage: 'capture',
+        error: 'The browser crashed',
+      }),
+    );
+
+    await exportRun(runDir, { outputPath: join(runDir, 'demo.mp4') });
+
+    const updated = JSON.parse(readFileSync(manifestPath, 'utf8')) as Record<string, unknown>;
+    // A video exists, but the recording itself failed and that stays visible.
+    expect(updated.status).toBe('failed');
+    expect(updated.error).toBe('The browser crashed');
+    expect(updated.video).toBe('demo.mp4');
   }, 60_000);
 });

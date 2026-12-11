@@ -15,6 +15,7 @@ import { Actor, ActorAbortError } from '../actor/index.js';
 import { installNavigationGuard } from '../actor/containment.js';
 import { createRunClock } from '../capture/clock.js';
 import { startFrameCapture, type CapturedFrame } from '../capture/index.js';
+import { MAX_FRAME_TIME_MS } from '../capture/frames.js';
 import { composeVideo, type ThemeName } from '../capture/compositor.js';
 import { assertSupportedStage, REFERENCE_STAGE } from '../capture/layout.js';
 import { motionProfileForMode, type Pace } from '../motion/index.js';
@@ -75,6 +76,8 @@ export interface RunManifest {
   viewport: { width: number; height: number };
   /** Encoded output properties, present once a video exists. */
   output?: { width: number; height: number; fps: number; frames: number } | undefined;
+  /** Where a failed run stopped, so a later successful export is unambiguous. */
+  failureStage?: 'capture' | 'export' | undefined;
   error?: string | undefined;
 }
 
@@ -112,12 +115,20 @@ export async function recordProject(
     frames: 0,
     viewport: CAPTURE_VIEWPORT,
   };
+  let manifestWritten = false;
   const writeManifest = (): void => {
     writeFileSync(join(runDir, 'run.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+    manifestWritten = true;
   };
 
   options.onProgress?.('Launching browser');
-  const browser = await chromium.launch({ headless: !options.headed });
+  const browser = await chromium.launch({ headless: !options.headed }).catch((error: unknown) => {
+    // The run directory already exists: record why nothing will be in it.
+    manifest.status = 'failed';
+    manifest.error = error instanceof Error ? error.message : String(error);
+    writeManifest();
+    throw error;
+  });
 
   try {
     const context = await browser.newContext({
@@ -179,7 +190,7 @@ export async function recordProject(
       failure = captureFailure;
     }
 
-    const endedAtMs = now();
+    const endedAtMs = Math.round(now());
     const timeline: Timeline = {
       viewport: CAPTURE_VIEWPORT,
       endedAtMs,
@@ -188,10 +199,11 @@ export async function recordProject(
     writeFileSync(join(runDir, 'timeline.json'), `${JSON.stringify(timeline, null, 2)}\n`);
     writeFileSync(join(runDir, 'frames.json'), `${JSON.stringify(capture.frames, null, 2)}\n`);
     manifest.frames = capture.frames.length;
-    manifest.captureDurationMs = Math.round(endedAtMs);
+    manifest.captureDurationMs = endedAtMs;
 
     if (failure !== undefined) {
       manifest.status = status;
+      manifest.failureStage = 'capture';
       manifest.error = failure instanceof Error ? failure.message : String(failure);
       writeManifest();
       throw failure;
@@ -236,6 +248,7 @@ export async function recordProject(
         };
       } catch (error) {
         manifest.status = options.signal?.aborted ? 'cancelled' : 'failed';
+        manifest.failureStage = 'export';
         manifest.error = error instanceof Error ? error.message : String(error);
         writeManifest();
         throw error;
@@ -255,8 +268,19 @@ export async function recordProject(
       frameCount: capture.frames.length,
       output: manifest.output ?? null,
     };
+  } catch (error) {
+    // Setup failures (context, navigation guard, capture start) have no
+    // manifest yet: record them so the run directory is not an invisible
+    // half-run. Later failures already wrote their own terminal manifest.
+    if (!manifestWritten) {
+      manifest.status = options.signal?.aborted ? 'cancelled' : 'failed';
+      manifest.error = error instanceof Error ? error.message : String(error);
+      writeManifest();
+    }
+    throw error;
   } finally {
-    await browser.close();
+    // A close failure must not replace the run's real outcome.
+    await browser.close().catch(() => {});
   }
 }
 
@@ -333,6 +357,8 @@ export interface ExportOptions {
   outputPath?: string | undefined;
   theme?: ThemeName | undefined;
   fps?: number | undefined;
+  /** Override the stored presentation size (for example a legacy run). */
+  stage?: { width: number; height: number } | undefined;
   pace?: Pace | undefined;
   /** Override the project's `presentation.motion` setting. */
   motion?: 'smooth' | 'none' | undefined;
@@ -363,7 +389,7 @@ export async function exportRun(runDirInput: string, options: ExportOptions = {}
   const theme = options.theme ?? stored?.theme ?? 'dark';
   const fps = options.fps ?? stored?.fps ?? 30;
   const motion = options.motion ?? stored?.motion ?? 'smooth';
-  const stage = {
+  const stage = options.stage ?? {
     width: stored?.width ?? REFERENCE_STAGE.width,
     height: stored?.height ?? REFERENCE_STAGE.height,
   };
@@ -389,10 +415,13 @@ export async function exportRun(runDirInput: string, options: ExportOptions = {}
     const insideRun =
       relativeVideo !== '' && !relativeVideo.startsWith('..') && !isAbsolute(relativeVideo);
     if (insideRun) {
+      // A capture-only run, or one whose only failure was the export itself,
+      // now has a valid video: reconcile the outcome instead of leaving a
+      // stale failure next to a playable file.
+      const recovered = manifest.status === 'captured' || manifest.failureStage === 'export';
       const updated: RunManifest = {
         ...manifest,
-        // A capture-only run that is now exported has produced its video.
-        status: manifest.status === 'captured' ? 'completed' : manifest.status,
+        status: recovered ? 'completed' : manifest.status,
         video: relativeVideo.split(sep).join('/'),
         durationMs: composed.durationMs,
         output: {
@@ -402,6 +431,10 @@ export async function exportRun(runDirInput: string, options: ExportOptions = {}
           frames: composed.renderedFrames,
         },
       };
+      if (recovered) {
+        delete updated.error;
+        delete updated.failureStage;
+      }
       writeFileSync(manifestPath, `${JSON.stringify(updated, null, 2)}\n`);
     }
   }
@@ -449,6 +482,7 @@ const runManifestSchema = z.object({
       frames: z.number().int().nonnegative(),
     })
     .optional(),
+  failureStage: z.enum(['capture', 'export']).optional(),
   error: z.string().optional(),
 });
 
@@ -477,14 +511,21 @@ const frameFileSchema = z
 /**
  * Run artifacts are untrusted input: `frames.json` could name a file outside
  * the run directory, and the compositor would read it. Only plain file names
- * with a timestamp are accepted.
+ * with a plausible timestamp are accepted.
  */
 function parseFrameList(value: unknown): CapturedFrame[] {
+  const frameTime = z.number().finite().nonnegative().max(MAX_FRAME_TIME_MS);
   const parsed = z
-    .array(z.object({ file: frameFileSchema, tMs: z.number() }).loose())
+    .array(
+      z
+        .object({ file: frameFileSchema, tMs: frameTime, presentedAtMs: frameTime.optional() })
+        .loose(),
+    )
     .safeParse(value);
   if (!parsed.success) {
-    throw new Error('frames.json is invalid: every frame needs a plain file name and a timestamp.');
+    throw new Error(
+      'frames.json is invalid: every frame needs a plain file name and a timestamp inside the run bound.',
+    );
   }
   return value as CapturedFrame[];
 }

@@ -53,6 +53,15 @@ describe('export containment', () => {
     // Rejected before FFmpeg runs: the requested output cannot be encoded.
     await expect(exportRun(runDir)).rejects.toThrow(/even/);
   });
+
+  it('refuses a frame timestamp beyond the run bound', async () => {
+    // frames.json is untrusted: a huge timestamp would otherwise make the
+    // render loop effectively unbounded.
+    const runDir = makeRun('future-frame', validTimeline, [
+      { file: '00001.jpg', tMs: 0, presentedAtMs: 1e15 },
+    ]);
+    await expect(exportRun(runDir)).rejects.toThrow(/frames\.json is invalid/);
+  });
 });
 
 describe('run directories', () => {

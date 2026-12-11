@@ -29,7 +29,12 @@ import {
 } from '../motion/index.js';
 import type { Box, Timeline, ViewportSize } from '../timeline.js';
 import type { CapturedFrame } from './index.js';
-import { framePresentationMs, orderFramesForComposition, sourceFrameAt } from './frames.js';
+import {
+  framePresentationMs,
+  MAX_FRAME_TIME_MS,
+  orderFramesForComposition,
+  sourceFrameAt,
+} from './frames.js';
 import {
   assertSupportedStage,
   REFERENCE_STAGE,
@@ -100,6 +105,7 @@ export const THEMES: Record<ThemeName, Theme> = {
 const TAIL_MS = 1_200;
 
 export async function composeVideo(options: ComposeOptions): Promise<ComposeResult> {
+  if (options.signal?.aborted) throw new Error('Export cancelled.');
   const { runDir, frames, timeline, outputPath } = options;
   const fps = options.fps ?? 30;
   const frameMs = 1000 / fps;
@@ -120,6 +126,9 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
   // last frame is stamped after the timeline ended (clock skew), so no frame
   // is ever cut off.
   const lastFrameMs = framePresentationMs(orderedFrames[orderedFrames.length - 1]!);
+  if (lastFrameMs > MAX_FRAME_TIME_MS) {
+    throw new Error(`Frame timestamp ${Math.round(lastFrameMs)} ms is outside the run bound.`);
+  }
   const durationMs = Math.max(
     1_000,
     Math.round(timeline.endedAtMs + TAIL_MS),
@@ -247,23 +256,48 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
       // Best effort: a leftover partial file is still never the real output.
     }
     // A broken pipe is a symptom of the encoder dying; its own message
-    // ("No such file or directory", codec error) is the useful one. A
-    // cancellation is the user's action, so it keeps its own message.
-    throw options.signal?.aborted ? error : (encoderError ?? error);
+    // ("No such file or directory", codec error) is the useful one. Any other
+    // error (a missing frame file, a draw failure) explains itself, and a
+    // cancellation is the user's action, so those keep their own message.
+    const code = (error as NodeJS.ErrnoException | undefined)?.code;
+    const streamError =
+      code === 'EPIPE' ||
+      code === 'EOF' ||
+      code === 'ERR_STREAM_DESTROYED' ||
+      code === 'ERR_STREAM_WRITE_AFTER_END' ||
+      code === 'ERR_STREAM_PREMATURE_CLOSE';
+    throw options.signal?.aborted || !streamError ? error : (encoderError ?? error);
   }
 
   // The encoder can exit 0 without a usable file; the output is only real if
   // it exists, is non-empty, and can replace the previous export atomically.
-  if (statSync(partialPath).size === 0) {
+  let partialBytes: number;
+  try {
+    partialBytes = statSync(partialPath).size;
+  } catch {
+    throw new Error('FFmpeg reported success but wrote no video file.');
+  }
+  if (partialBytes === 0) {
     unlinkSync(partialPath);
     throw new Error('FFmpeg produced an empty video file.');
   }
-  renameSync(partialPath, outputPath);
+  try {
+    renameSync(partialPath, outputPath);
+  } catch (error) {
+    // The encode itself succeeded: keep it and point at it rather than
+    // deleting valid work because the destination is locked.
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      `Could not replace "${outputPath}": ${reason}. The encoded video was kept at "${partialPath}".`,
+      { cause: error },
+    );
+  }
 
   options.onProgress?.(1);
   return {
     // The actual encoded length is the rendered frame count at the output
-    // rate, not the planned duration (which is up to one frame longer).
+    // rate, not the planned duration (which the frame count can exceed by
+    // up to one frame).
     durationMs: (totalFrames * 1_000) / fps,
     renderedFrames: totalFrames,
     width: stage.width,
@@ -380,7 +414,7 @@ export function drawStage(ctx: SKRSContext2D, state: DrawState): void {
 
   roundedRect(ctx, page.x, page.y, page.width, page.height, layout.cornerRadius);
   ctx.strokeStyle = theme.windowBorder;
-  ctx.lineWidth = 1;
+  ctx.lineWidth = Math.max(1, designScale);
   ctx.stroke();
 
   ctx.fillStyle = theme.caption;

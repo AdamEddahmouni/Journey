@@ -16,8 +16,8 @@ describe('frame presentation time', () => {
     expect(framePresentationMs(frame('a.jpg', 120))).toBe(120);
   });
 
-  it('clamps a negative timestamp to zero and rejects a non-finite one', () => {
-    expect(framePresentationMs(frame('a.jpg', 0, -8))).toBe(0);
+  it('keeps a negative timestamp as a time before the run origin', () => {
+    expect(framePresentationMs(frame('a.jpg', 0, -8))).toBe(-8);
     expect(framePresentationMs(frame('a.jpg', Number.NaN))).toBeNaN();
   });
 });

@@ -1,5 +1,13 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { recordProject } from '@journey/core';
@@ -102,6 +110,74 @@ describe.skipIf(!enabled)('end-to-end recording', () => {
       } else {
         rmSync(outputDir, { recursive: true, force: true });
       }
+      await closeServer(server);
+    }
+  }, 240_000);
+
+  it('records a capture-only run as captured, not completed', async () => {
+    const { server, origin } = await startFixtureServer();
+    const outputDir = mkdtempSync(join(tmpdir(), 'journey-e2e-'));
+    try {
+      const project = projectSchema.parse({
+        schemaVersion: 1,
+        name: 'Capture only',
+        target: { url: `${origin}/landing/` },
+        presentation: { width: 1920, height: 1080, fps: 30, theme: 'dark', motion: 'smooth' },
+        steps: [
+          { id: 'step-001', action: 'navigate', url: `${origin}/landing/` },
+          { id: 'step-002', action: 'wait', durationMs: 100 },
+        ],
+      });
+      const result = await recordProject(project, { outputDir, pace: 'fast', skipExport: true });
+      expect(result.videoPath).toBeNull();
+      expect(result.output).toBeNull();
+      expect(existsSync(join(result.runDir, 'demo.mp4'))).toBe(false);
+
+      const manifest = JSON.parse(readFileSync(join(result.runDir, 'run.json'), 'utf8')) as {
+        status: string;
+        video: string | null;
+        durationMs: number | null;
+        captureDurationMs?: number;
+      };
+      // An intentional capture-only run is honest about having no video.
+      expect(manifest.status).toBe('captured');
+      expect(manifest.video).toBeNull();
+      expect(manifest.durationMs).toBeNull();
+      expect(manifest.captureDurationMs).toBeGreaterThan(0);
+    } finally {
+      rmSync(outputDir, { recursive: true, force: true });
+      await closeServer(server);
+    }
+  }, 240_000);
+
+  it('records a cancelled run as cancelled with a manifest', async () => {
+    const { server, origin } = await startFixtureServer();
+    const outputDir = mkdtempSync(join(tmpdir(), 'journey-e2e-'));
+    try {
+      const project = projectSchema.parse({
+        schemaVersion: 1,
+        name: 'Cancelled',
+        target: { url: `${origin}/landing/` },
+        presentation: { width: 1920, height: 1080, fps: 30, theme: 'dark', motion: 'smooth' },
+        steps: [{ id: 'step-001', action: 'navigate', url: `${origin}/landing/` }],
+      });
+      const controller = new AbortController();
+      controller.abort();
+      await expect(
+        recordProject(project, { outputDir, pace: 'fast', signal: controller.signal }),
+      ).rejects.toThrow(/cancel/i);
+
+      const runDir = readdirSync(outputDir)[0]!;
+      const manifest = JSON.parse(readFileSync(join(outputDir, runDir, 'run.json'), 'utf8')) as {
+        status: string;
+        failureStage?: string;
+        video: string | null;
+      };
+      expect(manifest.status).toBe('cancelled');
+      expect(manifest.failureStage).toBe('capture');
+      expect(manifest.video).toBeNull();
+    } finally {
+      rmSync(outputDir, { recursive: true, force: true });
       await closeServer(server);
     }
   }, 240_000);

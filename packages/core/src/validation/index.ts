@@ -12,6 +12,7 @@
  */
 
 import type { JourneyProject, JourneyStep } from '@journey/protocol';
+import { assertSupportedStage } from '../capture/layout.js';
 import { isPotentiallyDestructive, isSensitiveField } from '../safety/index.js';
 
 export type ValidationSeverity = 'error' | 'warning';
@@ -28,7 +29,8 @@ export type ValidationCode =
   | 'too-many-steps'
   | 'too-long'
   | 'redundant-action'
-  | 'weak-assertion';
+  | 'weak-assertion'
+  | 'unsupported-presentation';
 
 export interface PlanValidationIssue {
   code: ValidationCode;
@@ -248,7 +250,19 @@ export function validateProject(
   project: JourneyProject,
   options: Omit<PlanValidationOptions, 'targetUrl'> = {},
 ): PlanValidationIssue[] {
-  return validateSteps(project.steps, { ...options, targetUrl: project.target.url });
+  const issues = validateSteps(project.steps, { ...options, targetUrl: project.target.url });
+  // The protocol accepts a wider range than the renderer can encode; say so
+  // here instead of failing later in the middle of a recording.
+  try {
+    assertSupportedStage(project.presentation);
+  } catch (error) {
+    issues.unshift({
+      code: 'unsupported-presentation',
+      severity: 'error',
+      message: error instanceof Error ? error.message : String(error),
+    });
+  }
+  return issues;
 }
 
 export function assertValidProject(

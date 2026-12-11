@@ -396,7 +396,7 @@ export default function App() {
                     className={primaryButton}
                     onClick={() => void startRun('record')}
                   >
-                    Record 1080p
+                    Record {project.presentation.width}×{project.presentation.height}
                   </button>
                 </div>
               </>

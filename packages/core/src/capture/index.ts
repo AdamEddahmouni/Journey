@@ -74,17 +74,22 @@ export async function startFrameCapture(
     size: viewport,
     onFrame: (frame) => {
       // A throwing callback would leave the browser frame unacknowledged and
-      // surface as an unhandled rejection: record the failure instead, stop
-      // writing, and let the run report it after the actor finishes.
+      // surface as an unhandled rejection: record the first failure instead,
+      // stop storing frames, and let the run report it after the actor
+      // finishes. The callback still returns normally so the browser is
+      // acknowledged and cannot stall.
+      if (captureError) return;
       try {
         index += 1;
         const file = `${String(index).padStart(5, '0')}.jpg`;
         writeFileSync(join(framesDir, file), frame.data);
-        const presentedAtMs = clock.fromBrowserWallTime(frame.timestamp);
+        // Floor, never round up: a stored time must not be later than the
+        // browser's own timestamp.
+        const presentedAtMs = Math.floor(clock.fromBrowserWallTime(frame.timestamp));
         frames.push({
           file,
           tMs: Math.round(clock.now()),
-          ...(Number.isFinite(presentedAtMs) ? { presentedAtMs: Math.round(presentedAtMs) } : {}),
+          ...(Number.isFinite(presentedAtMs) ? { presentedAtMs } : {}),
           width: frame.viewportWidth,
           height: frame.viewportHeight,
         });
