@@ -37,7 +37,7 @@ Frames and motion metadata are stored separately (`frames/`, `frames.json`, `tim
   - `explorer` - bounded same-origin discovery from DOM and accessibility data; never clicks or submits.
   - `director` - automatic, AI-assisted or manual planning into validated steps; deterministic fallback.
   - `actor` - Playwright execution by accessible role/name, label, test ID or stable selector; smooth scrolling; records the interaction timeline; enforces pacing and the 180 s bound.
-  - `motion` - cinematic composition: camera planning, cursor easing, click ripples, pace profiles.
+  - `motion` - cinematic composition: grouped camera shots with hysteresis and page-change resets, Fitts-aware eased cursor travel, click ripples, pace profiles.
   - `capture` - Playwright screencast frames; the canvas compositor; FFmpeg encoding.
   - `replay` - orchestrates a full run, preview, and re-export; run manifests.
   - `safety` - action policy, origin allow-list, blocked consequential actions.
