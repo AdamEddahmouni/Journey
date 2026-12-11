@@ -17,3 +17,4 @@ export * from './capture/index.js';
 export * from './capture/compositor.js';
 export * from './replay/index.js';
 export * from './safety/index.js';
+export * from './validation/index.js';

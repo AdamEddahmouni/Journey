@@ -18,6 +18,7 @@ import { composeVideo, type ThemeName } from '../capture/compositor.js';
 import { motionProfileForPace, type Pace } from '../motion/index.js';
 import { createSafetyPolicy } from '../safety/index.js';
 import type { Timeline, TimelineEvent } from '../timeline.js';
+import { assertValidProject } from '../validation/index.js';
 
 export interface RecordOptions {
   /** Directory that receives one subdirectory per run. */
@@ -68,6 +69,9 @@ export async function recordProject(
   options: RecordOptions,
 ): Promise<RecordResult> {
   const project = projectSchema.parse(projectInput);
+  assertValidProject(project, {
+    allowConsequentialActions: options.allowConsequentialActions,
+  });
   const runId = `${timestampId()}-${slug(project.name)}`;
   const runDir = join(options.outputDir, runId);
   const framesDir = join(runDir, 'frames');
@@ -203,6 +207,9 @@ export async function previewProject(
   options: PreviewOptions = {},
 ): Promise<{ events: TimelineEvent[] }> {
   const project = projectSchema.parse(projectInput);
+  assertValidProject(project, {
+    allowConsequentialActions: options.allowConsequentialActions,
+  });
   const startMs = Date.now();
   const browser = await chromium.launch({ headless: options.headed !== true });
 

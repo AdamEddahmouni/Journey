@@ -31,7 +31,13 @@ describe.skipIf(!enabled)('end-to-end recording', () => {
         presentation: { width: 1920, height: 1080, fps: 30, theme: 'dark', motion: 'smooth' },
         steps: [
           { id: 'step-001', action: 'navigate', url: `${origin}/landing/` },
-          { id: 'step-002', action: 'scroll', target: { strategy: 'heading', name: 'Features' } },
+          // Below the fold: the scroll must actually move so the recording
+          // exercises real capture frames, not a suppressed no-op.
+          {
+            id: 'step-002',
+            action: 'scroll',
+            target: { strategy: 'heading', name: 'Frequently asked questions' },
+          },
           { id: 'step-003', action: 'wait', durationMs: 250 },
         ],
       });

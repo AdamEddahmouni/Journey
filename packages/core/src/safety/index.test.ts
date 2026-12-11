@@ -5,6 +5,7 @@ import {
   createSafetyPolicy,
   isApprovedUrl,
   isPotentiallyDestructive,
+  isPotentiallyDestructiveUrl,
   SafetyError,
 } from './index.js';
 
@@ -14,6 +15,18 @@ describe('safety policy', () => {
     expect(isPotentiallyDestructive('Delete account')).toBe(true);
     expect(isPotentiallyDestructive('Place order')).toBe(true);
     expect(isPotentiallyDestructive('Read more')).toBe(false);
+  });
+
+  it('flags destructive URL shapes even when the label is innocent', () => {
+    expect(isPotentiallyDestructiveUrl('http://localhost:3000/account/delete')).toBe(true);
+    expect(isPotentiallyDestructiveUrl('http://localhost:3000/checkout')).toBe(true);
+    expect(isPotentiallyDestructiveUrl('http://localhost:3000/logout')).toBe(true);
+    expect(isPotentiallyDestructiveUrl('http://localhost:3000/docs/delete-a-project')).toBe(true);
+    expect(isPotentiallyDestructiveUrl('http://localhost:3000/shop/delete.html')).toBe(true);
+    expect(isPotentiallyDestructiveUrl('http://localhost:3000/account/reset.password')).toBe(true);
+    expect(isPotentiallyDestructiveUrl('http://localhost:3000/docs/getting-started')).toBe(false);
+    expect(isPotentiallyDestructiveUrl('http://localhost:3000/payment-methods')).toBe(false);
+    expect(isPotentiallyDestructiveUrl('not a url')).toBe(false);
   });
 
   it('refuses navigation outside the approved origin', () => {

@@ -1,34 +1,78 @@
 import { projectSchema } from '@journey/protocol';
 import { describe, expect, it } from 'vitest';
-import type { DiscoveryResult } from '../explorer/index.js';
-import { planDeterministic } from './index.js';
+import type { DiscoveredElement, DiscoveredPage, DiscoveryResult } from '../explorer/index.js';
+import { planDeterministic, syntheticValueFor } from './index.js';
+
+function element(
+  overrides: Partial<DiscoveredElement> & Pick<DiscoveredElement, 'role' | 'name'>,
+): DiscoveredElement {
+  return {
+    text: overrides.name,
+    sensitive: false,
+    href: null,
+    tag: 'button',
+    inputType: null,
+    disabled: false,
+    inViewport: true,
+    unique: true,
+    targetable: true,
+    nameTruncated: false,
+    section: 'main',
+    top: 100,
+    state: {},
+    ...overrides,
+  };
+}
+
+function page(overrides: Partial<DiscoveredPage> & Pick<DiscoveredPage, 'url'>): DiscoveredPage {
+  return {
+    title: '',
+    headings: [],
+    headingDetails: [],
+    landmarks: [],
+    elements: [],
+    links: [],
+    dynamic: false,
+    settleMs: 0,
+    viewport: { width: 1440, height: 900 },
+    ...overrides,
+  };
+}
 
 const discovery: DiscoveryResult = {
   startUrl: 'http://localhost:3000/',
   pages: [
-    {
+    page({
       url: 'http://localhost:3000/',
       title: 'Home',
       headings: ['Welcome', 'Features', 'How it works'],
+      headingDetails: [
+        { text: 'Welcome', level: 1, top: 80 },
+        { text: 'Features', level: 2, top: 1_000 },
+        { text: 'How it works', level: 2, top: 1_700 },
+      ],
       elements: [
-        {
+        element({
           role: 'link',
           name: 'Pricing',
-          sensitive: false,
           href: 'http://localhost:3000/pricing',
-        },
-        { role: 'button', name: 'Start free', sensitive: false, href: null },
-        { role: 'button', name: 'Delete account', sensitive: true, href: null },
+          section: 'nav: Main',
+          top: 40,
+        }),
+        element({ role: 'button', name: 'Start free', section: 'main', top: 300 }),
+        element({ role: 'button', name: 'Delete account', sensitive: true }),
       ],
       links: ['http://localhost:3000/pricing'],
-    },
-    {
+    }),
+    page({
       url: 'http://localhost:3000/pricing',
       title: 'Pricing',
       headings: ['Plans', 'Starter'],
-      elements: [],
-      links: [],
-    },
+      headingDetails: [
+        { text: 'Plans', level: 1, top: 80 },
+        { text: 'Starter', level: 2, top: 1_200 },
+      ],
+    }),
   ],
 };
 
@@ -44,7 +88,7 @@ describe('deterministic planner', () => {
   it('starts with navigation and produces a valid bounded project', () => {
     const steps = planDeterministic(discovery);
     expect(steps[0]).toMatchObject({ action: 'navigate', url: discovery.startUrl });
-    expect(steps.length).toBeLessThanOrEqual(12);
+    expect(steps.length).toBeLessThanOrEqual(16);
     expect(() =>
       projectSchema.parse({
         schemaVersion: 1,
@@ -75,5 +119,91 @@ describe('deterministic planner', () => {
 
   it('respects the step budget', () => {
     expect(planDeterministic(discovery, 3)).toHaveLength(3);
+  });
+
+  it('demonstrates form controls with synthetic values instead of scrolling past them', () => {
+    const app = page({
+      url: 'http://localhost:3000/forms',
+      headings: ['Contact'],
+      headingDetails: [{ text: 'Contact', level: 1, top: 60 }],
+      elements: [
+        element({ role: 'textbox', name: 'Name', tag: 'input', top: 120 }),
+        element({ role: 'textbox', name: 'Email', tag: 'input', inputType: 'email', top: 160 }),
+        element({
+          role: 'combobox',
+          name: 'Topic',
+          tag: 'select',
+          top: 200,
+          state: { value: 'Sales' },
+          options: ['Sales', 'Support'],
+        }),
+        element({
+          role: 'checkbox',
+          name: 'I agree to the terms',
+          tag: 'input',
+          inputType: 'checkbox',
+          top: 240,
+          state: { checked: false },
+        }),
+        element({
+          role: 'button',
+          name: 'Send message',
+          sensitive: true,
+          top: 280,
+        }),
+      ],
+    });
+    const steps = planDeterministic({ startUrl: app.url, pages: [app] });
+    const actions = steps.map((step) => step.action);
+    expect(actions).toEqual(['navigate', 'type', 'type', 'select', 'click']);
+    expect(JSON.stringify(steps)).not.toContain('Send message');
+    expect(JSON.stringify(steps)).toContain('demo@example.com');
+  });
+
+  it('switches to the unselected tab and does not repeat the selected one', () => {
+    const app = page({
+      url: 'http://localhost:3000/spa',
+      headings: ['Overview'],
+      headingDetails: [{ text: 'Overview', level: 1, top: 40 }],
+      elements: [
+        element({ role: 'tab', name: 'Overview', top: 80, state: { selected: true } }),
+        element({ role: 'tab', name: 'Settings', top: 120, state: { selected: false } }),
+      ],
+    });
+    const steps = planDeterministic({ startUrl: app.url, pages: [app] });
+    expect(steps).toHaveLength(2);
+    expect(steps[1]).toMatchObject({
+      action: 'click',
+      target: { strategy: 'role', role: 'tab', name: 'Settings' },
+    });
+  });
+
+  it('does not scroll to headings that are already visible', () => {
+    const app = page({
+      url: 'http://localhost:3000/short',
+      headings: ['Short page'],
+      headingDetails: [{ text: 'Short page', level: 1, top: 40 }],
+    });
+    const steps = planDeterministic({ startUrl: app.url, pages: [app] });
+    expect(steps.map((step) => step.action)).toEqual(['navigate']);
+  });
+
+  it('paces a page whose content arrives late', () => {
+    const app = page({
+      url: 'http://localhost:3000/late',
+      dynamic: true,
+      settleMs: 2_200,
+      headingDetails: [{ text: 'Late content', level: 2, top: 60 }],
+    });
+    const steps = planDeterministic({ startUrl: app.url, pages: [app] });
+    expect(steps[1]).toMatchObject({ action: 'wait', durationMs: 2_400 });
+  });
+});
+
+describe('synthetic demonstration values', () => {
+  it('matches common field semantics and never fills sensitive fields', () => {
+    expect(syntheticValueFor(element({ role: 'textbox', name: 'Email' }))).toBe('demo@example.com');
+    expect(syntheticValueFor(element({ role: 'textbox', name: 'Phone' }))).toBe('555-0100');
+    expect(syntheticValueFor(element({ role: 'checkbox', name: 'Card number' }))).toBeNull();
   });
 });

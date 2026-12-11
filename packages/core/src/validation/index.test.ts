@@ -1,0 +1,129 @@
+import { stepSchema, type JourneyStep } from '@journey/protocol';
+import { describe, expect, it } from 'vitest';
+import { assertValidPlan, isSensitiveField, PlanValidationError, validateSteps } from './index.js';
+
+const target = 'http://localhost:3000';
+const step = (value: unknown): JourneyStep => stepSchema.parse(value);
+const navigate = step({ id: 'nav', action: 'navigate', url: target });
+const codes = (steps: JourneyStep[], options = {}): string[] =>
+  validateSteps(steps, { targetUrl: target, ...options }).map((issue) => issue.code);
+
+describe('plan validation', () => {
+  it('accepts a plan that starts at the application and stays inside it', () => {
+    const plan = [
+      navigate,
+      step({ id: 'scroll', action: 'scroll', target: { strategy: 'heading', name: 'Features' } }),
+      step({
+        id: 'hover',
+        action: 'hover',
+        target: { strategy: 'role', role: 'button', name: 'Try it' },
+      }),
+    ];
+    expect(validateSteps(plan, { targetUrl: target })).toEqual([]);
+  });
+
+  it('rejects an empty plan', () => {
+    expect(codes([])).toContain('empty-plan');
+  });
+
+  it('requires an initial navigation for an executable plan', () => {
+    const plan = [
+      step({
+        id: 'click',
+        action: 'click',
+        target: { strategy: 'role', role: 'button', name: 'Go' },
+      }),
+    ];
+    expect(codes(plan)).toContain('missing-initial-navigation');
+    expect(codes(plan, { requireInitialNavigation: false })).not.toContain(
+      'missing-initial-navigation',
+    );
+  });
+
+  it('rejects navigation outside the approved origins', () => {
+    const plan = [navigate, step({ id: 'away', action: 'navigate', url: 'http://evil.example/' })];
+    expect(codes(plan)).toContain('unapproved-origin');
+  });
+
+  it('rejects duplicate step ids', () => {
+    const plan = [navigate, step({ id: 'nav', action: 'wait', durationMs: 10 })];
+    expect(codes(plan)).toContain('duplicate-step-id');
+  });
+
+  it('refuses consequential clicks unless explicitly allowed', () => {
+    const plan = [
+      navigate,
+      step({
+        id: 'send',
+        action: 'click',
+        target: { strategy: 'role', role: 'button', name: 'Send message' },
+      }),
+    ];
+    const issues = validateSteps(plan, { targetUrl: target });
+    const consequential = issues.find((issue) => issue.code === 'consequential-action');
+    expect(consequential?.message).toMatch(/Refusing consequential action/);
+    expect(codes(plan, { allowConsequentialActions: true })).not.toContain('consequential-action');
+  });
+
+  it('refuses typing into sensitive fields', () => {
+    const plan = [
+      navigate,
+      step({
+        id: 'card',
+        action: 'type',
+        target: { strategy: 'label', name: 'Card number' },
+        text: '4242',
+      }),
+    ];
+    expect(codes(plan)).toContain('sensitive-input');
+    expect(isSensitiveField('Card number')).toBe(true);
+    expect(isSensitiveField('Full name')).toBe(false);
+  });
+
+  it('rejects actions that a role cannot receive', () => {
+    const plan = [
+      navigate,
+      step({
+        id: 'type-tab',
+        action: 'type',
+        target: { strategy: 'role', role: 'tab', name: 'Settings' },
+        text: 'x',
+      }),
+    ];
+    expect(codes(plan)).toContain('unsupported-action-target');
+  });
+
+  it('bounds declared waits', () => {
+    const plan = [navigate, step({ id: 'wait', action: 'wait', durationMs: 30_000 })];
+    expect(codes(plan, { maxDurationMs: 20_000 })).toContain('too-long');
+  });
+
+  it('warns about redundant scrolls and weak assertions', () => {
+    const plan = [
+      navigate,
+      step({ id: 's1', action: 'scroll', target: { strategy: 'heading', name: 'Features' } }),
+      step({ id: 's2', action: 'scroll', target: { strategy: 'heading', name: 'Features' } }),
+      step({ id: 'a1', action: 'assert', target: { strategy: 'heading', name: 'Features' } }),
+    ];
+    expect(codes(plan)).toEqual(expect.arrayContaining(['redundant-action', 'weak-assertion']));
+  });
+
+  it('throws a readable error with the blocking issues', () => {
+    expect(() => assertValidPlan([])).toThrow(PlanValidationError);
+    try {
+      assertValidPlan(
+        [navigate, step({ id: 'away', action: 'navigate', url: 'http://evil.example/' })],
+        {
+          targetUrl: target,
+        },
+      );
+      expect.unreachable();
+    } catch (error) {
+      expect(error).toBeInstanceOf(PlanValidationError);
+      expect((error as PlanValidationError).issues.map((issue) => issue.code)).toContain(
+        'unapproved-origin',
+      );
+      expect((error as Error).message).toContain('The plan is not valid');
+    }
+  });
+});

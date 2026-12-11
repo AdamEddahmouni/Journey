@@ -5,12 +5,17 @@
  * visible content and navigation structure, and returns a semantic map for
  * the Director. Discovery is inspection-first: it never submits forms or
  * clicks destructive controls.
+ *
+ * Element identity comes from Playwright's own accessibility snapshot, so a
+ * discovered target is exactly a role/name pair the Actor can resolve later.
+ * Display text is kept separately for humans and prompts.
  */
 
 import { chromium, type Page } from 'playwright';
 import { installNavigationGuard } from '../actor/containment.js';
-import { isPotentiallyDestructive } from '../safety/index.js';
+import { isPotentiallyDestructive, isPotentiallyDestructiveUrl } from '../safety/index.js';
 import { stripFragment } from '../url.js';
+import { parseAriaSnapshot } from './accessible.js';
 
 export interface ExplorerOptions {
   /** Maximum number of same-origin pages to visit. */
@@ -21,6 +26,8 @@ export interface ExplorerOptions {
   timeoutMs: number;
   /** Run the browser invisibly. */
   headless: boolean;
+  /** How long one page may keep changing before discovery reads it. */
+  settleMaxMs?: number | undefined;
 }
 
 export const DEFAULT_EXPLORER_OPTIONS: ExplorerOptions = {
@@ -28,23 +35,75 @@ export const DEFAULT_EXPLORER_OPTIONS: ExplorerOptions = {
   maxDepth: 2,
   timeoutMs: 60_000,
   headless: true,
+  settleMaxMs: 2_500,
 };
 
+/** Element state observed without interacting with it. */
+export interface ElementState {
+  checked?: boolean;
+  selected?: boolean;
+  expanded?: boolean;
+  pressed?: boolean;
+  disabled?: boolean;
+  value?: string;
+}
+
 export interface DiscoveredElement {
+  /** ARIA role resolved by the browser's accessibility engine. */
   role: string;
+  /** Accessible name, used as the locator identity (capped for storage). */
   name: string;
-  /** True when the element looks sensitive or destructive. */
+  /** Visible label/text as authored, for humans and AI prompts. */
+  text: string;
+  /** True when the label, URL or input semantics look sensitive. */
   sensitive: boolean;
   /** Absolute href for links, otherwise null. */
   href: string | null;
+  tag: string;
+  inputType: string | null;
+  disabled: boolean;
+  /** Visible in the initial viewport (no scrolling needed). */
+  inViewport: boolean;
+  /** Role+name identify exactly one element on this page. */
+  unique: boolean;
+  /** Safe to use as a role/name locator: named, unique, enabled, not cut off. */
+  targetable: boolean;
+  /** The stored name was capped; the original was longer. */
+  nameTruncated: boolean;
+  /** Nearest landmark/section context, e.g. `nav: Main`. */
+  section: string | null;
+  /** Distance from the top of the document, in CSS pixels. */
+  top: number;
+  state: ElementState;
+  /** Available values for a select, in document order. */
+  options?: string[];
+}
+
+export interface HeadingInfo {
+  text: string;
+  level: number;
+  /** Distance from the top of the document, in CSS pixels. */
+  top: number;
+}
+
+export interface LandmarkInfo {
+  role: string;
+  name: string;
 }
 
 export interface DiscoveredPage {
   url: string;
   title: string;
   headings: string[];
+  headingDetails: HeadingInfo[];
+  landmarks: LandmarkInfo[];
   elements: DiscoveredElement[];
   links: string[];
+  /** The page kept changing while it settled (client-rendered content). */
+  dynamic: boolean;
+  /** How long the page took to become quiet. */
+  settleMs: number;
+  viewport: { width: number; height: number };
 }
 
 export interface DiscoveryResult {
@@ -52,11 +111,64 @@ export interface DiscoveryResult {
   pages: DiscoveredPage[];
 }
 
-interface RawPageInfo {
+/** Probe attribute used only while discovery maps one page, then removed. */
+const PROBE_ATTRIBUTE = 'data-journey-probe';
+
+/** The accessible name is stored up to this length; longer names are not targetable. */
+const MAX_NAME_LENGTH = 300;
+
+const CANDIDATE_SELECTOR = [
+  'a[href]',
+  'button',
+  'input:not([type="hidden"])',
+  'select',
+  'textarea',
+  'summary',
+  '[role="button"]',
+  '[role="link"]',
+  '[role="tab"]',
+  '[role="menuitem"]',
+  '[role="menuitemcheckbox"]',
+  '[role="menuitemradio"]',
+  '[role="switch"]',
+  '[role="checkbox"]',
+  '[role="radio"]',
+  '[role="combobox"]',
+  '[role="option"]',
+  '[role="treeitem"]',
+  '[role="slider"]',
+  '[role="spinbutton"]',
+  '[role="searchbox"]',
+].join(', ');
+
+const MAX_CANDIDATES = 120;
+
+interface RawElement {
+  index: number;
+  tag: string;
+  inputType: string | null;
+  text: string;
+  href: string | null;
+  disabled: boolean;
+  inViewport: boolean;
+  section: string | null;
+  top: number;
+  state: ElementState;
+  options?: string[];
+  /** Concatenated id/name/label text used to recognize sensitive fields. */
+  fieldHint: string;
+  /** A control that would submit a form if activated. */
+  submit: boolean;
+}
+
+interface PageInfo {
   title: string;
   headings: string[];
-  elements: Array<{ role: string; name: string; href: string | null }>;
+  headingDetails: HeadingInfo[];
+  landmarks: LandmarkInfo[];
+  elements: DiscoveredElement[];
   links: Array<{ href: string; name: string }>;
+  viewport: { width: number; height: number };
 }
 
 /**
@@ -96,14 +208,25 @@ export async function discover(
         if (response && !response.ok()) continue;
         await page.waitForLoadState('networkidle', { timeout: 3_000 }).catch(() => {});
 
+        const settleBudget = Math.min(
+          options.settleMaxMs ?? DEFAULT_EXPLORER_OPTIONS.settleMaxMs ?? 0,
+          Math.max(0, deadline - Date.now() - 1_000),
+        );
+        const { dynamic, settleMs } = await settlePage(page, settleBudget);
+
         const resolvedUrl = stripFragment(page.url());
+        // A redirect may have normalised the URL: do not crawl it twice.
         seen.add(resolvedUrl);
         const info = await extractPage(page);
-        // Never follow links whose label marks them as consequential: a
-        // read-only crawl must not trigger a purchase or deletion through a
+
+        // Never follow links whose label or URL marks them as consequential:
+        // a read-only crawl must not trigger a purchase or deletion through a
         // badly designed GET endpoint.
         const links = info.links
-          .filter((link) => !isPotentiallyDestructive(link.name))
+          .filter(
+            (link) =>
+              !isPotentiallyDestructive(link.name) && !isPotentiallyDestructiveUrl(link.href),
+          )
           .map((link) => stripFragment(link.href))
           .filter((link) => new URL(link).origin === origin && !seen.has(link));
 
@@ -111,14 +234,13 @@ export async function discover(
           url: resolvedUrl,
           title: info.title,
           headings: info.headings,
-          // Sensitivity is decided on the full label; the stored name is
-          // shortened only for display and prompts.
-          elements: info.elements.map((element) => ({
-            ...element,
-            name: element.name.slice(0, 120),
-            sensitive: isPotentiallyDestructive(element.name),
-          })),
+          headingDetails: info.headingDetails,
+          landmarks: info.landmarks,
+          elements: info.elements,
           links: [...new Set(links)],
+          dynamic,
+          settleMs,
+          viewport: info.viewport,
         });
 
         if (next.depth < options.maxDepth) {
@@ -137,49 +259,279 @@ export async function discover(
   }
 }
 
-async function extractPage(page: Page): Promise<RawPageInfo> {
-  return page.evaluate(() => {
-    const label = (el: Element): string =>
-      [el.getAttribute('aria-label'), el.textContent, (el as HTMLInputElement).placeholder]
-        .map((part) => (part ?? '').replace(/\s+/g, ' ').trim())
-        .find((part) => part.length > 0) ?? '(unlabeled)';
+/**
+ * Give a page a bounded chance to finish rendering client-side content.
+ * Resolves after `quietMs` without DOM mutations, or after the budget. The
+ * returned mutation flag and elapsed time let the Director pace a demo for an
+ * application whose content really arrives late.
+ */
+async function settlePage(
+  page: Page,
+  budgetMs: number,
+): Promise<{ dynamic: boolean; settleMs: number }> {
+  if (budgetMs < 100) return { dynamic: false, settleMs: 0 };
+  const started = Date.now();
+  const mutations = await page.evaluate(
+    ({ cap, quiet }) =>
+      new Promise<number>((resolve) => {
+        let settled = false;
+        let count = 0;
+        let quietTimer: ReturnType<typeof setTimeout> | undefined;
+        // Assigned once, but `finish` closes over them before assignment.
+        // eslint-disable-next-line prefer-const
+        let capTimer: ReturnType<typeof setTimeout> | undefined;
+        // eslint-disable-next-line prefer-const
+        let observer: MutationObserver | undefined;
+        let sawMutation = false;
+        // A page that shows a loading indicator is expected to change; give it
+        // the whole bounded window instead of trusting the first quiet moment.
+        const looksLoading = (): boolean =>
+          document.querySelector('[aria-busy="true"]') !== null ||
+          /(^|\W)(loading|please wait)(\W|$)/i.test(
+            (document.body?.innerText ?? '').slice(0, 3_000),
+          );
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          observer?.disconnect();
+          clearTimeout(capTimer);
+          resolve(count);
+        };
+        const scheduleQuiet = () => {
+          clearTimeout(quietTimer);
+          quietTimer = setTimeout(finish, sawMutation || !looksLoading() ? quiet : cap);
+        };
+        observer = new MutationObserver(() => {
+          count += 1;
+          sawMutation = true;
+          scheduleQuiet();
+        });
+        observer.observe(document.documentElement, {
+          subtree: true,
+          childList: true,
+          attributes: true,
+          characterData: true,
+        });
+        scheduleQuiet();
+        capTimer = setTimeout(finish, cap);
+      }),
+    { cap: budgetMs, quiet: 250 },
+  );
+  return { dynamic: mutations > 0, settleMs: Date.now() - started };
+}
 
-    const roleOf = (el: Element): string => {
-      const explicit = el.getAttribute('role');
-      if (explicit) return explicit;
-      const tag = el.tagName.toLowerCase();
-      if (tag === 'a') return 'link';
-      if (tag === 'button') return 'button';
-      if (tag === 'select') return 'combobox';
-      if (tag === 'textarea') return 'textbox';
-      if (tag === 'input') {
-        const type = (el as HTMLInputElement).type;
-        return type === 'submit' || type === 'button' ? 'button' : 'textbox';
-      }
-      return tag;
-    };
+async function extractPage(page: Page): Promise<PageInfo> {
+  const raw = await page.evaluate(
+    ({ selector, probe, cap }) => {
+      const clean = (value: string | null | undefined): string =>
+        (value ?? '').replace(/\s+/g, ' ').trim();
 
-    const headings = Array.from(document.querySelectorAll('h1, h2, h3'))
-      .map((el) => (el.textContent ?? '').replace(/\s+/g, ' ').trim())
-      .filter((text) => text.length > 0)
-      .slice(0, 40);
+      const sectionOf = (el: Element): string | null => {
+        const landmark = el.closest(
+          'header, nav, main, footer, aside, section, form, dialog, [role="dialog"], [role="navigation"], [role="main"], [role="region"], [role="search"]',
+        );
+        if (!landmark) return null;
+        const tag = landmark.tagName.toLowerCase();
+        const label =
+          clean(landmark.getAttribute('aria-label')) ||
+          clean(landmark.querySelector('h1, h2, h3, h4, h5, h6')?.textContent) ||
+          clean(landmark.querySelector('legend')?.textContent);
+        return (label ? `${tag}: ${label}` : tag).slice(0, 100);
+      };
 
-    const elements = Array.from(
-      document.querySelectorAll(
-        'a[href], button, input, select, textarea, [role="button"], [role="link"], [role="tab"]',
-      ),
-    )
-      .slice(0, 100)
-      .map((el) => ({
-        role: roleOf(el),
-        name: label(el),
-        href: el instanceof HTMLAnchorElement ? el.href : null,
-      }));
+      const stateOf = (el: Element): ElementState => {
+        const state: ElementState = {};
+        const attr = (name: string) => clean(el.getAttribute(name));
+        if (attr('aria-selected')) state.selected = attr('aria-selected') === 'true';
+        if (attr('aria-expanded')) state.expanded = attr('aria-expanded') === 'true';
+        if (attr('aria-pressed')) state.pressed = attr('aria-pressed') === 'true';
+        if (attr('aria-checked')) state.checked = attr('aria-checked') === 'true';
+        if (attr('aria-disabled') === 'true') state.disabled = true;
+        if (el instanceof HTMLInputElement && (el.type === 'checkbox' || el.type === 'radio')) {
+          state.checked = el.checked;
+        }
+        if (el instanceof HTMLOptionElement && el.selected) state.selected = true;
+        if (el instanceof HTMLSelectElement) state.value = el.value;
+        return state;
+      };
 
-    const links = Array.from(document.querySelectorAll('a[href]'))
-      .map((anchor) => ({ href: (anchor as HTMLAnchorElement).href, name: label(anchor) }))
-      .filter((link) => link.href.startsWith('http'));
+      const fieldHint = (el: Element): string =>
+        [
+          el.getAttribute('id'),
+          el.getAttribute('name'),
+          el.getAttribute('aria-label'),
+          el.getAttribute('placeholder'),
+          el.getAttribute('autocomplete'),
+        ]
+          .filter(Boolean)
+          .join(' ');
 
-    return { title: document.title, headings, elements, links };
-  });
+      const elements = Array.from(document.querySelectorAll(selector)).slice(0, cap);
+      const viewport = { width: window.innerWidth, height: window.innerHeight };
+      const rawElements = elements.map((el, index) => {
+        el.setAttribute(probe, String(index));
+        const rect = el.getBoundingClientRect();
+        const input = el instanceof HTMLInputElement ? el : null;
+        const button = el instanceof HTMLButtonElement ? el : null;
+        const select = el instanceof HTMLSelectElement ? el : null;
+        const inForm = el.closest('form') !== null;
+        return {
+          index,
+          tag: el.tagName.toLowerCase(),
+          inputType: input ? input.type : null,
+          text:
+            clean(el.getAttribute('aria-label')) ||
+            clean(el.textContent) ||
+            clean(input?.placeholder),
+          href: el instanceof HTMLAnchorElement ? el.href : null,
+          disabled:
+            (el as HTMLButtonElement).disabled === true ||
+            el.getAttribute('aria-disabled') === 'true',
+          inViewport: rect.top < viewport.height && rect.bottom > 0,
+          section: sectionOf(el),
+          top: Math.round(rect.top + window.scrollY),
+          state: stateOf(el),
+          ...(select
+            ? { options: Array.from(select.options).map((option) => option.value || option.text) }
+            : {}),
+          fieldHint: fieldHint(el),
+          submit:
+            (inForm && (button?.type === 'submit' || input?.type === 'submit')) ||
+            input?.type === 'submit' ||
+            input?.type === 'image',
+        };
+      });
+
+      const headingDetails = Array.from(document.querySelectorAll('h1, h2, h3, h4, h5, h6'))
+        .map((el) => ({
+          text: clean(el.textContent),
+          level: Number(el.tagName.slice(1)),
+          top: Math.round(el.getBoundingClientRect().top + window.scrollY),
+        }))
+        .filter((heading) => heading.text.length > 0)
+        .slice(0, 60);
+
+      const landmarks = Array.from(
+        document.querySelectorAll(
+          'header, nav, main, footer, aside, [role="banner"], [role="navigation"], [role="main"], [role="contentinfo"], [role="complementary"], [role="search"], [role="dialog"]',
+        ),
+      )
+        .map((el) => ({
+          role: el.getAttribute('role') || el.tagName.toLowerCase(),
+          name:
+            clean(el.getAttribute('aria-label')) ||
+            clean(el.querySelector('h1, h2, h3')?.textContent),
+        }))
+        .slice(0, 20);
+
+      const links = Array.from(document.querySelectorAll('a[href]'))
+        .map((anchor) => ({
+          href: (anchor as HTMLAnchorElement).href,
+          name:
+            clean(anchor.getAttribute('aria-label')) ||
+            clean(anchor.textContent) ||
+            clean(anchor.getAttribute('title')),
+        }))
+        .filter((link) => link.href.startsWith('http'));
+
+      return {
+        title: document.title,
+        headings: headingDetails.map((heading) => heading.text),
+        headingDetails,
+        landmarks,
+        elements: rawElements,
+        links,
+        viewport,
+      };
+    },
+    { selector: CANDIDATE_SELECTOR, probe: PROBE_ATTRIBUTE, cap: MAX_CANDIDATES },
+  );
+
+  const elements: DiscoveredElement[] = [];
+  try {
+    for (const rawElement of raw.elements) {
+      const snapshot = await page
+        .locator(`[${PROBE_ATTRIBUTE}="${rawElement.index}"]`)
+        .ariaSnapshot({ timeout: 2_000 })
+        .catch(() => '');
+      const identity = parseAriaSnapshot(snapshot);
+      elements.push(toDiscoveredElement(rawElement, identity));
+    }
+  } finally {
+    await page
+      .evaluate((probe) => {
+        for (const el of document.querySelectorAll(`[${probe}]`)) el.removeAttribute(probe);
+      }, PROBE_ATTRIBUTE)
+      .catch(() => {});
+  }
+
+  // Uniqueness is decided on the resolved locator identity: two buttons with
+  // the same accessible name cannot be targeted by role/name (strict mode).
+  const counts = new Map<string, number>();
+  for (const element of elements) {
+    if (element.name.length === 0) continue;
+    const key = `${element.role}\u0000${element.name}`;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  for (const element of elements) {
+    const key = `${element.role}\u0000${element.name}`;
+    element.unique = element.name.length > 0 && (counts.get(key) ?? 0) === 1;
+    element.targetable =
+      element.unique &&
+      !element.disabled &&
+      !element.nameTruncated &&
+      !['generic', 'none', 'presentation'].includes(element.role);
+  }
+
+  // Prefer the resolved accessible name for links too, so the crawl queue and
+  // the planner agree on what a link is called.
+  // Link safety is decided on the full in-page label above; the resolved name
+  // here is only for planning and may be capped.
+  return {
+    title: raw.title,
+    headings: raw.headings,
+    headingDetails: raw.headingDetails,
+    landmarks: raw.landmarks,
+    elements,
+    links: raw.links,
+    viewport: raw.viewport,
+  };
+}
+
+function toDiscoveredElement(
+  raw: RawElement,
+  identity: { role: string; name: string } | null,
+): DiscoveredElement {
+  const fullName = identity?.name ?? raw.text ?? '';
+  const nameTruncated = fullName.length > MAX_NAME_LENGTH;
+  const name = nameTruncated ? fullName.slice(0, MAX_NAME_LENGTH) : fullName;
+  const href = raw.href;
+  const sensitive =
+    raw.submit ||
+    isPotentiallyDestructive(fullName) ||
+    (href !== null && isPotentiallyDestructiveUrl(href)) ||
+    raw.inputType === 'password' ||
+    raw.inputType === 'file' ||
+    /\b(password|passcode|card number|credit card|cvv|cvc|ssn|social security|one[- ]time code|otp|secret|api key)\b/i.test(
+      `${fullName} ${raw.fieldHint}`,
+    );
+
+  return {
+    role: identity?.role ?? 'generic',
+    name,
+    text: raw.text.slice(0, 200),
+    sensitive,
+    href,
+    tag: raw.tag,
+    inputType: raw.inputType,
+    disabled: raw.disabled,
+    inViewport: raw.inViewport,
+    unique: false,
+    targetable: false,
+    nameTruncated,
+    section: raw.section,
+    top: raw.top,
+    state: raw.state,
+    ...(raw.options ? { options: raw.options.slice(0, 50) } : {}),
+  };
 }

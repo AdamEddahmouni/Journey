@@ -52,6 +52,23 @@ describe('project schema', () => {
     expect(result.success).toBe(false);
   });
 
+  it('rejects an unknown ARIA role with a clear message', () => {
+    const result = safeParseProject({
+      ...exampleProject,
+      steps: [
+        {
+          id: 'step-001',
+          action: 'click',
+          target: { strategy: 'role', role: 'buttn', name: 'Get started' },
+        },
+      ],
+    });
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.issues[0]?.message).toMatch(/Unknown ARIA role "buttn"/);
+    }
+  });
+
   it('keeps the action list closed', () => {
     expect(ACTION_NAMES).not.toContain('executeJavaScript');
     expect(ACTION_NAMES).toContain('click');

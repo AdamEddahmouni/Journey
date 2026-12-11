@@ -62,6 +62,9 @@ export class Actor {
       }
       this.options.onProgress?.(`${step.action} (${step.id})`);
 
+      // A scroll that cannot move is suppressed entirely: no timeline event
+      // and no presentation hold for an action the viewer would not see.
+      let effective = true;
       switch (step.action) {
         case 'navigate':
           await this.navigate(step.url);
@@ -73,7 +76,7 @@ export class Actor {
           await this.hover(step.target);
           break;
         case 'scroll':
-          await this.scrollTo(step.target, step.offsetY ?? 0);
+          effective = await this.scrollTo(step.target, step.offsetY ?? 0);
           break;
         case 'type':
           await this.type(step.target, step.text);
@@ -94,7 +97,7 @@ export class Actor {
 
       this.assertApprovedPage();
 
-      if (step.action !== 'wait') {
+      if (step.action !== 'wait' && effective) {
         await this.hold(
           this.options.postInteractionHoldMs ??
             motionProfileForPace(this.options.pace ?? 'normal').postInteractionHoldMs,
@@ -145,33 +148,131 @@ export class Actor {
     await locator.selectOption(value, { timeout: this.timeout });
   }
 
-  private async scrollTo(target: ElementTarget, offsetY: number): Promise<void> {
+  /**
+   * Scroll the target into the upper quarter of its scroll container.
+   * Returns false when there was nothing to move (already visible, no
+   * scrollable area, or a nested container at its limit).
+   */
+  private async scrollTo(target: ElementTarget, offsetY: number): Promise<boolean> {
     const locator = await this.resolve(target);
-    const targetY = await locator.evaluate((el, offset) => {
-      const rect = el.getBoundingClientRect();
-      const top = rect.top + window.scrollY;
-      // Park the target in the upper quarter of the viewport so the
-      // scrolling reads clearly in the demonstration.
-      const desired = top - window.innerHeight * 0.25 + offset;
-      const max = document.documentElement.scrollHeight - window.innerHeight;
-      return Math.max(0, Math.min(desired, max));
-    }, offsetY);
-    const fromY = await this.page.evaluate(() => window.scrollY);
     const profile = motionProfileForPace(this.options.pace ?? 'normal');
-    const durationMs = Math.round(
-      Math.min(profile.scrollMaxMs, Math.max(profile.scrollMinMs, Math.abs(targetY - fromY) * 0.5)),
-    );
 
-    this.record({ type: 'scroll', tMs: this.now(), fromY, toY: targetY, durationMs });
-    await this.page.evaluate(
-      async ({ startY, endY, duration }) => {
+    // Measure before moving: when the target is already fully visible (or the
+    // page cannot scroll further) there is nothing to animate, and recording a
+    // zero-distance scroll would only waste presentation time.
+    const measured = await locator.evaluate((el, offset) => {
+      const findScroller = (): Element | null => {
+        let candidate: Element | null = el.parentElement;
+        while (candidate && candidate !== document.body && candidate !== document.documentElement) {
+          const style = getComputedStyle(candidate);
+          if (
+            (style.overflowY === 'auto' ||
+              style.overflowY === 'scroll' ||
+              style.overflowY === 'overlay') &&
+            candidate.scrollHeight > candidate.clientHeight + 1
+          ) {
+            return candidate;
+          }
+          candidate = candidate.parentElement;
+        }
+        return null;
+      };
+
+      const rect = el.getBoundingClientRect();
+      const viewportHeight = window.innerHeight;
+      const fullyVisible = rect.top >= 0 && rect.bottom <= viewportHeight;
+      const scroller = findScroller();
+
+      if (fullyVisible) {
+        return {
+          skip: true,
+          nested: scroller !== null,
+          fromY: Math.round(scroller ? scroller.scrollTop : window.scrollY),
+          toY: Math.round(scroller ? scroller.scrollTop : window.scrollY),
+        };
+      }
+
+      if (scroller) {
+        const containerRect = scroller.getBoundingClientRect();
+        const desired =
+          scroller.scrollTop +
+          (rect.top - containerRect.top) -
+          scroller.clientHeight * 0.25 +
+          offset;
+        const max = scroller.scrollHeight - scroller.clientHeight;
+        const toY = Math.max(0, Math.min(desired, max));
+        const fromY = scroller.scrollTop;
+        return {
+          skip: Math.abs(toY - fromY) < 4,
+          nested: true,
+          fromY: Math.round(fromY),
+          toY: Math.round(toY),
+        };
+      }
+
+      const desired = rect.top + window.scrollY - viewportHeight * 0.25 + offset;
+      const max = document.documentElement.scrollHeight - viewportHeight;
+      const toY = Math.max(0, Math.min(desired, max));
+      const fromY = window.scrollY;
+      return {
+        skip: Math.abs(toY - fromY) < 4,
+        nested: false,
+        fromY: Math.round(fromY),
+        toY: Math.round(toY),
+      };
+    }, offsetY);
+
+    if (measured.skip) return false;
+
+    const durationMs = Math.round(
+      Math.min(
+        profile.scrollMaxMs,
+        Math.max(profile.scrollMinMs, Math.abs(measured.toY - measured.fromY) * 0.5),
+      ),
+    );
+    this.record({
+      type: 'scroll',
+      tMs: this.now(),
+      fromY: measured.fromY,
+      toY: measured.toY,
+      durationMs,
+    });
+
+    await locator.evaluate(
+      async (el, { startY, endY, duration, nested }) => {
+        const scroller = nested
+          ? (() => {
+              let candidate: Element | null = el.parentElement;
+              while (
+                candidate &&
+                candidate !== document.body &&
+                candidate !== document.documentElement
+              ) {
+                const style = getComputedStyle(candidate);
+                if (
+                  (style.overflowY === 'auto' ||
+                    style.overflowY === 'scroll' ||
+                    style.overflowY === 'overlay') &&
+                  candidate.scrollHeight > candidate.clientHeight + 1
+                ) {
+                  return candidate;
+                }
+                candidate = candidate.parentElement;
+              }
+              return null;
+            })()
+          : null;
+        const setY = (value: number): void => {
+          if (scroller) scroller.scrollTop = value;
+          else window.scrollTo(0, value);
+        };
         const start = performance.now();
         await new Promise<void>((resolve) => {
           const tick = (now: number) => {
-            const progress = Math.min(1, (now - start) / duration);
+            const progress = Math.min(1, (now - start) / Math.max(1, duration));
             const eased =
               progress < 0.5 ? 2 * progress * progress : 1 - Math.pow(-2 * progress + 2, 2) / 2;
-            window.scrollTo(0, startY + (endY - startY) * eased);
+            setY(startY + (endY - startY) * eased);
             if (progress < 1) {
               requestAnimationFrame(tick);
             } else {
@@ -181,9 +282,15 @@ export class Actor {
           requestAnimationFrame(tick);
         });
       },
-      { startY: fromY, endY: targetY, duration: durationMs },
+      {
+        startY: measured.fromY,
+        endY: measured.toY,
+        duration: durationMs,
+        nested: measured.nested,
+      },
     );
-    await this.hold(durationMs > 0 ? 150 : 0);
+    await this.hold(150);
+    return true;
   }
 
   private async wait(durationMs: number): Promise<void> {

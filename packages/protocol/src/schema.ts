@@ -40,11 +40,119 @@ const httpUrlSchema = z.url({
 });
 
 /**
+ * Concrete ARIA roles. Abstract roles (`widget`, `input`, ...) cannot be
+ * matched by a browser locator, so they are deliberately absent. Early
+ * validation turns an unknown role into a clear protocol error instead of a
+ * delayed Playwright failure while a recording is running.
+ */
+export const ARIA_ROLES = [
+  'alert',
+  'alertdialog',
+  'application',
+  'article',
+  'banner',
+  'blockquote',
+  'button',
+  'caption',
+  'cell',
+  'checkbox',
+  'code',
+  'columnheader',
+  'combobox',
+  'comment',
+  'complementary',
+  'contentinfo',
+  'definition',
+  'deletion',
+  'dialog',
+  'directory',
+  'document',
+  'emphasis',
+  'feed',
+  'figure',
+  'form',
+  'generic',
+  'grid',
+  'gridcell',
+  'group',
+  'heading',
+  'img',
+  'insertion',
+  'link',
+  'list',
+  'listbox',
+  'listitem',
+  'log',
+  'main',
+  'marquee',
+  'math',
+  'menu',
+  'menubar',
+  'menuitem',
+  'menuitemcheckbox',
+  'menuitemradio',
+  'meter',
+  'navigation',
+  'none',
+  'note',
+  'option',
+  'paragraph',
+  'presentation',
+  'progressbar',
+  'radio',
+  'radiogroup',
+  'region',
+  'row',
+  'rowgroup',
+  'rowheader',
+  'scrollbar',
+  'search',
+  'searchbox',
+  'separator',
+  'slider',
+  'spinbutton',
+  'status',
+  'strong',
+  'subscript',
+  'suggestion',
+  'superscript',
+  'switch',
+  'tab',
+  'table',
+  'tablist',
+  'tabpanel',
+  'term',
+  'textbox',
+  'time',
+  'timer',
+  'toolbar',
+  'tooltip',
+  'tree',
+  'treegrid',
+  'treeitem',
+] as const;
+
+export type AriaRole = (typeof ARIA_ROLES)[number];
+
+/** A standard ARIA role, validated early instead of at locator time. */
+const ariaRoleSchema = z
+  .string()
+  .min(1)
+  .superRefine((role, context) => {
+    if (!(ARIA_ROLES as readonly string[]).includes(role)) {
+      context.addIssue({
+        code: 'custom',
+        message: `Unknown ARIA role "${role}". Use a standard role such as "button", "link" or "textbox".`,
+      });
+    }
+  });
+
+/**
  * How an element is located. Prefer accessible semantics and stable test IDs
  * over CSS selectors or coordinates.
  */
 export const targetSchema = z.discriminatedUnion('strategy', [
-  z.object({ strategy: z.literal('role'), role: z.string().min(1), name: z.string().min(1) }),
+  z.object({ strategy: z.literal('role'), role: ariaRoleSchema, name: z.string().min(1) }),
   z.object({ strategy: z.literal('label'), name: z.string().min(1) }),
   z.object({ strategy: z.literal('heading'), name: z.string().min(1) }),
   z.object({ strategy: z.literal('testId'), value: z.string().min(1) }),
