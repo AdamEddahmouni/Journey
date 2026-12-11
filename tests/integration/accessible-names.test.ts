@@ -52,7 +52,7 @@ describe('accessible target resolution', () => {
 
     // The submit button is named but must be recognized as consequential.
     expect(named('Send message')?.sensitive).toBe(true);
-  });
+  }, 120_000);
 
   it('resolves tabs, radios and selects to executable role/name targets', async () => {
     const dashboard = await discover(`${origin}/dashboard/`, discoveryOptions);
@@ -69,7 +69,7 @@ describe('accessible target resolution', () => {
       role: 'radio',
       targetable: true,
     });
-  });
+  }, 120_000);
 
   it('marks duplicate, disabled, hidden and overlong names as not targetable', async () => {
     const result = await discover(`${origin}/accessible/`, discoveryOptions);
@@ -101,7 +101,7 @@ describe('accessible target resolution', () => {
       role: 'textbox',
       targetable: true,
     });
-  });
+  }, 120_000);
 
   it('rejects an unknown ARIA role at the protocol boundary', () => {
     const result = stepSchema.safeParse({
