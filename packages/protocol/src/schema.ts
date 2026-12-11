@@ -177,6 +177,12 @@ export type StepMotion = z.infer<typeof motionSchema>;
 const stepBase = {
   id: idSchema,
   motion: motionSchema.optional(),
+  /**
+   * Optional logical section (for example "Introduction" or "Checkout").
+   * Scenes are a grouping of ordinary steps, not a new action language;
+   * files without them stay valid.
+   */
+  scene: z.string().min(1).max(60).optional(),
 };
 
 export const stepSchema = z.discriminatedUnion('action', [

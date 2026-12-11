@@ -82,14 +82,16 @@ describe.skipIf(!hasUi)('Studio UI', () => {
 
     await page.getByLabel('Target name').fill('Features');
     await page.getByRole('button', { name: 'Add step' }).click();
-    await expect.poll(() => page.locator('ol li').count()).toBe(3);
+    await expect.poll(() => page.locator('ol li[data-step]').count()).toBe(3);
 
     await page.getByRole('button', { name: 'Duplicate step 3' }).click();
-    await expect.poll(() => page.locator('ol li').count()).toBe(4);
+    await expect.poll(() => page.locator('ol li[data-step]').count()).toBe(4);
 
     await page.getByRole('button', { name: 'Edit step 3' }).click();
     await page.getByLabel('Camera zoom override').fill('1.2');
+    await page.getByLabel('Scene').fill('Demo flows');
     await page.getByRole('button', { name: 'Save step' }).click();
     await expect.poll(() => page.getByText('zoom 1.2').count()).toBeGreaterThan(0);
+    await expect.poll(() => page.getByText('Demo flows').count()).toBeGreaterThan(0);
   }, 120_000);
 });

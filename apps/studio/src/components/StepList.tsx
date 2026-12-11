@@ -5,7 +5,7 @@ import {
   type ElementTarget,
   type JourneyStep,
 } from '@journey/protocol';
-import { useState, type FormEvent } from 'react';
+import { Fragment, useState, type FormEvent } from 'react';
 import { describeStep, newStepId } from '@/lib/steps';
 import { errorMessage } from '@/lib/utils';
 
@@ -57,63 +57,72 @@ export function StepList({
     <div className="grid gap-4">
       <ol className="grid gap-2">
         {steps.map((step, index) => (
-          <li
-            key={`${step.id}-${index}`}
-            className="flex items-center gap-3 rounded-md border border-neutral-800 bg-neutral-950/60 px-3 py-2 text-sm"
-          >
-            <span className="w-5 shrink-0 text-right text-xs text-neutral-500">{index + 1}</span>
-            <span className="w-20 shrink-0 rounded bg-neutral-800 px-2 py-0.5 text-center text-[11px] font-medium uppercase tracking-wide text-neutral-300">
-              {step.action}
-            </span>
-            <span className="min-w-0 flex-1 truncate text-neutral-300">{describeStep(step)}</span>
-            <span className="flex shrink-0 gap-1">
-              <button
-                type="button"
-                aria-label={`Edit step ${index + 1}`}
-                className={smallButtonClass}
-                onClick={() => setEditingIndex(index)}
-              >
-                ✎
-              </button>
-              <button
-                type="button"
-                aria-label={`Duplicate step ${index + 1}`}
-                className={smallButtonClass}
-                onClick={() => duplicate(index)}
-              >
-                ⧉
-              </button>
-              <button
-                type="button"
-                aria-label={`Move step ${index + 1} up`}
-                className={smallButtonClass}
-                disabled={index === 0}
-                onClick={() => move(index, -1)}
-              >
-                ↑
-              </button>
-              <button
-                type="button"
-                aria-label={`Move step ${index + 1} down`}
-                className={smallButtonClass}
-                disabled={index === steps.length - 1}
-                onClick={() => move(index, 1)}
-              >
-                ↓
-              </button>
-              <button
-                type="button"
-                aria-label={`Remove step ${index + 1}`}
-                className={smallButtonClass}
-                onClick={() => {
-                  onChange(steps.filter((_, position) => position !== index));
-                  if (editingIndex === index) setEditingIndex(null);
-                }}
-              >
-                ✕
-              </button>
-            </span>
-          </li>
+          <Fragment key={`${step.id}-${index}`}>
+            {step.scene && step.scene !== steps[index - 1]?.scene && (
+              <li className="flex items-center gap-2 pt-2 text-xs font-medium uppercase tracking-wide text-neutral-500">
+                <span className="h-px flex-1 bg-neutral-800" />
+                {step.scene}
+                <span className="h-px flex-1 bg-neutral-800" />
+              </li>
+            )}
+            <li
+              data-step
+              className="flex items-center gap-3 rounded-md border border-neutral-800 bg-neutral-950/60 px-3 py-2 text-sm"
+            >
+              <span className="w-5 shrink-0 text-right text-xs text-neutral-500">{index + 1}</span>
+              <span className="w-20 shrink-0 rounded bg-neutral-800 px-2 py-0.5 text-center text-[11px] font-medium uppercase tracking-wide text-neutral-300">
+                {step.action}
+              </span>
+              <span className="min-w-0 flex-1 truncate text-neutral-300">{describeStep(step)}</span>
+              <span className="flex shrink-0 gap-1">
+                <button
+                  type="button"
+                  aria-label={`Edit step ${index + 1}`}
+                  className={smallButtonClass}
+                  onClick={() => setEditingIndex(index)}
+                >
+                  ✎
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Duplicate step ${index + 1}`}
+                  className={smallButtonClass}
+                  onClick={() => duplicate(index)}
+                >
+                  ⧉
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Move step ${index + 1} up`}
+                  className={smallButtonClass}
+                  disabled={index === 0}
+                  onClick={() => move(index, -1)}
+                >
+                  ↑
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Move step ${index + 1} down`}
+                  className={smallButtonClass}
+                  disabled={index === steps.length - 1}
+                  onClick={() => move(index, 1)}
+                >
+                  ↓
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Remove step ${index + 1}`}
+                  className={smallButtonClass}
+                  onClick={() => {
+                    onChange(steps.filter((_, position) => position !== index));
+                    if (editingIndex === index) setEditingIndex(null);
+                  }}
+                >
+                  ✕
+                </button>
+              </span>
+            </li>
+          </Fragment>
         ))}
         {steps.length === 0 && (
           <li className="rounded-md border border-dashed border-neutral-800 px-3 py-4 text-sm text-neutral-500">
@@ -190,6 +199,7 @@ function StepForm({
   const [offsetY, setOffsetY] = useState(
     initial?.action === 'scroll' && initial.offsetY !== undefined ? String(initial.offsetY) : '',
   );
+  const [scene, setScene] = useState(initial?.scene ?? '');
   const [error, setError] = useState<string | null>(null);
 
   const needsTarget = action !== 'navigate' && action !== 'wait';
@@ -224,22 +234,25 @@ function StepForm({
           ...(parsedDuration === undefined ? {} : { durationMs: parsedDuration }),
         };
       })();
-      const withMotion = motion ? { motion } : {};
+      const withMeta = {
+        ...(motion ? { motion } : {}),
+        ...(scene.trim() ? { scene: scene.trim() } : {}),
+      };
       let step: JourneyStep;
       if (action === 'navigate') {
         if (!primary.trim()) throw new Error('Enter a URL.');
-        step = { id, action, url: primary.trim(), ...withMotion };
+        step = { id, action, url: primary.trim(), ...withMeta };
       } else if (action === 'wait') {
-        step = { id, action, durationMs: Number(duration), ...withMotion };
+        step = { id, action, durationMs: Number(duration), ...withMeta };
       } else {
         if (!primary.trim()) throw new Error('Enter a target name.');
         const builtTarget = buildTarget();
         switch (action) {
           case 'type':
-            step = { id, action, target: builtTarget, text: payload, ...withMotion };
+            step = { id, action, target: builtTarget, text: payload, ...withMeta };
             break;
           case 'select':
-            step = { id, action, target: builtTarget, value: payload, ...withMotion };
+            step = { id, action, target: builtTarget, value: payload, ...withMeta };
             break;
           case 'assert':
             step = {
@@ -248,7 +261,7 @@ function StepForm({
               target: builtTarget,
               ...(assertState === '' ? {} : { state: assertState as 'visible' | 'hidden' }),
               ...(assertText.trim() === '' ? {} : { text: assertText }),
-              ...withMotion,
+              ...withMeta,
             };
             break;
           case 'scroll':
@@ -257,11 +270,11 @@ function StepForm({
               action,
               target: builtTarget,
               ...(offsetY.trim() === '' ? {} : { offsetY: Number(offsetY) }),
-              ...withMotion,
+              ...withMeta,
             };
             break;
           default:
-            step = { id, action, target: builtTarget, ...withMotion };
+            step = { id, action, target: builtTarget, ...withMeta };
         }
       }
       // One validated contract for CLI and Studio alike: the form does not
@@ -411,6 +424,13 @@ function StepForm({
           </>
         )}
 
+        <input
+          aria-label="Scene"
+          className={`${fieldClass} w-36`}
+          placeholder="Scene (optional)"
+          value={scene}
+          onChange={(event) => setScene(event.target.value)}
+        />
         <input
           aria-label="Camera zoom override"
           type="number"
