@@ -14,7 +14,7 @@ changes, and how to move a checkout or project forward.
 | Browser engine           | Chromium via Playwright                                                                                                                                                    |
 | MCP protocol revision    | `2024-11-05` (stdio, tools capability)                                                                                                                                     |
 | Windows 11 (x64)         | Qualified: build, tests, CLI, Studio, recording and export                                                                                                                 |
-| Linux (x64, WSL2 Ubuntu) | Qualified for build, typecheck and the full test suite with Playwright Chromium (237 passed, 23 FFmpeg-gated skipped); media export not qualified there (no system FFmpeg) |
+| Linux (x64, WSL2 Ubuntu) | Qualified for build, typecheck and the full test suite with Playwright Chromium (243 passed, 24 FFmpeg-gated skipped); media export not qualified there (no system FFmpeg) |
 | macOS                    | Not qualified (no environment available)                                                                                                                                   |
 
 Do not assume broader platform support than this table states. Browser automation is
