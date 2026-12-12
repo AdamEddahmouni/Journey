@@ -147,6 +147,7 @@ export class Actor {
   }
 
   private async click(target: ElementTarget, motion?: PointerMotion): Promise<void> {
+    const beforeUrl = this.page.url();
     const locator = await this.prepare(target, 'click');
     const label = await this.describe(locator);
     assertActionAllowed(label, this.options.policy);
@@ -156,6 +157,7 @@ export class Actor {
     await this.readDispatchProbe(event);
     await this.page.waitForLoadState('domcontentloaded', { timeout: 3_000 }).catch(() => {});
     await this.settle();
+    this.recordNavigation(beforeUrl);
   }
 
   private async hover(target: ElementTarget, motion?: PointerMotion): Promise<void> {
@@ -171,6 +173,7 @@ export class Actor {
   }
 
   private async type(target: ElementTarget, text: string, motion?: PointerMotion): Promise<void> {
+    const beforeUrl = this.page.url();
     const locator = await this.prepare(target, 'type');
     const label = await this.describe(locator);
     // A CSS-targeted step can point at a field the planner never saw: the
@@ -183,6 +186,7 @@ export class Actor {
     await locator.click({ timeout: this.timeout });
     await locator.pressSequentially(text, { delay: 45, timeout: this.timeout });
     await this.settle();
+    this.recordNavigation(beforeUrl);
   }
 
   private async select(
@@ -190,6 +194,7 @@ export class Actor {
     value: string,
     motion?: PointerMotion,
   ): Promise<void> {
+    const beforeUrl = this.page.url();
     const locator = await this.prepare(target, 'select');
     const label = await this.describe(locator);
     // Choosing an option can change application state (or submit a form on
@@ -198,6 +203,7 @@ export class Actor {
     await this.recordPointer('select', locator, label, motion);
     await locator.selectOption(value, { timeout: this.timeout });
     await this.settle();
+    this.recordNavigation(beforeUrl);
   }
 
   /**
@@ -323,7 +329,18 @@ export class Actor {
         };
         const start = performance.now();
         await new Promise<void>((resolve) => {
+          let finished = false;
+          const finish = (): void => {
+            if (finished) return;
+            finished = true;
+            setY(endY);
+            resolve();
+          };
+          // requestAnimationFrame is paused in a hidden or occluded page: the
+          // animation must still end instead of hanging the whole run.
+          const timer = setTimeout(finish, duration + 250);
           const tick = (now: number) => {
+            if (finished) return;
             const progress = Math.min(1, (now - start) / Math.max(1, duration));
             const eased =
               progress < 0.5
@@ -333,7 +350,8 @@ export class Actor {
             if (progress < 1) {
               requestAnimationFrame(tick);
             } else {
-              resolve();
+              clearTimeout(timer);
+              finish();
             }
           };
           requestAnimationFrame(tick);
@@ -634,6 +652,22 @@ export class Actor {
 
   private record(event: TimelineEvent): void {
     this.events.push(event);
+  }
+
+  /**
+   * A click, type or select can navigate the page. The motion system keys
+   * page-change behavior off navigate events, and the caption names the first
+   * host, so a navigation that happened through an interaction is recorded
+   * like an explicit navigate step.
+   */
+  private recordNavigation(beforeUrl: string): void {
+    const after = this.page.url();
+    if (!/^https?:/i.test(after)) return;
+    // A hash-only change is an in-page anchor or a SPA view flag, not a page
+    // change: the camera should not reset as if a new document loaded.
+    const withoutHash = (value: string): string => value.split('#')[0] ?? value;
+    if (withoutHash(after) === withoutHash(beforeUrl)) return;
+    this.record({ type: 'navigate', tMs: this.now(), url: after });
   }
 
   private now(): number {

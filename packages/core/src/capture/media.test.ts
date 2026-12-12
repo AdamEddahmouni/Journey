@@ -221,6 +221,17 @@ describe.skipIf(!hasFfmpeg)('media export', () => {
     ).rejects.toThrow(/extension/);
   }, 60_000);
 
+  it('refuses a GIF longer than its memory bound', async () => {
+    // The one-pass palette holds every frame in memory: a long GIF is refused
+    // instead of exhausting the machine.
+    const runDir = await makeRun({
+      frameTimes: [0, 40_000],
+      endedAtMs: 40_000,
+      presentation: { width: 640, height: 360, fps: 10 },
+    });
+    await expect(exportRun(runDir, { format: 'gif', fps: 10 })).rejects.toThrow(/limited to 30s/);
+  }, 60_000);
+
   it('reports an encoder failure and leaves no output behind', async () => {
     const runDir = await makeRun({ frameTimes: [0], endedAtMs: 100 });
     const output = join(runDir, 'missing-directory', 'demo.mp4');

@@ -372,6 +372,26 @@ describe('fixture suite', () => {
     expect(click).toMatchObject({ type: 'click', motion: { zoom: 1.2, durationMs: 0 } });
   }, 120_000);
 
+  it('records a click-driven page change in the timeline', async () => {
+    const project = projectFor('/landing/', [
+      navigate('/landing/'),
+      {
+        id: 'step-pricing',
+        action: 'click',
+        target: { strategy: 'role', role: 'link', name: 'Pricing' },
+      },
+    ]);
+    const { events } = await previewProject(project, { headed: false });
+    const clickIndex = events.findIndex((event) => event.type === 'click');
+    const navigateIndex = events.findIndex(
+      (event) => event.type === 'navigate' && event.url.includes('pricing'),
+    );
+    expect(clickIndex).toBeGreaterThanOrEqual(0);
+    // The page change really happened, and it is ordered after the click so
+    // motion can hide the cursor and reset the camera at the right moment.
+    expect(navigateIndex).toBeGreaterThan(clickIndex);
+  }, 120_000);
+
   it('records when the browser actually dispatched a click', async () => {
     const project = projectFor('/spa/', [
       navigate('/spa/'),

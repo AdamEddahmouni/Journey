@@ -568,10 +568,17 @@ const frameFileSchema = z
  */
 function parseFrameList(value: unknown): CapturedFrame[] {
   const frameTime = z.number().finite().nonnegative().max(MAX_FRAME_TIME_MS);
+  // Presentation time may precede the run origin (documented in frames.ts)
+  // but stays within a bounded window.
+  const presentationTime = z.number().finite().min(-60_000).max(MAX_FRAME_TIME_MS);
   const parsed = z
     .array(
       z
-        .object({ file: frameFileSchema, tMs: frameTime, presentedAtMs: frameTime.optional() })
+        .object({
+          file: frameFileSchema,
+          tMs: frameTime,
+          presentedAtMs: presentationTime.optional(),
+        })
         .loose(),
     )
     .safeParse(value);

@@ -63,7 +63,19 @@ export function videoFormatFromPath(path: string): VideoFormat | null {
  * plays poorly. These are technical bounds for a useful file, not a claim
  * that GIF equals video quality.
  */
-export const GIF_LIMITS = { maxWidth: 1_280, maxHeight: 720, maxFps: 20 } as const;
+/**
+ * Technical bounds for GIF. The one-pass palette encodes every frame branch in
+ * memory before it can emit anything, so duration - not just resolution - has
+ * to be bounded: measured peak FFmpeg RSS is roughly 3.7 MB per 720p frame.
+ * 30 s at 20 fps is about 2.2 GB worst case. Longer demonstrations belong in
+ * MP4 or WebM.
+ */
+export const GIF_LIMITS = {
+  maxWidth: 1_280,
+  maxHeight: 720,
+  maxFps: 20,
+  maxDurationMs: 30_000,
+} as const;
 
 function encoderArgs(format: VideoFormat): string[] {
   switch (format) {
@@ -218,6 +230,11 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
     Math.round(lastFrameMs + TAIL_MS),
   );
   const totalFrames = Math.ceil(durationMs / frameMs);
+  if (format === 'gif' && durationMs > GIF_LIMITS.maxDurationMs) {
+    throw new Error(
+      `GIF export is limited to ${GIF_LIMITS.maxDurationMs / 1_000}s; this run is ${(durationMs / 1_000).toFixed(1)}s. Export MP4 or WebM instead.`,
+    );
+  }
   const theme = THEMES[options.theme ?? 'dark'];
   const viewport = timeline.viewport;
 
@@ -652,5 +669,15 @@ function writeToStream(stream: NodeJS.WritableStream, buffer: Buffer): Promise<v
 
 function timelineCaptionUrl(timeline: Timeline): string {
   const navigate = timeline.events.find((event) => event.type === 'navigate');
-  return navigate && navigate.type === 'navigate' ? navigate.url : 'http://localhost';
+  // Timeline events are untrusted input on re-export: a malformed url must
+  // not crash the render with a raw URL error.
+  if (navigate && navigate.type === 'navigate' && typeof navigate.url === 'string') {
+    try {
+      new URL(navigate.url);
+      return navigate.url;
+    } catch {
+      // Fall through to the neutral caption.
+    }
+  }
+  return 'http://localhost';
 }
