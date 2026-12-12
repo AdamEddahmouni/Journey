@@ -23,7 +23,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 const root = process.cwd();
@@ -145,12 +145,15 @@ function walk(directory) {
 
 const artifacts = walk(out).filter(
   (path) =>
-    path.endsWith('.tar.gz') ||
-    path.endsWith('.tgz') ||
-    path.endsWith('.zip') ||
-    path.endsWith('.mp4') ||
-    path.endsWith('.png') ||
-    path.endsWith('sbom.cdx.json'),
+    // The deployment directory is an input to the archive, not an artifact:
+    // its dependencies' own PNGs and SBOMs are not ours to inventory.
+    !path.startsWith(cliDir + sep) &&
+    (path.endsWith('.tar.gz') ||
+      path.endsWith('.tgz') ||
+      path.endsWith('.zip') ||
+      path.endsWith('.mp4') ||
+      path.endsWith('.png') ||
+      path.endsWith('sbom.cdx.json')),
 );
 const inventory = artifacts.sort().map((path) => ({
   file: relative(out, path).split('\\').join('/'),

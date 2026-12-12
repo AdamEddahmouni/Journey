@@ -56,8 +56,8 @@ application always runs at a 1920x1080 viewport and is scaled into the stage.
 
 `motion: "none"` keeps the overview camera and snaps the cursor; `smooth` animates both. The
 encoder requires even dimensions, and large stages cost proportionally more memory and time.
-1920x1080 is the qualified default; other sizes, including portrait and square, are accepted by
-the same layout engine but are not visually qualified.
+1920x1080 is the qualified default; square and portrait stages are verified with ffprobe and a
+full decode, but human visual review of every aspect ratio is still pending.
 
 ## Steps
 
