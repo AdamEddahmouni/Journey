@@ -56,6 +56,17 @@ describe('stage coordinates', () => {
     const transform = stageTransform(viewport, { zoom: 1, cx: 960, cy: 540 }, page);
     expect(transform.scale).toBeCloseTo(page.width / viewport.width, 6);
   });
+
+  it('bounds zoom upscaling so a framed target stays legible', () => {
+    // Zoom magnifies the captured frame. At the protocol maximum (1.5) the
+    // reference stage magnifies by at most ~1.4x, which keeps UI text crisp;
+    // this test pins that bound so a future layout change cannot silently
+    // make zoom blurrier than documented.
+    const at = (zoom: number) => stageTransform(viewport, { zoom, cx: 960, cy: 540 }, page);
+    expect(at(1).scale).toBeLessThan(1);
+    expect(at(1.5).scale).toBeGreaterThan(1);
+    expect(at(1.5).scale).toBeLessThanOrEqual(1.4 + 1e-9);
+  });
 });
 
 /**

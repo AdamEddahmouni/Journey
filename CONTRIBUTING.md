@@ -29,8 +29,7 @@ Prerequisites:
 
 - **Node.js 22+** and **pnpm 11+**
 - **FFmpeg** (with `ffprobe`) on `PATH` - needed to record and export video
-- A supported OS: Windows 11 is verified; Linux is expected to work but is qualified case by case; macOS is
-  unverified. On Linux, add `--with-deps` to the Playwright install (CI does).
+- A supported OS: Windows 11 is verified. Linux (WSL2 Ubuntu) passes the full build and test suite but has not been qualified with a system FFmpeg for media export; macOS is unverified. On Linux, add `--with-deps` to the Playwright install (CI does).
 
 ```sh
 git clone https://github.com/AdamEddahmouni/journey
