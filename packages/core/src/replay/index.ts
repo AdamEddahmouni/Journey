@@ -11,7 +11,7 @@ import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { projectSchema, type JourneyProject, type Presentation } from '@journey/protocol';
 import { chromium } from 'playwright';
 import { z } from 'zod';
-import { Actor, ActorAbortError } from '../actor/index.js';
+import { Actor, ActorAbortError, type RecoveryDecision } from '../actor/index.js';
 import { installNavigationGuard } from '../actor/containment.js';
 import { createRunClock } from '../capture/clock.js';
 import { startFrameCapture, type CapturedFrame } from '../capture/index.js';
@@ -53,7 +53,7 @@ export interface RecordResult {
   /** Encoded output properties, null when no video was produced. */
   output: { width: number; height: number; fps: number; frames: number } | null;
   /** Conservative target recoveries made during the run. */
-  recoveries: Array<{ action: string; reason: string; requested: string; recovered: string }>;
+  recoveries: RecoveryDecision[];
 }
 
 export interface RunManifest {
@@ -345,7 +345,7 @@ export interface PreviewOptions {
 export async function previewProject(
   projectInput: JourneyProject,
   options: PreviewOptions = {},
-): Promise<{ events: TimelineEvent[]; recoveries: Array<{ action: string; reason: string }> }> {
+): Promise<{ events: TimelineEvent[]; recoveries: RecoveryDecision[] }> {
   const project = projectSchema.parse(projectInput);
   assertValidProject(project, {
     allowConsequentialActions: options.allowConsequentialActions,

@@ -6,5 +6,6 @@
     "lib": ["ES2023"],
     "types": ["node"]
   },
-  "include": ["server", "shared"]
+  "include": ["server", "shared"],
+  "exclude": ["**/*.test.ts"]
 }

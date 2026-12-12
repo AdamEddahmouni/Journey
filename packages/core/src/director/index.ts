@@ -395,18 +395,13 @@ function tourPage(
 
   let targets = uniqueTargets(page);
   const activated = new Set<string>();
-  const sections = meaningfulSections(page); // A stated objective narrows the tour to the sections that match it. With
+  const sections = meaningfulSections(page);
+  // A stated objective narrows the tour to the sections that match it. With
   // no goal, or no match, the page is toured in document order as before.
   const goalSections = context.goal
     ? sections.filter((heading) => wordOverlap(context.goal, heading.text) > 0)
     : [];
   const sectionPlan = goalSections.length > 0 ? goalSections : sections;
-  // When the goal names specific controls, show those instead of every field.
-  const goalControls =
-    context.intent.controls.length > 0
-      ? targets.filter((element) => context.intent.controls.includes(keyOf(element)))
-      : [];
-  const fieldTargets = goalControls.length > 0 ? goalControls : targets;
   const usedTargetKeys = new Set<string>();
   const usedSectionNames = new Set<string>();
 
@@ -427,6 +422,13 @@ function tourPage(
     activated.add(prerequisiteKey({ role: viewSwitch.role, name: viewSwitch.name }));
     targets = uniqueTargets(page, activated);
   }
+
+  // When the goal names specific controls, show those instead of every field.
+  const goalControls =
+    context.intent.controls.length > 0
+      ? targets.filter((element) => context.intent.controls.includes(keyOf(element)))
+      : [];
+  const fieldTargets = goalControls.length > 0 ? goalControls : targets;
 
   // 2. Content and controls in document order, so the tour always moves down
   //    the page instead of jumping between distant regions.

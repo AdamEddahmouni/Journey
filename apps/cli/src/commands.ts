@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import {
   aiProviderFromEnv,
+  checkChromium,
   DEFAULT_EXPLORER_OPTIONS,
   describeAiEndpoint,
   discover,
@@ -345,8 +346,8 @@ export function registerCommands(program: Command): void {
     });
 
   program
-    .command('doctor')
-    .description('Diagnose installation and dependency problems')
+    .command('doctor [project]')
+    .description('Diagnose installation and dependency problems, and validate a project file')
     .action(runDoctor);
 
   const session = program
@@ -706,17 +707,69 @@ async function confirm(question: string): Promise<boolean> {
   }
 }
 
-function runDoctor(): void {
-  const checks: Array<{ name: string; ok: boolean }> = [
+function runDoctor(projectFile?: string): void {
+  const checks: Array<{ name: string; ok: boolean; hint?: string }> = [
     {
       name: `Node.js >= 22 (found ${process.versions.node})`,
       ok: Number.parseInt(process.versions.node, 10) >= 22,
+      hint: 'Install Node.js 22 or newer from https://nodejs.org.',
     },
-    { name: 'FFmpeg available on PATH', ok: hasFfmpeg() },
+    {
+      name: 'FFmpeg available on PATH',
+      ok: hasCommand('ffmpeg'),
+      hint: 'Install FFmpeg and add it to PATH: https://ffmpeg.org/download.html',
+    },
+    {
+      name: 'ffprobe available on PATH',
+      ok: hasCommand('ffprobe'),
+      hint: 'ffprobe ships with FFmpeg; add the same bin directory to PATH.',
+    },
   ];
+
+  const chromium = checkChromium();
+  checks.push({
+    name: `Chromium for Playwright (${chromium.detail})`,
+    ok: chromium.ok,
+    hint: chromium.hint,
+  });
+
+  // Optional AI configuration: unset is fine, a malformed endpoint is not.
+  const ai = aiProviderFromEnv();
+  if (ai) {
+    const { origin } = describeAiEndpoint(ai.baseUrl);
+    checks.push({
+      name: `AI planner endpoint ${origin ?? `(invalid URL: ${ai.baseUrl})`}`,
+      ok: origin !== null,
+      hint: 'Set JOURNEY_AI_BASE_URL to a valid http(s) endpoint, or unset the AI variables.',
+    });
+  }
+
+  if (projectFile) {
+    try {
+      const project = readProject(projectFile);
+      const issues = validateProject(project);
+      for (const issue of issues) {
+        console.log(
+          `${issue.severity === 'error' ? 'FAIL' : 'WARN'}  ${issue.stepId ? `[${issue.stepId}] ` : ''}${issue.message}`,
+        );
+      }
+      checks.push({
+        name: `Project ${projectFile} (${project.steps.length} steps)`,
+        ok: issues.every((issue) => issue.severity !== 'error'),
+        hint: 'Fix the reported project errors, then run: journey validate <file>',
+      });
+    } catch (error) {
+      checks.push({
+        name: `Project ${projectFile}`,
+        ok: false,
+        hint: formatError(error),
+      });
+    }
+  }
 
   for (const check of checks) {
     console.log(`${check.ok ? 'PASS' : 'FAIL'}  ${check.name}`);
+    if (!check.ok && check.hint) console.log(`      fix: ${check.hint}`);
   }
 
   if (checks.some((check) => !check.ok)) {
@@ -724,8 +777,8 @@ function runDoctor(): void {
   }
 }
 
-function hasFfmpeg(): boolean {
-  const result = spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' });
+function hasCommand(name: string): boolean {
+  const result = spawnSync(name, ['-version'], { stdio: 'ignore' });
   return result.status === 0;
 }
 

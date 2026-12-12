@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { createServer, type Server } from 'node:http';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 
 const fixtureRoot = resolve('tests/fixtures');
@@ -63,4 +63,24 @@ export async function startFixtureServer(): Promise<{
 
 export function closeServer(server: Server): Promise<void> {
   return new Promise((resolveClose) => server.close(() => resolveClose()));
+}
+
+/**
+ * Serve a fixed route table on an ephemeral loopback port. New integration
+ * tests share this instead of each growing its own `createServer` boilerplate.
+ */
+export async function startRouteServer(
+  routes: Record<string, (request: IncomingMessage, response: ServerResponse) => void>,
+): Promise<{ server: Server; origin: string }> {
+  const server = createServer((request, response) => {
+    const pathname = new URL(request.url ?? '/', 'http://127.0.0.1').pathname;
+    const handler = routes[pathname];
+    if (handler) {
+      handler(request, response);
+      return;
+    }
+    response.writeHead(404).end('Not found');
+  });
+  const port = await listenOnLoopback(server);
+  return { server, origin: `http://127.0.0.1:${port}` };
 }

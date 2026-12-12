@@ -70,10 +70,14 @@ describe('stateful discovery', () => {
           step.target.name === 'Members',
       );
       const invite = indexOf(
-        (step) => step.action === 'type' && 'target' in step && step.target.name === 'Invite email',
+        (step) =>
+          step.action === 'type' &&
+          'target' in step &&
+          step.target.strategy === 'role' &&
+          step.target.name === 'Invite email',
       );
       expect(tab).toBeGreaterThanOrEqual(0);
-      if (invite >= 0) expect(invite).toBeGreaterThan(tab);
+      expect(invite).toBeGreaterThan(tab);
       // The Billing view was never opened, so its controls must not be planned.
       expect(
         plan.some(
