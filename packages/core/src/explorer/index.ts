@@ -503,7 +503,7 @@ async function extractPage(page: Page, deadline: number): Promise<PageInfo> {
           hidden: (() => {
             const style = getComputedStyle(el);
             return (
-              (el as HTMLElement).hidden ||
+              el.getAttribute('hidden') !== null ||
               style.display === 'none' ||
               style.visibility === 'hidden' ||
               el.getClientRects().length === 0
