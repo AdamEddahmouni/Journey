@@ -22,6 +22,145 @@ import { assertValidPlan, validateSteps } from '../validation/index.js';
 
 export type PlannerMode = 'automatic' | 'ai' | 'manual';
 
+/**
+ * How a stated objective was understood against the discovered application.
+ * Categories are deterministic: no model is involved.
+ */
+export type GoalCategory = 'overview' | 'feature' | 'section' | 'workflow' | 'unsupported';
+
+export interface GoalIntent {
+  category: GoalCategory;
+  /** One sentence for humans: what the goal was matched to. */
+  explanation: string;
+  /** Page URLs ranked by relevance, best first. */
+  pages: string[];
+  /** Section heading texts that match the goal. */
+  sections: string[];
+  /** Element keys (`role::name`) that match the goal. */
+  controls: string[];
+}
+
+/** Words that do not make a goal more specific than "show me the product". */
+const GENERIC_GOAL_WORDS = new Set([
+  'product',
+  'overview',
+  'app',
+  'site',
+  'website',
+  'everything',
+  'general',
+  'tour',
+  'walkthrough',
+]);
+
+/**
+ * Interpret a free-text goal deterministically against the discovered map.
+ * The categories are deliberately coarse and documented: overview (nothing
+ * specific asked), feature (one matching control), workflow (several matching
+ * controls on one page), section (a matching heading), unsupported (the goal
+ * named nothing the application exposes - the overview is shown instead).
+ * This is bounded interpretation, not natural-language understanding.
+ */
+export function interpretGoal(goal: string | undefined, discovery: DiscoveryResult): GoalIntent {
+  const trimmed = (goal ?? '').trim();
+  const overview = (explanation: string): GoalIntent => ({
+    category: 'overview',
+    explanation,
+    pages: [],
+    sections: [],
+    controls: [],
+  });
+  if (trimmed.length === 0) return overview('No goal given: showing a general overview.');
+  const significant = [...words(trimmed)].filter((word) => !GENERIC_GOAL_WORDS.has(word));
+  if (significant.length === 0) {
+    return overview('The goal asks for a general overview.');
+  }
+  const needle = significant.join(' ');
+
+  const pageScores = new Map<string, number>();
+  const sections: string[] = [];
+  const controlMatches: Array<{ key: string; page: string; score: number }> = [];
+  for (const page of discovery.pages) {
+    let score = wordOverlap(needle, page.title) * 2;
+    for (const heading of page.headingDetails) {
+      const overlap = wordOverlap(needle, heading.text);
+      if (overlap > 0) {
+        sections.push(heading.text);
+        score += overlap * 2;
+      }
+    }
+    for (const element of page.elements) {
+      if (!element.targetable || element.sensitive) continue;
+      const overlap = wordOverlap(needle, element.name);
+      if (overlap > 0) {
+        controlMatches.push({
+          key: `${element.role}\u0000${element.name}`,
+          page: page.url,
+          score: overlap,
+        });
+        score += overlap * 3;
+      }
+    }
+    if (score > 0) pageScores.set(page.url, score);
+  }
+  // Only the best-matching controls count: "export report" should not drag in
+  // every other control that happens to share the word "report".
+  const bestControlScore = Math.max(0, ...controlMatches.map((match) => match.score));
+  const bestControls = controlMatches.filter((match) => match.score === bestControlScore);
+  const controls = [...new Set(bestControls.map((match) => match.key))];
+  const controlsPerPage = new Map<string, number>();
+  for (const match of bestControls) {
+    controlsPerPage.set(match.page, (controlsPerPage.get(match.page) ?? 0) + 1);
+  }
+  const pages = [...pageScores.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .map(([url]) => url);
+
+  if ([...controlsPerPage.values()].some((count) => count >= 2)) {
+    return {
+      category: 'workflow',
+      explanation: 'The goal names several controls on one page; showing them in order.',
+      pages,
+      sections,
+      controls,
+    };
+  }
+  if (controls.length > 0) {
+    return {
+      category: 'feature',
+      explanation: 'The goal names a control the application exposes; focusing on it.',
+      pages,
+      sections,
+      controls,
+    };
+  }
+  if (sections.length > 0) {
+    return {
+      category: 'section',
+      explanation: 'The goal names a section of the application; focusing on it.',
+      pages,
+      sections,
+      controls,
+    };
+  }
+  if (pages.length > 0) {
+    return {
+      category: 'section',
+      explanation: 'The goal names a page of the application; opening it first.',
+      pages,
+      sections,
+      controls,
+    };
+  }
+  return {
+    category: 'unsupported',
+    explanation: 'The goal did not match anything the application exposes; showing the overview.',
+    pages: [],
+    sections: [],
+    controls: [],
+  };
+}
+
 export interface AiProviderConfig {
   /** OpenAI-compatible base URL, e.g. https://api.openai.com/v1 */
   baseUrl: string;
@@ -106,7 +245,9 @@ export async function plan(request: PlanRequest): Promise<PlanResult> {
   const checkedDeterministic = keepValidSteps(deterministic, request.url);
   const safeDeterministic =
     checkedDeterministic.steps.length > 0 ? checkedDeterministic.steps : deterministic.slice(0, 1);
-  const fallbackNotes = checkedDeterministic.notes;
+  const intent = interpretGoal(request.goal, discovery);
+  const goalNotes = request.goal ? [`Goal: ${intent.explanation}`] : [];
+  const fallbackNotes = [...goalNotes, ...checkedDeterministic.notes];
 
   if (request.mode === 'automatic') {
     return { steps: safeDeterministic, planner: 'automatic', notes: fallbackNotes };
@@ -163,6 +304,7 @@ interface PlanContext {
   steps: JourneyStep[];
   maxSteps: number;
   goal: string | undefined;
+  intent: GoalIntent;
   discovery: DiscoveryResult;
   visited: Set<string>;
 }
@@ -184,6 +326,7 @@ export function planDeterministic(
     steps: [],
     maxSteps,
     goal,
+    intent: interpretGoal(goal, discovery),
     discovery,
     visited: new Set(),
   };
@@ -208,15 +351,23 @@ export function planDeterministic(
     return context.steps;
   }
 
-  context.visited.add(first.url);
-  push({ action: 'navigate', url: first.url });
+  // A specific goal opens the page that matches it; an overview opens the
+  // entry point. The plan still starts with an ordinary navigation.
+  const focused =
+    context.intent.category === 'overview' || context.intent.category === 'unsupported'
+      ? undefined
+      : discovery.pages.find((page) => page.url === context.intent.pages[0]);
+  const opening = focused ?? first;
+
+  context.visited.add(opening.url);
+  push({ action: 'navigate', url: opening.url });
 
   // Let client-rendered content arrive before showing it.
-  if (first.dynamic && first.settleMs >= 500) {
-    push({ action: 'wait', durationMs: Math.min(3_000, Math.round(first.settleMs + 200)) });
+  if (opening.dynamic && opening.settleMs >= 500) {
+    push({ action: 'wait', durationMs: Math.min(3_000, Math.round(opening.settleMs + 200)) });
   }
 
-  tourPage(context, first, push, { allowNavigation: true, sectionBudget: 4, fieldBudget: 6 });
+  tourPage(context, opening, push, { allowNavigation: true, sectionBudget: 4, fieldBudget: 6 });
 
   return context.steps;
 }
@@ -242,14 +393,20 @@ function tourPage(
   const remaining = (): number => context.maxSteps - context.steps.length;
   if (remaining() <= 0) return;
 
-  const targets = uniqueTargets(page);
-  const sections = meaningfulSections(page);
-  // A stated objective narrows the tour to the sections that match it. With
+  let targets = uniqueTargets(page);
+  const activated = new Set<string>();
+  const sections = meaningfulSections(page); // A stated objective narrows the tour to the sections that match it. With
   // no goal, or no match, the page is toured in document order as before.
   const goalSections = context.goal
     ? sections.filter((heading) => wordOverlap(context.goal, heading.text) > 0)
     : [];
   const sectionPlan = goalSections.length > 0 ? goalSections : sections;
+  // When the goal names specific controls, show those instead of every field.
+  const goalControls =
+    context.intent.controls.length > 0
+      ? targets.filter((element) => context.intent.controls.includes(keyOf(element)))
+      : [];
+  const fieldTargets = goalControls.length > 0 ? goalControls : targets;
   const usedTargetKeys = new Set<string>();
   const usedSectionNames = new Set<string>();
 
@@ -266,6 +423,9 @@ function tourPage(
     usedTargetKeys.add(keyOf(viewSwitch));
     push({ action: 'click', target: targetFor(viewSwitch) });
     lastTop = viewSwitch.top;
+    // The switch may reveal a view whose controls were previously excluded.
+    activated.add(prerequisiteKey({ role: viewSwitch.role, name: viewSwitch.name }));
+    targets = uniqueTargets(page, activated);
   }
 
   // 2. Content and controls in document order, so the tour always moves down
@@ -281,7 +441,7 @@ function tourPage(
     if (usedSectionNames.has(heading.text)) continue;
     moments.push({ top: heading.top, kind: 'section', heading: heading.text });
   }
-  for (const element of targets) {
+  for (const element of fieldTargets) {
     if (usedTargetKeys.has(keyOf(element))) continue;
     if (!isDemonstrableField(element)) continue;
     moments.push({ top: element.top, kind: 'field', element });
@@ -403,17 +563,28 @@ function keyOf(element: DiscoveredElement): string {
 }
 
 /** Targetable, non-sensitive elements, deduplicated by locator identity. */
-function uniqueTargets(page: DiscoveredPage): DiscoveredElement[] {
+function uniqueTargets(
+  page: DiscoveredPage,
+  activated: ReadonlySet<string> = new Set(),
+): DiscoveredElement[] {
   const seen = new Set<string>();
   const result: DiscoveredElement[] = [];
   for (const element of page.elements) {
     if (!element.targetable || element.sensitive) continue;
+    // An element behind an inactive view is not reachable until the control
+    // that reveals it has been activated in this tour; planning it earlier
+    // would produce a step the viewer cannot see and replay cannot find.
+    if (element.requires && !activated.has(prerequisiteKey(element.requires))) continue;
     const key = keyOf(element);
     if (seen.has(key)) continue;
     seen.add(key);
     result.push(element);
   }
   return result;
+}
+
+function prerequisiteKey(control: { role: string; name: string }): string {
+  return `${control.role}\u0000${control.name}`;
 }
 
 function isViewSwitch(element: DiscoveredElement): boolean {

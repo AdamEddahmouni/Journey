@@ -1,7 +1,7 @@
 import { projectSchema } from '@journey/protocol';
 import { describe, expect, it } from 'vitest';
 import type { DiscoveredElement, DiscoveredPage, DiscoveryResult } from '../explorer/index.js';
-import { planDeterministic, syntheticValueFor } from './index.js';
+import { planDeterministic, interpretGoal, syntheticValueFor } from './index.js';
 
 function element(
   overrides: Partial<DiscoveredElement> & Pick<DiscoveredElement, 'role' | 'name'>,
@@ -265,6 +265,55 @@ describe('deterministic planner', () => {
     });
     const steps = planDeterministic({ startUrl: app.url, pages: [app] });
     expect(steps[1]).toMatchObject({ action: 'wait', durationMs: 2_400 });
+  });
+});
+
+describe('goal interpretation', () => {
+  const app = page({
+    url: 'http://localhost:3000/app',
+    title: 'Acme Analytics',
+    headings: ['Reports', 'Billing'],
+    headingDetails: [
+      { text: 'Reports', level: 2, top: 100 },
+      { text: 'Billing', level: 2, top: 900 },
+    ],
+    elements: [
+      element({ role: 'button', name: 'Create report', top: 120 }),
+      element({ role: 'textbox', name: 'Filter by owner', tag: 'input', top: 180 }),
+      element({ role: 'button', name: 'Export report', top: 220 }),
+    ],
+  });
+  const result: DiscoveryResult = { startUrl: app.url, pages: [app] };
+
+  it('classifies supported goals deterministically and never claims understanding', () => {
+    expect(interpretGoal(undefined, result).category).toBe('overview');
+    expect(interpretGoal('show me the product', result).category).toBe('overview');
+    expect(interpretGoal('billing', result).category).toBe('section');
+    expect(interpretGoal('export report', result).category).toBe('feature');
+    expect(interpretGoal('create report and export report', result).category).toBe('workflow');
+    expect(interpretGoal('quantum teleportation', result).category).toBe('unsupported');
+  });
+
+  it('keeps only the best-matching controls for a feature goal', () => {
+    const intent = interpretGoal('export report', result);
+    expect(intent.controls).toEqual(['button\u0000Export report']);
+  });
+
+  it('opens the page that matches the goal instead of the entry point', () => {
+    const home = page({ url: 'http://localhost:3000/', title: 'Home' });
+    const pricing = page({
+      url: 'http://localhost:3000/pricing',
+      title: 'Pricing',
+      headings: ['Plans'],
+      headingDetails: [{ text: 'Plans', level: 2, top: 120 }],
+      elements: [element({ role: 'button', name: 'Compare plans', top: 200 })],
+    });
+    const steps = planDeterministic(
+      { startUrl: home.url, pages: [home, pricing] },
+      16,
+      'compare plans',
+    );
+    expect(steps[0]).toMatchObject({ action: 'navigate', url: pricing.url });
   });
 });
 

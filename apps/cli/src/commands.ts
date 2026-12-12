@@ -61,31 +61,47 @@ export function registerCommands(program: Command): void {
     .command('discover <url>')
     .description('Inspect an application')
     .option('--json', 'print the raw discovery result')
+    .option('--probe-states', 'activate up to four safe view controls per page to observe them')
     .option(
       '--storage-state <file>',
       'authorized browser session state for a logged-in application',
     )
-    .action(async (url: string, options: { json?: boolean; storageState?: string }) => {
-      progress(`Discovering ${url}`);
-      const result = await discover(url, {
-        ...DEFAULT_EXPLORER_OPTIONS,
-        storageState: options.storageState,
-      });
-      if (options.json) {
-        console.log(JSON.stringify(result, null, 2));
-        return;
-      }
-      console.log(`\nDiscovered ${result.pages.length} page(s):`);
-      for (const page of result.pages) {
-        console.log(`\n  ${page.url}`);
-        console.log(`    title:    ${page.title}`);
-        if (page.headings.length > 0) {
-          console.log(`    headings: ${page.headings.slice(0, 5).join(' | ')}`);
+    .action(
+      async (
+        url: string,
+        options: { json?: boolean; probeStates?: boolean; storageState?: string },
+      ) => {
+        progress(`Discovering ${url}`);
+        const result = await discover(url, {
+          ...DEFAULT_EXPLORER_OPTIONS,
+          ...(options.probeStates ? { maxProbesPerPage: 4 } : {}),
+          storageState: options.storageState,
+        });
+        if (options.json) {
+          console.log(JSON.stringify(result, null, 2));
+          return;
         }
-        const sensitive = page.elements.filter((element) => element.sensitive).length;
-        console.log(`    elements: ${page.elements.length} (${sensitive} sensitive)`);
-      }
-    });
+        console.log(`\nDiscovered ${result.pages.length} page(s):`);
+        for (const page of result.pages) {
+          console.log(`\n  ${page.url}`);
+          console.log(`    title:    ${page.title}`);
+          if (page.headings.length > 0) {
+            console.log(`    headings: ${page.headings.slice(0, 5).join(' | ')}`);
+          }
+          const sensitive = page.elements.filter((element) => element.sensitive).length;
+          console.log(`    elements: ${page.elements.length} (${sensitive} sensitive)`);
+          if (page.views?.length) {
+            console.log(
+              `    views:    ${page.views.length} (${page.views.filter((view) => view.active).length} active)`,
+            );
+          }
+          if (page.transitions?.length) {
+            const observed = page.transitions.filter((entry) => entry.observed).length;
+            console.log(`    transitions: ${page.transitions.length} (${observed} observed)`);
+          }
+        }
+      },
+    );
 
   addSessionOption(
     addPlanOptions(
