@@ -685,6 +685,12 @@ function discloseAi(ai: AiProviderConfig | undefined): void {
   console.log(
     `AI planner: sending ${what} to ${origin} (${local ? 'local model endpoint' : 'remote AI provider'}).`,
   );
+  // The API key travels in the same request: say so when it is not encrypted.
+  if (!local && origin.startsWith('http://')) {
+    console.log(
+      'AI planner: this endpoint uses plaintext HTTP - the application map and the API key are sent unencrypted. Prefer HTTPS or a local model.',
+    );
+  }
 }
 
 function progress(message: string, fraction?: number): void {

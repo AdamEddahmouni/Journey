@@ -13,6 +13,7 @@ import {
   assertActionAllowed,
   assertApprovedNavigation,
   isApprovedUrl,
+  isSensitiveField,
   SafetyError,
   type SafetyPolicy,
 } from '../safety/index.js';
@@ -171,7 +172,14 @@ export class Actor {
 
   private async type(target: ElementTarget, text: string, motion?: PointerMotion): Promise<void> {
     const locator = await this.prepare(target, 'type');
-    await this.recordPointer('type', locator, await this.describe(locator), motion);
+    const label = await this.describe(locator);
+    // A CSS-targeted step can point at a field the planner never saw: the
+    // runtime label is the last line of defence, exactly as for click/select.
+    if (isSensitiveField(label)) {
+      throw new SafetyError(`Refusing to type into the sensitive field "${label}".`);
+    }
+    assertActionAllowed(label, this.options.policy);
+    await this.recordPointer('type', locator, label, motion);
     await locator.click({ timeout: this.timeout });
     await locator.pressSequentially(text, { delay: 45, timeout: this.timeout });
     await this.settle();

@@ -176,6 +176,20 @@ describe('Studio server lifecycle', () => {
       await handle.close();
     }
   });
+
+  it('refuses to bind to a non-loopback host', async () => {
+    // Studio has no network authentication; a public bind would expose it.
+    await expect(
+      startStudioServer({
+        port: 0,
+        host: '0.0.0.0',
+        openBrowser: false,
+        runsDir: join(tmpdir(), 'journey-lifecycle-runs'),
+        projectsDir: join(tmpdir(), 'journey-lifecycle-projects'),
+        uiDir: join(tmpdir(), 'journey-lifecycle-missing-ui'),
+      }),
+    ).rejects.toThrow(/loopback/);
+  });
 });
 
 describe('Studio Host validation', () => {

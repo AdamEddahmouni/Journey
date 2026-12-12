@@ -5,6 +5,7 @@
  *
  * Usage: node scripts/check-site.mjs [origin] [outputDir]
  */
+/* global document, window, getComputedStyle */
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium } from 'playwright';

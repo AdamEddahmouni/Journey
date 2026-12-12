@@ -44,6 +44,10 @@ known today.
   without its body; 301/302/303 redirects keep ordinary browser semantics. Cookies set on a redirect are
   forwarded.
 - Consequential actions are blocked by label matching, which is a heuristic, not a guarantee.
+- Synthetic input can still cause real application side effects that Journey cannot see: typing fires
+  input/change/blur handlers (many applications autosave), selecting fires change, and a newline inside
+  typed text is delivered as Enter, which can submit a form. Demonstrate against disposable accounts or
+  test environments when an application writes state on input.
 - Discovery is read-only and same-origin: it never submits forms and never follows links labelled as
   consequential or pointing at a URL that looks consequential (for example `/delete` or `/checkout`).
   Both checks are heuristics: a route that performs a destructive GET with an innocent label and path

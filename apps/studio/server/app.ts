@@ -349,16 +349,28 @@ export async function startStudioServer(
 ): Promise<StudioServerHandle> {
   const port = options.port ?? Number(process.env.JOURNEY_STUDIO_PORT ?? 4317);
   const host = options.host ?? '127.0.0.1';
+  // Studio has no network authentication: its token and Origin checks assume
+  // the caller is on this machine. A non-loopback bind would expose it.
+  if (!isLoopbackHost(host)) {
+    throw new Error(
+      `Studio only binds to loopback hosts (127.0.0.1 or ::1), got "${host}". It has no network authentication.`,
+    );
+  }
   const app = await createStudioServer({ ...options, port, host });
   await app.listen({ host, port });
   // Report the port that was actually bound (an ephemeral port is only known
-  // after listen), and a browser-friendly loopback host for wildcard binds.
+  // after listen).
   const address = app.server.address();
   const boundPort = typeof address === 'object' && address !== null ? address.port : port;
-  const displayHost = host === '0.0.0.0' || host === '::' ? '127.0.0.1' : host;
-  const url = `http://${displayHost.includes(':') ? `[${displayHost}]` : displayHost}:${boundPort}`;
+  const displayHost = host === '::1' ? '[::1]' : host;
+  const url = `http://${displayHost}:${boundPort}`;
   if (options.openBrowser) openInBrowser(url);
   return { url, app, close: () => app.close() };
+}
+
+/** True for the addresses that mean "this machine only". */
+export function isLoopbackHost(host: string): boolean {
+  return host === '127.0.0.1' || host === '::1' || host === 'localhost';
 }
 
 interface RunContext {
