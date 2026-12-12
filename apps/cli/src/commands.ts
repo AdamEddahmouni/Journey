@@ -9,6 +9,7 @@ import {
   discover,
   exportRun,
   plan,
+  presentProject,
   previewProject,
   recordProject,
   saveAuthorizedSession,
@@ -30,6 +31,7 @@ import {
   type JourneyStep,
 } from '@journey/protocol';
 import type { Command } from 'commander';
+import { runMcpServer } from './mcp.js';
 
 /**
  * The CLI contract from the MVP specification (section 7.4). Commands are
@@ -254,6 +256,73 @@ export function registerCommands(program: Command): void {
       await recordFromOptions(project, options);
     },
   );
+
+  addSessionOption(
+    program
+      .command('present <file>')
+      .description('Present a demonstration step by step in a real browser')
+      .option('--headless', 'run without a visible browser')
+      .option('--allow-consequential-actions', 'permit clicks the safety policy blocks by default'),
+  ).action(
+    async (
+      file: string,
+      options: { headless?: boolean; allowConsequentialActions?: boolean; storageState?: string },
+    ) => {
+      const project = readProject(file);
+      const interactive = Boolean(process.stdin.isTTY);
+      const readline = interactive
+        ? createInterface({ input: process.stdin, output: process.stdout })
+        : null;
+      try {
+        const outcome = await presentProject(project, {
+          headed: !options.headless,
+          allowConsequentialActions: Boolean(options.allowConsequentialActions),
+          storageState: options.storageState,
+          onProgress: (message) => console.log(`  ${message}`),
+          requestAdvance: async (info) => {
+            console.log(
+              `\n[${info.index}/${info.total}]${info.scene ? ` (${info.scene})` : ''} ${describeStep(info.step)}`,
+            );
+            if (!readline) {
+              await new Promise((resolveDelay) => setTimeout(resolveDelay, 400));
+              return 'advance';
+            }
+            const answer = (await readline.question('Enter = next · p = pause · q = stop > '))
+              .trim()
+              .toLowerCase();
+            if (answer === 'q') return 'stop';
+            if (answer === 'p') return 'pause';
+            return 'advance';
+          },
+          onStepError: async (info, error) => {
+            console.error(`Step ${info.index} failed: ${error.message}`);
+            if (!readline) return false;
+            const answer = await readline.question('Continue with the next step? [y/N] ');
+            return /^y(es)?$/i.test(answer.trim());
+          },
+        });
+
+        console.log(`\nPresented ${outcome.executed}/${outcome.total} step(s).`);
+        if (outcome.stopped) console.log('Stopped by the viewer.');
+        if (outcome.failure) {
+          console.error(`Failed at step ${outcome.failure.index}: ${outcome.failure.message}`);
+          process.exitCode = 1;
+        }
+        if (outcome.completed) console.log('Presentation complete.');
+      } finally {
+        readline?.close();
+      }
+    },
+  );
+
+  program
+    .command('mcp')
+    .description('Serve Journey operations over the MCP stdio protocol (optional adapter)')
+    .action(async () => {
+      // Stdout belongs to the protocol: every human notice goes to stderr.
+      console.error('Journey MCP server listening on stdio.');
+      await runMcpServer();
+    });
 
   program
     .command('studio')

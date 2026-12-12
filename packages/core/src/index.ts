@@ -19,6 +19,7 @@ export * from './capture/frames.js';
 export * from './capture/layout.js';
 export * from './capture/compositor.js';
 export * from './replay/index.js';
+export * from './presentation/index.js';
 export * from './safety/index.js';
 export * from './session.js';
 export * from './validation/index.js';
