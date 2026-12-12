@@ -360,7 +360,10 @@ export class Actor {
     state: 'visible' | 'hidden' | undefined,
     text: string | undefined,
   ): Promise<void> {
-    const locator = await this.resolve(target, 'assert');
+    // A hidden assertion is satisfied by absence: requiring the element to
+    // exist first would make "this is gone" impossible to state.
+    const locator =
+      state === 'hidden' ? await this.stableLocator(target) : await this.resolve(target, 'assert');
     const expected = state ?? 'visible';
     try {
       await locator.waitFor({ state: expected, timeout: this.timeout });
@@ -425,9 +428,9 @@ export class Actor {
     if (recovered) return recovered;
 
     throw new Error(
-      `Could not resolve ${describeTarget(target)} for "${action}" within ${Math.round(
+      `Timeout ${Math.round(
         (this.options.recoveryBudgetMs ?? 5_000) / 1_000,
-      )}s and no unique equivalent control was found. The application may have changed; update the step target.`,
+      )}s exceeded: could not resolve ${describeTarget(target)} for "${action}" and no unique equivalent control was found. The application may have changed; update the step target.`,
     );
   }
 

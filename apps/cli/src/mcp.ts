@@ -201,7 +201,7 @@ export function createMcpHandler(options: McpServerOptions = {}) {
           return response(id, {
             protocolVersion: PROTOCOL_VERSION,
             capabilities: { tools: {} },
-            serverInfo: { name: 'journey', version: '0.2.0' },
+            serverInfo: { name: 'journey', version: '0.2.0-rc.1' },
           });
         }
         case 'notifications/initialized':

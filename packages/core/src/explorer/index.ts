@@ -90,6 +90,8 @@ export interface DiscoveredElement {
   state: ElementState;
   /** Available values for a select, in document order. */
   options?: string[];
+  /** Not rendered in the default state (inside a hidden view or disclosure). */
+  hidden?: boolean;
   /** View this element lives in (tab panel, dialog); absent when always shown. */
   view?: string;
   /** The control that must be activated before this element is reachable. */
@@ -231,6 +233,8 @@ interface RawElement {
   fieldHint: string;
   /** Text an input actually labels itself with (for hidden-view identity). */
   labelText: string;
+  /** Not rendered in the default state. */
+  hidden: boolean;
   /** A control that would submit a form if activated. */
   submit: boolean;
 }
@@ -496,6 +500,15 @@ async function extractPage(page: Page, deadline: number): Promise<PageInfo> {
             ? { options: Array.from(select.options).map((option) => option.value || option.text) }
             : {}),
           fieldHint: fieldHint(el),
+          hidden: (() => {
+            const style = getComputedStyle(el);
+            return (
+              (el as HTMLElement).hidden ||
+              style.display === 'none' ||
+              style.visibility === 'hidden' ||
+              el.getClientRects().length === 0
+            );
+          })(),
           labelText: clean(
             (el as HTMLInputElement).labels?.[0]?.textContent ??
               el.getAttribute('aria-label') ??
@@ -829,6 +842,9 @@ async function extractStateModel(
     if (view) element.view = view.id;
     const control = state.requiresIndex >= 0 ? elements[state.requiresIndex] : undefined;
     if (control) element.requires = { role: control.role, name: control.name };
+    // A hidden control is mapped but never targeted on its own: it becomes a
+    // target only when a planned prerequisite reveals it.
+    if (element.hidden && !element.requires) element.targetable = false;
   });
 
   const sections: DiscoveredSection[] = raw.landmarks.map((landmark) => ({
@@ -923,6 +939,7 @@ function toDiscoveredElement(
     section: raw.section,
     top: raw.top,
     state: raw.state,
+    hidden: raw.hidden,
     ...(raw.options ? { options: raw.options.slice(0, 50) } : {}),
   };
 }

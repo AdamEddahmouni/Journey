@@ -1,6 +1,6 @@
 {
   "name": "@journey/studio",
-  "version": "0.2.0",
+  "version": "0.2.0-rc.1",
   "private": true,
   "description": "Journey Studio Lite: the lightweight local graphical interface.",
   "type": "module",

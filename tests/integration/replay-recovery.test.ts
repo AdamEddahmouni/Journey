@@ -83,6 +83,6 @@ describe('replay recovery', () => {
     const project = projectFor('/missing', 'Filters');
     await expect(
       previewProject(project, { headed: false, recoveryBudgetMs: 1_500 }),
-    ).rejects.toThrow(/Could not resolve button "Filters"/);
+    ).rejects.toThrow(/could not resolve button "Filters"/);
   }, 120_000);
 });

@@ -77,7 +77,7 @@ describe('live presentation', () => {
       });
       expect(outcome.executed).toBe(1);
       expect(outcome.failure?.index).toBe(2);
-      expect(outcome.failure?.message).toContain('Could not resolve');
+      expect(outcome.failure?.message).toContain('could not resolve');
       expect(outcome.completed).toBe(false);
     } finally {
       await closeServer(server);

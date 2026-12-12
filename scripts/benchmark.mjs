@@ -177,7 +177,7 @@ try {
 
   push(await run('re-export MP4', ['export', runDir, '-o', join(runDir, 're-export.mp4')]));
   push(await run('re-export WebM', ['export', runDir, '--format', 'webm']));
-  push(await run('re-export GIF', ['export', runDir, '--format', 'gif']));
+  push(await run('re-export GIF', ['export', runDir, '--format', 'gif', '--fps', '20']));
   push(
     await run('re-export square 1080', [
       'export',

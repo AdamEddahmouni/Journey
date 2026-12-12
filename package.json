@@ -1,6 +1,6 @@
 {
   "name": "journey",
-  "version": "0.2.0",
+  "version": "0.2.0-rc.1",
   "private": true,
   "description": "An intelligent, local-first presentation engine that transforms real websites and web applications into cinematic, repeatable product demonstrations.",
   "type": "module",

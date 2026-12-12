@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project intends to follow [Semantic Versioning](https://semver.org/).
 
-## [0.2.0-rc] - Unreleased
+## [0.2.0-rc.1] - Unreleased
 
 Release candidate for Journey v0.2.0 "Intelligent Demonstrations". It is not
 published: the final license and publication need founder approval. See

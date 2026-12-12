@@ -169,4 +169,60 @@ describe('compositor rendering', () => {
     expect(center[1]).toBeLessThan(40);
     expect(center[2]).toBeLessThan(40);
   });
+
+  it('draws the click ripple exactly at the projected click point', async () => {
+    // The indicator must sit on the pixels it annotates, at any stage scale:
+    // render twice (with and without one ripple) and locate the difference.
+    const render = (ripples: Array<{ tMs: number; x: number; y: number; box: null }>) => {
+      const layout = stageLayout({ width: 1_920, height: 1_080 }, viewport);
+      const profile = DEFAULT_MOTION_PROFILE;
+      const canvas = createCanvas(1_920, 1_080);
+      const context = canvas.getContext('2d');
+      drawStage(context, {
+        image: null,
+        layout,
+        viewport,
+        tMs: 100,
+        theme: THEMES.dark,
+        caption: 'example.test',
+        profile,
+        cameraKeyframes: planCamera([], viewport, profile),
+        cursorPlan: planCursor([], viewport, profile),
+        ripples,
+      });
+      return { context, layout };
+    };
+    const base = render([]);
+    const withRipple = render([{ tMs: 80, x: 1_000, y: 400, box: null }]);
+    const before = base.context.getImageData(0, 0, 1_920, 1_080).data;
+    const after = withRipple.context.getImageData(0, 0, 1_920, 1_080).data;
+    let minX = 1_920;
+    let minY = 1_080;
+    let maxX = -1;
+    let maxY = -1;
+    let changed = 0;
+    for (let y = 0; y < 1_080; y += 1) {
+      for (let x = 0; x < 1_920; x += 1) {
+        const index = (y * 1_920 + x) * 4;
+        const delta =
+          Math.abs(before[index]! - after[index]!) +
+          Math.abs(before[index + 1]! - after[index + 1]!) +
+          Math.abs(before[index + 2]! - after[index + 2]!);
+        if (delta > 12) {
+          changed += 1;
+          minX = Math.min(minX, x);
+          minY = Math.min(minY, y);
+          maxX = Math.max(maxX, x);
+          maxY = Math.max(maxY, y);
+        }
+      }
+    }
+    expect(changed).toBeGreaterThan(0);
+    const transform = stageTransform(viewport, { zoom: 1, cx: 960, cy: 540 }, base.layout.page);
+    const point = stagePoint(transform, base.layout.page, 1_000, 400);
+    // The ring's bounding box is centred on the click within a pixel of
+    // rasterization error (anti-aliasing makes the edge threshold asymmetric).
+    expect(Math.abs((minX + maxX) / 2 - point.x)).toBeLessThanOrEqual(1.5);
+    expect(Math.abs((minY + maxY) / 2 - point.y)).toBeLessThanOrEqual(1.5);
+  });
 });
