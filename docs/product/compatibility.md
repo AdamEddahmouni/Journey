@@ -6,16 +6,16 @@ changes, and how to move a checkout or project forward.
 
 ## Support matrix
 
-| Item                  | Supported                                                                                                          |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| Node.js               | 22 or newer                                                                                                        |
-| pnpm                  | 11 or newer                                                                                                        |
-| Project schema        | `schemaVersion` 1                                                                                                  |
-| Browser engine        | Chromium via Playwright                                                                                            |
-| MCP protocol revision | `2024-11-05` (stdio, tools capability)                                                                             |
-| Windows 11 (x64)      | Qualified: build, tests, CLI, Studio, recording and export                                                         |
-| Linux (x64)           | Not natively qualified for v0.2.0; CI covered install, lint, typecheck, unit/integration tests and build in v0.1.0 |
-| macOS                 | Not qualified (no environment available)                                                                           |
+| Item                     | Supported                                                                                                                                                                  |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Node.js                  | 22 or newer                                                                                                                                                                |
+| pnpm                     | 11 or newer                                                                                                                                                                |
+| Project schema           | `schemaVersion` 1                                                                                                                                                          |
+| Browser engine           | Chromium via Playwright                                                                                                                                                    |
+| MCP protocol revision    | `2024-11-05` (stdio, tools capability)                                                                                                                                     |
+| Windows 11 (x64)         | Qualified: build, tests, CLI, Studio, recording and export                                                                                                                 |
+| Linux (x64, WSL2 Ubuntu) | Qualified for build, typecheck and the full test suite with Playwright Chromium (236 passed, 23 FFmpeg-gated skipped); media export not qualified there (no system FFmpeg) |
+| macOS                    | Not qualified (no environment available)                                                                                                                                   |
 
 Do not assume broader platform support than this table states. Browser automation is
 Chromium-only.

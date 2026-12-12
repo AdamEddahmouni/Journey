@@ -10,7 +10,7 @@ a planned story, and smooth motion. 1920x1080 at 30 fps by default.
 [![Node 22+](https://img.shields.io/badge/Node-22%2B-5FA04E?logo=node.js&logoColor=white&labelColor=0B0F14)](https://nodejs.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-6-3178C6?logo=typescript&logoColor=white&labelColor=0B0F14)](https://www.typescriptlang.org)
 [![Playwright](https://img.shields.io/badge/Playwright-Chromium-2EAD33?logo=playwright&logoColor=white&labelColor=0B0F14)](https://playwright.dev)
-[![Version](https://img.shields.io/badge/version-v0.2.0--rc-65D6E8?labelColor=0B0F14)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-v0.2.0--rc.1-65D6E8?labelColor=0B0F14)](CHANGELOG.md)
 [![Website](https://img.shields.io/badge/website-live-65D6E8?labelColor=0B0F14)](https://adameddahmouni.github.io/journey/)
 [![Platform](https://img.shields.io/badge/Windows%2011-verified-0078D4?logo=windows&logoColor=white&labelColor=0B0F14)](docs/product/compatibility.md)
 
@@ -25,8 +25,9 @@ a planned story, and smooth motion. 1920x1080 at 30 fps by default.
 Give Journey a URL - deployed or `localhost` - and optionally an objective like
 _"show how customers customize a piece of jewelry"_. It inspects the running application,
 plans an ordered sequence of meaningful interactions, records them in a real browser with
-eased cursor movement, smooth scrolling, click emphasis and camera zoom, then exports an
-MP4 at the project's presentation size (1920x1080 by default) plus a reusable project file.
+eased cursor movement, smooth scrolling, click emphasis and camera zoom, then exports a
+video (MP4 by default, or WebM/GIF) at the project's presentation size plus a reusable
+project file.
 
 - **Real, not reconstructed.** Footage comes from the actual browser rendering.
 - **Local-first.** No account, no subscription, no cloud rendering. Your app and your data stay on your machine.

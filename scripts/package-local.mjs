@@ -13,7 +13,16 @@
  * so every artifact is a private candidate (see docs/release/).
  */
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { join, relative } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
@@ -116,7 +125,17 @@ run('git', [
   'HEAD',
 ]);
 
-// 6. Checksums and inventory.
+// 6. Companion release assets: brand artwork and the SBOM when available.
+mkdirSync(join(out, 'brand'), { recursive: true });
+for (const file of readdirSync(join(root, '.github', 'assets'))) {
+  if (file.endsWith('.png')) {
+    copyFileSync(join(root, '.github', 'assets', file), join(out, 'brand', file));
+  }
+}
+const sbom = join(root, 'artifacts', 'sbom.cdx.json');
+if (existsSync(sbom)) copyFileSync(sbom, join(out, 'sbom.cdx.json'));
+
+// 7. Checksums and inventory.
 function walk(directory) {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     const path = join(directory, entry.name);
@@ -129,7 +148,9 @@ const artifacts = walk(out).filter(
     path.endsWith('.tar.gz') ||
     path.endsWith('.tgz') ||
     path.endsWith('.zip') ||
-    path.endsWith('.mp4'),
+    path.endsWith('.mp4') ||
+    path.endsWith('.png') ||
+    path.endsWith('sbom.cdx.json'),
 );
 const inventory = artifacts.sort().map((path) => ({
   file: relative(out, path).split('\\').join('/'),
