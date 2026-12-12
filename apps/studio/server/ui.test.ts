@@ -128,6 +128,16 @@ describe.skipIf(!hasUi)('Studio UI', () => {
     await expect.poll(() => page.getByText('No saved projects yet.').count()).toBe(1);
   }, 120_000);
 
+  it('does not overflow horizontally at a narrow width', async () => {
+    await page.goto(baseUrl);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await importProject();
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
+  }, 120_000);
+
   it('operates primary controls from the keyboard', async () => {
     await page.goto(baseUrl);
     await importProject();

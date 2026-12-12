@@ -46,9 +46,7 @@ published: the final license and publication need founder approval. See
 - The J015 second-round review fixes (heading target semantics, per-page AI
   grounding, safety deny-list parity) are integrated into the release chain.
 
-## [Unreleased]
-
-### Added
+### Added (earlier in the v0.2.0 chain)
 
 - Explorer resolves element identity from the browser accessibility snapshot
   (label associations, `aria-label`, `aria-labelledby`, wrapping labels, native
@@ -67,13 +65,13 @@ published: the final license and publication need founder approval. See
 - AI planning sends richer control semantics, validates through the shared
   boundary, performs at most one repair request and falls back deterministically.
 
-### Changed
+### Changed (earlier in the v0.2.0 chain)
 
 - Protocol role targets reject unknown ARIA roles at parse time.
 - Discovery refuses links whose URL looks consequential, in addition to links
   whose label does.
 
-### Fixed
+### Fixed (earlier in the v0.2.0 chain)
 
 - Scroll actions that cannot move (already visible target, nested container at
   its limit) are skipped entirely: no timeline event and no presentation hold.

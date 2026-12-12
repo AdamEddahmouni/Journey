@@ -1,24 +1,26 @@
-import type { JobSummary } from '@shared/types';
+import type { JobResult } from '@shared/types';
 
 const secondaryButton =
   'rounded-md border border-neutral-700 px-3 py-1.5 text-sm font-medium text-neutral-200 hover:border-neutral-500 disabled:cursor-not-allowed disabled:opacity-40';
 
 /**
  * The produced demonstration. A GIF is an image, not a video stream, so it is
- * rendered as an image; everything else uses the native player.
+ * rendered as an image; everything else uses the native player. Metadata and
+ * the re-export action always describe the run being shown, not the last job.
  */
 export function VideoPanel({
   videoUrl,
   videoFormat,
-  job,
+  meta,
+  reExportRunId,
   onReExport,
 }: {
   videoUrl: string;
   videoFormat: 'mp4' | 'webm' | 'gif';
-  job: JobSummary | null;
-  onReExport: () => void;
+  meta: Pick<JobResult, 'durationMs' | 'output'> | null;
+  reExportRunId: string | null;
+  onReExport: (runId: string) => void;
 }) {
-  const runId = job?.result?.runId;
   return (
     <section
       aria-labelledby="video-heading"
@@ -31,8 +33,12 @@ export function VideoPanel({
         >
           Demonstration video
         </h2>
-        {runId && (
-          <button type="button" className={secondaryButton} onClick={onReExport}>
+        {reExportRunId && (
+          <button
+            type="button"
+            className={secondaryButton}
+            onClick={() => onReExport(reExportRunId)}
+          >
             Re-export with current theme
           </button>
         )}
@@ -51,11 +57,11 @@ export function VideoPanel({
           src={videoUrl}
         />
       )}
-      {job?.result?.durationMs != null && (
+      {meta?.durationMs != null && (
         <p className="text-xs text-neutral-400">
-          {(job.result.durationMs / 1000).toFixed(1)}s
-          {job.result.output
-            ? ` · ${job.result.output.width}×${job.result.output.height} · ${job.result.output.fps} fps`
+          {(meta.durationMs / 1000).toFixed(1)}s
+          {meta.output
+            ? ` · ${meta.output.width}×${meta.output.height} · ${meta.output.fps} fps`
             : ''}{' '}
           · {videoFormat === 'mp4' ? 'H.264 MP4' : videoFormat.toUpperCase()}
         </p>

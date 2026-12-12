@@ -32,13 +32,23 @@ const version = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).ver
 const cliDir = join(out, `journey-cli-${version}`);
 const tarballDir = join(out, 'tarballs');
 
-function run(command, args, cwd = root) {
+function run(command, args, cwd = root, env = process.env) {
   const result = spawnSync(command, args, {
     cwd,
     stdio: 'inherit',
     shell: process.platform === 'win32',
+    env,
   });
   if (result.status !== 0) throw new Error(`${command} ${args.join(' ')} failed`);
+}
+
+// Every artifact must describe one revision: the source archive comes from
+// HEAD, so the deployment and tarballs must not come from uncommitted code.
+const dirty = spawnSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8' });
+if ((dirty.stdout ?? '').trim() !== '') {
+  throw new Error(
+    'Refusing to package a dirty working tree. Commit the changes first so every artifact describes the same revision.',
+  );
 }
 
 rmSync(out, { recursive: true, force: true });
@@ -47,7 +57,7 @@ mkdirSync(tarballDir, { recursive: true });
 // 1. Build everything first: an artifact must not contain stale output.
 // A previous deploy can leave the workspace store in a production state, so
 // the workspace is normalized before building.
-run('pnpm', ['install']);
+run('pnpm', ['install'], root, { ...process.env, CI: 'true' });
 run('pnpm', ['build']);
 
 // 2. A self-contained CLI deployment (workspace dependencies resolved).
@@ -169,5 +179,5 @@ writeFileSync(
   `${JSON.stringify({ version, artifacts: inventory }, null, 2)}\n`,
 );
 // Leave the workspace usable after the deploy's production install.
-run('pnpm', ['install']);
+run('pnpm', ['install'], root, { ...process.env, CI: 'true' });
 console.log(`Prepared ${inventory.length} private packaging candidate(s) in ${out}`);

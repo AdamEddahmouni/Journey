@@ -7,6 +7,7 @@ import type { RunSummary } from '@shared/types';
 export function RunsPanel({
   runs,
   exportFormat,
+  busy,
   onExportFormat,
   onRefresh,
   onPlay,
@@ -14,6 +15,7 @@ export function RunsPanel({
 }: {
   runs: RunSummary[];
   exportFormat: 'mp4' | 'webm' | 'gif';
+  busy: boolean;
   onExportFormat: (format: 'mp4' | 'webm' | 'gif') => void;
   onRefresh: () => void;
   onPlay: (run: RunSummary) => void;
@@ -55,10 +57,10 @@ export function RunsPanel({
         </div>
       </div>
       {runs.length === 0 ? (
-        <p className="text-sm text-neutral-500">No runs recorded yet.</p>
+        <p className="text-sm text-neutral-400">No runs recorded yet.</p>
       ) : (
         <ul className="grid gap-2">
-          {runs.slice(0, 8).map((run) => (
+          {runs.map((run) => (
             <li
               key={run.id}
               className="flex items-center gap-3 rounded-md border border-neutral-800 px-3 py-2 text-sm"
@@ -81,7 +83,8 @@ export function RunsPanel({
               <button
                 type="button"
                 aria-label={`Export run ${run.id}`}
-                className="rounded border border-neutral-700 px-2 py-0.5 text-xs hover:border-neutral-500"
+                className="rounded border border-neutral-700 px-2 py-0.5 text-xs hover:border-neutral-500 disabled:opacity-40"
+                disabled={busy}
                 onClick={() => onExport(run.id)}
               >
                 Export

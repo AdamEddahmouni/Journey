@@ -45,6 +45,13 @@ function describeAction(step: JourneyStep): string {
   }
 }
 
+let stepCounter = 0;
+
+/**
+ * A step id that is unique even when steps are created in the same
+ * millisecond (a duplicated step followed by another edit, for example).
+ */
 export function newStepId(): string {
-  return `step-${Date.now().toString(36)}`;
+  stepCounter += 1;
+  return `step-${Date.now().toString(36)}-${stepCounter.toString(36)}`;
 }

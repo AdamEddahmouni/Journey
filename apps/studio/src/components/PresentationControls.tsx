@@ -1,4 +1,5 @@
 import type { JourneyProject } from '@journey/protocol';
+import { useEffect, useState } from 'react';
 
 /** Common presentation stages. The application viewport is always 1920x1080. */
 export const PRESETS = [
@@ -14,11 +15,63 @@ export function presetFor(width: number, height: number): string {
 }
 
 const fieldClass =
-  'w-full rounded-md border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 placeholder:text-neutral-500 focus:border-neutral-400 focus:outline-none';
+  'w-full rounded-md border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 placeholder:text-neutral-500 focus:border-neutral-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-neutral-500';
+
+/**
+ * A bounded numeric input that can actually be typed into. The committed value
+ * only changes when the draft is a whole number inside the bounds; intermediate
+ * text ("12" on the way to "1280") is kept locally instead of being rejected.
+ */
+function NumberField({
+  label,
+  value,
+  min,
+  max,
+  widthClass,
+  onCommit,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  widthClass: string;
+  onCommit: (value: number) => void;
+}) {
+  const [draft, setDraft] = useState(String(value));
+  useEffect(() => setDraft(String(value)), [value]);
+  const commit = () => {
+    const parsed = Number(draft);
+    if (Number.isInteger(parsed) && parsed >= min && parsed <= max) onCommit(parsed);
+    else setDraft(String(value));
+  };
+  return (
+    <label className="grid gap-1 text-xs text-neutral-400">
+      {label}
+      <input
+        aria-label={label}
+        type="number"
+        min={min}
+        max={max}
+        className={`${fieldClass} ${widthClass}`}
+        value={draft}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            commit();
+          } else if (event.key === 'Escape') {
+            setDraft(String(value));
+          }
+        }}
+      />
+    </label>
+  );
+}
 
 /**
  * Presentation stage controls: the encoded output shape, independent of the
- * application viewport. Owns no state; every change is reported upward.
+ * application viewport. Owns no project state; every change is reported upward.
  */
 export function PresentationControls({
   presentation,
@@ -49,57 +102,30 @@ export function PresentationControls({
             ))}
           </select>
         </label>
-        <label className="grid gap-1 text-xs text-neutral-400">
-          Width
-          <input
-            aria-label="Presentation width"
-            type="number"
-            min={320}
-            max={7680}
-            className={`${fieldClass} w-24`}
-            value={presentation.width}
-            onChange={(event) => {
-              const value = event.target.valueAsNumber;
-              if (Number.isInteger(value) && value >= 320 && value <= 7680) {
-                onChange({ width: value });
-              }
-            }}
-          />
-        </label>
-        <label className="grid gap-1 text-xs text-neutral-400">
-          Height
-          <input
-            aria-label="Presentation height"
-            type="number"
-            min={240}
-            max={4320}
-            className={`${fieldClass} w-24`}
-            value={presentation.height}
-            onChange={(event) => {
-              const value = event.target.valueAsNumber;
-              if (Number.isInteger(value) && value >= 240 && value <= 4320) {
-                onChange({ height: value });
-              }
-            }}
-          />
-        </label>
-        <label className="grid gap-1 text-xs text-neutral-400">
-          FPS
-          <input
-            aria-label="Presentation frame rate"
-            type="number"
-            min={1}
-            max={120}
-            className={`${fieldClass} w-20`}
-            value={presentation.fps}
-            onChange={(event) => {
-              const value = event.target.valueAsNumber;
-              if (Number.isInteger(value) && value >= 1 && value <= 120) {
-                onChange({ fps: value });
-              }
-            }}
-          />
-        </label>
+        <NumberField
+          label="Presentation width"
+          value={presentation.width}
+          min={320}
+          max={7680}
+          widthClass="w-24"
+          onCommit={(width) => onChange({ width })}
+        />
+        <NumberField
+          label="Presentation height"
+          value={presentation.height}
+          min={240}
+          max={4320}
+          widthClass="w-24"
+          onCommit={(height) => onChange({ height })}
+        />
+        <NumberField
+          label="Presentation frame rate"
+          value={presentation.fps}
+          min={1}
+          max={120}
+          widthClass="w-20"
+          onCommit={(fps) => onChange({ fps })}
+        />
         <label className="grid gap-1 text-xs text-neutral-400">
           Motion
           <select
@@ -113,7 +139,7 @@ export function PresentationControls({
           </select>
         </label>
       </div>
-      <p className="text-xs text-neutral-500">
+      <p className="text-xs text-neutral-400">
         Output stage only: the application keeps its own viewport, so a different aspect ratio
         letterboxes rather than reflows the app.
       </p>

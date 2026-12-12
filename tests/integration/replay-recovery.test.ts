@@ -32,6 +32,8 @@ beforeAll(async () => {
     // The control was re-rendered with a slightly different accessible name.
     '/renamed': html('<button>Save change</button>'),
     '/ambiguous': html('<button>View report</button><button>View invoice</button>'),
+    // Two plausible identities for one requested name: recovery must refuse.
+    '/conflict': html('<button>Save change</button><button>Save changes</button>'),
     '/missing': html('<button>Something else</button>'),
   });
   server = started.server;
@@ -77,6 +79,15 @@ describe('replay recovery', () => {
     await expect(previewProject(project, { headed: false })).rejects.toThrow(
       /strict mode|resolved to 2 elements/i,
     );
+  }, 120_000);
+
+  it('refuses when several controls are equally equivalent', async () => {
+    // Neither button is a substring match for "Save changes!", so the only
+    // possible path is equivalent-identity recovery - and it must refuse.
+    const project = projectFor('/conflict', 'Save changes!');
+    await expect(
+      previewProject(project, { headed: false, recoveryBudgetMs: 1_500 }),
+    ).rejects.toThrow(/refusing to guess/);
   }, 120_000);
 
   it('fails explicitly when no equivalent identity exists', async () => {

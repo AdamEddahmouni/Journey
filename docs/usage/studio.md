@@ -38,7 +38,8 @@ requests; reloading the page refreshes the token.
   assertion and scroll fields. Values are validated by the protocol before they are accepted.
 - Duplicate, move up or down, or remove a step.
 - Presentation controls: a preset selector (1080p landscape, 720p landscape, square, portrait
-  9:16, portrait 4:5), width, height, fps, theme and motion.
+  9:16, portrait 4:5), width, height, fps and motion. The output theme is a run option in the
+  source panel; `presentation.theme` is not edited in Studio.
 - Undo and redo: buttons plus `Ctrl+Z` / `Ctrl+Shift+Z` (or `Ctrl+Y`). Shortcuts stay out of text
   fields, where the browser's native undo applies.
 - Import and export project JSON. Import validates the file and reports the error instead of
@@ -48,13 +49,13 @@ requests; reloading the page refreshes the token.
 
 Scenes are optional names on steps. Studio shows them as grouped sections with a count, lets you
 rename a scene across every step that uses it, clear it, or auto-segment the project by navigation
-(each block between navigations becomes one scene named after the URL).
+(each block between navigations becomes one scene named after the page path; the first block is called Introduction).
 
 ## Projects and runs
 
 - Saved projects live in `artifacts/projects/<id>.journey.json`. Save, reopen and delete them
   from the projects panel; deletion asks for confirmation.
-- Runs live in `artifacts/runs/` and appear in the runs panel with their manifest status. The
+- Runs live in `artifacts/runs/` and appear in the runs panel with their duration (or status when no video exists). The
   video player streams the produced file.
 - Re-export a run as MP4, WebM or GIF from the runs panel.
 

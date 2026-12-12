@@ -13,6 +13,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { exportRun, plan, validateProject, type VideoFormat } from '@journey/core';
+import { CORE_VERSION } from '@journey/core';
 import { parseProject, type JourneyProject } from '@journey/protocol';
 
 export interface McpToolResult {
@@ -201,7 +202,7 @@ export function createMcpHandler(options: McpServerOptions = {}) {
           return response(id, {
             protocolVersion: PROTOCOL_VERSION,
             capabilities: { tools: {} },
-            serverInfo: { name: 'journey', version: '0.2.0-rc.1' },
+            serverInfo: { name: 'journey', version: CORE_VERSION },
           });
         }
         case 'notifications/initialized':

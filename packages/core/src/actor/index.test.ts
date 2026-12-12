@@ -26,6 +26,10 @@ describe('equivalent accessible names', () => {
     expect(equivalentName(normalizeName('Submit order'), normalizeName('Cancel order'))).toBe(
       false,
     );
+    // Similar length is not similar identity: one name must extend the other.
+    expect(equivalentName(normalizeName('Edit'), normalizeName('Exit'))).toBe(false);
+    expect(equivalentName(normalizeName('Save'), normalizeName('Sale'))).toBe(false);
+    expect(equivalentName(normalizeName('Next'), normalizeName('Text'))).toBe(false);
     // Short names only match exactly: there is no room for an edit-distance claim.
     expect(equivalentName(normalizeName('Go'), normalizeName('Go now'))).toBe(false);
     expect(equivalentName(normalizeName('On'), normalizeName('Off'))).toBe(false);

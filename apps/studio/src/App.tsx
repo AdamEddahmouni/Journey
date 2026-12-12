@@ -27,7 +27,7 @@ const primaryButton =
 const secondaryButton =
   'rounded-md border border-neutral-700 px-3 py-1.5 text-sm font-medium text-neutral-200 hover:border-neutral-500 disabled:cursor-not-allowed disabled:opacity-40';
 const fieldClass =
-  'w-full rounded-md border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 placeholder:text-neutral-500 focus:border-neutral-400 focus:outline-none';
+  'w-full rounded-md border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 placeholder:text-neutral-400 focus:border-neutral-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-neutral-500';
 const cardClass = 'grid gap-4 rounded-xl border border-neutral-800 bg-neutral-900/50 p-5';
 
 export default function App() {
@@ -39,10 +39,16 @@ export default function App() {
     pace: 'normal',
   });
   const [exportFormat, setExportFormat] = useState<'mp4' | 'webm' | 'gif'>('mp4');
+  /** Mirrors the CLI's --allow-consequential-actions, off by default. */
+  const [allowConsequential, setAllowConsequential] = useState(false);
 
   const [project, setProject] = useState<JourneyProject | null>(null);
   const [savedId, setSavedId] = useState<string | null>(null);
   const [notes, setNotes] = useState<string[]>([]);
+  /** Edits since the last plan/open/import/save: replaced only on confirmation. */
+  const [dirty, setDirty] = useState(false);
+  /** A run whose video is being shown, independent of the last job. */
+  const [viewedRunId, setViewedRunId] = useState<string | null>(null);
 
   const [jobId, setJobId] = useState<string | null>(null);
   const [job, setJob] = useState<JobSummary | null>(null);
@@ -113,6 +119,7 @@ export default function App() {
         };
       });
       if (event.type !== 'done') return;
+      setViewedRunId(null);
       if (event.result?.runId) {
         setVideoUrl(`/api/runs/${encodeURIComponent(event.result.runId)}/video?t=${Date.now()}`);
         setVideoFormat(formatFromPath(event.result.videoPath) ?? 'mp4');
@@ -142,6 +149,7 @@ export default function App() {
   };
 
   const planProject = async () => {
+    if (!confirmReplace()) return;
     setBusy('plan');
     setError(null);
     setNotes([]);
@@ -154,6 +162,7 @@ export default function App() {
       setProject(response.project);
       setSavedId(null);
       setNotes(response.notes);
+      setDirty(false);
       setUndoStack([]);
       setRedoStack([]);
       setEvents([]);
@@ -178,6 +187,7 @@ export default function App() {
         kind,
         theme: source.theme,
         pace: source.pace,
+        allowConsequentialActions: allowConsequential,
       });
       startJob(kind, response.jobId);
     } catch (cause) {
@@ -219,6 +229,7 @@ export default function App() {
           })
         : await postJson<StoredProjectSummary>('/api/projects', { project });
       setSavedId(saved.id);
+      setDirty(false);
       setProjectRefresh((value) => value + 1);
     } catch (cause) {
       setError(errorMessage(cause));
@@ -228,6 +239,7 @@ export default function App() {
   };
 
   const openProject = async (projectId: string) => {
+    if (!confirmReplace()) return;
     setError(null);
     try {
       const payload = await api<{ project: JourneyProject }>(
@@ -235,6 +247,7 @@ export default function App() {
       );
       setProject(payload.project);
       setSavedId(projectId);
+      setDirty(false);
       setNotes([]);
       setUndoStack([]);
       setRedoStack([]);
@@ -252,7 +265,22 @@ export default function App() {
     setUndoStack((stack) => [...stack.slice(-99), project]);
     setRedoStack([]);
     setProject({ ...project, ...patch });
+    setDirty(true);
   };
+
+  /** Replacing the open project is only allowed with nothing unsaved, or after a confirmation. */
+  const confirmReplace = (): boolean => {
+    if (!dirty) return true;
+    return window.confirm('Discard unsaved changes to the current project?');
+  };
+
+  // A closed tab must not silently drop unsaved edits either.
+  useEffect(() => {
+    if (!dirty) return;
+    const handler = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', handler);
+    return () => window.removeEventListener('beforeunload', handler);
+  }, [dirty]);
 
   const updatePresentation = (patch: Partial<JourneyProject['presentation']>) => {
     if (!project) return;
@@ -311,6 +339,7 @@ export default function App() {
     // Allow importing the same file again after a correction.
     event.target.value = '';
     if (!file) return;
+    if (!confirmReplace()) return;
     setError(null);
     try {
       const parsed = safeParseProject(JSON.parse(await file.text()));
@@ -324,6 +353,7 @@ export default function App() {
       setProject(parsed.data);
       setSavedId(null);
       setNotes([]);
+      setDirty(false);
       setUndoStack([]);
       setRedoStack([]);
       setJob(null);
@@ -338,6 +368,11 @@ export default function App() {
     .filter((event) => event.message)
     .slice(-8)
     .map((event) => event.message as string);
+
+  // Only one job is tracked at a time, so starting another would orphan the
+  // first (it keeps running with no cancel control). Controls wait instead.
+  const jobRunning = job?.status === 'running';
+  const viewedRun = viewedRunId ? runs.find((run) => run.id === viewedRunId) : undefined;
 
   return (
     <main className="min-h-screen bg-neutral-950 text-neutral-100">
@@ -368,7 +403,7 @@ export default function App() {
             options={source}
             onChange={(patch) => setSource((current) => ({ ...current, ...patch }))}
             aiInfo={aiInfo}
-            busy={busy === 'plan'}
+            busy={busy === 'plan' || jobRunning}
             notes={notes}
             onPlan={() => void planProject()}
           />
@@ -445,6 +480,7 @@ export default function App() {
                   <button
                     type="button"
                     className={secondaryButton}
+                    disabled={jobRunning}
                     onClick={() => void startRun('preview')}
                   >
                     Preview run
@@ -452,10 +488,21 @@ export default function App() {
                   <button
                     type="button"
                     className={primaryButton}
+                    disabled={jobRunning}
                     onClick={() => void startRun('record')}
                   >
                     Record {project.presentation.width}×{project.presentation.height}
                   </button>
+                  <label
+                    className={`flex items-center gap-2 text-xs ${allowConsequential ? 'text-amber-300' : 'text-neutral-400'}`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={allowConsequential}
+                      onChange={(event) => setAllowConsequential(event.target.checked)}
+                    />
+                    Allow purchase/delete actions
+                  </label>
                 </div>
               </>
             ) : (
@@ -491,11 +538,15 @@ export default function App() {
           <VideoPanel
             videoUrl={videoUrl}
             videoFormat={videoFormat}
-            job={job}
-            onReExport={() => {
-              const runId = job?.result?.runId;
-              if (runId) void startExport(runId);
-            }}
+            meta={
+              viewedRun
+                ? { durationMs: viewedRun.durationMs ?? undefined }
+                : job?.result
+                  ? { durationMs: job.result.durationMs, output: job.result.output }
+                  : null
+            }
+            reExportRunId={viewedRunId ?? job?.result?.runId ?? null}
+            onReExport={(runId) => void startExport(runId)}
           />
         )}
 
@@ -503,9 +554,11 @@ export default function App() {
           <RunsPanel
             runs={runs}
             exportFormat={exportFormat}
+            busy={jobRunning}
             onExportFormat={setExportFormat}
             onRefresh={() => void refreshRuns()}
             onPlay={(run) => {
+              setViewedRunId(run.id);
               setVideoUrl(`/api/runs/${encodeURIComponent(run.id)}/video?t=${Date.now()}`);
               setVideoFormat(formatFromPath(run.video) ?? 'mp4');
             }}
@@ -519,7 +572,11 @@ export default function App() {
             >
               Saved projects
             </h2>
-            <ProjectsPanel refreshKey={projectRefresh} onOpen={(id) => void openProject(id)} />
+            <ProjectsPanel
+              refreshKey={projectRefresh}
+              onOpen={(id) => void openProject(id)}
+              onDeleted={(id) => setSavedId((current) => (current === id ? null : current))}
+            />
           </section>
         </div>
       </div>

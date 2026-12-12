@@ -12,6 +12,13 @@ export interface ViewportSize {
   height: number;
 }
 
+/**
+ * The browser viewport every Journey run uses, in CSS pixels. Discovery,
+ * preview, presentation and capture share it so the map a plan is built from
+ * matches what the recording actually shows.
+ */
+export const APPLICATION_VIEWPORT: ViewportSize = { width: 1_920, height: 1_080 };
+
 /** Per-step presentation overrides carried from the project into the timeline. */
 export interface PointerMotion {
   zoom?: number | undefined;

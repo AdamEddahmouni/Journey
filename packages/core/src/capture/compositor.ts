@@ -173,6 +173,11 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
   if (options.signal?.aborted) throw new Error('Export cancelled.');
   const { runDir, frames, timeline, outputPath } = options;
   const fps = options.fps ?? 30;
+  // The protocol caps presentation fps at 120; an export override must not be
+  // able to turn a short clip into an effectively unbounded render loop.
+  if (!Number.isFinite(fps) || fps < 1 || fps > 120) {
+    throw new Error(`Export fps must be between 1 and 120, got ${fps}.`);
+  }
   const frameMs = 1000 / fps;
   const stage = options.stage ?? REFERENCE_STAGE;
   assertSupportedStage(stage);

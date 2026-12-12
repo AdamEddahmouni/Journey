@@ -5,15 +5,15 @@ Start with `journey doctor` (add a project path to validate it too). It checks N
 
 ## Installation and environment
 
-| Symptom                                 | Fix                                                                          |
-| --------------------------------------- | ---------------------------------------------------------------------------- |
-| `journey: command not found`            | Run from the repo with `pnpm journey ...`, or build first (`pnpm build`).    |
-| `Executable doesn't exist ... chromium` | `pnpm --filter @journey/core exec playwright install chromium`               |
-| `FFmpeg available on PATH` fails        | Install FFmpeg, add its `bin` directory to `PATH`, then reopen the terminal. |
-| `ffprobe available on PATH` fails       | `ffprobe` ships with FFmpeg; add the same directory to `PATH`.               |
-| Node version check fails                | Install Node.js 22 or newer.                                                 |
-| Studio page is blank                    | Assets are not built: run `pnpm build`, then restart `journey studio`.       |
-| Port 4317 is in use                     | `journey studio --port 4318`                                                 |
+| Symptom                                 | Fix                                                                                                                                                |
+| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `journey: command not found`            | Run from the repo with `pnpm journey ...`, or build first (`pnpm build`).                                                                          |
+| `Executable doesn't exist ... chromium` | `pnpm --filter @journey/core exec playwright install chromium`                                                                                     |
+| `FFmpeg available on PATH` fails        | Install FFmpeg, add its `bin` directory to `PATH`, then reopen the terminal.                                                                       |
+| `ffprobe available on PATH` fails       | `ffprobe` ships with FFmpeg; add the same directory to `PATH`.                                                                                     |
+| Node version check fails                | Install Node.js 22 or newer.                                                                                                                       |
+| Studio shows no UI                      | The UI assets are not built: run `pnpm build`, then restart `journey studio`. If the server build is missing, the CLI fails on the import instead. |
+| Port 4317 is in use                     | `journey studio --port 4318`                                                                                                                       |
 
 ## Discovery and planning
 

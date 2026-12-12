@@ -19,6 +19,7 @@ import {
   isSensitiveField,
 } from '../safety/index.js';
 import { stripFragment } from '../url.js';
+import { APPLICATION_VIEWPORT } from '../timeline.js';
 import { validateStorageState } from '../session.js';
 import { parseAriaSnapshot } from './accessible.js';
 
@@ -108,7 +109,7 @@ export interface DiscoveredView {
   id: string;
   /** Human-readable name (panel heading, dialog title, tab label). */
   name: string;
-  kind: 'tabpanel' | 'dialog' | 'region';
+  kind: 'tabpanel' | 'dialog';
   /** The control that reveals this view, when it is a discovered element. */
   control: { role: string; name: string } | null;
   /** Visible in the page's default state. */
@@ -265,7 +266,11 @@ export async function discover(
 
   try {
     const context = await browser.newContext({
-      viewport: { width: 1440, height: 900 },
+      viewport: APPLICATION_VIEWPORT,
+      acceptDownloads: false,
+      // A service worker can serve requests that routing never sees; the same
+      // containment assumption as recording applies to discovery.
+      serviceWorkers: 'block',
       ...(options.storageState ? { storageState: validateStorageState(options.storageState) } : {}),
     });
     // Discovery is read-only and same-origin by contract: a redirect must not

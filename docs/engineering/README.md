@@ -13,6 +13,18 @@ documentation lives in sibling folders (`docs/product`, `docs/usage`, `docs/arch
 | [tooling.md](tooling.md)                                 | Approved tools, adoption decisions and plugin/MCP security                     |
 | [release-and-maintenance.md](release-and-maintenance.md) | Versioning, release gates, incidents, maintenance and open blockers            |
 
+### v0.2.0 campaign evidence
+
+| Document                                                             | Answers                                                                    |
+| -------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| [v0.2.0-requirements-register.md](v0.2.0-requirements-register.md)   | Requirement by requirement: what exists, how it is qualified, what remains |
+| [v0.2.0-progress.md](v0.2.0-progress.md)                             | The campaign's current checkpoint state                                    |
+| [v0.2.0-security-review.md](v0.2.0-security-review.md)               | Attack surfaces, findings, tool outputs and supply-chain assessment        |
+| [v0.2.0-performance.md](v0.2.0-performance.md)                       | Reproducible timings, process-tree memory and reliability evidence         |
+| [v0.2.0-platform-qualification.md](v0.2.0-platform-qualification.md) | What was actually exercised on Windows, Linux and macOS                    |
+| [v0.2.0-final-review.md](v0.2.0-final-review.md)                     | Independent multi-perspective review and how findings were resolved        |
+| [showcases.md](showcases.md)                                         | The flagship real-application demonstrations and how to play them          |
+
 Start with [CONTRIBUTING.md](../../CONTRIBUTING.md) for setup. Agents start with
 [AGENTS.md](../../AGENTS.md), which points back here for detail.
 

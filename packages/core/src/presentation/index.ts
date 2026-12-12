@@ -14,6 +14,7 @@ import { installNavigationGuard } from '../actor/containment.js';
 import { createRunClock } from '../capture/clock.js';
 import { createSafetyPolicy } from '../safety/index.js';
 import { validateStorageState } from '../session.js';
+import { APPLICATION_VIEWPORT } from '../timeline.js';
 import { assertValidProject } from '../validation/index.js';
 
 /** What the viewer is deciding about: the step that would run next. */
@@ -84,7 +85,7 @@ export async function presentProject(
 
   try {
     context = await browser.newContext({
-      viewport: { width: 1_920, height: 1_080 },
+      viewport: APPLICATION_VIEWPORT,
       acceptDownloads: false,
       serviceWorkers: 'block',
       ...(options.storageState ? { storageState: validateStorageState(options.storageState) } : {}),
@@ -102,7 +103,9 @@ export async function presentProject(
     const actor = new Actor(page, {
       now: clock.now,
       policy,
-      maxDurationMs: options.maxDurationMs,
+      // A presentation is paced by a human: the recording bound does not
+      // apply unless the caller sets one.
+      maxDurationMs: options.maxDurationMs ?? Number.POSITIVE_INFINITY,
       signal: options.signal,
       onProgress: options.onProgress,
     });

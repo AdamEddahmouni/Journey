@@ -144,6 +144,53 @@ describe('MCP adapter', () => {
     expect(unknown.error?.code).toBe(-32602);
   });
 
+  it('exports a run through the injected engine and validates the format', async () => {
+    const mcp = handler();
+    const ok = await call(mcp, {
+      jsonrpc: '2.0',
+      id: 10,
+      method: 'tools/call',
+      params: { name: 'journey_export_run', arguments: { runDir: directory, format: 'webm' } },
+    });
+    const payload = JSON.parse((ok.result?.content as Array<{ text: string }>)[0]!.text) as {
+      output: string;
+    };
+    expect(payload.output).toContain('export.mp4');
+
+    const badFormat = await call(mcp, {
+      jsonrpc: '2.0',
+      id: 11,
+      method: 'tools/call',
+      params: { name: 'journey_export_run', arguments: { runDir: directory, format: 'avi' } },
+    });
+    expect(badFormat.result?.isError).toBe(true);
+  });
+
+  it('forwards the plan goal and step bound to the engine', async () => {
+    let seen: Record<string, unknown> | undefined;
+    const mcp = createMcpHandler({
+      cwd: directory,
+      planFn: (async (request: Record<string, unknown>) => {
+        seen = request;
+        return {
+          steps: [{ id: 'step-001', action: 'wait', durationMs: 1 }],
+          planner: 'automatic' as const,
+          notes: [],
+        };
+      }) as never,
+    });
+    await call(mcp, {
+      jsonrpc: '2.0',
+      id: 12,
+      method: 'tools/call',
+      params: {
+        name: 'journey_plan',
+        arguments: { url: 'http://localhost:3000', goal: 'Show billing', maxSteps: 5 },
+      },
+    });
+    expect(seen).toMatchObject({ goal: 'Show billing', maxSteps: 5, mode: 'automatic' });
+  });
+
   it('rejects malformed JSON and unknown methods at the protocol level', async () => {
     const mcp = handler();
     expect(JSON.parse((await mcp.handle('{nope')) as string).error.code).toBe(-32700);

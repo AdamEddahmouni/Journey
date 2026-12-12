@@ -26,7 +26,7 @@ import { assertSupportedStage, REFERENCE_STAGE } from '../capture/layout.js';
 import { motionProfileForMode, type Pace } from '../motion/index.js';
 import { createSafetyPolicy } from '../safety/index.js';
 import { validateStorageState } from '../session.js';
-import type { Timeline, TimelineEvent } from '../timeline.js';
+import { APPLICATION_VIEWPORT, type Timeline, type TimelineEvent } from '../timeline.js';
 import { assertValidProject } from '../validation/index.js';
 
 export interface RecordOptions {
@@ -102,7 +102,7 @@ export interface RunManifest {
     | undefined;
 }
 
-export const CAPTURE_VIEWPORT = { width: 1_920, height: 1_080 } as const;
+export const CAPTURE_VIEWPORT = APPLICATION_VIEWPORT;
 
 export async function recordProject(
   projectInput: JourneyProject,

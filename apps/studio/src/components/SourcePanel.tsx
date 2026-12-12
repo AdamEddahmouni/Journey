@@ -1,7 +1,7 @@
 import type { HealthResponse } from '@shared/types';
 
 const fieldClass =
-  'w-full rounded-md border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 placeholder:text-neutral-500 focus:border-neutral-400 focus:outline-none';
+  'w-full rounded-md border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 placeholder:text-neutral-400 focus:border-neutral-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-neutral-500';
 const primaryButton =
   'rounded-md bg-neutral-100 px-4 py-2 text-sm font-medium text-neutral-950 hover:bg-white disabled:cursor-not-allowed disabled:opacity-40';
 
@@ -54,7 +54,7 @@ export function SourcePanel({
         />
       </label>
       <label className="grid gap-2 text-sm font-medium">
-        Demonstration objective <span className="font-normal text-neutral-500">(optional)</span>
+        Demonstration objective <span className="font-normal text-neutral-400">(optional)</span>
         <textarea
           rows={2}
           className={fieldClass}

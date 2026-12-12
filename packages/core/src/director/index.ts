@@ -398,9 +398,17 @@ function tourPage(
   const sections = meaningfulSections(page);
   // A stated objective narrows the tour to the sections that match it. With
   // no goal, or no match, the page is toured in document order as before.
-  const goalSections = context.goal
-    ? sections.filter((heading) => wordOverlap(context.goal, heading.text) > 0)
-    : [];
+  // The interpretation is the one the plan already classified, not a second
+  // ad-hoc parse of the same sentence.
+  const goalSectionNames = new Set(
+    context.intent.category === 'overview' || context.intent.category === 'unsupported'
+      ? []
+      : context.intent.sections.map((text) => text.toLowerCase()),
+  );
+  const goalSections =
+    goalSectionNames.size > 0
+      ? sections.filter((heading) => goalSectionNames.has(heading.text.toLowerCase()))
+      : [];
   const sectionPlan = goalSections.length > 0 ? goalSections : sections;
   const usedTargetKeys = new Set<string>();
   const usedSectionNames = new Set<string>();
@@ -487,7 +495,7 @@ function tourPage(
 
   // 4. Move to one related page and show its best feature briefly.
   if (!options.allowNavigation || remaining() <= 1) return;
-  const next = chooseNextPage(context, page);
+  const next = chooseNextPage(context, page, activated);
   if (!next) return;
 
   // If the only relevant link is far above the current position, glide back
@@ -663,6 +671,7 @@ function meaningfulSections(
 function chooseNextPage(
   context: PlanContext,
   page: DiscoveredPage,
+  activated: ReadonlySet<string> = new Set(),
 ): { link: DiscoveredElement; page: DiscoveredPage } | null {
   const byUrl = new Map(
     context.discovery.pages.map((candidate) => [urlKey(candidate.url), candidate]),
@@ -671,6 +680,8 @@ function chooseNextPage(
 
   for (const element of page.elements) {
     if (!element.targetable || element.sensitive || !element.href) continue;
+    // A link behind an unopened view cannot be clicked yet.
+    if (element.requires && !activated.has(prerequisiteKey(element.requires))) continue;
     const targetPage = byUrl.get(urlKey(element.href));
     if (!targetPage || context.visited.has(targetPage.url)) continue;
 
@@ -680,7 +691,8 @@ function chooseNextPage(
     else if (/^nav|^header/.test(section)) score -= 5;
     else if (/^footer/.test(section)) score -= 20;
 
-    score += wordOverlap(context.goal, `${targetPage.title} ${targetPage.headings.join(' ')}`) * 6;
+    const goalRank = context.intent.pages.indexOf(targetPage.url);
+    if (goalRank >= 0) score += Math.max(5, 30 - goalRank * 5);
     score += wordOverlap(element.name, targetPage.title) * 4;
     if (targetPage.elements.some((candidate) => candidate.targetable && !candidate.sensitive)) {
       score += 8;

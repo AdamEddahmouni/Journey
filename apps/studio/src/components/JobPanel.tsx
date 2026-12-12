@@ -17,6 +17,8 @@ export function JobPanel({
   onCancel: () => void;
 }) {
   const percent = Math.round(job.progress * 100);
+  // A preview reports log lines, not a measurable fraction: no fake bar.
+  const showProgress = job.kind !== 'preview' || job.progress > 0;
   return (
     <section
       aria-labelledby="job-heading"
@@ -41,25 +43,27 @@ export function JobPanel({
           </button>
         </div>
       </div>
-      <div
-        role="progressbar"
-        aria-label={`${job.kind} progress`}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={percent}
-        className="h-2 overflow-hidden rounded-full bg-neutral-800"
-      >
+      {showProgress && (
         <div
-          className="h-full rounded-full bg-[#65d6e8] transition-[width] duration-300"
-          style={{ width: `${percent}%` }}
-        />
-      </div>
+          role="progressbar"
+          aria-label={`${job.kind} progress`}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={percent}
+          className="h-2 overflow-hidden rounded-full bg-neutral-800"
+        >
+          <div
+            className="h-full rounded-full bg-[#65d6e8] transition-[width] duration-300"
+            style={{ width: `${percent}%` }}
+          />
+        </div>
+      )}
       <div
         aria-live="polite"
         aria-label="Run log"
         className="grid gap-1 font-mono text-xs text-neutral-400"
       >
-        {logLines.length === 0 && <p className="text-neutral-500">Waiting for output…</p>}
+        {logLines.length === 0 && <p className="text-neutral-400">Waiting for output…</p>}
         {logLines.map((line, index) => (
           <p key={index} className="truncate">
             {line}

@@ -373,10 +373,13 @@ export class Actor {
       );
     }
     if (text !== undefined) {
-      const content = await locator.textContent({ timeout: this.timeout });
-      if (!content?.includes(text)) {
+      // A hidden element may be absent entirely; then "hidden" is satisfied
+      // and there is no text left to contradict. A present element still has
+      // to match, with a clear assertion message instead of a raw timeout.
+      const content = await locator.textContent({ timeout: 2_000 }).catch(() => null);
+      if (content !== null && !content.includes(text)) {
         throw new Error(
-          `Assertion failed: expected "${text}" in ${describeTarget(target)}, got "${(content ?? '').slice(0, 200)}".`,
+          `Assertion failed: expected "${text}" in ${describeTarget(target)}, got "${content.slice(0, 200)}".`,
         );
       }
     }
@@ -774,14 +777,18 @@ export function normalizeName(value: string): string {
 
 /**
  * Whether two normalized accessible names identify the same control. Exact
- * equality, or a small edit distance (typos, plural, a changed suffix) - never
- * a merely shared word.
+ * equality, or one name extending the other with a small edit distance (a
+ * plural, a suffix, a typo) - never two different words of similar length.
  */
 export function equivalentName(a: string, b: string): boolean {
   if (a.length === 0 || b.length === 0) return false;
   if (a === b) return true;
+  const shortest = Math.min(a.length, b.length);
   const longest = Math.max(a.length, b.length);
-  if (Math.min(a.length, b.length) < 4) return false;
+  if (shortest < 4) return false;
+  const [shorter, longer] = a.length <= b.length ? [a, b] : [b, a];
+  // "Save changes" extends "Save change"; "Edit" does not extend "Exit".
+  if (!longer.startsWith(shorter)) return false;
   return editDistance(a, b) <= Math.max(1, Math.floor(longest * 0.2));
 }
 

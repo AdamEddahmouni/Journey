@@ -134,6 +134,35 @@ describe('run directories', () => {
     expect(listRuns(runsDir).find((run) => run.id === 'exported')?.framesBytes).toBe(1_234_567);
   });
 
+  it('keeps reported recoveries in the run manifest', () => {
+    const runsDir = join(directory, 'runs-recovery');
+    mkdirSync(join(runsDir, 'recovered'), { recursive: true });
+    writeFileSync(
+      join(runsDir, 'recovered', 'run.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        id: 'recovered',
+        createdAt: '2026-01-05T00:00:00.000Z',
+        status: 'completed',
+        project: 'demo.journey.json',
+        video: 'demo.mp4',
+        durationMs: 1_000,
+        frames: 10,
+        viewport: { width: 1_920, height: 1_080 },
+        recoveries: [
+          {
+            action: 'click',
+            reason: 'delayed',
+            requested: 'button "Continue"',
+            recovered: 'button "Continue"',
+          },
+        ],
+      }),
+    );
+    // The durable evidence the release notes point at must survive a read.
+    expect(listRuns(runsDir)[0]?.recoveries).toHaveLength(1);
+  });
+
   it('returns an empty list for a missing output directory', () => {
     expect(listRuns(join(directory, 'missing'))).toEqual([]);
   });

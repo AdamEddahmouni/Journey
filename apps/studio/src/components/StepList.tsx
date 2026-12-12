@@ -5,7 +5,7 @@ import {
   type ElementTarget,
   type JourneyStep,
 } from '@journey/protocol';
-import { Fragment, useState, type FormEvent } from 'react';
+import { Fragment, useEffect, useRef, useState, type FormEvent } from 'react';
 import { describeStep, newStepId } from '@/lib/steps';
 import { errorMessage } from '@/lib/utils';
 
@@ -13,7 +13,7 @@ const TARGET_STRATEGIES = ['heading', 'role', 'label', 'testId', 'text', 'css'] 
 type TargetStrategyName = (typeof TARGET_STRATEGIES)[number];
 
 const fieldClass =
-  'rounded-md border border-neutral-700 bg-neutral-950 px-2.5 py-1.5 text-sm text-neutral-100 placeholder:text-neutral-500 focus:border-neutral-400 focus:outline-none';
+  'rounded-md border border-neutral-700 bg-neutral-950 px-2.5 py-1.5 text-sm text-neutral-100 placeholder:text-neutral-400 focus:border-neutral-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-neutral-500';
 const smallButtonClass =
   'rounded border border-neutral-700 px-2 py-0.5 text-xs text-neutral-300 hover:border-neutral-500 disabled:opacity-40';
 
@@ -88,7 +88,7 @@ export function StepList({
   return (
     <div className="grid gap-4">
       {steps.length > 0 && (
-        <div className="flex items-center justify-between text-xs text-neutral-500">
+        <div className="flex items-center justify-between text-xs text-neutral-400">
           <span>
             {sceneNames.length > 0
               ? `${sceneNames.length} scene${sceneNames.length === 1 ? '' : 's'}`
@@ -103,7 +103,10 @@ export function StepList({
         {steps.map((step, index) => (
           <Fragment key={`${step.id}-${index}`}>
             {step.scene && step.scene !== steps[index - 1]?.scene && (
-              <li className="flex items-center gap-2 pt-2 text-xs font-medium uppercase tracking-wide text-neutral-500">
+              <li
+                role="presentation"
+                className="flex items-center gap-2 pt-2 text-xs font-medium uppercase tracking-wide text-neutral-400"
+              >
                 <span className="h-px flex-1 bg-neutral-800" />
                 {renamingScene === step.scene ? (
                   <input
@@ -144,14 +147,14 @@ export function StepList({
             )}
             <li
               data-step
-              className="flex items-center gap-3 rounded-md border border-neutral-800 bg-neutral-950/60 px-3 py-2 text-sm"
+              className="flex min-w-0 flex-wrap items-center gap-3 rounded-md border border-neutral-800 bg-neutral-950/60 px-3 py-2 text-sm"
             >
-              <span className="w-5 shrink-0 text-right text-xs text-neutral-500">{index + 1}</span>
+              <span className="w-5 shrink-0 text-right text-xs text-neutral-400">{index + 1}</span>
               <span className="w-20 shrink-0 rounded bg-neutral-800 px-2 py-0.5 text-center text-[11px] font-medium uppercase tracking-wide text-neutral-300">
                 {step.action}
               </span>
               <span className="min-w-0 flex-1 truncate text-neutral-300">{describeStep(step)}</span>
-              <span className="flex shrink-0 gap-1">
+              <span className="flex shrink-0 flex-wrap justify-end gap-1">
                 <button
                   type="button"
                   aria-label={`Edit step ${index + 1}`}
@@ -202,7 +205,7 @@ export function StepList({
           </Fragment>
         ))}
         {steps.length === 0 && (
-          <li className="rounded-md border border-dashed border-neutral-800 px-3 py-4 text-sm text-neutral-500">
+          <li className="rounded-md border border-dashed border-neutral-800 px-3 py-4 text-sm text-neutral-400">
             No steps yet.
           </li>
         )}
@@ -210,6 +213,7 @@ export function StepList({
       <StepForm
         key={editingIndex ?? 'new'}
         scenes={sceneNames}
+        autoFocus={editingIndex !== null}
         initial={editingIndex === null ? undefined : steps[editingIndex]}
         onSubmit={save}
         onCancel={editingIndex === null ? undefined : () => setEditingIndex(null)}
@@ -254,11 +258,13 @@ function targetFields(target: ElementTarget): {
 function StepForm({
   initial,
   scenes,
+  autoFocus,
   onSubmit,
   onCancel,
 }: {
   initial?: JourneyStep | undefined;
   scenes: string[];
+  autoFocus: boolean;
   onSubmit: (step: JourneyStep) => void;
   onCancel?: (() => void) | undefined;
 }) {
@@ -292,6 +298,15 @@ function StepForm({
   );
   const [scene, setScene] = useState(initial?.scene ?? '');
   const [error, setError] = useState<string | null>(null);
+  const formRef = useRef<HTMLFormElement | null>(null);
+
+  // Opening the editor at the bottom of a long list otherwise looks like
+  // nothing happened: bring it into view and put the keyboard in it.
+  useEffect(() => {
+    if (!autoFocus || !formRef.current) return;
+    formRef.current.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    formRef.current.querySelector<HTMLElement>('select, input')?.focus({ preventScroll: true });
+  }, [autoFocus]);
 
   const needsTarget = action !== 'navigate' && action !== 'wait';
 
@@ -389,17 +404,19 @@ function StepForm({
 
   return (
     <form
+      ref={formRef}
+      aria-label={initial ? `Edit step ${initial.id}` : 'Add a step'}
       onSubmit={submit}
       className="grid gap-3 rounded-md border border-neutral-800 bg-neutral-900/40 p-3"
     >
       <div className="flex items-center justify-between">
-        <p className="text-xs font-medium uppercase tracking-wide text-neutral-500">
+        <p className="text-xs font-medium uppercase tracking-wide text-neutral-400">
           {initial ? `Editing step ${initial.id}` : 'Add a step'}
         </p>
         {onCancel && (
           <button
             type="button"
-            className="text-xs text-neutral-500 hover:text-neutral-300"
+            className="text-xs text-neutral-400 hover:text-neutral-300"
             onClick={onCancel}
           >
             Cancel editing
@@ -557,7 +574,11 @@ function StepForm({
           {initial ? 'Save step' : 'Add step'}
         </button>
       </div>
-      {error && <p className="text-xs text-red-400">{error}</p>}
+      {error && (
+        <p role="alert" className="text-xs text-red-400">
+          {error}
+        </p>
+      )}
     </form>
   );
 }
