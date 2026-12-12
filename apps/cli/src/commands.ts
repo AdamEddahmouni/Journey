@@ -441,6 +441,9 @@ async function recordFromOptions(
   );
   console.log(`\nRun:   ${run.runDir}`);
   if (run.videoPath) console.log(`Video: ${run.videoPath}`);
+  for (const recovery of run.recoveries) {
+    console.log(`Recovered: ${recovery.requested} -> ${recovery.recovered} (${recovery.reason})`);
+  }
 }
 
 /**

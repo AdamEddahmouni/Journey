@@ -39,14 +39,33 @@ export interface ActorOptions {
   pace?: Pace | undefined;
   /** Hard length bound for one recording (default 180s, per the MVP). */
   maxDurationMs?: number | undefined;
+  /** How long a target may be missing before recovery gives up (default 5s). */
+  recoveryBudgetMs?: number | undefined;
   signal?: AbortSignal | undefined;
   onProgress?: ((message: string) => void) | undefined;
+}
+
+/**
+ * One conservative recovery the Actor made while resolving a target. A
+ * decision is only recorded when the intended identity was preserved: a
+ * delayed element that appeared, or a uniquely equivalent control whose
+ * accessible name changed. Ambiguous substitutions are refused instead.
+ */
+export interface RecoveryDecision {
+  /** The step action this recovery belongs to, e.g. "click". */
+  action: string;
+  reason: 'delayed' | 'equivalent-identity';
+  /** The target as written in the project. */
+  requested: string;
+  /** What actually resolved, in human-readable form. */
+  recovered: string;
 }
 
 export class Actor {
   private readonly page: Page;
   private readonly options: ActorOptions;
   private readonly events: TimelineEvent[] = [];
+  private readonly recoveryLog: RecoveryDecision[] = [];
 
   constructor(page: Page, options: ActorOptions) {
     this.page = page;
@@ -55,6 +74,11 @@ export class Actor {
 
   get recordedEvents(): readonly TimelineEvent[] {
     return this.events;
+  }
+
+  /** Conservative recovery decisions made during this run, in order. */
+  get recoveries(): readonly RecoveryDecision[] {
+    return this.recoveryLog;
   }
 
   async run(steps: JourneyStep[]): Promise<void> {
@@ -122,7 +146,7 @@ export class Actor {
   }
 
   private async click(target: ElementTarget, motion?: PointerMotion): Promise<void> {
-    const locator = await this.prepare(target);
+    const locator = await this.prepare(target, 'click');
     const label = await this.describe(locator);
     assertActionAllowed(label, this.options.policy);
     const event = await this.recordPointer('click', locator, label, motion);
@@ -134,19 +158,19 @@ export class Actor {
   }
 
   private async hover(target: ElementTarget, motion?: PointerMotion): Promise<void> {
-    const locator = await this.prepare(target);
+    const locator = await this.prepare(target, 'hover');
     await this.recordPointer('hover', locator, await this.describe(locator), motion);
     await locator.hover({ timeout: this.timeout });
   }
 
   private async focus(target: ElementTarget, motion?: PointerMotion): Promise<void> {
-    const locator = await this.prepare(target);
+    const locator = await this.prepare(target, 'focus');
     await this.recordPointer('focus', locator, await this.describe(locator), motion);
     await locator.focus({ timeout: this.timeout });
   }
 
   private async type(target: ElementTarget, text: string, motion?: PointerMotion): Promise<void> {
-    const locator = await this.prepare(target);
+    const locator = await this.prepare(target, 'type');
     await this.recordPointer('type', locator, await this.describe(locator), motion);
     await locator.click({ timeout: this.timeout });
     await locator.pressSequentially(text, { delay: 45, timeout: this.timeout });
@@ -158,7 +182,7 @@ export class Actor {
     value: string,
     motion?: PointerMotion,
   ): Promise<void> {
-    const locator = await this.prepare(target);
+    const locator = await this.prepare(target, 'select');
     const label = await this.describe(locator);
     // Choosing an option can change application state (or submit a form on
     // change), so the chosen value is part of the safety decision.
@@ -174,7 +198,7 @@ export class Actor {
    * scrollable area, or a nested container at its limit).
    */
   private async scrollTo(target: ElementTarget, offsetY: number): Promise<boolean> {
-    const locator = await this.resolve(target);
+    const locator = await this.resolve(target, 'scroll');
     const profile = motionProfileForPace(this.options.pace ?? 'normal');
 
     // Measure before moving: when the target is already fully visible (or the
@@ -328,45 +352,195 @@ export class Actor {
     state: 'visible' | 'hidden' | undefined,
     text: string | undefined,
   ): Promise<void> {
-    const locator = await this.resolve(target);
-    if (state === 'hidden') {
-      await locator.waitFor({ state: 'hidden', timeout: this.timeout });
-    } else {
-      await locator.waitFor({ state: 'visible', timeout: this.timeout });
+    const locator = await this.resolve(target, 'assert');
+    const expected = state ?? 'visible';
+    try {
+      await locator.waitFor({ state: expected, timeout: this.timeout });
+    } catch {
+      throw new Error(
+        `Assertion failed: ${describeTarget(target)} was not ${expected} within ${this.timeout} ms.`,
+      );
     }
     if (text !== undefined) {
       const content = await locator.textContent({ timeout: this.timeout });
       if (!content?.includes(text)) {
-        throw new Error(`Assertion failed: expected "${text}" in "${content ?? ''}".`);
+        throw new Error(
+          `Assertion failed: expected "${text}" in ${describeTarget(target)}, got "${(content ?? '').slice(0, 200)}".`,
+        );
       }
     }
   }
 
   /** Resolve, bring on screen and return a locator ready for interaction. */
-  private async prepare(target: ElementTarget): Promise<Locator> {
-    const locator = await this.resolve(target);
+  private async prepare(target: ElementTarget, action: string): Promise<Locator> {
+    const locator = await this.resolve(target, action);
     await locator.scrollIntoViewIfNeeded({ timeout: this.timeout });
     return locator;
   }
 
-  private async resolve(target: ElementTarget): Promise<Locator> {
+  /**
+   * Resolve a target with bounded, conservative recovery.
+   *
+   * The intended identity is always preserved. Resolution first prefers an
+   * exact accessible name so a substring sibling cannot steal the action, then
+   * waits a bounded time for a delayed application. Only when the original
+   * target is still missing does it consider one uniquely equivalent control
+   * (same role, near-identical accessible name); an ambiguous match fails
+   * explicitly instead of guessing. Every recovery is recorded and reported.
+   */
+  private async resolve(target: ElementTarget, action = 'resolve'): Promise<Locator> {
+    const base = await this.stableLocator(target);
+    const deadline = Date.now() + (this.options.recoveryBudgetMs ?? 5_000);
+    let count = await base.count().catch(() => 0);
+    const initiallyMissing = count === 0;
+    while (count === 0 && Date.now() < deadline) {
+      this.throwIfAborted();
+      await this.page.waitForTimeout(200);
+      count = await base.count().catch(() => 0);
+    }
+    if (count === 1) {
+      if (initiallyMissing) {
+        this.noteRecovery({
+          action,
+          reason: 'delayed',
+          requested: describeTarget(target),
+          recovered: describeTarget(target),
+        });
+      }
+      return base;
+    }
+    // More than one match: Playwright's strict mode reports it precisely, and
+    // substituting one of them here would be a silent ambiguous choice.
+    if (count > 1) return base;
+
+    const recovered = await this.recoverEquivalent(target, action);
+    if (recovered) return recovered;
+
+    throw new Error(
+      `Could not resolve ${describeTarget(target)} for "${action}" within ${Math.round(
+        (this.options.recoveryBudgetMs ?? 5_000) / 1_000,
+      )}s and no unique equivalent control was found. The application may have changed; update the step target.`,
+    );
+  }
+
+  /**
+   * Prefer an exact accessible name; fall back to the documented substring
+   * matching only when no exact match exists. This keeps "Save" from
+   * resolving to both "Save" and "Save draft".
+   */
+  private async stableLocator(target: ElementTarget): Promise<Locator> {
+    const exact = this.locatorFor(target, true);
+    const exactCount = await exact.count().catch(() => 0);
+    if (exactCount >= 1) return exact;
+    return this.locatorFor(target, false);
+  }
+
+  private locatorFor(target: ElementTarget, exact: boolean): Locator {
     const page = this.page;
     switch (target.strategy) {
       case 'role':
         return page.getByRole(target.role as Parameters<Page['getByRole']>[0], {
           name: target.name,
+          exact,
         });
       case 'label':
-        return page.getByLabel(target.name);
+        return page.getByLabel(target.name, { exact });
       case 'heading':
-        return page.getByRole('heading', { name: target.name });
+        return page.getByRole('heading', { name: target.name, exact });
       case 'testId':
         return page.getByTestId(target.value);
       case 'text':
-        return page.getByText(target.text);
+        return page.getByText(target.text, { exact });
       case 'css':
         return page.locator(target.selector);
     }
+  }
+
+  /**
+   * The only substitution allowed: the same role with a near-identical
+   * accessible name (normalized, or a small edit distance), and only when
+   * exactly one candidate exists and its name is stable as a locator.
+   */
+  private async recoverEquivalent(target: ElementTarget, action: string): Promise<Locator | null> {
+    if (target.strategy !== 'role' && target.strategy !== 'label') return null;
+    const role = target.strategy === 'role' ? target.role : null;
+    const names = await this.page
+      .evaluate((roleName) => {
+        const clean = (value: string | null | undefined): string =>
+          (value ?? '').replace(/\s+/g, ' ').trim();
+        const labelledby = (el: Element): string => {
+          const ids = clean(el.getAttribute('aria-labelledby'));
+          if (!ids) return '';
+          return ids
+            .split(/\s+/)
+            .map((id) => clean(document.getElementById(id)?.textContent))
+            .join(' ');
+        };
+        const candidates = roleName
+          ? Array.from(document.querySelectorAll('*')).filter((el) => {
+              const explicit = clean(el.getAttribute('role'));
+              const tag = el.tagName.toLowerCase();
+              const implicitRole =
+                tag === 'button'
+                  ? 'button'
+                  : tag === 'a'
+                    ? 'link'
+                    : tag === 'input'
+                      ? el.getAttribute('type') === 'checkbox'
+                        ? 'checkbox'
+                        : 'textbox'
+                      : '';
+              return (explicit || implicitRole) === roleName;
+            })
+          : Array.from(
+              document.querySelectorAll('input, select, textarea, [aria-label], [aria-labelledby]'),
+            );
+        return candidates
+          .map((el) =>
+            clean(
+              [el.getAttribute('aria-label'), labelledby(el), el.textContent]
+                .filter(Boolean)
+                .join(' '),
+            ),
+          )
+          .filter((name) => name.length > 0)
+          .slice(0, 200);
+      }, role)
+      .catch(() => [] as string[]);
+
+    const wanted = normalizeName(target.name);
+    const equivalents = names.filter((name) => equivalentName(wanted, normalizeName(name)));
+    if (equivalents.length === 0) return null;
+    if (equivalents.length > 1) {
+      throw new Error(
+        `${describeTarget(target)} is missing and ${equivalents.length} controls are equivalent (${equivalents
+          .slice(0, 5)
+          .join('; ')}); refusing to guess.`,
+      );
+    }
+    const candidateName = equivalents[0] as string;
+    const candidate =
+      target.strategy === 'role'
+        ? this.page.getByRole(target.role as Parameters<Page['getByRole']>[0], {
+            name: candidateName,
+            exact: true,
+          })
+        : this.page.getByLabel(candidateName, { exact: true });
+    if ((await candidate.count().catch(() => 0)) !== 1) return null;
+    this.noteRecovery({
+      action,
+      reason: 'equivalent-identity',
+      requested: describeTarget(target),
+      recovered: `${target.strategy === 'role' ? target.role : 'label'} "${candidateName}"`,
+    });
+    return candidate;
+  }
+
+  private noteRecovery(decision: RecoveryDecision): void {
+    this.recoveryLog.push(decision);
+    this.options.onProgress?.(
+      `Recovered ${decision.requested} (${decision.reason}) -> ${decision.recovered}`,
+    );
   }
 
   private async describe(locator: Locator): Promise<string> {
@@ -557,4 +731,63 @@ function holdForAction(action: JourneyStep['action'], pace?: Pace): number {
                     ? 0.3
                     : 1;
   return Math.round(base * factor);
+}
+
+/** Human-readable form of a target, used in errors and recovery reports. */
+export function describeTarget(target: ElementTarget): string {
+  switch (target.strategy) {
+    case 'role':
+      return `${target.role} "${target.name}"`;
+    case 'label':
+      return `label "${target.name}"`;
+    case 'heading':
+      return `heading "${target.name}"`;
+    case 'testId':
+      return `test id "${target.value}"`;
+    case 'text':
+      return `text "${target.text}"`;
+    case 'css':
+      return `css "${target.selector}"`;
+    default:
+      return 'unknown target';
+  }
+}
+
+/** Case, whitespace and punctuation do not identify a control. */
+export function normalizeName(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+/**
+ * Whether two normalized accessible names identify the same control. Exact
+ * equality, or a small edit distance (typos, plural, a changed suffix) - never
+ * a merely shared word.
+ */
+export function equivalentName(a: string, b: string): boolean {
+  if (a.length === 0 || b.length === 0) return false;
+  if (a === b) return true;
+  const longest = Math.max(a.length, b.length);
+  if (Math.min(a.length, b.length) < 4) return false;
+  return editDistance(a, b) <= Math.max(1, Math.floor(longest * 0.2));
+}
+
+function editDistance(a: string, b: string): number {
+  const rows = a.length + 1;
+  const cols = b.length + 1;
+  let previous = Array.from({ length: cols }, (_, index) => index);
+  for (let row = 1; row < rows; row += 1) {
+    const current = [row];
+    for (let col = 1; col < cols; col += 1) {
+      current[col] = Math.min(
+        (previous[col] ?? 0) + 1,
+        (current[col - 1] ?? 0) + 1,
+        (previous[col - 1] ?? 0) + (a[row - 1] === b[col - 1] ? 0 : 1),
+      );
+    }
+    previous = current;
+  }
+  return previous[cols - 1] ?? 0;
 }

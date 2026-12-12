@@ -52,6 +52,8 @@ export interface RecordResult {
   frameCount: number;
   /** Encoded output properties, null when no video was produced. */
   output: { width: number; height: number; fps: number; frames: number } | null;
+  /** Conservative target recoveries made during the run. */
+  recoveries: Array<{ action: string; reason: string; requested: string; recovered: string }>;
 }
 
 export interface RunManifest {
@@ -89,6 +91,15 @@ export interface RunManifest {
   /** Where a failed run stopped, so a later successful export is unambiguous. */
   failureStage?: 'capture' | 'export' | undefined;
   error?: string | undefined;
+  /** Conservative target recoveries the Actor made, reported for inspection. */
+  recoveries?:
+    | Array<{
+        action: string;
+        reason: 'delayed' | 'equivalent-identity';
+        requested: string;
+        recovered: string;
+      }>
+    | undefined;
 }
 
 export const CAPTURE_VIEWPORT = { width: 1_920, height: 1_080 } as const;
@@ -203,6 +214,7 @@ export async function recordProject(
     }
 
     const endedAtMs = Math.round(now());
+    if (actor.recoveries.length > 0) manifest.recoveries = [...actor.recoveries];
     const timeline: Timeline = {
       viewport: CAPTURE_VIEWPORT,
       endedAtMs,
@@ -280,6 +292,7 @@ export async function recordProject(
       durationMs: manifest.durationMs ?? endedAtMs,
       frameCount: capture.frames.length,
       output: manifest.output ?? null,
+      recoveries: [...actor.recoveries],
     };
   } catch (error) {
     // Setup failures (context, navigation guard, capture start) have no
@@ -324,13 +337,15 @@ export interface PreviewOptions {
   storageState?: string | undefined;
   signal?: AbortSignal | undefined;
   onProgress?: ((message: string) => void) | undefined;
+  /** How long a missing target may be retried before recovery gives up. */
+  recoveryBudgetMs?: number | undefined;
 }
 
 /** Execute a project visibly without capturing, for a quick review. */
 export async function previewProject(
   projectInput: JourneyProject,
   options: PreviewOptions = {},
-): Promise<{ events: TimelineEvent[] }> {
+): Promise<{ events: TimelineEvent[]; recoveries: Array<{ action: string; reason: string }> }> {
   const project = projectSchema.parse(projectInput);
   assertValidProject(project, {
     allowConsequentialActions: options.allowConsequentialActions,
@@ -358,11 +373,12 @@ export async function previewProject(
       now: clock.now,
       policy,
       pace: options.pace,
+      recoveryBudgetMs: options.recoveryBudgetMs,
       signal: options.signal,
       onProgress: options.onProgress,
     });
     await actor.run(project.steps);
-    return { events: [...actor.recordedEvents] };
+    return { events: [...actor.recordedEvents], recoveries: [...actor.recoveries] };
   } finally {
     await browser.close();
   }
@@ -511,6 +527,16 @@ const runManifestSchema = z.object({
     .optional(),
   failureStage: z.enum(['capture', 'export']).optional(),
   error: z.string().optional(),
+  recoveries: z
+    .array(
+      z.object({
+        action: z.string(),
+        reason: z.enum(['delayed', 'equivalent-identity']),
+        requested: z.string(),
+        recovered: z.string(),
+      }),
+    )
+    .optional(),
 });
 
 /**
