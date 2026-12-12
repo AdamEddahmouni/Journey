@@ -1,0 +1,327 @@
+# CLI reference
+
+The `journey` command is the primary interface. From a repository checkout run it as
+`pnpm journey <command>`; a built CLI can also be invoked as `journey` when its `bin` is linked.
+
+```sh
+node apps/cli/dist/bin.js --help
+pnpm journey --version
+```
+
+Command options follow the subcommand, for example `journey plan <url> --goal "..."`. Every
+command supports `-h, --help`.
+
+## Commands at a glance
+
+| Command                | Purpose                                                    |
+| ---------------------- | ---------------------------------------------------------- |
+| `init`                 | Write a minimal draft project                              |
+| `discover <url>`       | Inspect an application and print its map                   |
+| `plan <url>`           | Generate a demonstration sequence into a project file      |
+| `validate <file>`      | Validate a project against the protocol and semantic rules |
+| `preview <file>`       | Execute a project in a visible browser without recording   |
+| `record <file>`        | Execute, capture and export a demonstration                |
+| `export <run>`         | Re-compose an existing run into MP4, WebM or GIF           |
+| `generate <url>`       | Plan, confirm, then record in one step                     |
+| `present <file>`       | Present a project step by step in a real browser           |
+| `mcp`                  | Serve bounded Journey operations over MCP stdio            |
+| `studio`               | Launch Studio Lite                                         |
+| `doctor [project]`     | Diagnose dependencies and optionally validate a project    |
+| `session save <url>`   | Sign in and save authorized browser session state          |
+| `session clear <file>` | Delete a saved session file (revokes it)                   |
+
+## `init`
+
+```text
+journey init [options]
+```
+
+Writes a schema-valid draft containing one `navigate` step and one 1 s `wait`.
+
+| Option      | Default                 | Meaning            |
+| ----------- | ----------------------- | ------------------ |
+| `-o, --out` | `demo.journey.json`     | Output file        |
+| `--url`     | `http://localhost:3000` | Target application |
+| `--name`    | `Product demonstration` | Project name       |
+
+## `discover <url>`
+
+```text
+journey discover [options] <url>
+```
+
+Runs bounded, read-only discovery and prints pages, headings, element counts (including sensitive
+controls), and, when present, views and transitions. It never submits forms or follows links that
+look consequential.
+
+| Option                   | Meaning                                                                |
+| ------------------------ | ---------------------------------------------------------------------- |
+| `--json`                 | Print the raw discovery result instead of the summary                  |
+| `--probe-states`         | Activate up to four safe view controls per page to observe transitions |
+| `--storage-state <file>` | Authorized session state for a signed-in application                   |
+
+Discovery is bounded to 10 pages, depth 2 and 60 seconds by default. State probing is opt-in:
+without `--probe-states`, views and transitions are read from the DOM (declared), not activated.
+Probing clicks only safe view controls, skips potentially destructive labels, and reloads the page
+to restore its default state afterwards.
+
+## `plan <url>`
+
+```text
+journey plan [options] <url>
+```
+
+Discovers the application, plans a sequence and writes a complete project file.
+
+| Option                   | Default                 | Meaning                                                      |
+| ------------------------ | ----------------------- | ------------------------------------------------------------ |
+| `-o, --out`              | `demo.journey.json`     | Output project file                                          |
+| `--name`                 | `Product demonstration` | Project name                                                 |
+| `--goal`                 | none                    | Demonstration objective, e.g. "Show the onboarding flow"     |
+| `--planner`              | `automatic`             | `automatic`, `ai` or `manual`                                |
+| `--max-steps`            | `16`                    | Maximum generated steps (manual plans keep their own length) |
+| `--steps <file>`         | none                    | Manual mode: a project file or a JSON array of steps         |
+| `--storage-state <file>` | none                    | Authorized session state for a signed-in application         |
+
+Planning modes:
+
+- **automatic** - deterministic, no model. The goal narrows which page sections are toured; the
+  planner demonstrates tabs, forms, selects, checkboxes and radios with synthetic values, switches
+  one view, follows one related page, and paces late content. It has no minimum length.
+- **ai** - one bounded request to an OpenAI-compatible provider, validated through the same plan
+  boundary, with at most one repair request and a deterministic fallback. The CLI prints what
+  leaves the machine before planning. Requires `JOURNEY_AI_*` (see below).
+- **manual** - uses the steps you supply, validates them, and needs no browser or model.
+
+`--max-steps` only applies to generated plans. `--steps` accepts a full project (only its steps are
+used) or a bare JSON array; an invalid step is reported by position.
+
+## `validate <file>`
+
+```text
+journey validate <file>
+```
+
+Parses the project, then runs semantic validation: initial navigation, approved origins, unique
+ids, ARIA roles, consequential or sensitive targets, declared duration and redundant actions.
+Errors print as `FAIL`, warnings as `WARN`. The command exits with code 1 when an error exists.
+
+## `preview <file>`
+
+```text
+journey preview [options] <file>
+```
+
+Executes the project in a browser without capturing anything.
+
+| Option                          | Meaning                                              |
+| ------------------------------- | ---------------------------------------------------- |
+| `--headless`                    | Run without a visible browser                        |
+| `--allow-consequential-actions` | Permit clicks the safety policy blocks by default    |
+| `--storage-state <file>`        | Authorized session state for a signed-in application |
+
+An invalid project is refused before a browser starts.
+
+## `record <file>`
+
+```text
+journey record [options] <file>
+```
+
+Executes the project, captures frames and the interaction timeline, and composes a video.
+
+| Option                          | Default          | Meaning                                           |
+| ------------------------------- | ---------------- | ------------------------------------------------- |
+| `-o, --out`                     | `artifacts/runs` | Runs directory                                    |
+| `--no-export`                   | export enabled   | Capture only; do not compose a video              |
+| `--theme`                       | project theme    | `light` or `dark`                                 |
+| `--pace`                        | `normal`         | `fast`, `normal` or `slow`                        |
+| `--headed`                      | headless         | Show the browser while recording                  |
+| `--allow-consequential-actions` | blocked          | Permit clicks the safety policy blocks by default |
+| `--storage-state <file>`        | none             | Authorized session state for a signed-in app      |
+
+The command prints the run directory and video path, plus every target recovery it made. Ctrl+C
+cancels through the engine's normal path: the browser closes, the encoder stops, and the run
+manifest records `cancelled` instead of leaving a half-written run.
+
+### Replay recovery
+
+Target resolution is conservative and bounded (5 seconds by default):
+
+1. It prefers an exact accessible name, so a substring sibling cannot steal the action.
+2. If the target is missing, it waits for a delayed application to render it.
+3. Only then does it accept one uniquely equivalent control: same role, near-identical accessible
+   name. An ambiguous match fails explicitly instead of guessing.
+
+Every recovery is printed and stored in `run.json` under `recoveries` (`delayed` or
+`equivalent-identity`, with the requested and recovered target). Recovery never changes the
+intended identity of a step; if the application changed too much, update the step target.
+
+## `export <run>`
+
+```text
+journey export [options] <run>
+```
+
+Re-composes a recorded run from its stored frames and timeline, without repeating browser
+interactions.
+
+| Option      | Default      | Meaning                                   |
+| ----------- | ------------ | ----------------------------------------- |
+| `--theme`   | stored theme | `light` or `dark`                         |
+| `--pace`    | `normal`     | `fast`, `normal` or `slow`                |
+| `--size`    | stored stage | Output size override, e.g. `1280x720`     |
+| `--format`  | `mp4`        | `mp4`, `webm` or `gif`                    |
+| `--fps`     | stored fps   | Output frame rate override (integer >= 1) |
+| `-o, --out` | auto-named   | Output video file                         |
+
+Without `-o`, the export is written inside the run directory as `export-<timestamp>.<format>`. An
+output extension that conflicts with `--format` is refused. MP4 (H.264) is the primary qualified
+format; WebM is VP9; GIF is bounded to 1280x720 at 20 fps and its 10 ms frame delay quantizes
+timing. See [Export formats](#export-formats).
+
+## `generate <url>`
+
+```text
+journey generate [options] <url>
+```
+
+Plans a demonstration, prints it, asks for confirmation, then records it. It accepts the union of
+the `plan` and `record` options, plus:
+
+| Option   | Default                   | Meaning                                |
+| -------- | ------------------------- | -------------------------------------- |
+| `--name` | `Generated demonstration` | Project name                           |
+| `--yes`  | off                       | Record without asking for confirmation |
+
+## `present <file>`
+
+```text
+journey present [options] <file>
+```
+
+Presents a project step by step in a real browser, using the same Actor and safety policy as a
+recording. Each step runs only when the viewer asks, and a step is never paused mid-action.
+
+| Option                          | Meaning                                           |
+| ------------------------------- | ------------------------------------------------- |
+| `--headless`                    | Run without a visible browser                     |
+| `--allow-consequential-actions` | Permit clicks the safety policy blocks by default |
+| `--storage-state <file>`        | Authorized session state for a signed-in app      |
+
+On an interactive terminal the prompt is `Enter = next · p = pause · q = stop`. When stdin is not
+a TTY (for example in a pipe), steps advance automatically with a short delay. A failed step asks
+whether to continue; the command exits with code 1 if any step failed, even when you continue.
+
+## `mcp`
+
+```text
+journey mcp
+```
+
+Starts the optional Model Context Protocol adapter on stdio. Stdout carries the JSON-RPC protocol;
+human notices go to stderr. The adapter exposes four bounded tools: `journey_inspect_project`,
+`journey_validate_project`, `journey_plan` and `journey_export_run`. See [MCP adapter](mcp.md).
+
+## `studio`
+
+```text
+journey studio [options]
+```
+
+Starts Studio Lite, the local web UI and API.
+
+| Option      | Default | Meaning                 |
+| ----------- | ------- | ----------------------- |
+| `--port`    | `4317`  | Local Studio port       |
+| `--no-open` | open    | Do not open the browser |
+
+The server binds to loopback. Ctrl+C stops it. See [Studio guide](studio.md).
+
+## `doctor [project]`
+
+```text
+journey doctor [project]
+```
+
+Checks the environment and prints `PASS` or `FAIL` for each item, with a fix hint on failure:
+
+- Node.js 22 or newer.
+- FFmpeg on `PATH`.
+- `ffprobe` on `PATH`.
+- Chromium for Playwright.
+- The configured AI endpoint, when `JOURNEY_AI_*` is set (a malformed URL fails).
+- When a project path is given, the project's schema and semantic validation.
+
+The command exits with code 1 if any check fails.
+
+## `session save <url>` / `session clear <file>`
+
+```text
+journey session save <url> [options]
+journey session clear <file>
+```
+
+`save` opens a dedicated browser window, lets you sign in yourself, and writes the browser
+context's storage state after you press Enter. The URL must be `http` or `https`.
+
+| Option      | Default                           | Meaning      |
+| ----------- | --------------------------------- | ------------ |
+| `-o, --out` | `artifacts/sessions/session.json` | Session file |
+
+`clear` deletes the file, which revokes the saved access. The file holds cookies and local storage,
+so treat it as a password: keep it local, never commit it, and delete it when done. Journey never
+reads your personal browser profile, never writes session state into a project, and never sends it
+to an AI provider. See [Demonstrating a signed-in application](quick-start.md#demonstrating-a-signed-in-application).
+
+## Environment variables
+
+| Variable              | Meaning                                                      |
+| --------------------- | ------------------------------------------------------------ |
+| `JOURNEY_AI_BASE_URL` | OpenAI-compatible base URL, e.g. `https://api.openai.com/v1` |
+| `JOURNEY_AI_API_KEY`  | Provider API key                                             |
+| `JOURNEY_AI_MODEL`    | Model name, e.g. `gpt-4o-mini`                               |
+
+All three must be set for AI planning. Otherwise Journey uses the deterministic planner and says
+so. A local endpoint is used the same way; the CLI reports whether the endpoint is local or remote.
+
+## Exit codes and cancellation
+
+- `0` on success.
+- `1` on a user-facing failure (invalid project, failed check, failed step, bad option value).
+  Errors print a message without a stack trace.
+- Ctrl+C during `record` or `export` aborts through the cancellation path and leaves a truthful
+  manifest. A second Ctrl+C terminates the process as usual.
+
+## Artifacts
+
+```text
+artifacts/
+  runs/<timestamp>-<name>/
+    demo.journey.json   the exact project that was executed
+    frames/             raw screencast JPEGs
+    frames.json         frame timestamps
+    timeline.json       interactions, cursor targets, scrolls, dispatch times
+    demo.mp4            composed export (or the requested format)
+    run.json            manifest
+  projects/             Studio-saved projects (<id>.journey.json)
+  sessions/             saved session state (default location)
+```
+
+`run.json` records the status (`completed`, `captured`, `failed` or `cancelled`), capture and media
+duration, output size/fps/frame count, stored frame bytes, the failure stage and error when
+relevant, and any target recoveries. A run recorded with `--no-export` ends as `captured`;
+`completed` always means the requested video exists. A failed or cancelled export never replaces
+an earlier valid video.
+
+## Export formats
+
+| Format | Codec | Notes                                                              |
+| ------ | ----- | ------------------------------------------------------------------ |
+| `mp4`  | H.264 | Primary qualified format; 1920x1080 at 30 fps by default           |
+| `webm` | VP9   | Local playback and editing; verified with ffprobe and full decodes |
+| `gif`  | GIF   | Limited to 1280x720 and 20 fps; 10 ms frame delay quantizes timing |
+
+All exports are silent (no audio) and carry no watermark. The stage is the project's
+`presentation` size unless `--size` overrides it; the browser viewport is always 1920x1080 and is
+scaled into the stage.

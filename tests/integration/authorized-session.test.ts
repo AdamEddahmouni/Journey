@@ -1,10 +1,11 @@
-import { previewProject, validateStorageState } from '@journey/core';
+import { plan, previewProject, validateStorageState } from '@journey/core';
 import type { JourneyProject } from '@journey/protocol';
+import { projectSchema } from '@journey/protocol';
 import { createServer, type Server } from 'node:http';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 /**
  * Authorized sessions: a storage-state file opens a logged-in application,
@@ -107,4 +108,125 @@ describe('authorized sessions', () => {
       expect(String(error)).not.toContain('secret');
     }
   });
+
+  it('reuses one authorized session across runs', async () => {
+    const session = sessionFile();
+    const first = await previewProject(project(), { headed: false, storageState: session });
+    const second = await previewProject(project(), { headed: false, storageState: session });
+    expect(first.events.length).toBeGreaterThan(0);
+    expect(second.events.length).toBeGreaterThan(0);
+  }, 120_000);
+
+  it('expires with its cookie and is revoked by deleting the file', async () => {
+    const expired = join(directory, 'expired.json');
+    writeFileSync(
+      expired,
+      JSON.stringify({
+        cookies: [
+          {
+            name: 'journey_auth',
+            value: 'ok',
+            domain: '127.0.0.1',
+            path: '/',
+            expires: Math.floor(Date.now() / 1000) - 60,
+            httpOnly: false,
+            secure: false,
+            sameSite: 'Lax',
+          },
+        ],
+        origins: [],
+      }),
+    );
+    // The browser drops an expired cookie, so the gate stays closed.
+    await expect(
+      previewProject(project(), { headed: false, storageState: expired }),
+    ).rejects.toThrow();
+
+    const live = sessionFile();
+    unlinkSync(live);
+    expect(() => validateStorageState(live)).toThrow(/does not exist/);
+  }, 120_000);
+
+  it('cannot carry session data into a portable project file', () => {
+    const smuggled = {
+      ...project(),
+      session: { cookies: [{ name: 'journey_auth', value: 'ok' }] },
+      storageState: 'artifacts/sessions/session.json',
+    };
+    const serialized = JSON.stringify(projectSchema.parse(smuggled));
+    expect(serialized).not.toContain('journey_auth');
+    expect(serialized).not.toContain('storageState');
+  });
+
+  it('never sends session data to the AI planner', async () => {
+    const bodies: string[] = [];
+    const ai = createServer((request, response) => {
+      let body = '';
+      request.on('data', (chunk) => (body += chunk));
+      request.on('end', () => {
+        bodies.push(body);
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.end(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    steps: [{ id: 'step-001', action: 'navigate', url: `${origin}/dashboard` }],
+                  }),
+                },
+              },
+            ],
+          }),
+        );
+      });
+    });
+    await new Promise<void>((resolve) => ai.listen(0, '127.0.0.1', resolve));
+    const address = ai.address();
+    if (!address || typeof address === 'string') throw new Error('no AI server address');
+    try {
+      await plan({
+        url: `${origin}/dashboard`,
+        mode: 'ai',
+        ai: {
+          baseUrl: `http://127.0.0.1:${address.port}/v1`,
+          apiKey: 'test-key',
+          model: 'test-model',
+        },
+        storageState: sessionFile(),
+      });
+      expect(bodies.length).toBeGreaterThan(0);
+      for (const body of bodies) {
+        // The application map may be sent; the session behind it may not.
+        expect(body).not.toContain('journey_auth');
+        expect(body).not.toContain('test-key');
+      }
+    } finally {
+      await new Promise<void>((resolve, reject) =>
+        ai.close((error) => (error ? reject(error) : resolve())),
+      );
+    }
+  }, 120_000);
+
+  it('keeps session contents out of logs and progress output', async () => {
+    const logged: string[] = [];
+    const spies = (['log', 'warn', 'error'] as const).map((method) =>
+      vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
+        logged.push(args.map(String).join(' '));
+      }),
+    );
+    const progress: string[] = [];
+    try {
+      await previewProject(project(), {
+        headed: false,
+        storageState: sessionFile(),
+        onProgress: (message) => progress.push(message),
+      });
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+    const all = [...logged, ...progress].join('\n');
+    expect(all).not.toContain('journey_auth');
+    expect(all).not.toContain('"cookies"');
+  }, 120_000);
 });

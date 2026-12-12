@@ -7,12 +7,22 @@
 - FFmpeg on `PATH` (needed for video export; `journey doctor` checks it)
 - Chromium for Playwright: `pnpm --filter @journey/core exec playwright install chromium`
 
+Windows 11 is the qualified platform. Linux and macOS are not qualified for v0.2.0. See
+[Compatibility and migration](../product/compatibility.md).
+
 ## Install and build
 
 ```sh
+git clone https://github.com/AdamEddahmouni/journey
+cd journey
 pnpm install
 pnpm build
+pnpm --filter @journey/core exec playwright install chromium
+pnpm journey doctor
 ```
+
+`journey doctor` checks Node.js, FFmpeg, `ffprobe`, Chromium and the optional AI endpoint. Pass a
+project file (`journey doctor demo.journey.json`) to validate it too.
 
 ## Use the CLI
 
@@ -30,15 +40,8 @@ pnpm journey preview demo.journey.json
 # 3. Record and export
 pnpm journey record demo.journey.json --theme dark --pace normal
 
-# Re-style an existing run without re-running the browser
-pnpm journey export artifacts/runs/<run-id> --theme light --pace fast
-
-# Re-export at another size (the project's presentation size is the default)
-pnpm journey export artifacts/runs/<run-id> --size 1280x720
-
-# Other local formats (MP4 is the primary qualified format)
-pnpm journey export artifacts/runs/<run-id> --format webm
-pnpm journey export artifacts/runs/<run-id> --format gif --size 960x540 --fps 15
+# Present it live, step by step, in a browser
+pnpm journey present demo.journey.json
 
 # One-shot: plan + confirm + record
 pnpm journey generate http://localhost:3000 --yes
@@ -56,13 +59,24 @@ run.json            manifest: status (completed | captured | failed | cancelled)
                     capture and media duration, output size/fps/frame count
 ```
 
-A run recorded with `--no-export` ends as `captured` (frames and timeline, no
-video); `completed` always means the requested video exists. A failed or
-cancelled export never replaces an earlier valid video.
+A run recorded with `--no-export` ends as `captured` (frames and timeline, no video); `completed`
+always means the requested video exists. A failed or cancelled export never replaces an earlier
+valid video. The full command and option list is in the [CLI reference](cli-reference.md).
 
-Exports are H.264 MP4 by default; `--format webm` (VP9) and `--format gif` are
-also supported locally. GIF is a limited presentation format: it is bounded to
-1280x720 at 20 fps or lower, and its 10 ms frame delay quantizes timing.
+## Re-style and re-export an existing run
+
+No browser is needed: the run's frames and timeline are re-composed.
+
+```sh
+pnpm journey export artifacts/runs/<run-id> --theme light --pace fast
+pnpm journey export artifacts/runs/<run-id> --size 1280x720
+pnpm journey export artifacts/runs/<run-id> --format webm
+pnpm journey export artifacts/runs/<run-id> --format gif --size 960x540 --fps 15
+```
+
+MP4 (H.264) is the primary qualified format. WebM is VP9. GIF is a limited presentation format:
+it is bounded to 1280x720 at 20 fps, and its 10 ms frame delay quantizes timing. All exports are
+silent and watermark-free.
 
 ## Demonstrating a signed-in application
 
@@ -70,7 +84,7 @@ also supported locally. GIF is a limited presentation format: it is bounded to
 # Opens a dedicated browser: sign in yourself, then press Enter.
 pnpm journey session save http://localhost:3000 -o artifacts/sessions/app.json
 
-# Use the saved state for discovery, planning, preview or recording.
+# Use the saved state for discovery, planning, preview, recording or presentation.
 pnpm journey plan http://localhost:3000 --storage-state artifacts/sessions/app.json -o demo.journey.json
 pnpm journey record demo.journey.json --storage-state artifacts/sessions/app.json
 
@@ -78,10 +92,10 @@ pnpm journey record demo.journey.json --storage-state artifacts/sessions/app.jso
 pnpm journey session clear artifacts/sessions/app.json
 ```
 
-The session file holds cookies and local storage, so it is a secret: keep it
-local and never commit it. Journey never reads your personal browser profile,
-never writes session state into a project file, and never sends it to an AI
-provider.
+The session file holds cookies and local storage, so it is a secret: keep it local and never
+commit it. Journey never reads your personal browser profile, never writes session state into a
+project file, and never sends it to an AI provider. See
+[Privacy and data handling](../product/privacy.md).
 
 ## Manual planning
 
@@ -100,8 +114,9 @@ pnpm journey plan http://localhost:3000 --planner manual --steps my-demo.journey
 pnpm journey preview planned.journey.json
 ```
 
-`--steps` accepts a full project file or a bare JSON array of steps. `preview` and
-`record` refuse an invalid project before a browser starts.
+`--steps` accepts a full project file or a bare JSON array of steps. `preview` and `record`
+refuse an invalid project before a browser starts. The project format, actions and targets are
+documented in [Project format](project-format.md).
 
 ## Use Studio Lite
 
@@ -117,7 +132,9 @@ pnpm journey studio    # API on http://127.0.0.1:4317
 pnpm studio            # Vite dev UI on http://localhost:5173, proxying /api to the API
 ```
 
-Studio can plan from a URL, edit the step list, preview, record with live progress and cancellation, play back the result, re-export, and save/reopen projects.
+Studio can plan from a URL, edit the step list and scenes, adjust presentation settings,
+preview, record with live progress and cancellation, play the result, re-export, and save/reopen
+projects. See the [Studio guide](studio.md).
 
 ## Optional AI planning
 
@@ -129,8 +146,24 @@ JOURNEY_AI_API_KEY=...
 JOURNEY_AI_MODEL=gpt-4o-mini
 ```
 
-Without these variables, Journey falls back to the deterministic planner and says so.
+Without these variables, Journey uses the deterministic planner and says so. AI proposals go
+through the same schema validation as everything else - the model never touches the browser.
+Only the discovered application map is sent; see [Privacy and data handling](../product/privacy.md).
+
+## MCP adapter
+
+`journey mcp` serves four bounded operations (inspect, validate, plan, export) over MCP stdio,
+for clients that support MCP. Journey works fully without it. See the [MCP adapter](mcp.md).
 
 ## Example project
 
-`examples/landing-page/demo.journey.json` shows the project format. Point it at your app and run `journey validate` first.
+`examples/landing-page/demo.journey.json` shows the project format. Point it at your app and run
+`journey validate` first.
+
+## Next steps
+
+- [CLI reference](cli-reference.md) - every command and option
+- [Project format](project-format.md) - schema, actions, scenes, motion
+- [Studio guide](studio.md)
+- [Troubleshooting](troubleshooting.md)
+- [Architecture](../architecture/overview.md)

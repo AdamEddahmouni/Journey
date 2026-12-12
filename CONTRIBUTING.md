@@ -20,8 +20,8 @@ never a public issue.
 - Review a pull request.
 
 For anything larger than a small fix, **open an issue first**. It saves you from building something the
-project will not merge. v0.1.0 scope is frozen; post-release work follows the roadmap in the
-[MVP specification](docs/product/mvp-spec.md).
+project will not merge. The v0.1.0 MVP scope is complete; current work and open items are tracked in
+[docs/engineering/v0.2.0-progress.md](docs/engineering/v0.2.0-progress.md) and the release notes.
 
 ## Set up
 

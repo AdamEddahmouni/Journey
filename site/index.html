@@ -121,8 +121,8 @@
             <span class="dot" aria-hidden="true"></span>
             <h3>Export</h3>
             <p>
-              H.264 MP4 at 1920x1080, 30 fps, no audio, no watermark - plus the reusable
-              <code>demo.journey.json</code> that produced it.
+              H.264 MP4, WebM or GIF - landscape, square or portrait stage - no audio, no watermark,
+              plus the reusable <code>demo.journey.json</code> that produced it.
             </p>
           </article>
           <article class="card">
@@ -134,6 +134,23 @@
             </p>
           </article>
         </div>
+      </section>
+
+      <section class="section capabilities" aria-labelledby="capabilities-heading">
+        <p class="kicker">In the box</p>
+        <h2 id="capabilities-heading">Small surface, complete loop.</h2>
+        <ul class="capabilities-list">
+          <li>Studio: edit, duplicate, reorder and undo steps</li>
+          <li>Scenes: group steps into named sections</li>
+          <li>Authorized sessions for signed-in apps</li>
+          <li>Stateful discovery: views, sections, prerequisites</li>
+          <li>Goal-directed deterministic planning</li>
+          <li>Replay recovery with reported decisions</li>
+          <li>Live local presentation, step by step</li>
+          <li>Optional MCP adapter over stdio</li>
+          <li>MP4, WebM and GIF exports</li>
+          <li>Square and portrait presentation stages</li>
+        </ul>
       </section>
 
       <section id="demo" class="section demo">
@@ -195,9 +212,22 @@ pnpm journey generate http://localhost:3000</code></pre>
           <li>
             <span>04</span>
             <h3>Compose</h3>
-            <p>Motion and stage rendered frame by frame, encoded to MP4.</p>
+            <p>Motion and stage rendered frame by frame, encoded to video.</p>
           </li>
         </ol>
+      </section>
+
+      <section class="section limits" aria-labelledby="limits-heading">
+        <p class="kicker">Honest limits</p>
+        <h2 id="limits-heading">What it is not.</h2>
+        <ul class="checklist">
+          <li>Not a cloud service: it runs locally, with no account and no telemetry.</li>
+          <li>Not an autonomous browser agent: exploration is bounded and read-only by default.</li>
+          <li>Not a nonlinear video editor: Studio edits steps, not a timeline of clips.</li>
+          <li>Windows 11 is qualified; macOS and Linux are not yet verified.</li>
+          <li>Human visual acceptance of the recordings is still pending.</li>
+          <li>AI planning is optional and always falls back to deterministic rules.</li>
+        </ul>
       </section>
     </main>
 

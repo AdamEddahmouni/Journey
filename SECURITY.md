@@ -23,8 +23,12 @@ You should receive an acknowledgement, and coordinated disclosure can be arrange
 - Top-level navigation limited to approved origins (see containment boundaries below); loopback-only
   Studio API with exact Host validation and a per-session token.
 - Fresh, temporary browser context per run - never the user's browser profile.
+- Authorized sessions are explicit, local and revocable: a storage-state file you create by signing in
+  yourself, usable only through `--storage-state`, never written into a project and never sent to an
+  AI provider.
 - Webpage content and AI output are untrusted input and are validated before execution.
 - No telemetry or uploads by default; AI mode discloses what is sent to the configured provider.
+  Data handling is described in [docs/product/privacy.md](docs/product/privacy.md).
 
 ## Containment boundaries
 
@@ -48,6 +52,15 @@ known today.
   labels, roles and states - to the configured OpenAI-compatible endpoint. Typed field values, cookies
   and screenshots are not sent. Deterministic planning sends nothing.
 - Service workers are blocked during recording and preview so that routing remains authoritative.
+- Live presentation (`journey present`) installs the same navigation guard and safety policy as a
+  recording, but captures no frames. It is not a sandbox either.
+- The MCP adapter (`journey mcp`) speaks stdio only and exposes four bounded tools: inspect and validate
+  a project file, plan from an http(s) URL, and re-export a run directory. It has no raw browser
+  control, arbitrary shell or filesystem access, or credential handling. Anyone able to spawn the
+  process already has local access; the adapter adds no network listener.
+- A saved session file grants access like a password. It is validated before use (shape, size), kept
+  out of logs and projects, and is revocable by deleting it. On POSIX systems it is created with
+  owner-only permissions; on Windows it inherits the user profile's ACL.
 
 See section 9 of the [MVP specification](docs/product/mvp-spec.md) for the full risk table.
 

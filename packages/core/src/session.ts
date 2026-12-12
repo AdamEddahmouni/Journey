@@ -7,7 +7,7 @@
  * written into a Journey project and never sent to an AI provider. Deleting
  * the file revokes the session.
  */
-import { mkdirSync, readFileSync, statSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { chromium } from 'playwright';
 
@@ -75,6 +75,9 @@ export async function saveAuthorizedSession(
     await options.waitForUser();
     mkdirSync(dirname(path), { recursive: true });
     await context.storageState({ path });
+    // The file grants access like a password: on POSIX keep it owner-only.
+    // Windows inherits the user profile's ACL, which is already user-scoped.
+    if (process.platform !== 'win32') chmodSync(path, 0o600);
     return path;
   } finally {
     await browser.close();

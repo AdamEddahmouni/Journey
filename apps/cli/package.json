@@ -9,7 +9,7 @@
   },
   "main": "./dist/index.js",
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "node ../../scripts/clean.mjs dist \u0026\u0026 tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "start": "node dist/bin.js"
   },
@@ -21,5 +21,8 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.11"
-  }
+  },
+  "files": [
+    "dist"
+  ]
 }

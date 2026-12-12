@@ -2,6 +2,11 @@
 
 Version 1.0 · Initial product scope · Target release v0.1.0
 
+> **Status: historical.** This is the MVP specification that defined the first qualified release
+> (v0.1.0). It is kept for product history and decision context. Current behavior is documented in
+> [Quick start](../usage/quick-start.md), [Compatibility](../product/compatibility.md) and the
+> release notes; where this document and the code disagree, the code and current documentation win.
+
 ## 1. Executive decision
 
 Journey should initially be a **local-first, intelligent website demonstration generator that turns a website or locally running web application into a polished, cinematic product demonstration video.**

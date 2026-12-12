@@ -56,6 +56,17 @@ function freeDiskBytes(path: string): number | null {
   }
 }
 
+/**
+ * The storage-limit failure, as a pure decision: an unreadable volume never
+ * blocks, and a volume below the floor stops the capture with a clear reason.
+ */
+export function diskBudgetError(freeBytes: number | null): Error | null {
+  if (freeBytes === null || freeBytes >= MIN_FREE_DISK_BYTES) return null;
+  return new Error(
+    `Recording stopped storing frames: only ${Math.round(freeBytes / (1024 * 1024))} MB free on disk.`,
+  );
+}
+
 export interface CaptureSettings {
   quality: number;
   fps: number;
@@ -105,12 +116,8 @@ export async function startFrameCapture(
         // disk must become a clear run failure, not a cryptic write error or
         // a truncated frame file.
         if (index === 1 || index % 30 === 0) {
-          const free = freeDiskBytes(framesDir);
-          if (free !== null && free < MIN_FREE_DISK_BYTES) {
-            throw new Error(
-              `Recording stopped storing frames: only ${Math.round(free / (1024 * 1024))} MB free on disk.`,
-            );
-          }
+          const budgetError = diskBudgetError(freeDiskBytes(framesDir));
+          if (budgetError) throw budgetError;
         }
         const file = `${String(index).padStart(5, '0')}.jpg`;
         writeFileSync(join(framesDir, file), frame.data);

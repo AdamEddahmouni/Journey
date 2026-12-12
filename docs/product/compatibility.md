@@ -1,0 +1,76 @@
+# Compatibility and migration
+
+Journey is pre-1.0. Product versions follow SemVer (`0.MINOR.PATCH`), while the project format is
+versioned independently by `schemaVersion`. This page states what is stable, what each upgrade
+changes, and how to move a checkout or project forward.
+
+## Support matrix
+
+| Item                  | Supported                                                                                                          |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Node.js               | 22 or newer                                                                                                        |
+| pnpm                  | 11 or newer                                                                                                        |
+| Project schema        | `schemaVersion` 1                                                                                                  |
+| Browser engine        | Chromium via Playwright                                                                                            |
+| MCP protocol revision | `2024-11-05` (stdio, tools capability)                                                                             |
+| Windows 11 (x64)      | Qualified: build, tests, CLI, Studio, recording and export                                                         |
+| Linux (x64)           | Not natively qualified for v0.2.0; CI covered install, lint, typecheck, unit/integration tests and build in v0.1.0 |
+| macOS                 | Not qualified (no environment available)                                                                           |
+
+Do not assume broader platform support than this table states. Browser automation is
+Chromium-only.
+
+## What is compatible
+
+- **Projects.** `schemaVersion` 1 is stable. v0.1.0 projects load in v0.2.0 unchanged.
+- **New fields are additive and optional.** `scene` on a step, and manifest/timeline fields such
+  as `framesBytes` and `dispatchedAtMs`, do not invalidate older files.
+- **Runs.** Older run directories can still be re-exported (`journey export <run>`), as long as
+  `frames.json`, `timeline.json` and the frames exist.
+- **The closed action protocol.** No action was added or changed in v0.2.0.
+
+## What may change
+
+- CLI options may be extended between minor versions; commands are extended rather than removed
+  where possible.
+- Engine exports in `@journey/core` are pre-1.0 and may change signature.
+- The Studio HTTP API is internal to its bundled UI and is not a compatibility promise.
+- A reader older than a project strips fields it does not know. Re-saving with an older reader
+  drops them, so edit newer projects with a matching Journey version.
+
+## Migrating from v0.1.0
+
+```sh
+git pull
+pnpm install
+pnpm build
+pnpm --filter @journey/core exec playwright install chromium
+pnpm journey doctor
+```
+
+No project or run migration step is required. What is new in v0.2.0:
+
+- `journey present` for live, step-by-step presentation.
+- `journey mcp` for the optional MCP adapter.
+- `journey session save/clear` and `--storage-state` on discovery, planning, preview, recording,
+  generation and presentation.
+- `journey export --format mp4|webm|gif` and `--fps`.
+- `journey discover --probe-states`.
+- `journey doctor [project]` checks Chromium, `ffprobe` and the AI endpoint, and can validate a
+  project.
+- Optional `scene` grouping, and Studio editing improvements.
+
+Existing scripts keep working: `export` still defaults to MP4 at the stored presentation, and
+`record` still writes to `artifacts/runs`.
+
+## Reverting
+
+The project format did not change, so a v0.1.0 checkout can read v0.2.0 projects that use only
+v0.1.0 fields. A project that uses `scene` loses that field if re-saved by v0.1.0. Session files
+are plain Playwright storage states and are not read by v0.1.0 commands.
+
+## Version sources
+
+- Product and package versions: `package.json` manifests (kept in lockstep).
+- Project format: `schemaVersion` in `packages/protocol`.
+- MCP: the `protocolVersion` reported by `initialize`.

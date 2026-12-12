@@ -20,6 +20,19 @@ published: the final license and publication need founder approval. See
   sections are toured, with no LLM required.
 - Studio step editing in place, duplication, motion/assertion/scroll fields,
   presentation presets and controls, undo/redo, and project JSON import/export.
+- Local live presentation: `journey present` runs a validated project step by
+  step in a real browser under viewer control, with the same Actor and safety
+  policy as a recording.
+- Optional MCP adapter: `journey mcp` serves four bounded tools over stdio
+  (inspect and validate a project, plan from a URL, re-export a run).
+- Stateful discovery: page sections, views, declared and observed view
+  transitions, and control prerequisites; `discover --probe-states` activates
+  up to four safe view controls per page and restores the default state.
+- Conservative replay recovery: a delayed target is waited for, then at most
+  one uniquely equivalent control is used. Every recovery is recorded in the
+  run manifest and printed by the CLI; ambiguous matches fail explicitly.
+- `journey doctor [project]` now checks Chromium, `ffprobe` and the configured
+  AI endpoint, and can validate a project file.
 
 ### Changed
 

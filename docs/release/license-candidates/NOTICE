@@ -1,0 +1,11 @@
+Journey
+Copyright (c) 2026 <copyright holder - founder to confirm>
+
+This product includes software developed by third parties, listed in
+THIRD_PARTY_NOTICES.md. FFmpeg and Chromium are external executables the user
+installs; they are not distributed with Journey.
+
+---
+Draft NOTICE for the Apache-2.0 candidate. If the founder selects MIT, this
+file is not required by the license, but third-party attribution remains in
+THIRD_PARTY_NOTICES.md.

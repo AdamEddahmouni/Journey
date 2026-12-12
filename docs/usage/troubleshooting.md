@@ -1,0 +1,93 @@
+# Troubleshooting
+
+Start with `journey doctor` (add a project path to validate it too). It checks Node.js, FFmpeg,
+`ffprobe`, Chromium and the configured AI endpoint, and prints a fix hint for each failure.
+
+## Installation and environment
+
+| Symptom                                 | Fix                                                                          |
+| --------------------------------------- | ---------------------------------------------------------------------------- |
+| `journey: command not found`            | Run from the repo with `pnpm journey ...`, or build first (`pnpm build`).    |
+| `Executable doesn't exist ... chromium` | `pnpm --filter @journey/core exec playwright install chromium`               |
+| `FFmpeg available on PATH` fails        | Install FFmpeg, add its `bin` directory to `PATH`, then reopen the terminal. |
+| `ffprobe available on PATH` fails       | `ffprobe` ships with FFmpeg; add the same directory to `PATH`.               |
+| Node version check fails                | Install Node.js 22 or newer.                                                 |
+| Studio page is blank                    | Assets are not built: run `pnpm build`, then restart `journey studio`.       |
+| Port 4317 is in use                     | `journey studio --port 4318`                                                 |
+
+## Discovery and planning
+
+| Symptom                                            | Fix                                                                                                |
+| -------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Discovery stops early                              | It is bounded to 10 pages, depth 2 and 60 s by design; narrow the app or raise the bounds in code. |
+| Hidden tab content is not in the plan              | Run `discover --probe-states` to activate safe view controls, or add steps manually.               |
+| AI planner is ignored                              | Set all three `JOURNEY_AI_*` variables in the same process, then check `doctor` for the endpoint.  |
+| `AI planner: no provider configured`               | Expected without `JOURNEY_AI_*`; deterministic planning runs instead.                              |
+| AI planning is slow or fails                       | It is one bounded request with a deterministic fallback; use `--planner automatic` to skip it.     |
+| Manual planning complains about a missing sequence | Pass `--steps <file>` with a project or a JSON array of steps.                                     |
+
+## Execution
+
+| Symptom                                             | Fix                                                                                                                 |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `Element not found` during preview/record           | Prefer `role`, `label`, `heading` or `testId` targets; the element may be hidden or renamed.                        |
+| `Recovered ... -> ...` messages                     | Informational: Journey waited for a delayed target or used one uniquely equivalent control.                         |
+| `... controls are equivalent ... refusing to guess` | Two controls match; update the step target to a unique accessible name.                                             |
+| `Navigation ... is outside the approved origins`    | Keep the demonstration on the project's target origin, or split it into separate projects.                          |
+| `Refusing consequential action`                     | Journey blocks purchase/delete/submit-style clicks; use `--allow-consequential-actions` only on a safe environment. |
+| Recording stops at 180 seconds                      | The 180 s recording bound is a design limit; split the demonstration into shorter projects.                         |
+| Run status is `captured`                            | `--no-export` was used or export did not run; re-export with `journey export <run>`.                                |
+| Run status is `failed` or `cancelled`               | Read `error` and `failureStage` in `run.json`; frames and the partial timeline are kept.                            |
+
+## Sessions
+
+| Symptom                                 | Fix                                                                                             |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `Session file ... does not exist`       | Check the path passed to `--storage-state`.                                                     |
+| `... is not a Playwright storage state` | The file must contain `cookies` and `origins` arrays; re-create it with `journey session save`. |
+| `Session file ... is too large`         | Storage states are small JSON (max 1 MB); you probably passed the wrong file.                   |
+| The app shows a signed-out page         | The session expired or belongs to another origin; save it again.                                |
+| Revoking access                         | `journey session clear <file>` deletes it. Never commit or share the file.                      |
+
+## Export
+
+| Symptom                                                  | Fix                                                                          |
+| -------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| FFmpeg error about `libx264`                             | Your FFmpeg build lacks the encoder; install a build with `libx264` for MP4. |
+| `GIF export is limited to 1280x720`                      | Pass a smaller `--size` (for example `960x540`) or export MP4/WebM.          |
+| `GIF export is limited to 20 fps`                        | Pass `--fps 20` or lower.                                                    |
+| Output extension conflicts with `--format`               | Match them (`--format webm -o out.webm`) or drop one.                        |
+| Export fails with `missing timeline.json or frames.json` | The directory is not a Journey run; point at `artifacts/runs/<id>`.          |
+| Capture stops on low disk                                | Free space: capture stops below 512 MB free instead of filling the volume.   |
+
+## Presentation
+
+| Symptom                       | Fix                                                                                                   |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Steps advance immediately     | Stdin is not a TTY, so the presentation auto-advances; run it in an interactive terminal for control. |
+| A step fails mid-presentation | Choose whether to continue; the command exits 1 if any step failed, even when you continue.           |
+| The browser is invisible      | `journey present` is headed by default; make sure `--headless` was not passed.                        |
+
+## Studio
+
+| Symptom                      | Fix                                                                             |
+| ---------------------------- | ------------------------------------------------------------------------------- |
+| Studio API refuses a request | The session token or origin check failed; reload the page to refresh the token. |
+| Imported project is rejected | Studio shows the validation error; fix the JSON and import again.               |
+| Video does not play          | The run may have no video (`captured`); re-export it from the runs panel.       |
+
+## MCP adapter
+
+| Symptom                          | Fix                                                                                     |
+| -------------------------------- | --------------------------------------------------------------------------------------- |
+| The client cannot connect        | Use `node <abs path>/apps/cli/dist/bin.js mcp` with the repository as `cwd`.            |
+| The protocol stream is corrupted | Nothing else may write to stdout; the adapter sends notices to stderr.                  |
+| `Unknown tool`                   | Only the four documented tools exist: inspect, validate, plan and export.               |
+| `journey_plan` fails on a URL    | Only `http`/`https` URLs are accepted, and the app must be reachable from this machine. |
+
+## Diagnostics
+
+On failure the run directory keeps captured frames, the partial timeline and `run.json` with the
+error. Include that manifest, the command and your environment when reporting a problem. Bug
+reports go through the issue tracker; security problems go through [SECURITY.md](../../SECURITY.md),
+never a public issue. See [Contributing](../../CONTRIBUTING.md) for the reporting expectations.

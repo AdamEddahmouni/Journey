@@ -1,0 +1,41 @@
+name: Release candidate (private)
+
+# Builds the private v0.2.0 packaging candidates. It never publishes, tags or
+# pushes anything: the only output is a workflow artifact that expires.
+# Dispatch it manually and type "prepare" to confirm.
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type "prepare" to build private release artifacts (nothing is published)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    if: inputs.confirm == 'prepare'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @journey/core exec playwright install chromium
+      - run: pnpm verify
+      # Produces tarballs, the CLI deployment archive, the source archive,
+      # SHA256SUMS and the inventory under artifacts/packaging/.
+      - run: node scripts/package-local.mjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: journey-v0.2.0-private-candidates
+          path: artifacts/packaging
+          retention-days: 7

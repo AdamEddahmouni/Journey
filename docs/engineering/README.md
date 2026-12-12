@@ -21,7 +21,4 @@ formatted with Prettier like everything else.
 
 ## Deferred improvements
 
-Tracked for later campaigns, not part of the current foundation:
-
-- `journey doctor` should detect the Playwright Chromium browser (it currently checks Node.js and FFmpeg
-  only) - developer experience workstream.
+`journey doctor` now checks Node.js, FFmpeg, `ffprobe`, Chromium and the optional AI endpoint, and it can validate a project file. Remaining platform qualification and release blockers are tracked in [release-and-maintenance.md](release-and-maintenance.md).
