@@ -25,6 +25,7 @@ export function StepList({
   onChange: (steps: JourneyStep[]) => void;
 }) {
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
+  const [renamingScene, setRenamingScene] = useState<string | null>(null);
 
   const move = (index: number, delta: number) => {
     const next = [...steps];
@@ -53,15 +54,91 @@ export function StepList({
     setEditingIndex(null);
   };
 
+  /** Rename (or clear) a scene across every step that belongs to it. */
+  const renameScene = (from: string, to: string) => {
+    const trimmed = to.trim();
+    onChange(
+      steps.map((step) => {
+        if (step.scene !== from) return step;
+        const { scene: _scene, ...rest } = step;
+        return trimmed ? { ...rest, scene: trimmed } : rest;
+      }),
+    );
+    setRenamingScene(null);
+  };
+
+  /**
+   * Deterministic segmentation: a navigation step always starts a new view,
+   * so each block between navigations becomes one scene named after the URL.
+   */
+  const autoSceneByNavigation = () => {
+    let scene = 'Introduction';
+    onChange(
+      steps.map((step) => {
+        if (step.action === 'navigate') {
+          scene = sceneNameFor(step.url);
+        }
+        return { ...step, scene };
+      }),
+    );
+  };
+
+  const sceneNames = [...new Set(steps.flatMap((step) => (step.scene ? [step.scene] : [])))];
+
   return (
     <div className="grid gap-4">
+      {steps.length > 0 && (
+        <div className="flex items-center justify-between text-xs text-neutral-500">
+          <span>
+            {sceneNames.length > 0
+              ? `${sceneNames.length} scene${sceneNames.length === 1 ? '' : 's'}`
+              : 'No scenes yet'}
+          </span>
+          <button type="button" className={smallButtonClass} onClick={autoSceneByNavigation}>
+            Auto-scene by navigation
+          </button>
+        </div>
+      )}
       <ol className="grid gap-2">
         {steps.map((step, index) => (
           <Fragment key={`${step.id}-${index}`}>
             {step.scene && step.scene !== steps[index - 1]?.scene && (
               <li className="flex items-center gap-2 pt-2 text-xs font-medium uppercase tracking-wide text-neutral-500">
                 <span className="h-px flex-1 bg-neutral-800" />
-                {step.scene}
+                {renamingScene === step.scene ? (
+                  <input
+                    aria-label={`Rename scene ${step.scene}`}
+                    autoFocus
+                    defaultValue={step.scene}
+                    className={`${fieldClass} w-40 py-0.5 text-xs normal-case`}
+                    onBlur={(event) => renameScene(step.scene as string, event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') {
+                        renameScene(step.scene as string, event.currentTarget.value);
+                      } else if (event.key === 'Escape') {
+                        setRenamingScene(null);
+                      }
+                    }}
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    className="rounded px-1 hover:text-neutral-300"
+                    title="Rename scene"
+                    onClick={() => setRenamingScene(step.scene as string)}
+                  >
+                    {step.scene}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  aria-label={`Clear scene ${step.scene}`}
+                  className="rounded px-1 hover:text-neutral-300"
+                  title="Clear scene from its steps"
+                  onClick={() => renameScene(step.scene as string, '')}
+                >
+                  ✕
+                </button>
                 <span className="h-px flex-1 bg-neutral-800" />
               </li>
             )}
@@ -132,12 +209,24 @@ export function StepList({
       </ol>
       <StepForm
         key={editingIndex ?? 'new'}
+        scenes={sceneNames}
         initial={editingIndex === null ? undefined : steps[editingIndex]}
         onSubmit={save}
         onCancel={editingIndex === null ? undefined : () => setEditingIndex(null)}
       />
     </div>
   );
+}
+
+/** A readable scene name from a navigation URL. */
+function sceneNameFor(url: string): string {
+  try {
+    const parsed = new URL(url);
+    const path = parsed.pathname.replace(/\/+$/, '');
+    return path === '' ? parsed.host : path;
+  } catch {
+    return url;
+  }
 }
 
 /** Form fields for an existing target, so editing starts from its real shape. */
@@ -164,10 +253,12 @@ function targetFields(target: ElementTarget): {
 
 function StepForm({
   initial,
+  scenes,
   onSubmit,
   onCancel,
 }: {
   initial?: JourneyStep | undefined;
+  scenes: string[];
   onSubmit: (step: JourneyStep) => void;
   onCancel?: (() => void) | undefined;
 }) {
@@ -426,11 +517,17 @@ function StepForm({
 
         <input
           aria-label="Scene"
+          list="scene-options"
           className={`${fieldClass} w-36`}
           placeholder="Scene (optional)"
           value={scene}
           onChange={(event) => setScene(event.target.value)}
         />
+        <datalist id="scene-options">
+          {scenes.map((name) => (
+            <option key={name} value={name} />
+          ))}
+        </datalist>
         <input
           aria-label="Camera zoom override"
           type="number"

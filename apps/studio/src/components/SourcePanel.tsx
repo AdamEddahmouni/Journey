@@ -1,0 +1,142 @@
+import type { HealthResponse } from '@shared/types';
+
+const fieldClass =
+  'w-full rounded-md border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 placeholder:text-neutral-500 focus:border-neutral-400 focus:outline-none';
+const primaryButton =
+  'rounded-md bg-neutral-100 px-4 py-2 text-sm font-medium text-neutral-950 hover:bg-white disabled:cursor-not-allowed disabled:opacity-40';
+
+export interface SourceOptions {
+  url: string;
+  goal: string;
+  mode: 'automatic' | 'ai';
+  theme: 'dark' | 'light';
+  pace: 'fast' | 'normal' | 'slow';
+}
+
+/**
+ * The application to demonstrate plus the demonstration options. Purely
+ * presentational: all state lives in the editor above it.
+ */
+export function SourcePanel({
+  options,
+  onChange,
+  aiInfo,
+  busy,
+  notes,
+  onPlan,
+}: {
+  options: SourceOptions;
+  onChange: (patch: Partial<SourceOptions>) => void;
+  aiInfo: HealthResponse['ai'] | null;
+  busy: boolean;
+  notes: string[];
+  onPlan: () => void;
+}) {
+  return (
+    <section
+      aria-labelledby="source-heading"
+      className="grid gap-4 rounded-xl border border-neutral-800 bg-neutral-900/50 p-5"
+    >
+      <h2
+        id="source-heading"
+        className="text-sm font-semibold uppercase tracking-wide text-neutral-400"
+      >
+        Source application
+      </h2>
+      <label className="grid gap-2 text-sm font-medium">
+        URL
+        <input
+          type="url"
+          className={fieldClass}
+          placeholder="http://localhost:3000"
+          value={options.url}
+          onChange={(event) => onChange({ url: event.target.value })}
+        />
+      </label>
+      <label className="grid gap-2 text-sm font-medium">
+        Demonstration objective <span className="font-normal text-neutral-500">(optional)</span>
+        <textarea
+          rows={2}
+          className={fieldClass}
+          placeholder="Show the main features of the application."
+          value={options.goal}
+          onChange={(event) => onChange({ goal: event.target.value })}
+        />
+      </label>
+      <div className="flex flex-wrap gap-3">
+        <label className="grid gap-1 text-xs text-neutral-400">
+          Planner
+          <select
+            className={fieldClass}
+            value={options.mode}
+            onChange={(event) => onChange({ mode: event.target.value as 'automatic' | 'ai' })}
+          >
+            <option value="automatic">Automatic (no AI)</option>
+            <option value="ai">AI-assisted</option>
+          </select>
+        </label>
+        <label className="grid gap-1 text-xs text-neutral-400">
+          Theme
+          <select
+            className={fieldClass}
+            value={options.theme}
+            onChange={(event) => onChange({ theme: event.target.value as 'dark' | 'light' })}
+          >
+            <option value="dark">Dark</option>
+            <option value="light">Light</option>
+          </select>
+        </label>
+        <label className="grid gap-1 text-xs text-neutral-400">
+          Pace
+          <select
+            className={fieldClass}
+            value={options.pace}
+            onChange={(event) =>
+              onChange({ pace: event.target.value as 'fast' | 'normal' | 'slow' })
+            }
+          >
+            <option value="fast">Fast</option>
+            <option value="normal">Normal</option>
+            <option value="slow">Slow</option>
+          </select>
+        </label>
+      </div>
+      {options.mode === 'ai' && (
+        <p className="text-xs leading-relaxed text-neutral-400">
+          AI-assisted planning sends the discovered application map (page URLs, titles, headings,
+          landmarks and control labels, roles and states - never typed values, cookies or
+          screenshots) to{' '}
+          {aiInfo?.endpoint ? (
+            <>
+              <code className="text-neutral-300">{aiInfo.endpoint}</code> (
+              {aiInfo.local ? 'local model endpoint' : 'remote AI provider'})
+            </>
+          ) : (
+            'the provider configured in JOURNEY_AI_BASE_URL'
+          )}
+          {aiInfo && !aiInfo.configured
+            ? ' - none configured, so deterministic planning will be used'
+            : ''}
+          .
+        </p>
+      )}
+      <div>
+        <button
+          type="button"
+          className={primaryButton}
+          disabled={busy || !options.url.trim()}
+          onClick={onPlan}
+        >
+          {busy ? 'Inspecting application…' : 'Discover & plan'}
+        </button>
+      </div>
+      {notes.length > 0 && (
+        <ul aria-live="polite" className="grid gap-1 text-xs text-amber-300/80">
+          {notes.map((note, index) => (
+            <li key={index}>Note: {note}</li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}

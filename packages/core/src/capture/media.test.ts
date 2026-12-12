@@ -152,6 +152,29 @@ describe.skipIf(!hasFfmpeg)('media export', () => {
     expect(manifest.output).toEqual({ width: 1_280, height: 720, fps: 30, frames: 54 });
   }, 60_000);
 
+  it('encodes square and portrait presentation outputs at the requested stage', async () => {
+    for (const stage of [
+      { width: 1_080, height: 1_080 },
+      { width: 1_080, height: 1_920 },
+    ]) {
+      const runDir = await makeRun({
+        frameTimes: [0, 100],
+        endedAtMs: 200,
+        presentation: { ...stage, fps: 10 },
+      });
+      const output = await exportRun(runDir, { outputPath: join(runDir, 'demo.mp4') });
+      const video = probe(output).streams?.find((stream) => stream.codec_type === 'video');
+      // The stage is exactly what was requested: the 16:9 capture is fitted
+      // inside it, never stretched to it.
+      expect({ width: video?.width, height: video?.height }).toEqual(stage);
+      const decode = spawnSync('ffmpeg', ['-v', 'error', '-i', output, '-f', 'null', '-'], {
+        encoding: 'utf8',
+      });
+      expect(decode.status).toBe(0);
+      expect(decode.stderr.trim()).toBe('');
+    }
+  }, 120_000);
+
   it('encodes WebM (VP9) with the configured size and a full decode', async () => {
     const runDir = await makeRun({ frameTimes: [0, 100], endedAtMs: 200 });
     const output = await exportRun(runDir, { format: 'webm' });

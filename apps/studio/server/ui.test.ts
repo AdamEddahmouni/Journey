@@ -51,7 +51,7 @@ describe.skipIf(!hasUi)('Studio UI', () => {
     await browser?.close();
     await app?.close();
     rmSync(directory, { recursive: true, force: true });
-  });
+  }, 30_000);
 
   const importProject = async (): Promise<void> => {
     const file = join(directory, 'import.journey.json');
@@ -93,5 +93,53 @@ describe.skipIf(!hasUi)('Studio UI', () => {
     await page.getByRole('button', { name: 'Save step' }).click();
     await expect.poll(() => page.getByText('zoom 1.2').count()).toBeGreaterThan(0);
     await expect.poll(() => page.getByText('Demo flows').count()).toBeGreaterThan(0);
+  }, 120_000);
+
+  it('manages scenes across steps and confirms project deletion', async () => {
+    await page.goto(baseUrl);
+    await importProject();
+
+    // Deterministic segmentation from navigation boundaries.
+    await page.getByRole('button', { name: 'Auto-scene by navigation' }).click();
+    await expect
+      .poll(() => page.getByRole('button', { name: 'localhost:3000' }).count())
+      .toBeGreaterThan(0);
+
+    // Rename the scene everywhere it appears.
+    await page.getByRole('button', { name: 'localhost:3000' }).first().click();
+    await page.getByLabel('Rename scene localhost:3000').fill('Introduction');
+    await page.getByLabel('Rename scene localhost:3000').press('Enter');
+    await expect
+      .poll(() => page.getByRole('button', { name: 'Introduction' }).count())
+      .toBeGreaterThan(0);
+
+    // Clearing removes it from every step.
+    await page.getByRole('button', { name: 'Clear scene Introduction' }).click();
+    await expect.poll(() => page.getByRole('button', { name: 'Introduction' }).count()).toBe(0);
+
+    // Destructive project deletion asks first, and "Keep" really keeps it.
+    await page.getByRole('button', { name: 'Save project' }).click();
+    await expect.poll(() => page.getByText('Imported project').count()).toBeGreaterThan(0);
+    await page.getByRole('button', { name: 'Delete' }).click();
+    await page.getByRole('button', { name: 'Keep' }).click();
+    await expect.poll(() => page.getByRole('button', { name: 'Delete' }).count()).toBe(1);
+    await page.getByRole('button', { name: 'Delete' }).click();
+    await page.getByRole('button', { name: 'Yes, delete' }).click();
+    await expect.poll(() => page.getByText('No saved projects yet.').count()).toBe(1);
+  }, 120_000);
+
+  it('operates primary controls from the keyboard', async () => {
+    await page.goto(baseUrl);
+    await importProject();
+
+    // A native select is changed with the arrow keys, not only the mouse.
+    await page.getByLabel('Presentation preset').focus();
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(() => page.getByLabel('Presentation width').inputValue()).toBe('1280');
+
+    // Undo is reachable by focus and activates with Enter.
+    await page.getByRole('button', { name: 'Undo' }).focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => page.getByLabel('Presentation width').inputValue()).toBe('1920');
   }, 120_000);
 });

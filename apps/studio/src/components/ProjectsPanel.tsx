@@ -12,6 +12,7 @@ export function ProjectsPanel({
 }) {
   const [projects, setProjects] = useState<StoredProjectSummary[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [confirmingId, setConfirmingId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -30,6 +31,7 @@ export function ProjectsPanel({
   const remove = async (id: string) => {
     try {
       await api(`/api/projects/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      setConfirmingId(null);
       await load();
     } catch (cause) {
       setError(errorMessage(cause));
@@ -51,20 +53,42 @@ export function ProjectsPanel({
           <span className="shrink-0 text-xs text-neutral-500">
             {new Date(project.savedAt).toLocaleString()}
           </span>
-          <button
-            type="button"
-            className="rounded border border-neutral-700 px-2 py-0.5 text-xs hover:border-neutral-500"
-            onClick={() => onOpen(project.id)}
-          >
-            Open
-          </button>
-          <button
-            type="button"
-            className="rounded border border-neutral-800 px-2 py-0.5 text-xs text-neutral-400 hover:border-red-800 hover:text-red-300"
-            onClick={() => void remove(project.id)}
-          >
-            Delete
-          </button>
+          {confirmingId === project.id ? (
+            <>
+              <span className="shrink-0 text-xs text-red-300">Delete permanently?</span>
+              <button
+                type="button"
+                className="rounded border border-red-700 px-2 py-0.5 text-xs text-red-300 hover:bg-red-950"
+                onClick={() => void remove(project.id)}
+              >
+                Yes, delete
+              </button>
+              <button
+                type="button"
+                className="rounded border border-neutral-700 px-2 py-0.5 text-xs text-neutral-300 hover:border-neutral-500"
+                onClick={() => setConfirmingId(null)}
+              >
+                Keep
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="rounded border border-neutral-700 px-2 py-0.5 text-xs hover:border-neutral-500"
+                onClick={() => onOpen(project.id)}
+              >
+                Open
+              </button>
+              <button
+                type="button"
+                className="rounded border border-neutral-800 px-2 py-0.5 text-xs text-neutral-400 hover:border-red-800 hover:text-red-300"
+                onClick={() => setConfirmingId(project.id)}
+              >
+                Delete
+              </button>
+            </>
+          )}
         </li>
       ))}
     </ul>
