@@ -6,13 +6,15 @@
  * - journey-cli-<version>.tar.gz    the same deployment as an archive
  * - tarballs/*.tgz                  per-package npm-style tarballs
  * - journey-<version>-source.tar.gz tracked source only (git archive)
+ * - sbom.cdx.json                  CycloneDX SBOM of the actual deployment graph
+ * - package-contents.json          inspected file list for every tarball
  * - SHA256SUMS                     checksums for every produced artifact
  * - inventory.json                 name, size and hash of every artifact
  *
  * Nothing is published to any registry. The final license is not approved,
  * so every artifact is a private candidate (see docs/release/).
  */
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   copyFileSync,
   existsSync,
@@ -31,6 +33,7 @@ const out = join(root, 'artifacts', 'packaging');
 const version = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
 const cliDir = join(out, `journey-cli-${version}`);
 const tarballDir = join(out, 'tarballs');
+const sha256 = (value) => createHash('sha256').update(value).digest('hex');
 
 function run(command, args, cwd = root, env = process.env) {
   const result = spawnSync(command, args, {
@@ -40,6 +43,19 @@ function run(command, args, cwd = root, env = process.env) {
     env,
   });
   if (result.status !== 0) throw new Error(`${command} ${args.join(' ')} failed`);
+  return result;
+}
+
+function capture(command, args, cwd = root) {
+  const result = spawnSync(command, args, {
+    cwd,
+    encoding: 'utf8',
+    shell: process.platform === 'win32',
+  });
+  if (result.status !== 0) {
+    throw new Error(`${command} ${args.join(' ')} failed: ${result.stderr ?? ''}`);
+  }
+  return result.stdout ?? '';
 }
 
 // Every artifact must describe one revision: the source archive comes from
@@ -55,22 +71,24 @@ rmSync(out, { recursive: true, force: true });
 mkdirSync(tarballDir, { recursive: true });
 
 // 1. Build everything first: an artifact must not contain stale output.
-// A previous deploy can leave the workspace store in a production state, so
-// the workspace is normalized before building.
-run('pnpm', ['install'], root, { ...process.env, CI: 'true' });
+// The lockfile is authoritative: a packaging run must not upgrade anything.
+run('pnpm', ['install', '--frozen-lockfile'], root, { ...process.env, CI: 'true' });
 run('pnpm', ['build']);
 
 // 2. A self-contained CLI deployment (workspace dependencies resolved).
 // The hoisted linker is used deliberately: the default pnpm layout stores
 // packages behind junctions, and Windows archive tools silently skip or
 // recurse into those. Hoisted dependencies are real directories.
+// The injected-workspace setting is what makes pnpm's modern deploy read the
+// frozen workspace lockfile instead of re-resolving dependency ranges.
 run('pnpm', [
+  '--config.inject-workspace-packages=true',
   '--filter',
   '@journey/cli',
   'deploy',
   '--prod',
-  '--legacy',
   '--node-linker=hoisted',
+  '--frozen-lockfile',
   cliDir,
 ]);
 
@@ -87,8 +105,76 @@ for (const field of ['dependencies', 'devDependencies', 'peerDependencies']) {
 }
 writeFileSync(cliManifestPath, `${JSON.stringify(cliManifest, null, 2)}\n`);
 
-// The deployment resolves dependency ranges at packaging time rather than
-// from the workspace lockfile, so record exactly what was installed.
+// 2b. Prove the deployment is the audited graph. pnpm list reports the
+// lockfile-resolved production graph of the workspace; the deployment is
+// walked directly. No version may be newer or different, and the only allowed
+// omissions are optional binaries for other operating systems.
+function workspaceGraph() {
+  const projects = JSON.parse(
+    capture('pnpm', [
+      'list',
+      '--filter',
+      '@journey/cli',
+      '--prod',
+      '--depth',
+      'Infinity',
+      '--json',
+    ]),
+  );
+  const packages = new Set();
+  const walk = (dependencies) => {
+    for (const [name, value] of Object.entries(dependencies ?? {})) {
+      const resolved =
+        value && typeof value === 'object' && 'version' in value ? value.version : value;
+      if (typeof resolved === 'string' && !resolved.startsWith('link:')) {
+        packages.add(`${name}@${resolved}`);
+      }
+      if (value && typeof value === 'object' && value.dependencies) walk(value.dependencies);
+    }
+  };
+  for (const project of projects) walk(project.dependencies);
+  return packages;
+}
+
+function installedGraph(nodeModules) {
+  const packages = new Map();
+  const scan = (directory) => {
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      if (!entry.isDirectory() || entry.name === '.bin' || entry.name === '.pnpm') continue;
+      const path = join(directory, entry.name);
+      if (entry.name.startsWith('@')) {
+        scan(path);
+        continue;
+      }
+      const manifestPath = join(path, 'package.json');
+      if (existsSync(manifestPath)) {
+        const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+        packages.set(`${manifest.name}@${manifest.version}`, manifest);
+      }
+      const nested = join(path, 'node_modules');
+      if (existsSync(nested)) scan(nested);
+    }
+  };
+  scan(nodeModules);
+  return packages;
+}
+
+// Optional native binaries are installed only for the current platform.
+const isForeignOptionalBinary = (entry) =>
+  entry.startsWith('@napi-rs/canvas-') && !entry.startsWith('@napi-rs/canvas-win32-x64-');
+
+const audited = workspaceGraph();
+const deployed = installedGraph(join(cliDir, 'node_modules'));
+const extraVersions = [...deployed.keys()].filter((entry) => !audited.has(entry)).sort();
+const missingVersions = [...audited].filter((entry) => !deployed.has(entry));
+const omittedForeignOptional = missingVersions.filter(isForeignOptionalBinary).sort();
+const unexpectedMissing = missingVersions.filter((entry) => !isForeignOptionalBinary(entry)).sort();
+if (extraVersions.length > 0 || unexpectedMissing.length > 0) {
+  throw new Error(
+    `Deployment does not match the audited lockfile.\nExtra: ${extraVersions.join(', ') || 'none'}\nMissing: ${unexpectedMissing.join(', ') || 'none'}`,
+  );
+}
+
 const resolved = {};
 for (const name of Object.keys(cliManifest.dependencies ?? {})) {
   try {
@@ -99,10 +185,35 @@ for (const name of Object.keys(cliManifest.dependencies ?? {})) {
     resolved[name] = 'not installed';
   }
 }
+const workspaceLockfile = readFileSync(join(root, 'pnpm-lock.yaml'));
+const deploymentLockfilePath = join(cliDir, 'pnpm-lock.yaml');
+const deploymentLockfile = existsSync(deploymentLockfilePath)
+  ? readFileSync(deploymentLockfilePath)
+  : Buffer.from('');
 writeFileSync(
   join(cliDir, 'deployment-manifest.json'),
-  `${JSON.stringify({ version, resolvedDependencies: resolved }, null, 2)}\n`,
+  `${JSON.stringify(
+    {
+      version,
+      deploy: { method: 'pnpm deploy', injectWorkspacePackages: true, nodeLinker: 'hoisted' },
+      resolvedDependencies: resolved,
+      dependencyGraph: {
+        matchesAuditedLockfile: true,
+        auditedPackages: audited.size,
+        deployedPackages: deployed.size,
+        extraVersions: [],
+        omittedForeignOptionalPackages: omittedForeignOptional,
+      },
+      lockfileSha256: sha256(workspaceLockfile),
+      deploymentLockfileSha256: sha256(deploymentLockfile),
+    },
+    null,
+    2,
+  )}\n`,
 );
+
+// The distribution ships the third-party notices alongside the CLI.
+copyFileSync(join(root, 'THIRD_PARTY_NOTICES.md'), join(cliDir, 'THIRD_PARTY_NOTICES.md'));
 
 // 3. Archive the deployment. Windows bsdtar crashes on the pnpm store's
 // junctions, so Windows uses a zip; POSIX keeps a plain tar.gz.
@@ -120,10 +231,45 @@ if (process.platform === 'win32') {
   run('tar', ['-czf', cliArchive, `journey-cli-${version}`], out);
 }
 
-// 4. Per-package tarballs, unpublishable but installable from disk.
+// 4. Per-package tarballs, unpublishable but installable from disk. Each is
+// inspected: no source maps, tests, artifacts, session files or project data.
+const requiredEntries = {
+  'journey-protocol': ['package/dist/index.js', 'package/dist/index.d.ts'],
+  'journey-core': ['package/dist/index.js', 'package/dist/index.d.ts'],
+  'journey-studio': ['package/dist/index.html', 'package/dist-server/server/app.js'],
+  'journey-cli': ['package/dist/bin.js'],
+};
 for (const workspace of ['@journey/protocol', '@journey/core', '@journey/studio', '@journey/cli']) {
   run('pnpm', ['--filter', workspace, 'pack', '--pack-destination', tarballDir]);
 }
+const packageContents = {};
+for (const file of readdirSync(tarballDir)
+  .filter((entry) => entry.endsWith('.tgz'))
+  .sort()) {
+  const listing = capture('tar', ['-tzf', join(tarballDir, file)]);
+  const entries = listing.split(/\r?\n/).filter(Boolean);
+  packageContents[file] = entries;
+  const forbidden = entries.filter(
+    (entry) =>
+      /\.map$/.test(entry) ||
+      /(^|\/)(test|tests)\//.test(entry) ||
+      /(^|\/)artifacts\//.test(entry) ||
+      /session/i.test(entry) ||
+      /\.journey\.json$/.test(entry),
+  );
+  if (forbidden.length > 0) {
+    throw new Error(`${file} contains forbidden entries: ${forbidden.join(', ')}`);
+  }
+  if (!entries.includes('package/package.json')) {
+    throw new Error(`${file} has no package.json`);
+  }
+  const packageName = Object.keys(requiredEntries).find((name) => file.startsWith(name));
+  if (!packageName) throw new Error(`Unexpected tarball ${file}`);
+  for (const required of requiredEntries[packageName]) {
+    if (!entries.includes(required)) throw new Error(`${file} is missing ${required}`);
+  }
+}
+writeFileSync(join(out, 'package-contents.json'), `${JSON.stringify(packageContents, null, 2)}\n`);
 
 // 5. Source distribution: tracked files at this revision only.
 run('git', [
@@ -135,17 +281,75 @@ run('git', [
   'HEAD',
 ]);
 
-// 6. Companion release assets: brand artwork and the SBOM when available.
+// 6. Companion release assets: brand artwork.
 mkdirSync(join(out, 'brand'), { recursive: true });
 for (const file of readdirSync(join(root, '.github', 'assets'))) {
   if (file.endsWith('.png')) {
     copyFileSync(join(root, '.github', 'assets', file), join(out, 'brand', file));
   }
 }
-const sbom = join(root, 'artifacts', 'sbom.cdx.json');
-if (existsSync(sbom)) copyFileSync(sbom, join(out, 'sbom.cdx.json'));
 
-// 7. Checksums and inventory.
+// 7. SBOM of the actual deployed graph (not of a stale root install).
+function licenseOf(manifest) {
+  const value = manifest.license;
+  if (typeof value === 'string') return value;
+  if (value && typeof value === 'object' && typeof value.type === 'string') return value.type;
+  return null;
+}
+
+const components = [];
+for (const [key, manifest] of [...deployed.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+  const workspace = manifest.name.startsWith('@journey/');
+  const license = licenseOf(manifest);
+  const component = {
+    type: workspace
+      ? manifest.name.includes('studio') || manifest.name.includes('cli')
+        ? 'application'
+        : 'library'
+      : 'library',
+    'bom-ref': workspace
+      ? `pkg:generic/${manifest.name}@${manifest.version}`
+      : `pkg:npm/${manifest.name}@${manifest.version}`,
+    name: manifest.name,
+    version: manifest.version,
+    purl: workspace
+      ? `pkg:generic/${manifest.name}@${manifest.version}`
+      : `pkg:npm/${manifest.name.replace('@', '%40')}@${manifest.version}`,
+    ...(license
+      ? {
+          licenses: [
+            /[\s()]| OR | AND /.test(license)
+              ? { expression: license }
+              : { license: { id: license } },
+          ],
+        }
+      : {}),
+  };
+  if (workspace) component.properties = [{ name: 'journey:workspacePackage', value: 'true' }];
+  components.push(component);
+}
+const bom = {
+  bomFormat: 'CycloneDX',
+  specVersion: '1.5',
+  serialNumber: `urn:uuid:${randomUUID()}`,
+  version: 1,
+  metadata: {
+    timestamp: new Date().toISOString(),
+    tools: [{ vendor: 'Journey', name: 'package-local', version: '2' }],
+    component: {
+      type: 'application',
+      'bom-ref': `pkg:generic/@journey/cli@${version}`,
+      name: '@journey/cli',
+      version,
+    },
+  },
+  components,
+};
+writeFileSync(join(out, 'sbom.cdx.json'), `${JSON.stringify(bom, null, 2)}\n`);
+mkdirSync(join(root, 'artifacts'), { recursive: true });
+writeFileSync(join(root, 'artifacts', 'sbom.cdx.json'), `${JSON.stringify(bom, null, 2)}\n`);
+
+// 8. Checksums and inventory.
 function walk(directory) {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     const path = join(directory, entry.name);
@@ -179,5 +383,5 @@ writeFileSync(
   `${JSON.stringify({ version, artifacts: inventory }, null, 2)}\n`,
 );
 // Leave the workspace usable after the deploy's production install.
-run('pnpm', ['install'], root, { ...process.env, CI: 'true' });
+run('pnpm', ['install', '--frozen-lockfile'], root, { ...process.env, CI: 'true' });
 console.log(`Prepared ${inventory.length} private packaging candidate(s) in ${out}`);
