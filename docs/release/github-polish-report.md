@@ -90,9 +90,10 @@ activity.
 The remote tracker was inspected read-only: 40 open issues, PR #41, nine milestones (`v0.2` to
 `v1.0`), and 22 labels.
 
-- Six issues are verified resolved by the candidate and are proposed for closure: #1 (sessions), #8
-  (Studio undo/redo/duplicate), #16 (WebM/GIF), #18 (live presentation), #26 (Linux qualification via
-  WSL2), #31 (dependency license audit).
+- Four issues are verified resolved by the candidate and are proposed for closure: #1 (sessions), #8
+  (Studio undo/redo/duplicate), #16 (WebM/GIF), #18 (live presentation).
+- Two need a founder decision before closing: #26 (is WSL2 Linux qualification enough?) and #31
+  (after the license is selected, since distribution is still unauthorized).
 - Four are partially addressed and should keep their milestone with an updated scope: #2, #3, #7, #10.
 - Three status labels are proposed (`needs-triage`, `blocked`, `needs-reproduction`); nothing is removed.
 - `v0.2` is proposed to be renamed `v0.2.0`. No speculative milestone is created; release acceptance is
@@ -116,8 +117,7 @@ Exact commands and the full disposition table: [github-presentation-manifest.md]
   private release-candidate packaging (manual, never publishes).
 - Actions are pinned by commit SHA, permissions are least-privilege (`contents: read`), and
   `persist-credentials: false` is set on checkouts.
-- No workflow change was required. The known Actions `startup_failure` is account-level and cannot be
-  diagnosed with the available token (F-01). No check was bypassed and no billing was touched.
+- No workflow change was required. Read-only run history shows successful CI runs earlier on 2026-12-09 (1m34s on a PR, 1m45s on `main`), then three runs from 22:22 that fail with `startup_failure` in 0-1 s. That pattern is consistent with an account-level problem (for example billing or a spending limit), not a workflow syntax error. It cannot be diagnosed with the available token (F-01). No check was bypassed and no billing was touched.
 - Secret/credential handling in the product is documented in `SECURITY.md`; no new surface was added.
 - Security settings recommendations: Dependabot alerts and updates, dependency graph and private
   vulnerability reporting where available. Secret scanning and code scanning require paid GitHub
@@ -138,40 +138,54 @@ Exact commands and the full disposition table: [github-presentation-manifest.md]
 
 ## 9. Verification
 
-Run in this session on the `docs/github-polish` branch (Windows 11, Node 22, pnpm 11):
+`pnpm verify` (build, lint, format check, link check, typecheck, full test suite) was run in this
+session on Windows 11, Node 22, pnpm 11:
 
 ```
-pnpm verify
-  build        passed
-  lint         passed
-  format:check passed
-  check:links  all local Markdown links resolve
-  typecheck    passed
-  vitest       31 test files passed | 6 skipped (37)
-               262 tests passed | 10 skipped (272)
-               95.2 s
+31 test files passed | 6 skipped (37)
+262 tests passed | 10 skipped (272)
+Duration 95.2 s
 ```
 
-The 262-passed / 10-skipped result matches the qualified v0.2.0 baseline. Additional checks:
+That matches the qualified v0.2.0 baseline (262 passing, 10 opt-in skips). Additional checks:
 
-- `node scripts/render-brand.mjs` - regenerated all brand PNGs successfully.
-- GitHub's own Markdown renderer (`gh api /markdown`) - README rendered to HTML; dark, light and
-  narrow previews captured under `artifacts/preview/`.
-- Secret scan of tracked files and all reachable history diffs - no matches.
-- Media verification - the new demo GIF decodes and was visually sampled.
+- `node scripts/render-brand.mjs` regenerated all brand PNGs successfully.
+- The README was rendered through GitHub's own Markdown API and inspected in dark, light and
+  narrow-screen layouts (`artifacts/preview/`).
+- Secret scan of tracked files and all reachable history diffs: no matches.
+- The refreshed demo GIF was decoded and sampled visually.
 
-`pnpm record:e2e` was **not** run: this branch changes no capture, motion, compositor or encoding code,
-so the opt-in recording qualification is not applicable. Nothing here claims it passed.
+`pnpm record:e2e` was **not** run: this branch changes no capture, motion, compositor or encoding code.
+Nothing here claims it passed.
 
 ## 10. Independent review
 
 An independent review pass was run as a fresh-context subagent over the README, docs index, release
-notes, manifest, roadmap and templates, under five reviewer perspectives (maintainer, designer, technical
-writer, DX engineer, security). Its findings and their resolution are recorded in section 10a below.
+notes, manifest, roadmap and templates, under five reviewer perspectives (maintainer, designer,
+technical writer, DX engineer, security).
 
-Limitations of independence: the reviewer shares the same model family and the same repository context;
-it is a second pass, not an external human review. Human visual acceptance of the showcase media
-remains pending (F-03).
+Findings and resolution (no blockers were raised):
+
+| #   | Perspective         | Finding                                                                             | Resolution                                                                                                                                  |
+| --- | ------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Security            | README privacy/containment claims were absolute while the linked docs are qualified | Accepted: local-first text now names AI-assisted uploads and links Privacy; containment now says top-level navigation and links SECURITY.md |
+| 2   | Maintainer / writer | Release notes mixed internal approval state into the release body                   | Accepted: internal status and packaging moved to a clearly marked block; the manifest says to strip it                                      |
+| 3   | Maintainer          | A `v0.2.0` tag would ship `0.2.0-rc.1` packages and an Unreleased changelog         | Accepted: the manifest now requires an explicit version decision before tagging                                                             |
+| 4   | Maintainer          | Milestone rename hardcoded milestone ID 1                                           | Accepted: resolve the milestone by title first                                                                                              |
+| 5   | Maintainer          | Manifest said three scope updates but listed four; #7 was left as an open question  | Accepted: count corrected; #7's remaining work is stated                                                                                    |
+| 6   | Security            | Absence of `security_and_analysis` was read as "nothing enabled"                    | Accepted: reworded as inconclusive                                                                                                          |
+| 7   | Maintainer          | #26 was a conditional close and #31 is blocked by the license decision              | Accepted: both moved to a founder-decision section                                                                                          |
+| 8   | Design              | The "Why Journey" table read as an unfinished comparison                            | Accepted: converted to labelled bullets                                                                                                     |
+| 9   | Product             | Preset list omitted the 720p 16:9 stage                                             | Accepted in the README and the release notes                                                                                                |
+| 10  | Writer              | Docs index carried a drafting note and a vague `present` link                       | Accepted: note removed, anchor targeted                                                                                                     |
+| 11  | Product             | Roadmap said "qualified" and introduced Journey Pro without context                 | Accepted: "platform-qualified"; Pro described as a separate commercial product                                                              |
+| 12  | Writer              | Release-note intro was generic marketing                                            | Accepted: replaced with a concrete capability sentence                                                                                      |
+| 13  | DX                  | Showcase videos are unavailable to a reader because `artifacts/` is not committed   | Accepted: release notes say so and point to the committed Grafana project                                                                   |
+| 14  | Maintainer / DX     | PR template lacked a tests prompt; compatibility form was pre-labelled `bug`        | Accepted: tests checkbox added; the form starts at `needs-triage`                                                                           |
+
+Limitations: the reviewer shares the same model family and repository context; it is a second
+pass, not an external human review. Human visual acceptance of the showcase media remains pending
+(F-03).
 
 ## 11. Outstanding limitations
 
