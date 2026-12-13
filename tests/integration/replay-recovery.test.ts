@@ -27,7 +27,7 @@ beforeAll(async () => {
   const started = await startRouteServer({
     '/delayed': html(
       '<div id="slot">Loading…</div>',
-      `setTimeout(() => { document.getElementById('slot').innerHTML = '<button>Continue</button>'; }, 2500);`,
+      `setTimeout(() => { document.getElementById('slot').innerHTML = '<button>Continue</button>'; }, 5000);`,
     ),
     // The control was re-rendered with a slightly different accessible name.
     '/renamed': html('<button>Save change</button>'),
@@ -59,6 +59,7 @@ describe('replay recovery', () => {
   it('waits a bounded time for a delayed control and reports it', async () => {
     const { recoveries } = await previewProject(projectFor('/delayed', 'Continue'), {
       headed: false,
+      recoveryBudgetMs: 12_000,
     });
     expect(recoveries).toHaveLength(1);
     expect(recoveries[0]).toMatchObject({ action: 'click', reason: 'delayed' });

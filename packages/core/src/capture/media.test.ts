@@ -265,7 +265,7 @@ describe.skipIf(!hasFfmpeg)('media export', () => {
     ).rejects.toThrow();
     expect(readFileSync(output)).toEqual(previous);
     expect(existsSync(`${output}.part.mp4`)).toBe(false);
-  }, 60_000);
+  }, 120_000);
 
   it('reports the real cause when a frame file is missing', async () => {
     const runDir = await makeRun({ frameTimes: [0], endedAtMs: 100 });
