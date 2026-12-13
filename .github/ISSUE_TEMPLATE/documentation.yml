@@ -1,0 +1,41 @@
+name: Documentation problem
+description: A page is wrong, outdated, confusing, or a link is broken.
+title: 'docs: '
+labels: [documentation, area:docs]
+body:
+  - type: input
+    id: location
+    attributes:
+      label: Where is the problem?
+      description: File path, section heading, or URL.
+      placeholder: docs/usage/quick-start.md - "Record your first demonstration"
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is wrong?
+      description: Quote the incorrect text or describe the confusion. Screenshots are welcome.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What should it say instead?
+      description: If you know the correct behavior, describe or paste the corrected wording.
+  - type: dropdown
+    id: type
+    attributes:
+      label: Kind of problem
+      options:
+        - Incorrect information
+        - Outdated information
+        - Unclear or missing explanation
+        - Broken link
+        - Formatting or rendering
+        - Typo
+  - type: markdown
+    attributes:
+      value: |
+        If the problem is that Journey itself behaved differently from the documentation,
+        please open a bug report instead - the behavior may be the bug.

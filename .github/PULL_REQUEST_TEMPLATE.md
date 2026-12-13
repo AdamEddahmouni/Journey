@@ -1,30 +1,45 @@
 # Pull request
 
-## What changed
+## Summary
 
-<!-- One or two sentences. Link the issue if there is one. -->
+<!-- What changed, in one or two sentences. Link the issue: Fixes #12 -->
 
-## Why
+## Motivation
 
-<!-- The problem this solves. -->
+<!-- The problem this solves and why it is worth solving. -->
 
-## How it was verified
+## Changes
 
-<!-- The commands you ran and their real result. Do not paste expected output. -->
+<!-- The notable changes a reviewer should look at first. -->
 
-## Checklist
+## Testing
+
+<!-- The commands you ran and their real result. Never paste expected output. -->
+
+```
+pnpm verify
+```
 
 - [ ] `pnpm verify` passes
 - [ ] `pnpm record:e2e` passes when the recording pipeline changed (and I watched the output)
-- [ ] New protocol actions/fields start in `packages/protocol` with validation and tests
-- [ ] No secrets, customer data or generated artifacts (`artifacts/`) are committed
-- [ ] Docs updated when behavior or commands change
-- [ ] I understand the change and can answer review questions about it (including AI-assisted work)
+
+## Compatibility
+
+<!-- Does this touch the project format, CLI options, protocol actions or public API?
+     New protocol actions or fields must start in packages/protocol with validation and tests. -->
 
 ## Screenshots / video
 
-<!-- For UI or output changes, attach a before/after. -->
+<!-- For UI or visible-output changes, attach a before/after. -->
+
+## Security implications
+
+<!-- Only when relevant: new network access, file access, execution, or untrusted input. -->
 
 ## Notes for reviewers
 
-<!-- Known limitations, follow-ups, security or compatibility implications. -->
+<!-- Known limitations, follow-ups, or open questions. -->
+
+- [ ] I understand the change and can answer review questions about it (including AI-assisted work)
+- [ ] No secrets, customer data or generated artifacts (`artifacts/`) are committed
+- [ ] Docs updated when behavior or commands changed
