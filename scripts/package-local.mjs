@@ -165,7 +165,10 @@ const isForeignOptionalBinary = (entry) =>
 
 const audited = workspaceGraph();
 const deployed = installedGraph(join(cliDir, 'node_modules'));
-for (const name of ['@journey/cli', '@journey/core', '@journey/protocol', '@journey/studio']) {
+if (cliManifest.version !== version) {
+  throw new Error(`Deployment manifest version ${cliManifest.version} is not ${version}`);
+}
+for (const name of ['@journey/core', '@journey/protocol', '@journey/studio']) {
   if (!deployed.has(`${name}@${version}`)) {
     throw new Error(`Deployment is missing the workspace package ${name}@${version}`);
   }
