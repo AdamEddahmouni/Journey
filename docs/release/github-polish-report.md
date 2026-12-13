@@ -92,8 +92,9 @@ The remote tracker was inspected read-only: 40 open issues, PR #41, nine milesto
 
 - Four issues are verified resolved by the candidate and are proposed for closure: #1 (sessions), #8
   (Studio undo/redo/duplicate), #16 (WebM/GIF), #18 (live presentation).
-- Two need a founder decision before closing: #26 (is WSL2 Linux qualification enough?) and #31
-  (after the license is selected, since distribution is still unauthorized).
+- Two conditional founder decisions: #26 stays **open** and is proposed to be rescoped to native Linux
+  qualification (WSL2 is qualified; native Linux has not been separately established); #31 closes after
+  the license is selected, since distribution is still unauthorized.
 - Four are partially addressed and should keep their milestone with an updated scope: #2, #3, #7, #10.
 - Three status labels are proposed (`needs-triage`, `blocked`, `needs-reproduction`); nothing is removed.
 - `v0.2` is proposed to be renamed `v0.2.0`. No speculative milestone is created; release acceptance is
@@ -178,7 +179,7 @@ Findings and resolution (no blockers were raised):
 | 8   | Design              | The "Why Journey" table read as an unfinished comparison                            | Accepted: converted to labelled bullets                                                                                                     |
 | 9   | Product             | Preset list omitted the 720p 16:9 stage                                             | Accepted in the README and the release notes                                                                                                |
 | 10  | Writer              | Docs index carried a drafting note and a vague `present` link                       | Accepted: note removed, anchor targeted                                                                                                     |
-| 11  | Product             | Roadmap said "qualified" and introduced Journey Pro without context                 | Accepted: "platform-qualified"; Pro described as a separate commercial product                                                              |
+| 11  | Product             | Roadmap said "qualified" and carried an unrelated commercial reference              | Accepted: "platform-qualified"; the unrelated reference was removed                                                                         |
 | 12  | Writer              | Release-note intro was generic marketing                                            | Accepted: replaced with a concrete capability sentence                                                                                      |
 | 13  | DX                  | Showcase videos are unavailable to a reader because `artifacts/` is not committed   | Accepted: release notes say so and point to the committed Grafana project                                                                   |
 | 14  | Maintainer / DX     | PR template lacked a tests prompt; compatibility form was pre-labelled `bug`        | Accepted: tests checkbox added; the form starts at `needs-triage`                                                                           |

@@ -42,5 +42,3 @@ items may change or disappear.
 
 The v0.1.0 MVP scope with the full post-release list is in the
 [MVP specification](mvp-spec.md). Current work is discussed in the issue tracker.
-
-Journey Pro, a separate commercial product, is outside this repository's scope.
