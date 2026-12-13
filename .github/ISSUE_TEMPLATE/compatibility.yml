@@ -1,7 +1,7 @@
 name: Application compatibility report
 description: Journey worked, partially worked, or failed on a specific website or app.
 title: 'compat: '
-labels: [bug, area:core]
+labels: [needs-triage]
 body:
   - type: markdown
     attributes:

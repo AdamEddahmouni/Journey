@@ -19,8 +19,8 @@ Repository: `AdamEddahmouni/Journey` · default branch `main` · **private** · 
 | M4  | Social preview    | Upload `.github/assets/social-preview.png`                       | Yes                      |
 | M5  | Labels            | Add `needs-triage`, `blocked`, `needs-reproduction`              | Yes                      |
 | M6  | Milestones        | Rename `v0.2` to `v0.2.0`; no new speculative milestones         | Yes                      |
-| M7  | Issues            | Close 6 resolved issues with an explanatory comment              | Yes                      |
-| M8  | Issues            | Update the scope of 3 partially addressed issues                 | Yes                      |
+| M7  | Issues            | Close 4 resolved issues; 2 more need a founder decision          | Yes                      |
+| M8  | Issues            | Update the scope of 4 partially addressed issues                 | Yes                      |
 | M9  | Discussions       | Keep enabled; add named categories                               | Yes                      |
 | M10 | Security          | Enable what the free plan offers; record the rest as plan-gated  | Yes                      |
 | M11 | Branch protection | Not available on this plan; record as blocked                    | No (blocked)             |
@@ -85,7 +85,9 @@ No label is removed. `roadmap` and the area labels carry the milestone work; add
 - **Proposed:**
 
 ```sh
-gh api repos/AdamEddahmouni/Journey/milestones/1 -X PATCH -f title=v0.2.0
+# Resolve the milestone by title first - do not assume its numeric id.
+$milestone = gh api repos/AdamEddahmouni/Journey/milestones --jq '.[] | select(.title=="v0.2") | .number'
+gh api "repos/AdamEddahmouni/Journey/milestones/$milestone" -X PATCH -f title=v0.2.0
 ```
 
 - **Why:** the milestone line is the v0.2.0 release line; the exact name matches the release.
@@ -105,8 +107,6 @@ gh api repos/AdamEddahmouni/Journey/milestones/1 -X PATCH -f title=v0.2.0
 | #8    | undo, redo and step duplication in Studio                        | Implemented in `apps/studio/src/App.tsx` (undo/redo stacks, keyboard shortcuts) and `StepList.tsx` (duplicate).                                                                                |
 | #16   | GIF and WebM export                                              | Implemented: `journey export --format`, engine media tests, Studio export. GIF bounded to 1280x720 at 20 fps.                                                                                  |
 | #18   | live presentation mode                                           | Implemented: `journey present <file>` runs the validated project step by step under viewer control.                                                                                            |
-| #26   | qualify: Linux capture and export                                | Qualified on WSL2 Ubuntu with FFmpeg. Close if WSL2 satisfies the intent; native Linux is not separately qualified.                                                                            |
-| #31   | dependency license audit before public distribution              | `docs/release/provenance-audit.md`, the dependency license inventory and `THIRD_PARTY_NOTICES.md` exist. Final license choice remains F-02.                                                    |
 
 Proposed comment for each: a short statement of what shipped, the command or file proving it, and
 "reopen if this does not cover your case". Commands (proposed, one per issue):
@@ -115,20 +115,27 @@ Proposed comment for each: a short statement of what shipped, the command or fil
 gh issue close <n> --repo AdamEddahmouni/Journey --comment "<evidence summary>"
 ```
 
+### Needs a founder decision before closing
+
+| Issue | Title                                               | Situation                                                                                                                                     | Proposed action                                                                                              |
+| ----- | --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| #26   | qualify: Linux capture and export                   | Qualified on WSL2 Ubuntu with FFmpeg. Native Linux was not separately qualified.                                                              | Founder confirms WSL2 satisfies the intent, then close; otherwise re-scope to native Linux.                  |
+| #31   | dependency license audit before public distribution | The audit exists (`docs/release/provenance-audit.md`, license inventory, `THIRD_PARTY_NOTICES.md`), but public distribution still needs F-02. | Keep open until the license is selected and distribution is approved, then close with the audit as evidence. |
+
 ### M8 - Proposed scope update (partially addressed, keep open)
 
-| Issue | Title                                                        | What exists                                                            | What remains                                                                 |
-| ----- | ------------------------------------------------------------ | ---------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| #2    | richer discovery for forms, tabs, dialogs and page hierarchy | Views, sections, transitions, prerequisites and optional state probing | Deeper form/dialog semantics and hierarchy                                   |
-| #3    | multi-page demonstration planning across discovered pages    | The planner follows one related page                                   | True multi-page plans                                                        |
-| #7    | per-step motion editor for easing, zoom and cursor speed     | Studio has per-step motion fields including a zoom override            | Easing and cursor-speed editing verified? Update the issue with what remains |
-| #10   | MCP server exposing plan and record tools                    | `journey mcp`: inspect, validate, plan, export                         | No record tool                                                               |
+| Issue | Title                                                        | What exists                                                            | What remains                               |
+| ----- | ------------------------------------------------------------ | ---------------------------------------------------------------------- | ------------------------------------------ |
+| #2    | richer discovery for forms, tabs, dialogs and page hierarchy | Views, sections, transitions, prerequisites and optional state probing | Deeper form/dialog semantics and hierarchy |
+| #3    | multi-page demonstration planning across discovered pages    | The planner follows one related page                                   | True multi-page plans                      |
+| #7    | per-step motion editor for easing, zoom and cursor speed     | Studio has per-step motion fields and a camera-zoom override           | Easing and cursor-speed controls           |
+| #10   | MCP server exposing plan and record tools                    | `journey mcp`: inspect, validate, plan, export                         | No record tool                             |
 
 ### Keep open, no change
 
 #4, #5, #6, #9, #11, #12, #13, #14, #15, #17, #19-#25, #27-#30, #32-#40. These are genuine future
-work or founder decisions (for example #24 Firefox/WebKit, #25 macOS, #34 telemetry). #5, #6 and #7
-were partially verified above.
+work or founder decisions (for example #24 Firefox/WebKit, #25 macOS, #34 telemetry). #5 and #6 were
+reviewed and remain open as written.
 
 ## 5. Discussions
 
@@ -152,8 +159,7 @@ were partially verified above.
 | Code scanning / CodeQL          | Do not enable paid protection                 | Requires GitHub Code Security (paid) on private repos     |
 | Dependabot version updates      | Already configured (`.github/dependabot.yml`) | Free                                                      |
 
-The API reports no `security_and_analysis` block, so no security feature is currently enabled.
-Do not enable anything that bills the account; verify each toggle's plan note in the UI first.
+The API response did not include a `security_and_analysis` block, which is not evidence either way about what is enabled. Verify each toggle in Settings → Security before enabling anything. Do not enable anything that bills the account; check each toggle's plan note in the UI first.
 
 ### M11 - Branch protection
 
@@ -183,9 +189,13 @@ Order matters; each step assumes the previous one succeeded.
 
 ## 8. Release preparation
 
-- **Tag:** `v0.2.0` on the release commit (annotated).
+- **Version decision first.** Every workspace package currently reports `0.2.0-rc.1` and the changelog section is `Unreleased`. Before tagging, either:
+  - promote to `0.2.0`: bump all package versions, finalize the changelog with a dated `0.2.0` entry, update the README badge, regenerate packaging with `0.2.0` names; or
+  - tag `v0.2.0-rc.1` as a GitHub pre-release.
+    Never tag `v0.2.0` while the artifacts report `0.2.0-rc.1`.
+- **Tag:** annotated, on the release commit, named for the version decision above.
 - **Title:** `Journey v0.2.0 - Intelligent Demonstrations`.
-- **Body:** [v0.2.0.md](v0.2.0.md), after founder review.
+- **Body:** [v0.2.0.md](v0.2.0.md) with the internal preparation block removed, after founder review.
 - **Assets:** regenerate and attach from the release commit:
 
 | Asset                  | Source                                                                         |
@@ -196,7 +206,7 @@ Order matters; each step assumes the previous one succeeded.
 | SBOM                   | `artifacts/packaging/sbom.cdx.json`                                            |
 | Third-party notices    | `THIRD_PARTY_NOTICES.md`                                                       |
 
-- **Draft first:** `gh release create v0.2.0 --draft --title ... --notes-file docs/release/v0.2.0.md`.
+- **Draft first:** `gh release create <tag> --draft --title ... --notes-file <prepared body>`.
 - **Publication is a separate, explicit decision (F-06).** A draft release is not a release.
 
 ## 9. Explicitly not proposed

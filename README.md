@@ -33,24 +33,25 @@ reusable project file.
 - **Directed, not just recorded.** Journey plans the story: which sections matter, in what order,
   where the camera should look and when to slow down.
 - **Real, not reconstructed.** Every frame comes from the actual browser rendering.
-- **Repeatable.** `demo.journey.json` captures the exact steps; re-record, re-theme or re-export
-  without redoing the work.
-- **Local-first.** No account, no subscription, no cloud rendering. Your application and data stay on
-  your machine.
+- **Local-first.** No account, no subscription, no cloud rendering, and nothing is uploaded to
+  Journey's authors. Optional AI-assisted planning sends only the discovered application map to the
+  provider you configure - see [Privacy](docs/product/privacy.md).
 - **AI is optional.** Deterministic planning works with no model at all; an OpenAI-compatible provider
   can improve the story when configured.
-- **Safe by design.** A closed action protocol, approved origins only, and purchase or destructive
-  actions blocked by default.
+- **Safe by default.** A closed action protocol, approved origins for top-level navigation, and
+  purchase or destructive actions blocked by default. The containment limits are documented in
+  [SECURITY.md](SECURITY.md#containment-boundaries).
 
 ## Why Journey
 
-Most tooling for product demos stops at screen recording. Journey goes further in three places:
+Most tooling for product demos stops at screen recording. Journey goes further:
 
-|                   | Journey                                                                                                                         |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| **Story**         | Bounded discovery of the running app, then a deterministic, goal-focused plan - or AI-assisted planning, or fully manual steps. |
-| **Direction**     | Camera framing, eased cursor travel, smooth scroll, click ripples and highlights, intelligent zoom, dark or light stage.        |
-| **Repeatability** | A versioned project file, re-export in MP4, WebM or GIF, and a replay path that recovers conservatively from delayed targets.   |
+- **Story.** Bounded discovery of the running app, then a deterministic, goal-focused plan - or
+  AI-assisted planning, or fully manual steps.
+- **Direction.** Camera framing, eased cursor travel, smooth scroll, click ripples and highlights,
+  intelligent zoom, dark or light stage.
+- **Repeatability.** A versioned project file, re-export in MP4, WebM or GIF, and a replay path that
+  recovers conservatively from delayed targets.
 
 It is a presentation engine, not a browser automation framework: it never executes arbitrary
 JavaScript, shell or OS automation, and it demonstrates only what the closed protocol allows.
@@ -103,7 +104,7 @@ leaves your machine. In Studio you can:
 
 - Plan from a URL and edit the plan as steps or scenes.
 - Edit, duplicate and reorder steps; tune motion, assertions and scroll behaviour per step.
-- Switch presentation presets (16:9 landscape, 1:1 square, 9:16 portrait, 4:5 portrait) and stage
+- Switch presentation presets (16:9 at 1080p or 720p, 1:1 square, 9:16 portrait, 4:5 portrait) and stage
   controls. The output stage is independent of the application viewport.
 - Undo and redo editing operations.
 - Preview, record with live progress and cancel, play the result, and re-export.
