@@ -108,9 +108,7 @@
       },
       "options": {
         "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ]
+          "calcs": ["lastNotNull"]
         },
         "colorMode": "value",
         "graphMode": "area"
@@ -156,10 +154,7 @@
   ],
   "refresh": "5s",
   "schemaVersion": 39,
-  "tags": [
-    "journey",
-    "synthetic"
-  ],
+  "tags": ["journey", "synthetic"],
   "templating": {
     "list": []
   },
