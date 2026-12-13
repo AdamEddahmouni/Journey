@@ -15,6 +15,11 @@ import { createStudioServer } from './app.js';
 const uiDir = fileURLToPath(new URL('../dist', import.meta.url));
 const hasUi = existsSync(join(uiDir, 'index.html'));
 
+/** Poll UI state for up to 10 s; the 1 s default is too short under load. */
+function poll<T>(read: () => T | Promise<T>) {
+  return expect.poll(read, { timeout: 10_000 });
+}
+
 const project = {
   schemaVersion: 1,
   name: 'Imported project',
@@ -57,19 +62,19 @@ describe.skipIf(!hasUi)('Studio UI', () => {
     const file = join(directory, 'import.journey.json');
     writeFileSync(file, JSON.stringify(project));
     await page.locator('input[type=file]').setInputFiles(file);
-    await expect.poll(() => page.getByLabel('Project name').inputValue()).toBe('Imported project');
+    await poll(() => page.getByLabel('Project name').inputValue()).toBe('Imported project');
   };
 
   it('imports a project, edits presentation, undoes and exports it', async () => {
     await importProject();
 
     await page.getByLabel('Presentation preset').selectOption({ label: 'Square 1080 (1:1)' });
-    await expect.poll(() => page.getByLabel('Presentation width').inputValue()).toBe('1080');
-    await expect.poll(() => page.getByLabel('Presentation height').inputValue()).toBe('1080');
+    await poll(() => page.getByLabel('Presentation width').inputValue()).toBe('1080');
+    await poll(() => page.getByLabel('Presentation height').inputValue()).toBe('1080');
 
     await page.getByRole('button', { name: 'Undo' }).click();
-    await expect.poll(() => page.getByLabel('Presentation width').inputValue()).toBe('1920');
-    await expect.poll(() => page.getByLabel('Presentation height').inputValue()).toBe('1080');
+    await poll(() => page.getByLabel('Presentation width').inputValue()).toBe('1920');
+    await poll(() => page.getByLabel('Presentation height').inputValue()).toBe('1080');
 
     const download = page.waitForEvent('download');
     await page.getByRole('button', { name: 'Export JSON' }).click();
@@ -82,17 +87,17 @@ describe.skipIf(!hasUi)('Studio UI', () => {
 
     await page.getByLabel('Target name').fill('Features');
     await page.getByRole('button', { name: 'Add step' }).click();
-    await expect.poll(() => page.locator('ol li[data-step]').count()).toBe(3);
+    await poll(() => page.locator('ol li[data-step]').count()).toBe(3);
 
     await page.getByRole('button', { name: 'Duplicate step 3' }).click();
-    await expect.poll(() => page.locator('ol li[data-step]').count()).toBe(4);
+    await poll(() => page.locator('ol li[data-step]').count()).toBe(4);
 
     await page.getByRole('button', { name: 'Edit step 3' }).click();
     await page.getByLabel('Camera zoom override').fill('1.2');
     await page.getByLabel('Scene').fill('Demo flows');
     await page.getByRole('button', { name: 'Save step' }).click();
-    await expect.poll(() => page.getByText('zoom 1.2').count()).toBeGreaterThan(0);
-    await expect.poll(() => page.getByText('Demo flows').count()).toBeGreaterThan(0);
+    await poll(() => page.getByText('zoom 1.2').count()).toBeGreaterThan(0);
+    await poll(() => page.getByText('Demo flows').count()).toBeGreaterThan(0);
   }, 120_000);
 
   it('manages scenes across steps and confirms project deletion', async () => {
@@ -115,17 +120,17 @@ describe.skipIf(!hasUi)('Studio UI', () => {
 
     // Clearing removes it from every step.
     await page.getByRole('button', { name: 'Clear scene Introduction' }).click();
-    await expect.poll(() => page.getByRole('button', { name: 'Introduction' }).count()).toBe(0);
+    await poll(() => page.getByRole('button', { name: 'Introduction' }).count()).toBe(0);
 
     // Destructive project deletion asks first, and "Keep" really keeps it.
     await page.getByRole('button', { name: 'Save project' }).click();
-    await expect.poll(() => page.getByText('Imported project').count()).toBeGreaterThan(0);
+    await poll(() => page.getByText('Imported project').count()).toBeGreaterThan(0);
     await page.getByRole('button', { name: 'Delete' }).click();
     await page.getByRole('button', { name: 'Keep' }).click();
-    await expect.poll(() => page.getByRole('button', { name: 'Delete' }).count()).toBe(1);
+    await poll(() => page.getByRole('button', { name: 'Delete' }).count()).toBe(1);
     await page.getByRole('button', { name: 'Delete' }).click();
     await page.getByRole('button', { name: 'Yes, delete' }).click();
-    await expect.poll(() => page.getByText('No saved projects yet.').count()).toBe(1);
+    await poll(() => page.getByText('No saved projects yet.').count()).toBe(1);
   }, 120_000);
 
   it('does not overflow horizontally at a narrow width', async () => {
@@ -145,11 +150,11 @@ describe.skipIf(!hasUi)('Studio UI', () => {
     // A native select is changed with the arrow keys, not only the mouse.
     await page.getByLabel('Presentation preset').focus();
     await page.keyboard.press('ArrowDown');
-    await expect.poll(() => page.getByLabel('Presentation width').inputValue()).toBe('1280');
+    await poll(() => page.getByLabel('Presentation width').inputValue()).toBe('1280');
 
     // Undo is reachable by focus and activates with Enter.
     await page.getByRole('button', { name: 'Undo' }).focus();
     await page.keyboard.press('Enter');
-    await expect.poll(() => page.getByLabel('Presentation width').inputValue()).toBe('1920');
+    await poll(() => page.getByLabel('Presentation width').inputValue()).toBe('1920');
   }, 120_000);
 });
