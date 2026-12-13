@@ -165,7 +165,13 @@ const isForeignOptionalBinary = (entry) =>
 
 const audited = workspaceGraph();
 const deployed = installedGraph(join(cliDir, 'node_modules'));
-const extraVersions = [...deployed.keys()].filter((entry) => !audited.has(entry)).sort();
+for (const name of ['@journey/cli', '@journey/core', '@journey/protocol', '@journey/studio']) {
+  if (!deployed.has(`${name}@${version}`)) {
+    throw new Error(`Deployment is missing the workspace package ${name}@${version}`);
+  }
+}
+const deployedExternal = [...deployed.keys()].filter((entry) => !entry.startsWith('@journey/'));
+const extraVersions = deployedExternal.filter((entry) => !audited.has(entry)).sort();
 const missingVersions = [...audited].filter((entry) => !deployed.has(entry));
 const omittedForeignOptional = missingVersions.filter(isForeignOptionalBinary).sort();
 const unexpectedMissing = missingVersions.filter((entry) => !isForeignOptionalBinary(entry)).sort();
@@ -200,7 +206,8 @@ writeFileSync(
       dependencyGraph: {
         matchesAuditedLockfile: true,
         auditedPackages: audited.size,
-        deployedPackages: deployed.size,
+        deployedPackages: deployedExternal.length,
+        deployedWorkspacePackages: deployed.size - deployedExternal.length,
         extraVersions: [],
         omittedForeignOptionalPackages: omittedForeignOptional,
       },
