@@ -15,7 +15,7 @@
       property="og:description"
       content="Cinematic product demonstrations, generated locally."
     />
-    <meta property="og:image" content="assets/studio.png" />
+    <meta property="og:image" content="assets/demo-frame.png" />
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
@@ -53,7 +53,7 @@
           <p class="eyebrow">local-first · no account required</p>
           <h1>Product demos that <span>look directed.</span></h1>
           <p class="lede">
-            Journey turns a website or localhost app into a cinematic 1080p demonstration video:
+            Journey turns a website or localhost app into a cinematic product demonstration video:
             real browser interactions, planned like a story, with eased cursor movement, smooth
             scrolling and camera zoom - composed entirely on your machine.
           </p>
@@ -64,18 +64,17 @@
             >
           </div>
           <ul class="meta">
-            <li>Windows 11 verified</li>
-            <li>1080p · 30 fps MP4</li>
+            <li>Windows 11 + WSL2 Linux</li>
+            <li>MP4 · WebM · GIF</li>
             <li>Playwright + FFmpeg</li>
           </ul>
 
           <figure class="shot">
-            <img
-              src="assets/studio.png"
-              alt="Journey Studio: a URL and objective on the left, a seven-step demonstration sequence on the right."
-            />
+            <video autoplay muted loop playsinline poster="assets/demo-frame.png">
+              <source src="assets/demo.mp4" type="video/mp4" />
+            </video>
             <figcaption>
-              Studio Lite - plan, edit, preview and record from one local page.
+              Recorded with Journey - real Chromium interactions, composed locally.
             </figcaption>
           </figure>
         </div>
@@ -121,8 +120,9 @@
             <span class="dot" aria-hidden="true"></span>
             <h3>Export</h3>
             <p>
-              H.264 MP4, WebM or GIF - landscape, square or portrait stage - no audio, no watermark,
-              plus the reusable <code>demo.journey.json</code> that produced it.
+              H.264 MP4, WebM or GIF - landscape, square or portrait stage - no audio, plus the
+              reusable <code>demo.journey.json</code> that produced it. The stage footer carries a
+              small Journey attribution.
             </p>
           </article>
           <article class="card">
@@ -155,23 +155,24 @@
 
       <section id="demo" class="section demo">
         <div class="demo-copy">
-          <p class="kicker">See it move</p>
-          <h2>Actual browser. Actual interaction.</h2>
+          <p class="kicker">Studio Lite</p>
+          <h2>Plan, edit, record - locally.</h2>
           <p>
-            This is not a mockup. Every frame comes from a real Chromium rendering; the cursor,
-            scroll and camera are composed on top from the recorded interaction timeline.
+            Enter a URL and an objective, then edit steps and scenes, tune the presentation stage,
+            preview, record and re-export from one loopback page. No account, no cloud.
           </p>
           <a
             class="text-link"
-            href="https://github.com/AdamEddahmouni/journey/tree/main/examples/videos"
-            >More example videos →</a
+            href="https://github.com/AdamEddahmouni/journey/blob/main/docs/usage/studio.md"
+            >Studio guide →</a
           >
         </div>
         <figure class="video">
-          <video autoplay muted loop playsinline poster="assets/demo-frame.png">
-            <source src="assets/demo.mp4" type="video/mp4" />
-          </video>
-          <figcaption>Fixture walkthrough · light theme · fast pace · 10.7 s</figcaption>
+          <img
+            src="assets/studio.png"
+            alt="Journey Studio: a URL and objective on the left, a demonstration sequence on the right."
+          />
+          <figcaption>Studio Lite - plan, edit, preview and record from one local page.</figcaption>
         </figure>
       </section>
 
@@ -225,7 +226,7 @@ pnpm journey generate http://localhost:3000</code></pre>
           <li>Not a cloud service: it runs locally, with no account and no telemetry.</li>
           <li>Not an autonomous browser agent: exploration is bounded and read-only by default.</li>
           <li>Not a nonlinear video editor: Studio edits steps, not a timeline of clips.</li>
-          <li>Windows 11 is qualified; macOS and Linux are not yet verified.</li>
+          <li>Windows 11 and WSL2 Linux (with FFmpeg) are qualified; macOS is not verified.</li>
           <li>Human visual acceptance of the recordings is still pending.</li>
           <li>AI planning is optional and always falls back to deterministic rules.</li>
         </ul>

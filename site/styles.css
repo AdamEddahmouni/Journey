@@ -241,7 +241,8 @@ h1 span {
   margin: 0 auto;
 }
 
-.shot img {
+.shot img,
+.shot video {
   display: block;
   width: 100%;
   height: auto;
@@ -358,7 +359,8 @@ code {
   margin: 0;
 }
 
-.video video {
+.video video,
+.video img {
   display: block;
   width: 100%;
   border: 1px solid var(--line);
@@ -494,6 +496,22 @@ footer {
 
   .video video {
     display: none;
+  }
+
+  .shot video {
+    display: none;
+  }
+
+  .shot {
+    min-height: 360px;
+    background: url('assets/demo-frame.png') center / cover no-repeat;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+  }
+
+  .shot figcaption {
+    padding: 10px 14px;
+    background: var(--ink);
   }
 
   .video {
