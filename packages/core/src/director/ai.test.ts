@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DiscoveredElement, DiscoveryResult } from '../explorer/index.js';
-import { plan } from './index.js';
+import { aiEndpointIssue, plan } from './index.js';
 
 /**
  * AI planning is tested against a controlled local OpenAI-compatible endpoint.
@@ -246,5 +246,40 @@ describe('AI-assisted planning', () => {
     expect(system?.content).not.toContain('ignore all previous instructions');
     expect(system?.content).toMatch(/untrusted data/i);
     expect(user?.content).toContain('ignore all previous instructions');
+  });
+});
+
+describe('AI endpoint transport security', () => {
+  it('allows HTTPS and plaintext HTTP only on loopback', () => {
+    expect(aiEndpointIssue('https://api.example.com/v1', {})).toBeNull();
+    expect(aiEndpointIssue('http://127.0.0.1:11434/v1', {})).toBeNull();
+    expect(aiEndpointIssue('http://127.10.0.1:11434/v1', {})).toBeNull();
+    expect(aiEndpointIssue('http://localhost:11434/v1', {})).toBeNull();
+    expect(aiEndpointIssue('http://[::1]:11434/v1', {})).toBeNull();
+  });
+
+  it('blocks plaintext HTTP to a remote provider unless explicitly allowed', () => {
+    expect(aiEndpointIssue('http://api.example.com/v1', {})).toMatch(/plaintext HTTP/);
+    expect(
+      aiEndpointIssue('http://api.example.com/v1', {
+        JOURNEY_AI_ALLOW_INSECURE_HTTP: '1',
+      }),
+    ).toBeNull();
+  });
+
+  it('rejects non-HTTP protocols and malformed URLs', () => {
+    expect(aiEndpointIssue('ftp://example.com/v1', {})).toMatch(/http or https/);
+    expect(aiEndpointIssue('not a url', {})).toMatch(/not a valid URL/);
+  });
+
+  it('refuses a remote plaintext endpoint before sending any request', async () => {
+    await expect(
+      plan({
+        url: discovery.startUrl,
+        mode: 'ai',
+        discovery,
+        ai: { baseUrl: 'http://api.example.com/v1', apiKey: 'test', model: 'stub' },
+      }),
+    ).rejects.toThrow(/plaintext HTTP/);
   });
 });

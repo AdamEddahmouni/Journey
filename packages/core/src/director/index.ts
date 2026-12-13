@@ -188,14 +188,46 @@ export function aiProviderFromEnv(
  */
 export function describeAiEndpoint(baseUrl: string): { origin: string | null; local: boolean } {
   let origin: string | null = null;
+  let local = false;
   try {
-    origin = new URL(baseUrl).origin;
+    const url = new URL(baseUrl);
+    origin = url.origin;
+    local = isLoopbackHostname(url.hostname);
   } catch {
     // Malformed URL: the planner falls back, but disclosure still happens.
   }
-  const local =
-    origin !== null && /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(origin);
   return { origin, local };
+}
+
+/** True for hostnames that mean this machine (localhost, ::1, 127.0.0.0/8). */
+function isLoopbackHostname(hostname: string): boolean {
+  const host = hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  return host === 'localhost' || host === '::1' || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host);
+}
+
+/**
+ * Whether an AI endpoint is acceptable for credentials. HTTPS is always fine;
+ * plaintext HTTP is allowed only for loopback endpoints, or when the user
+ * explicitly opts in with JOURNEY_AI_ALLOW_INSECURE_HTTP=1.
+ * Returns a human-readable problem, or null when the endpoint is allowed.
+ */
+export function aiEndpointIssue(
+  baseUrl: string,
+  env: NodeJS.ProcessEnv = process.env,
+): string | null {
+  let url: URL;
+  try {
+    url = new URL(baseUrl);
+  } catch {
+    return `JOURNEY_AI_BASE_URL is not a valid URL: ${baseUrl}`;
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+    return `JOURNEY_AI_BASE_URL must use http or https, got ${url.protocol}`;
+  }
+  if (url.protocol === 'https:') return null;
+  if (isLoopbackHostname(url.hostname)) return null;
+  if (env.JOURNEY_AI_ALLOW_INSECURE_HTTP === '1') return null;
+  return `Refusing to send AI credentials over plaintext HTTP to ${url.origin}. Use HTTPS, a loopback endpoint, or set JOURNEY_AI_ALLOW_INSECURE_HTTP=1 explicitly.`;
 }
 
 export interface PlanRequest {
@@ -263,6 +295,11 @@ export async function plan(request: PlanRequest): Promise<PlanResult> {
       ],
     };
   }
+
+  // A misconfigured provider is a configuration error, not a planning failure:
+  // fail loudly instead of silently falling back with credentials at risk.
+  const endpointIssue = aiEndpointIssue(request.ai.baseUrl);
+  if (endpointIssue) throw new Error(endpointIssue);
 
   try {
     const outcome = await planWithAiOutcome(discovery, request.goal, request.ai, maxSteps);

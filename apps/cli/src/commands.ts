@@ -3,6 +3,7 @@ import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import {
+  aiEndpointIssue,
   aiProviderFromEnv,
   checkChromium,
   DEFAULT_EXPLORER_OPTIONS,
@@ -682,13 +683,18 @@ function discloseAi(ai: AiProviderConfig | undefined): void {
     );
     return;
   }
+  const issue = aiEndpointIssue(ai.baseUrl);
+  if (issue) {
+    console.log(`AI planner: ${issue}`);
+    return;
+  }
   console.log(
     `AI planner: sending ${what} to ${origin} (${local ? 'local model endpoint' : 'remote AI provider'}).`,
   );
   // The API key travels in the same request: say so when it is not encrypted.
   if (!local && origin.startsWith('http://')) {
     console.log(
-      'AI planner: this endpoint uses plaintext HTTP - the application map and the API key are sent unencrypted. Prefer HTTPS or a local model.',
+      'AI planner: WARNING: plaintext HTTP was explicitly allowed - the application map and the API key are sent unencrypted.',
     );
   }
 }
@@ -739,14 +745,16 @@ function runDoctor(projectFile?: string): void {
     hint: chromium.hint,
   });
 
-  // Optional AI configuration: unset is fine, a malformed endpoint is not.
+  // Optional AI configuration: unset is fine, a malformed or insecure endpoint is not.
   const ai = aiProviderFromEnv();
   if (ai) {
     const { origin } = describeAiEndpoint(ai.baseUrl);
+    const issue = aiEndpointIssue(ai.baseUrl);
     checks.push({
       name: `AI planner endpoint ${origin ?? `(invalid URL: ${ai.baseUrl})`}`,
-      ok: origin !== null,
-      hint: 'Set JOURNEY_AI_BASE_URL to a valid http(s) endpoint, or unset the AI variables.',
+      ok: origin !== null && issue === null,
+      hint:
+        issue ?? 'Set JOURNEY_AI_BASE_URL to a valid http(s) endpoint, or unset the AI variables.',
     });
   }
 
