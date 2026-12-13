@@ -14,10 +14,15 @@ import { z } from 'zod';
 import { Actor, ActorAbortError, type RecoveryDecision } from '../actor/index.js';
 import { installNavigationGuard } from '../actor/containment.js';
 import { createRunClock } from '../capture/clock.js';
-import { startFrameCapture, type CapturedFrame } from '../capture/index.js';
+import {
+  DEFAULT_CAPTURE_SETTINGS,
+  startFrameCapture,
+  type CapturedFrame,
+} from '../capture/index.js';
 import { MAX_FRAME_TIME_MS } from '../capture/frames.js';
 import {
   composeVideo,
+  THEMES,
   videoFormatFromPath,
   type ThemeName,
   type VideoFormat,
@@ -164,6 +169,15 @@ export async function recordProject(
     });
     const page = await context.newPage();
     await page.goto('about:blank');
+    const presentationTheme = options.theme ?? project.presentation.theme;
+    // The blank page is the browser's white default until the first navigate.
+    // Paint it with the stage backdrop so the opening is an intentional dark
+    // (or light) transition, never a white flash. The application replaces
+    // this document when it loads; nothing about its state is faked.
+    await page.evaluate((background) => {
+      document.documentElement.style.background = background;
+      document.body.style.background = background;
+    }, THEMES[presentationTheme].pageBackdrop);
 
     const policy = createSafetyPolicy(project.target.url, {
       allowConsequentialActions: options.allowConsequentialActions,
@@ -179,7 +193,12 @@ export async function recordProject(
     // browser launch time is not part of the demonstration.
     const clock = createRunClock();
     const now = clock.now;
-    const capture = await startFrameCapture(page, framesDir, clock);
+    const capture = await startFrameCapture(page, framesDir, clock, {
+      ...DEFAULT_CAPTURE_SETTINGS,
+      // Do not store the pre-navigation blank document: the composed opening
+      // uses the stage backdrop until the first real application frame.
+      shouldStoreFrame: () => page.url() !== 'about:blank',
+    });
     // Let the first frame arrive before interactions start so the timeline
     // and footage share an origin.
     await page.waitForTimeout(300);
@@ -255,7 +274,7 @@ export async function recordProject(
           frames: capture.frames,
           timeline,
           outputPath: videoPath,
-          theme: options.theme ?? project.presentation.theme,
+          theme: presentationTheme,
           fps: project.presentation.fps,
           stage: { width: project.presentation.width, height: project.presentation.height },
           profile: motionProfileForMode(options.pace ?? 'normal', project.presentation.motion),

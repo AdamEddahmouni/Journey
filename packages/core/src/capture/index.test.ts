@@ -1,5 +1,9 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { Page } from 'playwright';
 import { describe, expect, it } from 'vitest';
-import { diskBudgetError, MIN_FREE_DISK_BYTES } from './index.js';
+import { diskBudgetError, MIN_FREE_DISK_BYTES, startFrameCapture } from './index.js';
 
 /**
  * Storage limits are a safety floor, not a recording-length limit: below it
@@ -19,5 +23,51 @@ describe('capture storage budget', () => {
     const error = diskBudgetError(100 * 1024 * 1024);
     expect(error?.message).toContain('stopped storing frames');
     expect(error?.message).toContain('100 MB');
+  });
+});
+
+describe('capture frame filtering', () => {
+  it('can skip frames until the application page is ready', async () => {
+    const framesDir = mkdtempSync(join(tmpdir(), 'journey-capture-'));
+    let url = 'about:blank';
+    type Frame = {
+      data: Buffer;
+      timestamp: number;
+      viewportWidth: number;
+      viewportHeight: number;
+    };
+    let deliver: ((frame: Frame) => void) | undefined;
+    const page = {
+      viewportSize: () => ({ width: 1_280, height: 720 }),
+      url: () => url,
+      screencast: {
+        start: async (options: { onFrame: (frame: Frame) => void }) => {
+          deliver = options.onFrame;
+        },
+        stop: async () => {},
+      },
+    } as unknown as Page;
+    const clock = { now: () => 100, fromBrowserWallTime: (ms: number) => ms };
+    try {
+      const capture = await startFrameCapture(page, framesDir, clock, {
+        quality: 90,
+        fps: 30,
+        shouldStoreFrame: () => page.url() !== 'about:blank',
+      });
+      const frame: Frame = {
+        data: Buffer.from([1, 2, 3]),
+        timestamp: 100,
+        viewportWidth: 1_280,
+        viewportHeight: 720,
+      };
+      deliver?.(frame);
+      expect(capture.frames).toHaveLength(0);
+      url = 'http://127.0.0.1:3000/';
+      deliver?.(frame);
+      expect(capture.frames).toHaveLength(1);
+      await capture.stop();
+    } finally {
+      rmSync(framesDir, { recursive: true, force: true });
+    }
   });
 });

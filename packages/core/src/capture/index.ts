@@ -70,6 +70,12 @@ export function diskBudgetError(freeBytes: number | null): Error | null {
 export interface CaptureSettings {
   quality: number;
   fps: number;
+  /**
+   * Store only frames for which this returns true. Used to skip the initial
+   * about:blank stage before the application has been navigated to. Defaults
+   * to storing every frame.
+   */
+  shouldStoreFrame?: (() => boolean) | undefined;
 }
 
 export const DEFAULT_CAPTURE_SETTINGS: CaptureSettings = {
@@ -111,6 +117,7 @@ export async function startFrameCapture(
       // acknowledged and cannot stall.
       if (captureError) return;
       try {
+        if (settings.shouldStoreFrame && !settings.shouldStoreFrame()) return;
         index += 1;
         // Check the volume periodically rather than on every frame: a full
         // disk must become a clear run failure, not a cryptic write error or
