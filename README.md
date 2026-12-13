@@ -1,63 +1,64 @@
 <div align="center">
 
-<img src="brand/journey-lockup.svg" alt="Journey" width="340" />
+<img src=".github/assets/readme-hero.png" alt="Journey - product demos that look directed" width="900" />
 
-### Cinematic product demonstrations, generated locally.
+### Product demos that look directed.
 
-Turn any website or localhost app into a polished demo video - with a real browser,
-a planned story, and smooth motion. 1920x1080 at 30 fps by default.
+Journey turns real websites and web applications into cinematic, repeatable product demonstrations -
+intelligent planning, real browser interactions and automatic camera direction.
 
-[![Node 22+](https://img.shields.io/badge/Node-22%2B-5FA04E?logo=node.js&logoColor=white&labelColor=0B0F14)](https://nodejs.org)
-[![TypeScript](https://img.shields.io/badge/TypeScript-6-3178C6?logo=typescript&logoColor=white&labelColor=0B0F14)](https://www.typescriptlang.org)
-[![Playwright](https://img.shields.io/badge/Playwright-Chromium-2EAD33?logo=playwright&logoColor=white&labelColor=0B0F14)](https://playwright.dev)
 [![Version](https://img.shields.io/badge/version-v0.2.0--rc.1-65D6E8?labelColor=0B0F14)](CHANGELOG.md)
-[![Website](https://img.shields.io/badge/website-live-65D6E8?labelColor=0B0F14)](https://adameddahmouni.github.io/journey/)
-[![Platform](https://img.shields.io/badge/Platform-Windows%2011%20%2B%20WSL2%20Linux-0078D4?logo=windows&logoColor=white&labelColor=0B0F14)](docs/product/compatibility.md)
+[![Node 22+](https://img.shields.io/badge/Node-22%2B-5FA04E?logo=node.js&logoColor=white&labelColor=0B0F14)](https://nodejs.org)
+[![Platform](https://img.shields.io/badge/platform-Windows%2011%20%2B%20WSL2%20Linux-0078D4?labelColor=0B0F14)](docs/product/compatibility.md)
+[![Local-first](https://img.shields.io/badge/local--first-no%20cloud%20rendering-65D6E8?labelColor=0B0F14)](docs/product/privacy.md)
+
+[What it does](#what-it-does) · [Why Journey](#why-journey) · [Get started](#get-started) ·
+[Studio](#create-with-studio) · [CLI](#automate-with-the-cli) · [How it works](#how-it-works) ·
+[Documentation](#documentation)
 
 </div>
 
-![Journey Studio](.github/assets/studio.png)
+![A goal-directed automatic tour of the Journey website, recorded with Journey](.github/assets/demo.gif)
 
-<br />
+<p align="center"><sub>Goal-directed automatic tour of the Journey website - planned, recorded and composed locally.</sub></p>
 
 ## What it does
 
 Give Journey a URL - deployed or `localhost` - and optionally an objective like
-_"show how customers customize a piece of jewelry"_. It inspects the running application,
-plans an ordered sequence of meaningful interactions, records them in a real browser with
-eased cursor movement, smooth scrolling, click emphasis and camera zoom, then exports a
-video (MP4 by default, or WebM/GIF) at the project's presentation size plus a reusable
-project file.
+_"show how customers customize a piece of jewelry"_. Journey inspects the running application,
+plans an ordered sequence of meaningful interactions, records them in a real browser with eased
+cursor movement, smooth scrolling, click emphasis and camera zoom, then exports video plus a
+reusable project file.
 
-- **Real, not reconstructed.** Footage comes from the actual browser rendering.
-- **Local-first.** No account, no subscription, no cloud rendering. Your app and your data stay on your machine.
-- **Repeatable.** The project captures the exact steps; re-record or re-style without redoing the work.
-- **Optional AI.** Deterministic planning works with no model at all; an OpenAI-compatible provider can improve the story when configured.
-- **Safe by design.** A closed action protocol, approved origins only, and purchase/destructive actions blocked by default.
+- **Directed, not just recorded.** Journey plans the story: which sections matter, in what order,
+  where the camera should look and when to slow down.
+- **Real, not reconstructed.** Every frame comes from the actual browser rendering.
+- **Repeatable.** `demo.journey.json` captures the exact steps; re-record, re-theme or re-export
+  without redoing the work.
+- **Local-first.** No account, no subscription, no cloud rendering. Your application and data stay on
+  your machine.
+- **AI is optional.** Deterministic planning works with no model at all; an OpenAI-compatible provider
+  can improve the story when configured.
+- **Safe by design.** A closed action protocol, approved origins only, and purchase or destructive
+  actions blocked by default.
 
-## See it move
+## Why Journey
 
-![Journey demo](.github/assets/demo.gif)
+Most tooling for product demos stops at screen recording. Journey goes further in three places:
 
-More examples - dark and light, fast and normal pacing - in [`examples/videos`](examples/videos).
+|                   | Journey                                                                                                                         |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| **Story**         | Bounded discovery of the running app, then a deterministic, goal-focused plan - or AI-assisted planning, or fully manual steps. |
+| **Direction**     | Camera framing, eased cursor travel, smooth scroll, click ripples and highlights, intelligent zoom, dark or light stage.        |
+| **Repeatability** | A versioned project file, re-export in MP4, WebM or GIF, and a replay path that recovers conservatively from delayed targets.   |
 
-## Features
+It is a presentation engine, not a browser automation framework: it never executes arbitrary
+JavaScript, shell or OS automation, and it demonstrates only what the closed protocol allows.
 
-| Area       | What you get                                                                                                                                                                           |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Discovery  | Bounded, read-only crawl of same-origin pages (10 pages / depth 2 / 60 s by default), with sections, views, transitions and prerequisites; opt-in state probing                        |
-| Planning   | Automatic (goal-focused, deterministic), AI-assisted (optional), or fully manual step editing                                                                                          |
-| Execution  | Playwright + Chromium; semantic targeting by role, label, heading, test id, text or CSS; conservative target recovery                                                                  |
-| Motion     | Eased cursor, smooth scroll, click ripples and highlights, intelligent zoom, dark/light stage                                                                                          |
-| Pacing     | Fast / normal / slow profiles; per-step motion overrides                                                                                                                               |
-| Output     | H.264 MP4 at the project's presentation size (1920x1080 default), 30 fps default, no audio, a small "Made with Journey" stage footer; WebM/GIF re-export; reusable `demo.journey.json` |
-| Sessions   | Authorized sign-in state for signed-in apps, stored locally and revocable                                                                                                              |
-| Interfaces | `journey` CLI, Studio Lite (local web UI), live `journey present`, and an optional MCP adapter                                                                                         |
-| Safety     | Closed action set, origin allow-list, destructive-action blocking, loopback API with session token                                                                                     |
+## Get started
 
-## Quick start
-
-Requires **Node.js 22+**, **pnpm 11+**, and **FFmpeg** on `PATH`.
+Requires **Node.js 22+**, **pnpm 11+**, **Chromium via Playwright** and **FFmpeg** (with `ffprobe`)
+on `PATH`.
 
 ```sh
 git clone https://github.com/AdamEddahmouni/journey
@@ -68,60 +69,99 @@ pnpm --filter @journey/core exec playwright install chromium
 pnpm journey doctor
 ```
 
-### Record a demonstration
+`journey doctor` checks Node.js, Chromium, FFmpeg, `ffprobe` and the optional AI endpoint before you
+record anything.
+
+### Record your first demonstration
 
 ```sh
-# Inspect and plan
+# Inspect, plan and save a project
 pnpm journey plan http://localhost:3000 --goal "Show the onboarding flow" -o demo.journey.json
 
-# Review, then record
+# Review it, then record
 pnpm journey validate demo.journey.json
 pnpm journey preview demo.journey.json
 pnpm journey record demo.journey.json --theme dark --pace normal
 
-# One-shot
+# Or do all of it in one shot
 pnpm journey generate http://localhost:3000 --yes
 ```
 
-Runs land in `artifacts/runs/<timestamp>-<name>/` with the MP4, the executed project,
-raw frames, the interaction timeline and a manifest.
+Runs land in `artifacts/runs/<timestamp>-<name>/` with the video, the executed project, raw frames,
+the interaction timeline and a manifest.
 
-### Studio Lite
+## Create with Studio
 
 ```sh
 pnpm journey studio     # http://127.0.0.1:4317
 ```
 
-Plan from a URL, edit the sequence, preview, record with live progress and cancellation,
-play the result, re-export and save/reopen projects.
+![Journey Studio](.github/assets/studio.png)
 
-### Optional AI planning
+Studio is Journey's local graphical interface - a React UI over a loopback Fastify API that never
+leaves your machine. In Studio you can:
 
-```sh
-JOURNEY_AI_BASE_URL=https://api.openai.com/v1
-JOURNEY_AI_API_KEY=...
-JOURNEY_AI_MODEL=gpt-4o-mini
-```
+- Plan from a URL and edit the plan as steps or scenes.
+- Edit, duplicate and reorder steps; tune motion, assertions and scroll behaviour per step.
+- Switch presentation presets (16:9 landscape, 1:1 square, 9:16 portrait, 4:5 portrait) and stage
+  controls. The output stage is independent of the application viewport.
+- Undo and redo editing operations.
+- Preview, record with live progress and cancel, play the result, and re-export.
+- Import and export project JSON, and save or reopen projects.
 
-Without these, Journey uses the deterministic planner. AI proposals go through the same
-schema validation as everything else - the model never touches the browser.
+Authorized browser sessions, live presentation and the MCP adapter are currently **CLI-only**:
+Studio has no session sign-in, `journey present` or `journey mcp` equivalent.
+
+## Automate with the CLI
+
+The `journey` command is the complete interface. The most useful commands:
+
+| Command                      | What it does                                                                |
+| ---------------------------- | --------------------------------------------------------------------------- |
+| `journey plan <url>`         | Discover the app and plan a demonstration to a project file                 |
+| `journey record <project>`   | Record the project in a real browser and export video                       |
+| `journey generate <url>`     | Plan and record in one shot                                                 |
+| `journey preview <project>`  | Run the steps without capturing frames                                      |
+| `journey present <project>`  | Present a validated project live, step by step, under viewer control        |
+| `journey export <run>`       | Re-export a finished run as MP4, WebM or GIF, with theme and pace overrides |
+| `journey session save/clear` | Manage a local, revocable sign-in state for authorized apps                 |
+| `journey discover <url>`     | Inspect only: pages, views, sections, transitions and prerequisites         |
+| `journey validate <project>` | Validate a project before recording                                         |
+| `journey mcp`                | Serve the optional MCP adapter over stdio                                   |
+| `journey studio`             | Launch Studio                                                               |
+| `journey doctor [project]`   | Check the environment and optionally validate a project                     |
+
+See the [CLI reference](docs/usage/cli-reference.md) for every command and option.
 
 ## How it works
 
 ```mermaid
 flowchart LR
     U[URL or localhost app] --> E[Explorer<br/>bounded discovery]
-    E --> D[Director<br/>automatic / AI / manual]
+    E --> D[Director<br/>deterministic / AI / manual]
     D --> A[Actor<br/>real browser + safety]
     A --> C[Capture<br/>screencast frames + timeline]
     C --> M[Motion + compositor<br/>cursor · zoom · stage]
-    M --> F[FFmpeg<br/>stage-sized MP4 · WebM · GIF]
+    M --> F[FFmpeg<br/>MP4 · WebM · GIF]
     F --> O[demo.mp4 + demo.journey.json]
 ```
 
-The engine lives in `packages/core`, the versioned action format in `packages/protocol`,
-and the interfaces in `apps/cli` (including live presentation and the MCP adapter) and
-`apps/studio`. See [docs/architecture](docs/architecture/overview.md) for the module breakdown.
+The engine lives in `packages/core`, the versioned action and project format in
+`packages/protocol`, and the interfaces in `apps/cli` (including live presentation and the MCP
+adapter) and `apps/studio`. See the [architecture overview](docs/architecture/overview.md) for the
+module breakdown.
+
+## Examples
+
+- [`examples/fixture-demo`](examples/fixture-demo) - the fixture site, dark theme, normal pace.
+- [`examples/landing-page`](examples/landing-page) and [`examples/form-walkthrough`](examples/form-walkthrough) -
+  two more small projects.
+- [`examples/showcases/grafana`](examples/showcases/grafana) - an independent third-party showcase:
+  a Grafana OSS dashboard recorded with Journey, with the dashboard, data source and launch script.
+- [`examples/videos`](examples/videos) - recorded MP4s of the fixture landing page in dark and light themes.
+
+Example videos of the fixture page show the whole pipeline; the Grafana showcase shows Journey
+applied to an application it does not own.
 
 ## Documentation
 
@@ -132,34 +172,39 @@ and the interfaces in `apps/cli` (including live presentation and the MCP adapte
 - [Troubleshooting](docs/usage/troubleshooting.md)
 - [Privacy](docs/product/privacy.md) · [Compatibility and migration](docs/product/compatibility.md)
 - [Architecture](docs/architecture/overview.md) · [Decision records](docs/decisions)
-- [v0.1.0 release notes](docs/release/v0.1.0.md) - historical first release
-- [v0.2.0-rc candidate notes](docs/release/v0.2.0-rc.md) - unpublished release candidate (not a release)
-- [MVP specification](docs/product/mvp-spec.md) - historical v0.1.0 product contract
+- [Release notes](docs/release) · [Changelog](CHANGELOG.md)
+- [Documentation index](docs/README.md)
 - [Brand guidelines](brand/brand.md)
 
-Contributing and the engineering standard: [CONTRIBUTING.md](CONTRIBUTING.md) ·
-[docs/engineering](docs/engineering/README.md).
+## Compatibility and limitations
 
-## Development
+Qualified: **Windows 11 (x64)**, and **Linux (x64, WSL2 Ubuntu)** when FFmpeg is available. macOS is
+not qualified. Browser automation is Chromium-only via Playwright. Journey demonstrates web
+applications it can reach over HTTP(S); it is not a hardened browser sandbox, and consequential
+actions are blocked by heuristics, not guarantees. Read
+[Compatibility](docs/product/compatibility.md) and the
+[containment boundaries](SECURITY.md#containment-boundaries) before demonstrating against an
+application that writes state.
 
-```sh
-pnpm verify        # everything CI runs: build, lint, format check, typecheck, tests
-pnpm build         # build all workspace packages
-pnpm typecheck     # strict TypeScript across the workspace
-pnpm lint          # ESLint
-pnpm test          # Vitest (unit, integration, Studio API)
-pnpm format        # Prettier
-pnpm record:e2e    # full recording pipeline (needs Chromium + FFmpeg, about a minute)
-```
+This is a **v0.2.0 release candidate** (`0.2.0-rc.1`). It has not been published: no package, tag or
+GitHub release exists yet, and the final license and publication require founder approval.
 
-Contributor setup, conventions and the review process are in [CONTRIBUTING.md](CONTRIBUTING.md); the
-engineering standard lives in [docs/engineering](docs/engineering/README.md).
+## Contributing
+
+Ideas, bug reports, documentation improvements and discussion are welcome. External **code**
+contributions are not accepted yet: no public license has been selected. See
+[CONTRIBUTING.md](CONTRIBUTING.md), [GOVERNANCE.md](GOVERNANCE.md) and the
+[engineering standard](docs/engineering/README.md).
+
+## Security
+
+Journey operates real applications, so an accidental click can have real consequences. Report
+vulnerabilities privately - never in a public issue - following [SECURITY.md](SECURITY.md).
 
 ## License
 
-No public distribution license has been selected yet; the repository is private during
-initial development. Third-party licensing notes are in
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+No public distribution license has been selected yet; the repository is private during initial
+development. Third-party licensing notes are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 <div align="center">
 <br />
