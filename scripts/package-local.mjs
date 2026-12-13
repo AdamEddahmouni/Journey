@@ -308,7 +308,9 @@ function licenseOf(manifest) {
 }
 
 const components = [];
-for (const [key, manifest] of [...deployed.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+for (const manifest of [...deployed.values()].sort(
+  (a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version),
+)) {
   const workspace = manifest.name.startsWith('@journey/');
   const license = licenseOf(manifest);
   const component = {
