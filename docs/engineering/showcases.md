@@ -8,7 +8,7 @@ history. This document records exactly what exists, how it was made and how to p
 
 ## 1. Journey Studio tour - manually refined
 
-- Video: `artifacts/showcases/runs/2026-12-13T01-12-40-410-journey-studio-tour/demo.mp4`
+- Video: `artifacts/showcases/runs/2026-12-13T03-20-17-119-journey-studio-tour/demo.mp4`
 - Project: `artifacts/showcases/studio.journey.json`
 - Source application: Journey Studio itself, served locally at
   `http://127.0.0.1:4318` (`journey studio --port 4318 --no-open`).
@@ -17,12 +17,12 @@ history. This document records exactly what exists, how it was made and how to p
   switch the presentation preset, undo it, edit a step and cancel the edit.
 - What it shows: the Studio saved-project list, opening a project, the presentation stage
   controls with a real state change, undo, and the step editor's edit/cancel cycle.
-- Programmatic inspection: H.264 1920x1080 at 30 fps, 9.97 s, 299 encoded frames from 12 captured
+- Programmatic inspection: H.264 1920x1080 at 30 fps, 9.2 s, 276 encoded frames from 11 captured
   frames, no recoveries. Opening-flash measurement: zero bright frames.
 
 ## 2. Journey website overview - goal-directed automatic
 
-- Video: `artifacts/showcases/runs/2026-12-13T01-14-28-085-journey-website-overview/demo.mp4`
+- Video: `artifacts/showcases/runs/2026-12-13T03-21-01-150-journey-website-overview/demo.mp4`
 - Project: `artifacts/showcases/site.journey.json`
 - Source application: the local Journey website, served at `http://127.0.0.1:4319`
   (`node scripts/serve-fixtures.mjs site 4319`).
@@ -31,31 +31,31 @@ history. This document records exactly what exists, how it was made and how to p
   document order.
 - What it shows: the landing page, the product and Studio sections, and the installation
   guidance.
-- Programmatic inspection: H.264 1920x1080 at 30 fps, 5.97 s, 179 encoded frames from 147
+- Programmatic inspection: H.264 1920x1080 at 30 fps, 5.97 s, 179 encoded frames from 144
   captured frames, no recoveries. Opening-flash measurement: zero bright frames.
 
 ## 3. Grafana Analytics walkthrough - independent third-party application
 
-- Video: `artifacts/showcases/runs/2026-12-13T00-52-44-473-grafana-analytics-walkthrough/demo.mp4`
+- Video: `artifacts/showcases/runs/2026-12-13T03-25-03-969-grafana-analytics-walkthrough/demo.mp4`
 - Project: `examples/showcases/grafana/grafana.journey.json`
 - Source application: **Grafana OSS 13.4.0** (AGPL-3.0), independently developed by Grafana Labs,
   run locally from the official Windows build with anonymous Viewer access on loopback. Setup,
   dashboard and launch script: `examples/showcases/grafana/`.
 - Data: synthetic values from Grafana's built-in TestData datasource. No account, customer data or
   production system.
-- Classification: **manually authored steps**. The 14-step sequence changes the time range,
-  zooms out, refreshes, enters and exits edit mode, and scrolls to the error-budget panel.
-- Programmatic inspection: H.264 1920x1080 at 30 fps, 22.03 s, 661 encoded frames from 519
-  captured frames, 2.30 MB, one conservative recovery (a delayed time-range control resolved by
-  its exact accessible name). Opening-flash measurement: zero bright frames.
+- Classification: **manually authored steps**. The 10-step sequence opens the dashboard, changes
+  the time range to 30 minutes, zooms out, refreshes and scrolls to the error-budget panel.
+- Programmatic inspection: H.264 1920x1080 at 30 fps, 18.13 s, 544 encoded frames from 633
+  captured frames, 1.68 MB, one conservative recovery (a delayed time picker resolved by its
+  stable test id). Opening-flash measurement: zero bright frames.
 
 ## How to play them
 
 ```powershell
 # Windows
-start "" "artifacts/showcases/runs/2026-12-13T01-12-40-410-journey-studio-tour/demo.mp4"
-start "" "artifacts/showcases/runs/2026-12-13T01-14-28-085-journey-website-overview/demo.mp4"
-start "" "artifacts/showcases/runs/2026-12-13T00-52-44-473-grafana-analytics-walkthrough/demo.mp4"
+start "" "artifacts/showcases/runs/2026-12-13T03-20-17-119-journey-studio-tour/demo.mp4"
+start "" "artifacts/showcases/runs/2026-12-13T03-21-01-150-journey-website-overview/demo.mp4"
+start "" "artifacts/showcases/runs/2026-12-13T03-25-03-969-grafana-analytics-walkthrough/demo.mp4"
 
 # any platform with FFplay
 ffplay "artifacts/showcases/runs/<run>/demo.mp4"

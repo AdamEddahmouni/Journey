@@ -16,14 +16,13 @@
       "url": "http://127.0.0.1:3001/d/journey-analytics/journey-analytics",
       "scene": "Dashboard"
     },
-    { "id": "step-002", "action": "wait", "durationMs": 1200, "scene": "Dashboard" },
+    { "id": "step-002", "action": "wait", "durationMs": 2500, "scene": "Dashboard" },
     {
       "id": "step-003",
       "action": "click",
       "target": {
-        "strategy": "role",
-        "role": "button",
-        "name": "Time range selected: Last 6 hours"
+        "strategy": "testId",
+        "value": "data-testid TimePicker Open Button"
       },
       "scene": "Time range"
     },
@@ -50,20 +49,6 @@
     { "id": "step-009", "action": "wait", "durationMs": 900, "scene": "Time range" },
     {
       "id": "step-010",
-      "action": "click",
-      "target": { "strategy": "role", "role": "button", "name": "Enter edit mode" },
-      "scene": "Edit"
-    },
-    { "id": "step-011", "action": "wait", "durationMs": 1200, "scene": "Edit" },
-    {
-      "id": "step-012",
-      "action": "click",
-      "target": { "strategy": "role", "role": "button", "name": "Exit edit mode" },
-      "scene": "Edit"
-    },
-    { "id": "step-013", "action": "wait", "durationMs": 800, "scene": "Edit" },
-    {
-      "id": "step-014",
       "action": "scroll",
       "target": { "strategy": "text", "text": "Error budget burn" },
       "scene": "Overview"

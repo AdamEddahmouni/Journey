@@ -35,19 +35,18 @@ developed application locally with synthetic data only.
 
 ## The demonstration
 
-The Journey project (`grafana.journey.json`) is a 14-step, manually authored sequence. It is not
+The Journey project (`grafana.journey.json`) is a 10-step, manually authored sequence. It is not
 claimed to be fully automatic:
 
 1. Open the dashboard.
 2. Change the time range from the last 6 hours to the last 30 minutes.
 3. Zoom the time range out.
 4. Refresh the panels.
-5. Enter dashboard edit mode, then exit it.
-6. Scroll to the error-budget panel.
+5. Scroll to the error-budget panel.
 
-Journey executed it with one conservative recovery: the time-range control was delayed and was
-resolved by its exact accessible name. The resulting video is H.264, 1920x1080, 30 fps, 22.0 s,
-and has no opening white flash.
+Journey executed it with one conservative recovery: the time-picker control was delayed and was
+resolved by its stable test id. The resulting video is H.264, 1920x1080, 30 fps, 18.1 s, and has no
+opening white flash.
 
 ## Limits
 
