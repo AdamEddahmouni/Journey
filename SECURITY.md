@@ -28,7 +28,9 @@ You should receive an acknowledgement, and coordinated disclosure can be arrange
   AI provider.
 - Webpage content and AI output are untrusted input and are validated before execution.
 - No telemetry or uploads by default; AI mode discloses what is sent to the configured provider.
-  Data handling is described in [docs/product/privacy.md](docs/product/privacy.md).
+  Remote AI endpoints must use HTTPS: plaintext HTTP is accepted only for loopback endpoints, or
+  with an explicit `JOURNEY_AI_ALLOW_INSECURE_HTTP=1`. Data handling is described in
+  [docs/product/privacy.md](docs/product/privacy.md).
 
 ## Containment boundaries
 

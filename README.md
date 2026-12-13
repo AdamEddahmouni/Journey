@@ -12,7 +12,7 @@ a planned story, and smooth motion. 1920x1080 at 30 fps by default.
 [![Playwright](https://img.shields.io/badge/Playwright-Chromium-2EAD33?logo=playwright&logoColor=white&labelColor=0B0F14)](https://playwright.dev)
 [![Version](https://img.shields.io/badge/version-v0.2.0--rc.1-65D6E8?labelColor=0B0F14)](CHANGELOG.md)
 [![Website](https://img.shields.io/badge/website-live-65D6E8?labelColor=0B0F14)](https://adameddahmouni.github.io/journey/)
-[![Platform](https://img.shields.io/badge/Windows%2011-verified-0078D4?logo=windows&logoColor=white&labelColor=0B0F14)](docs/product/compatibility.md)
+[![Platform](https://img.shields.io/badge/Platform-Windows%2011%20%2B%20WSL2%20Linux-0078D4?logo=windows&logoColor=white&labelColor=0B0F14)](docs/product/compatibility.md)
 
 </div>
 
@@ -43,17 +43,17 @@ More examples - dark and light, fast and normal pacing - in [`examples/videos`](
 
 ## Features
 
-| Area       | What you get                                                                                                                                                    |
-| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Discovery  | Bounded, read-only crawl of same-origin pages (10 pages / depth 2 / 60 s by default), with sections, views, transitions and prerequisites; opt-in state probing |
-| Planning   | Automatic (goal-focused, deterministic), AI-assisted (optional), or fully manual step editing                                                                   |
-| Execution  | Playwright + Chromium; semantic targeting by role, label, heading, test id, text or CSS; conservative target recovery                                           |
-| Motion     | Eased cursor, smooth scroll, click ripples and highlights, intelligent zoom, dark/light stage                                                                   |
-| Pacing     | Fast / normal / slow profiles; per-step motion overrides                                                                                                        |
-| Output     | H.264 MP4 at the project's presentation size (1920x1080 default), 30 fps default, no audio, no watermark; WebM/GIF re-export; reusable `demo.journey.json`      |
-| Sessions   | Authorized sign-in state for signed-in apps, stored locally and revocable                                                                                       |
-| Interfaces | `journey` CLI, Studio Lite (local web UI), live `journey present`, and an optional MCP adapter                                                                  |
-| Safety     | Closed action set, origin allow-list, destructive-action blocking, loopback API with session token                                                              |
+| Area       | What you get                                                                                                                                                                           |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Discovery  | Bounded, read-only crawl of same-origin pages (10 pages / depth 2 / 60 s by default), with sections, views, transitions and prerequisites; opt-in state probing                        |
+| Planning   | Automatic (goal-focused, deterministic), AI-assisted (optional), or fully manual step editing                                                                                          |
+| Execution  | Playwright + Chromium; semantic targeting by role, label, heading, test id, text or CSS; conservative target recovery                                                                  |
+| Motion     | Eased cursor, smooth scroll, click ripples and highlights, intelligent zoom, dark/light stage                                                                                          |
+| Pacing     | Fast / normal / slow profiles; per-step motion overrides                                                                                                                               |
+| Output     | H.264 MP4 at the project's presentation size (1920x1080 default), 30 fps default, no audio, a small "Made with Journey" stage footer; WebM/GIF re-export; reusable `demo.journey.json` |
+| Sessions   | Authorized sign-in state for signed-in apps, stored locally and revocable                                                                                                              |
+| Interfaces | `journey` CLI, Studio Lite (local web UI), live `journey present`, and an optional MCP adapter                                                                                         |
+| Safety     | Closed action set, origin allow-list, destructive-action blocking, loopback API with session token                                                                                     |
 
 ## Quick start
 

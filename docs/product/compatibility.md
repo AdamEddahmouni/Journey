@@ -6,16 +6,16 @@ changes, and how to move a checkout or project forward.
 
 ## Support matrix
 
-| Item                     | Supported                                                                                                                                                                  |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Node.js                  | 22 or newer                                                                                                                                                                |
-| pnpm                     | 11 or newer                                                                                                                                                                |
-| Project schema           | `schemaVersion` 1                                                                                                                                                          |
-| Browser engine           | Chromium via Playwright                                                                                                                                                    |
-| MCP protocol revision    | `2024-11-05` (stdio, tools capability)                                                                                                                                     |
-| Windows 11 (x64)         | Qualified: build, tests, CLI, Studio, recording and export                                                                                                                 |
-| Linux (x64, WSL2 Ubuntu) | Qualified for build, typecheck and the full test suite with Playwright Chromium (243 passed, 24 FFmpeg-gated skipped); media export not qualified there (no system FFmpeg) |
-| macOS                    | Not qualified (no environment available)                                                                                                                                   |
+| Item                     | Supported                                                                                                                                                     |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Node.js                  | 22 or newer                                                                                                                                                   |
+| pnpm                     | 11 or newer                                                                                                                                                   |
+| Project schema           | `schemaVersion` 1                                                                                                                                             |
+| Browser engine           | Chromium via Playwright                                                                                                                                       |
+| MCP protocol revision    | `2024-11-05` (stdio, tools capability)                                                                                                                        |
+| Windows 11 (x64)         | Qualified: build, tests, CLI, Studio, recording and export (257 passed, 10 opt-in skipped)                                                                    |
+| Linux (x64, WSL2 Ubuntu) | Qualified including media export when FFmpeg is present (257 passed, 10 opt-in skipped); without FFmpeg, video export is unavailable (243 passed, 24 skipped) |
+| macOS                    | Not qualified (no environment available)                                                                                                                      |
 
 Do not assume broader platform support than this table states. Browser automation is
 Chromium-only.

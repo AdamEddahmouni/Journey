@@ -276,14 +276,18 @@ to an AI provider. See [Demonstrating a signed-in application](quick-start.md#de
 
 ## Environment variables
 
-| Variable              | Meaning                                                      |
-| --------------------- | ------------------------------------------------------------ |
-| `JOURNEY_AI_BASE_URL` | OpenAI-compatible base URL, e.g. `https://api.openai.com/v1` |
-| `JOURNEY_AI_API_KEY`  | Provider API key                                             |
-| `JOURNEY_AI_MODEL`    | Model name, e.g. `gpt-4o-mini`                               |
+| Variable                         | Meaning                                                       |
+| -------------------------------- | ------------------------------------------------------------- |
+| `JOURNEY_AI_BASE_URL`            | OpenAI-compatible base URL, e.g. `https://api.openai.com/v1`  |
+| `JOURNEY_AI_API_KEY`             | Provider API key                                              |
+| `JOURNEY_AI_MODEL`               | Model name, e.g. `gpt-4o-mini`                                |
+| `JOURNEY_AI_ALLOW_INSECURE_HTTP` | Set to `1` to allow plaintext HTTP to a non-loopback endpoint |
 
-All three must be set for AI planning. Otherwise Journey uses the deterministic planner and says
-so. A local endpoint is used the same way; the CLI reports whether the endpoint is local or remote.
+All three of `BASE_URL`, `API_KEY` and `MODEL` must be set for AI planning. Otherwise Journey uses
+the deterministic planner and says so. A local endpoint is used the same way; the CLI reports
+whether the endpoint is local or remote. Remote endpoints must use HTTPS - plaintext HTTP is
+accepted only for loopback (`localhost`, `127.0.0.0/8`, `::1`) unless
+`JOURNEY_AI_ALLOW_INSECURE_HTTP=1` is set explicitly.
 
 ## Exit codes and cancellation
 
@@ -322,6 +326,7 @@ an earlier valid video.
 | `webm` | VP9   | Local playback and editing; verified with ffprobe and full decodes |
 | `gif`  | GIF   | Limited to 1280x720 and 20 fps; 10 ms frame delay quantizes timing |
 
-All exports are silent (no audio) and carry no watermark. The stage is the project's
+All exports are silent (no audio). The stage footer carries a small "Made with Journey"
+attribution; no other watermark is added. The stage is the project's
 `presentation` size unless `--size` overrides it; the browser viewport is always 1920x1080 and is
 scaled into the stage.

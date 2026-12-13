@@ -7,7 +7,8 @@
 - FFmpeg on `PATH` (needed for video export; `journey doctor` checks it)
 - Chromium for Playwright: `pnpm --filter @journey/core exec playwright install chromium`
 
-Windows 11 is the qualified platform. Linux and macOS are not qualified for v0.2.0. See
+Windows 11 is qualified. Linux (WSL2 Ubuntu) is qualified when FFmpeg is available; without it,
+video export cannot run. macOS is not qualified. See
 [Compatibility and migration](../product/compatibility.md).
 
 ## Install and build
@@ -76,7 +77,8 @@ pnpm journey export artifacts/runs/<run-id> --format gif --size 960x540 --fps 15
 
 MP4 (H.264) is the primary qualified format. WebM is VP9. GIF is a limited presentation format:
 it is bounded to 1280x720 at 20 fps, and its 10 ms frame delay quantizes timing. All exports are
-silent and watermark-free.
+silent. The stage footer carries a small "Made with Journey" attribution; no other watermark is
+added.
 
 ## Demonstrating a signed-in application
 
@@ -145,6 +147,9 @@ JOURNEY_AI_BASE_URL=https://api.openai.com/v1
 JOURNEY_AI_API_KEY=...
 JOURNEY_AI_MODEL=gpt-4o-mini
 ```
+
+A remote endpoint must use HTTPS; plaintext HTTP is allowed only for a loopback endpoint (or with
+the explicit `JOURNEY_AI_ALLOW_INSECURE_HTTP=1` override).
 
 Without these variables, Journey uses the deterministic planner and says so. AI proposals go
 through the same schema validation as everything else - the model never touches the browser.
