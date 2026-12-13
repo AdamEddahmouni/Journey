@@ -17,9 +17,10 @@
       body {
         position: relative;
         display: grid;
-        align-content: center;
-        gap: 28px;
-        padding: 0 104px;
+        grid-template-columns: 1fr 600px;
+        align-items: center;
+        gap: 54px;
+        padding: 0 88px;
         background: #070b10;
         color: #f3f5f7;
         font-family: 'Segoe UI', ui-sans-serif, system-ui, sans-serif;
@@ -38,34 +39,37 @@
           radial-gradient(38% 50% at 80% 10%, rgba(101, 214, 232, 0.16), transparent 70%),
           radial-gradient(40% 55% at 10% 100%, rgba(43, 127, 146, 0.18), transparent 70%);
       }
-      .eyebrow {
+      .copy {
         position: relative;
+        display: grid;
+        gap: 24px;
+      }
+      .eyebrow {
         font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
-        font-size: 22px;
+        font-size: 20px;
         letter-spacing: 0.18em;
         text-transform: uppercase;
         color: #65d6e8;
       }
       h1 {
-        position: relative;
         margin: 0;
-        font-size: 156px;
+        font-size: 118px;
         line-height: 0.92;
         letter-spacing: -0.045em;
         font-weight: 650;
       }
       h1 small {
         display: block;
-        font-size: 44px;
+        font-size: 34px;
         letter-spacing: -0.01em;
         font-weight: 450;
         color: #c6ced8;
-        margin-top: 22px;
+        margin-top: 20px;
+        line-height: 1.25;
       }
       .trail {
-        position: relative;
-        width: 560px;
-        height: 60px;
+        width: 480px;
+        height: 48px;
       }
       .trail svg {
         width: 100%;
@@ -73,54 +77,126 @@
         overflow: visible;
       }
       ul {
-        position: relative;
-        margin: 8px 0 0;
+        margin: 0;
         padding: 0;
         list-style: none;
         display: flex;
         flex-wrap: wrap;
-        gap: 12px 28px;
+        gap: 10px 24px;
         font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
-        font-size: 19px;
+        font-size: 17px;
         color: #7c8794;
       }
       li::before {
         content: '→';
         color: #2b7f92;
-        margin-right: 10px;
+        margin-right: 9px;
+      }
+      .visual {
+        position: relative;
+        display: grid;
+        gap: 18px;
+      }
+      .shot {
+        margin: 0;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        border-radius: 14px;
+        overflow: hidden;
+        background: #0f141b;
+        box-shadow:
+          0 40px 100px rgba(0, 0, 0, 0.6),
+          0 0 0 1px rgba(101, 214, 232, 0.08);
+        transform: rotate(-1.2deg);
+      }
+      .shot img {
+        display: block;
+        width: 100%;
+        height: auto;
+      }
+      .shot figcaption {
+        display: flex;
+        justify-content: space-between;
+        padding: 11px 16px;
+        border-top: 1px solid rgba(255, 255, 255, 0.08);
+        font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
+        font-size: 12px;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: #7c8794;
+      }
+      .shot figcaption b {
+        font-weight: 500;
+        color: #65d6e8;
+      }
+      .acts {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 10px;
+        font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
+        font-size: 12px;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        color: #7c8794;
+      }
+      .acts span {
+        padding: 8px 10px;
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-radius: 999px;
+        text-align: center;
+      }
+      .acts b {
+        color: #65d6e8;
+        font-weight: 500;
       }
     </style>
   </head>
   <body>
     <div class="glow"></div>
     <div class="grid"></div>
-    <div class="eyebrow">Journey · v0.2.0</div>
-    <h1>
-      Intelligent<br />demonstrations
-      <small>Stateful discovery. Goal-directed plans. Studio editing.</small>
-    </h1>
-    <div class="trail" aria-hidden="true">
-      <svg viewBox="0 0 560 60">
-        <path
-          d="M4 48 C 140 54, 220 12, 470 14"
-          fill="none"
-          stroke="#65D6E8"
-          stroke-width="5"
-          stroke-linecap="round"
-          stroke-dasharray="1 16"
-          opacity=".9"
-        />
-        <circle cx="4" cy="48" r="5" fill="#65D6E8" />
-        <path d="M470 0 L470 34 L479 25 L486 41 L494 38 L487 23 L500 23 Z" fill="#F3F5F7" />
-      </svg>
+    <div class="copy">
+      <div class="eyebrow">Journey · v0.2.0</div>
+      <h1>
+        Intelligent<br />demonstrations
+        <small>Stateful discovery. Goal-directed plans. Studio editing.</small>
+      </h1>
+      <div class="trail" aria-hidden="true">
+        <svg viewBox="0 0 480 48">
+          <path
+            d="M4 38 C 120 44, 190 10, 400 12"
+            fill="none"
+            stroke="#65D6E8"
+            stroke-width="4"
+            stroke-linecap="round"
+            stroke-dasharray="1 14"
+            opacity=".9"
+          />
+          <circle cx="4" cy="38" r="4.5" fill="#65D6E8" />
+          <path d="M400 0 L400 30 L408 22 L414 36 L421 33 L415 20 L426 20 Z" fill="#F3F5F7" />
+        </svg>
+      </div>
+      <ul>
+        <li>stateful discovery</li>
+        <li>goal categories</li>
+        <li>replay recovery</li>
+        <li>scenes and aspect ratios</li>
+        <li>live presentation</li>
+        <li>local MCP adapter</li>
+      </ul>
     </div>
-    <ul>
-      <li>stateful discovery</li>
-      <li>goal categories</li>
-      <li>replay recovery</li>
-      <li>scenes and aspect ratios</li>
-      <li>live presentation</li>
-      <li>local MCP adapter</li>
-    </ul>
+    <div class="visual">
+      <figure class="shot">
+        <img
+          src="../site/assets/demo-frame.png"
+          alt="A frame from a Journey-recorded demonstration"
+        />
+        <figcaption><span>real browser · real interaction</span><b>Journey</b></figcaption>
+      </figure>
+      <div class="acts" aria-hidden="true">
+        <span><b>01</b> discover</span>
+        <span><b>02</b> direct</span>
+        <span><b>03</b> perform</span>
+        <span><b>04</b> compose</span>
+      </div>
+    </div>
   </body>
 </html>

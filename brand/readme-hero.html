@@ -18,8 +18,8 @@
         position: relative;
         display: flex;
         align-items: center;
-        gap: 48px;
-        padding: 0 72px;
+        gap: 44px;
+        padding: 0 58px;
         background: #070b10;
         color: #f3f5f7;
         font-family: 'Segoe UI', ui-sans-serif, system-ui, sans-serif;
@@ -40,42 +40,71 @@
       }
       .mark {
         position: relative;
-        width: 168px;
-        height: 168px;
+        width: 132px;
+        height: 132px;
         flex: none;
       }
       .copy {
         position: relative;
         display: grid;
-        gap: 14px;
+        flex: 1;
+        min-width: 0;
+        gap: 12px;
       }
       h1 {
         margin: 0;
-        font-size: 66px;
+        font-size: 58px;
         font-weight: 650;
         letter-spacing: -0.03em;
         line-height: 1;
       }
       p {
         margin: 0;
-        font-size: 26px;
+        font-size: 24px;
         color: #c6ced8;
         letter-spacing: -0.01em;
       }
       .meta {
         display: flex;
-        gap: 18px;
+        flex-wrap: wrap;
+        gap: 16px;
         font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
-        font-size: 15px;
+        font-size: 14px;
         color: #7c8794;
       }
       .meta span::before {
         content: '·';
-        margin-right: 18px;
+        margin-right: 16px;
         color: #2b7f92;
       }
       .meta span:first-child::before {
         content: none;
+      }
+      .shot {
+        position: relative;
+        margin: 0;
+        width: 430px;
+        flex: none;
+        border: 1px solid rgba(255, 255, 255, 0.13);
+        border-radius: 12px;
+        overflow: hidden;
+        background: #0f141b;
+        box-shadow: 0 26px 70px rgba(0, 0, 0, 0.55);
+        transform: rotate(1.1deg);
+      }
+      .shot img {
+        display: block;
+        width: 100%;
+        height: auto;
+      }
+      .shot figcaption {
+        padding: 8px 12px;
+        border-top: 1px solid rgba(255, 255, 255, 0.08);
+        font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
+        font-size: 11px;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: #7c8794;
       }
     </style>
   </head>
@@ -92,5 +121,12 @@
         <span>MP4 · WebM · GIF</span>
       </div>
     </div>
+    <figure class="shot">
+      <img
+        src="../site/assets/demo-frame.png"
+        alt="A frame from a Journey-recorded demonstration"
+      />
+      <figcaption>recorded with Journey · 1080p stage</figcaption>
+    </figure>
   </body>
 </html>

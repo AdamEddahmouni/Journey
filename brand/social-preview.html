@@ -17,7 +17,10 @@
       body {
         position: relative;
         display: grid;
-        place-items: center;
+        grid-template-columns: 1.02fr 0.98fr;
+        align-items: center;
+        gap: 44px;
+        padding: 0 68px;
         background: #070b10;
         color: #f3f5f7;
         font-family: 'Segoe UI', ui-sans-serif, system-ui, sans-serif;
@@ -39,26 +42,28 @@
       .content {
         position: relative;
         display: grid;
-        justify-items: center;
-        gap: 22px;
-        padding-bottom: 18px;
+        justify-items: start;
+        gap: 20px;
       }
       .lockup {
-        width: 560px;
+        width: 430px;
       }
       .tagline {
         margin: 0;
-        font-size: 30px;
+        font-size: 27px;
         font-weight: 500;
         letter-spacing: -0.01em;
+        line-height: 1.25;
         color: #d8dee6;
       }
       .meta {
         display: flex;
-        gap: 14px;
+        flex-wrap: wrap;
+        gap: 10px 14px;
         align-items: center;
-        font-size: 16px;
-        letter-spacing: 0.16em;
+        font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
+        font-size: 14px;
+        letter-spacing: 0.12em;
         text-transform: uppercase;
         color: #7c8794;
       }
@@ -70,6 +75,40 @@
       .accent {
         color: #65d6e8;
       }
+      .shot {
+        position: relative;
+        justify-self: end;
+        width: 520px;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        border-radius: 14px;
+        overflow: hidden;
+        background: #0f141b;
+        box-shadow:
+          0 34px 90px rgba(0, 0, 0, 0.6),
+          0 0 0 1px rgba(101, 214, 232, 0.08);
+        transform: rotate(-1.4deg);
+      }
+      .shot img {
+        display: block;
+        width: 100%;
+        height: auto;
+      }
+      .shot figcaption {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 10px 14px;
+        border-top: 1px solid rgba(255, 255, 255, 0.08);
+        font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
+        font-size: 12px;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: #7c8794;
+      }
+      .shot figcaption b {
+        font-weight: 500;
+        color: #65d6e8;
+      }
     </style>
   </head>
   <body>
@@ -79,9 +118,12 @@
       <img class="lockup" src="journey-lockup.svg" alt="Journey" />
       <p class="tagline">Cinematic product demonstrations, generated locally.</p>
       <div class="meta">
-        <span>local-first</span><span>Playwright</span><span>1080p MP4</span
-        ><span class="accent">v0.1.0</span>
+        <span>local-first</span><span>MP4 · WebM · GIF</span><span class="accent">v0.2.0</span>
       </div>
     </div>
+    <figure class="shot">
+      <img src="../site/assets/demo-frame.png" alt="A Journey-recorded demonstration frame" />
+      <figcaption><span>recorded locally</span><b>Journey</b></figcaption>
+    </figure>
   </body>
 </html>
