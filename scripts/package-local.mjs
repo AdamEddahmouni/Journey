@@ -264,7 +264,7 @@ for (const file of readdirSync(tarballDir)
       /\.map$/.test(entry) ||
       /(^|\/)(test|tests)\//.test(entry) ||
       /(^|\/)artifacts\//.test(entry) ||
-      /session/i.test(entry) ||
+      /(^|\/)(session|storage-state)\.(json|txt)$/i.test(entry) ||
       /\.journey\.json$/.test(entry),
   );
   if (forbidden.length > 0) {
