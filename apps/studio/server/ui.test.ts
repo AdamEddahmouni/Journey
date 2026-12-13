@@ -51,7 +51,7 @@ describe.skipIf(!hasUi)('Studio UI', () => {
     await browser?.close();
     await app?.close();
     rmSync(directory, { recursive: true, force: true });
-  }, 30_000);
+  }, 120_000);
 
   const importProject = async (): Promise<void> => {
     const file = join(directory, 'import.journey.json');

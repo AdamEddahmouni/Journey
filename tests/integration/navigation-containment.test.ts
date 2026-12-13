@@ -106,7 +106,7 @@ afterAll(async () => {
   await browser.close();
   await new Promise<void>((resolve) => aServer.close(() => resolve()));
   await new Promise<void>((resolve) => bServer.close(() => resolve()));
-}, 30_000);
+}, 120_000);
 
 beforeEach(() => {
   bHits = 0;
