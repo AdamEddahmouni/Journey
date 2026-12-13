@@ -43,14 +43,18 @@ export function ProjectsPanel({
 
   if (error) return <p className="text-sm text-red-400">{error}</p>;
   if (projects.length === 0)
-    return <p className="text-sm text-neutral-400">No saved projects yet.</p>;
+    return (
+      <p className="text-sm text-neutral-400">
+        No saved projects yet. Save a demonstration and it appears here.
+      </p>
+    );
 
   return (
     <ul className="grid gap-2">
       {projects.map((project) => (
         <li
           key={project.id}
-          className="flex items-center gap-3 rounded-md border border-neutral-800 px-3 py-2 text-sm"
+          className="flex flex-wrap items-center gap-2 rounded-md border border-neutral-800 px-3 py-2 text-sm"
         >
           <span className="min-w-0 flex-1 truncate">{project.name}</span>
           <span className="shrink-0 text-xs text-neutral-400">

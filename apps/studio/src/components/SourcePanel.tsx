@@ -1,9 +1,9 @@
 import type { HealthResponse } from '@shared/types';
 
 const fieldClass =
-  'w-full rounded-md border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 placeholder:text-neutral-400 focus:border-neutral-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-neutral-500';
+  'min-h-9 w-full rounded-md border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 placeholder:text-neutral-400 focus:border-neutral-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-neutral-500';
 const primaryButton =
-  'rounded-md bg-neutral-100 px-4 py-2 text-sm font-medium text-neutral-950 hover:bg-white disabled:cursor-not-allowed disabled:opacity-40';
+  'inline-flex min-h-9 w-full items-center justify-center rounded-md bg-neutral-100 px-4 py-2 text-sm font-medium text-neutral-950 hover:bg-white disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto';
 
 export interface SourceOptions {
   url: string;
@@ -35,7 +35,7 @@ export function SourcePanel({
   return (
     <section
       aria-labelledby="source-heading"
-      className="grid gap-4 rounded-xl border border-neutral-800 bg-neutral-900/50 p-5"
+      className="grid min-w-0 gap-4 rounded-xl border border-neutral-800 bg-neutral-900/50 p-4 sm:p-5"
     >
       <h2
         id="source-heading"
@@ -63,8 +63,8 @@ export function SourcePanel({
           onChange={(event) => onChange({ goal: event.target.value })}
         />
       </label>
-      <div className="flex flex-wrap gap-3">
-        <label className="grid gap-1 text-xs text-neutral-400">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <label className="grid min-w-0 gap-1 text-xs text-neutral-400">
           Planner
           <select
             className={fieldClass}
@@ -75,7 +75,7 @@ export function SourcePanel({
             <option value="ai">AI-assisted</option>
           </select>
         </label>
-        <label className="grid gap-1 text-xs text-neutral-400">
+        <label className="grid min-w-0 gap-1 text-xs text-neutral-400">
           Theme
           <select
             className={fieldClass}
@@ -86,7 +86,7 @@ export function SourcePanel({
             <option value="light">Light</option>
           </select>
         </label>
-        <label className="grid gap-1 text-xs text-neutral-400">
+        <label className="grid min-w-0 gap-1 text-xs text-neutral-400">
           Pace
           <select
             className={fieldClass}

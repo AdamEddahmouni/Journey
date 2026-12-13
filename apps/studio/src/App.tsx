@@ -23,12 +23,13 @@ import { api, postJson } from '@/lib/api';
 import { errorMessage } from '@/lib/utils';
 
 const primaryButton =
-  'rounded-md bg-neutral-100 px-4 py-2 text-sm font-medium text-neutral-950 hover:bg-white disabled:cursor-not-allowed disabled:opacity-40';
+  'inline-flex min-h-9 items-center justify-center rounded-md bg-neutral-100 px-4 py-2 text-sm font-medium text-neutral-950 hover:bg-white disabled:cursor-not-allowed disabled:opacity-40';
 const secondaryButton =
-  'rounded-md border border-neutral-700 px-3 py-1.5 text-sm font-medium text-neutral-200 hover:border-neutral-500 disabled:cursor-not-allowed disabled:opacity-40';
+  'inline-flex min-h-9 items-center justify-center rounded-md border border-neutral-700 px-3 py-1.5 text-sm font-medium text-neutral-200 hover:border-neutral-500 disabled:cursor-not-allowed disabled:opacity-40';
 const fieldClass =
-  'w-full rounded-md border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 placeholder:text-neutral-400 focus:border-neutral-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-neutral-500';
-const cardClass = 'grid gap-4 rounded-xl border border-neutral-800 bg-neutral-900/50 p-5';
+  'min-h-9 w-full rounded-md border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 placeholder:text-neutral-400 focus:border-neutral-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-neutral-500';
+const cardClass =
+  'grid min-w-0 gap-4 rounded-xl border border-neutral-800 bg-neutral-900/50 p-4 sm:p-5';
 
 export default function App() {
   const [source, setSource] = useState<SourceOptions>({
@@ -376,11 +377,11 @@ export default function App() {
 
   return (
     <main className="min-h-screen bg-neutral-950 text-neutral-100">
-      <div className="mx-auto grid max-w-6xl gap-6 px-6 py-10">
-        <header className="flex flex-wrap items-end justify-between gap-3">
-          <div>
+      <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6 px-4 py-8 sm:px-6 sm:py-10">
+        <header className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
             <Logo />
-            <h1 className="mt-3 text-3xl font-semibold tracking-tight">
+            <h1 className="mt-3 text-2xl font-semibold tracking-tight sm:text-3xl">
               From working app to product demonstration.
             </h1>
           </div>
@@ -398,7 +399,7 @@ export default function App() {
           </div>
         )}
 
-        <div className="grid gap-6 lg:grid-cols-[1.1fr_1fr]">
+        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[1.1fr_1fr]">
           <SourcePanel
             options={source}
             onChange={(patch) => setSource((current) => ({ ...current, ...patch }))}
@@ -550,7 +551,7 @@ export default function App() {
           />
         )}
 
-        <div className="grid gap-6 lg:grid-cols-2">
+        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
           <RunsPanel
             runs={runs}
             exportFormat={exportFormat}

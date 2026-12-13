@@ -15,7 +15,7 @@ export function presetFor(width: number, height: number): string {
 }
 
 const fieldClass =
-  'w-full rounded-md border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 placeholder:text-neutral-500 focus:border-neutral-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-neutral-500';
+  'min-h-9 w-full rounded-md border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 placeholder:text-neutral-500 focus:border-neutral-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-neutral-500';
 
 /**
  * A bounded numeric input that can actually be typed into. The committed value
@@ -27,14 +27,12 @@ function NumberField({
   value,
   min,
   max,
-  widthClass,
   onCommit,
 }: {
   label: string;
   value: number;
   min: number;
   max: number;
-  widthClass: string;
   onCommit: (value: number) => void;
 }) {
   const [draft, setDraft] = useState(String(value));
@@ -45,14 +43,14 @@ function NumberField({
     else setDraft(String(value));
   };
   return (
-    <label className="grid gap-1 text-xs text-neutral-400">
+    <label className="grid min-w-0 gap-1 text-xs text-neutral-400">
       {label}
       <input
         aria-label={label}
         type="number"
         min={min}
         max={max}
-        className={`${fieldClass} ${widthClass}`}
+        className={fieldClass}
         value={draft}
         onChange={(event) => setDraft(event.target.value)}
         onBlur={commit}
@@ -80,64 +78,83 @@ export function PresentationControls({
   presentation: JourneyProject['presentation'];
   onChange: (patch: Partial<JourneyProject['presentation']>) => void;
 }) {
+  const scale = Math.min(112 / presentation.width, 76 / presentation.height);
+  const preview = {
+    width: Math.max(1, Math.round(presentation.width * scale)),
+    height: Math.max(1, Math.round(presentation.height * scale)),
+  };
   return (
-    <div className="grid gap-2 rounded-md border border-neutral-800 bg-neutral-900/40 p-3">
-      <div className="flex flex-wrap items-end gap-3">
-        <label className="grid gap-1 text-xs text-neutral-400">
-          Preset
-          <select
-            aria-label="Presentation preset"
-            className={fieldClass}
-            value={presetFor(presentation.width, presentation.height)}
-            onChange={(event) => {
-              const preset = PRESETS.find((candidate) => candidate.label === event.target.value);
-              if (preset) onChange({ width: preset.width, height: preset.height });
-            }}
-          >
-            <option value="">Custom</option>
-            {PRESETS.map((preset) => (
-              <option key={preset.label} value={preset.label}>
-                {preset.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <NumberField
-          label="Presentation width"
-          value={presentation.width}
-          min={320}
-          max={7680}
-          widthClass="w-24"
-          onCommit={(width) => onChange({ width })}
-        />
-        <NumberField
-          label="Presentation height"
-          value={presentation.height}
-          min={240}
-          max={4320}
-          widthClass="w-24"
-          onCommit={(height) => onChange({ height })}
-        />
-        <NumberField
-          label="Presentation frame rate"
-          value={presentation.fps}
-          min={1}
-          max={120}
-          widthClass="w-20"
-          onCommit={(fps) => onChange({ fps })}
-        />
-        <label className="grid gap-1 text-xs text-neutral-400">
-          Motion
-          <select
-            aria-label="Motion mode"
-            className={fieldClass}
-            value={presentation.motion}
-            onChange={(event) => onChange({ motion: event.target.value as 'smooth' | 'none' })}
-          >
-            <option value="smooth">Smooth</option>
-            <option value="none">Reduced</option>
-          </select>
-        </label>
+    <div className="grid min-w-0 gap-3 rounded-md border border-neutral-800 bg-neutral-900/40 p-3">
+      <div className="flex flex-wrap items-start gap-4">
+        <div className="grid min-w-0 flex-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <label className="grid min-w-0 gap-1 text-xs text-neutral-400 sm:col-span-2">
+            Preset
+            <select
+              aria-label="Presentation preset"
+              className={fieldClass}
+              value={presetFor(presentation.width, presentation.height)}
+              onChange={(event) => {
+                const preset = PRESETS.find((candidate) => candidate.label === event.target.value);
+                if (preset) onChange({ width: preset.width, height: preset.height });
+              }}
+            >
+              <option value="">Custom</option>
+              {PRESETS.map((preset) => (
+                <option key={preset.label} value={preset.label}>
+                  {preset.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <NumberField
+            label="Presentation width"
+            value={presentation.width}
+            min={320}
+            max={7680}
+            onCommit={(width) => onChange({ width })}
+          />
+          <NumberField
+            label="Presentation height"
+            value={presentation.height}
+            min={240}
+            max={4320}
+            onCommit={(height) => onChange({ height })}
+          />
+          <NumberField
+            label="Presentation frame rate"
+            value={presentation.fps}
+            min={1}
+            max={120}
+            onCommit={(fps) => onChange({ fps })}
+          />
+          <label className="grid min-w-0 gap-1 text-xs text-neutral-400">
+            Motion
+            <select
+              aria-label="Motion mode"
+              className={fieldClass}
+              value={presentation.motion}
+              onChange={(event) => onChange({ motion: event.target.value as 'smooth' | 'none' })}
+            >
+              <option value="smooth">Smooth</option>
+              <option value="none">Reduced</option>
+            </select>
+          </label>
+        </div>
+        <div className="w-full shrink-0 sm:w-32">
+          <span className="text-xs text-neutral-400">Stage preview</span>
+          <div className="mt-1 grid h-24 place-items-center rounded-md border border-neutral-800 bg-neutral-950 p-2">
+            <div
+              aria-hidden="true"
+              className="rounded-sm border border-sky-400/50 bg-sky-400/10"
+              style={preview}
+            />
+          </div>
+          <p className="mt-1 text-center text-[11px] leading-tight text-neutral-500">
+            {presentation.width} × {presentation.height}
+            <br />
+            {presentation.fps} fps
+          </p>
+        </div>
       </div>
       <p className="text-xs text-neutral-400">
         Output stage only: the application keeps its own viewport, so a different aspect ratio

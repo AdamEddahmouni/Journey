@@ -13,9 +13,9 @@ const TARGET_STRATEGIES = ['heading', 'role', 'label', 'testId', 'text', 'css'] 
 type TargetStrategyName = (typeof TARGET_STRATEGIES)[number];
 
 const fieldClass =
-  'rounded-md border border-neutral-700 bg-neutral-950 px-2.5 py-1.5 text-sm text-neutral-100 placeholder:text-neutral-400 focus:border-neutral-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-neutral-500';
+  'min-h-9 rounded-md border border-neutral-700 bg-neutral-950 px-2.5 py-1.5 text-sm text-neutral-100 placeholder:text-neutral-400 focus:border-neutral-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-neutral-500';
 const smallButtonClass =
-  'rounded border border-neutral-700 px-2 py-0.5 text-xs text-neutral-300 hover:border-neutral-500 disabled:opacity-40';
+  'inline-flex min-h-7 min-w-7 items-center justify-center rounded border border-neutral-700 px-1.5 py-0.5 text-xs text-neutral-300 hover:border-neutral-500 hover:text-neutral-100 disabled:opacity-40';
 
 export function StepList({
   steps,
@@ -440,7 +440,7 @@ function StepForm({
         {action === 'navigate' && (
           <input
             aria-label="URL"
-            className={`${fieldClass} min-w-64 flex-1`}
+            className={`${fieldClass} min-w-0 flex-1 basis-48`}
             placeholder="http://localhost:3000"
             value={primary}
             onChange={(event) => setPrimary(event.target.value)}
@@ -484,7 +484,7 @@ function StepForm({
             )}
             <input
               aria-label="Target name"
-              className={`${fieldClass} min-w-48 flex-1`}
+              className={`${fieldClass} min-w-0 flex-1 basis-40`}
               placeholder={strategy === 'css' ? '.selector' : 'Accessible name'}
               value={primary}
               onChange={(event) => setPrimary(event.target.value)}
@@ -492,7 +492,7 @@ function StepForm({
             {(action === 'type' || action === 'select') && (
               <input
                 aria-label={action === 'type' ? 'Text to type' : 'Option value'}
-                className={`${fieldClass} min-w-40`}
+                className={`${fieldClass} min-w-0 flex-1 basis-32`}
                 placeholder={action === 'type' ? 'Text to type' : 'Option value'}
                 value={payload}
                 onChange={(event) => setPayload(event.target.value)}
@@ -512,7 +512,7 @@ function StepForm({
                 </select>
                 <input
                   aria-label="Expected text"
-                  className={`${fieldClass} min-w-40`}
+                  className={`${fieldClass} min-w-0 flex-1 basis-32`}
                   placeholder="Expected text (optional)"
                   value={assertText}
                   onChange={(event) => setAssertText(event.target.value)}
