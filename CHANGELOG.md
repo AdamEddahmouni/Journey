@@ -6,7 +6,8 @@ All notable changes to this project are documented here. The format is based on 
 
 Release candidate for Journey v0.2.0 "Intelligent Demonstrations". It is not
 published: the final license and publication need founder approval. See
-[docs/release/v0.2.0-rc.md](docs/release/v0.2.0-rc.md).
+[docs/release/v0.2.0-rc.md](docs/release/v0.2.0-rc.md) for the technical candidate note and
+[docs/release/v0.2.0.md](docs/release/v0.2.0.md) for the prepared release notes.
 
 ### Added
 
