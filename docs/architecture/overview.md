@@ -1,6 +1,6 @@
 # Architecture overview
 
-Journey is one shared engine with two interfaces (CLI and Studio Lite) and one versioned action
+Journey is one shared engine with two interfaces (CLI and Studio) and one versioned action
 protocol. It runs as a local application with modular internal boundaries - no microservices,
 database or cloud infrastructure.
 
@@ -74,7 +74,7 @@ Three other paths reuse the same engine:
 
 - `apps/cli` - Commander-based `journey` command: `init`, `discover`, `plan`, `validate`,
   `preview`, `record`, `export`, `generate`, `present`, `mcp`, `studio`, `doctor` and `session`.
-- `apps/studio` - Studio Lite: React/Vite UI plus a loopback-bound Fastify API (jobs with SSE
+- `apps/studio` - Studio: React/Vite UI plus a loopback-bound Fastify API (jobs with SSE
   progress, cancellation, project persistence, video range streaming). The API requires a
   per-process session token for mutations and validates Host/Origin headers.
 
