@@ -167,17 +167,19 @@ export async function recordProject(
       // Authorized session state is local browser state, never project data.
       ...(options.storageState ? { storageState: validateStorageState(options.storageState) } : {}),
     });
+    const presentationTheme = options.theme ?? project.presentation.theme;
+    // The browser paints a white default canvas before the application's own
+    // styles load. Seed every document with the stage backdrop so the opening
+    // is an intentional neutral transition instead of a white flash. This is
+    // a low-priority author style: the application's own CSS overrides it.
+    await context.addInitScript((background) => {
+      const style = document.createElement('style');
+      style.setAttribute('data-journey-stage', '');
+      style.textContent = `html, body { background-color: ${background}; }`;
+      (document.head ?? document.documentElement).appendChild(style);
+    }, THEMES[presentationTheme].pageBackdrop);
     const page = await context.newPage();
     await page.goto('about:blank');
-    const presentationTheme = options.theme ?? project.presentation.theme;
-    // The blank page is the browser's white default until the first navigate.
-    // Paint it with the stage backdrop so the opening is an intentional dark
-    // (or light) transition, never a white flash. The application replaces
-    // this document when it loads; nothing about its state is faked.
-    await page.evaluate((background) => {
-      document.documentElement.style.background = background;
-      document.body.style.background = background;
-    }, THEMES[presentationTheme].pageBackdrop);
 
     const policy = createSafetyPolicy(project.target.url, {
       allowConsequentialActions: options.allowConsequentialActions,
@@ -193,11 +195,16 @@ export async function recordProject(
     // browser launch time is not part of the demonstration.
     const clock = createRunClock();
     const now = clock.now;
+    // When the demonstration opens with a navigation, do not store frames
+    // until that navigation has completed: the browser's blank and pre-CSS
+    // paints are not part of the application state being demonstrated.
+    const startsWithNavigate = project.steps[0]?.action === 'navigate';
+    let captureReady = !startsWithNavigate;
     const capture = await startFrameCapture(page, framesDir, clock, {
       ...DEFAULT_CAPTURE_SETTINGS,
-      // Do not store the pre-navigation blank document: the composed opening
-      // uses the stage backdrop until the first real application frame.
-      shouldStoreFrame: () => page.url() !== 'about:blank',
+      // Do not store the pre-navigation blank document either: the composed
+      // opening uses the stage backdrop until the first real application frame.
+      shouldStoreFrame: () => captureReady && page.url() !== 'about:blank',
     });
     // Let the first frame arrive before interactions start so the timeline
     // and footage share an origin.
@@ -208,6 +215,9 @@ export async function recordProject(
       pace: options.pace,
       signal: options.signal,
       onProgress: (message) => options.onProgress?.(`Executing: ${message}`),
+      onStepComplete: (step) => {
+        if (step.action === 'navigate') captureReady = true;
+      },
     });
 
     let status: RunManifest['status'] = 'completed';

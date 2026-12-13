@@ -44,6 +44,8 @@ export interface ActorOptions {
   recoveryBudgetMs?: number | undefined;
   signal?: AbortSignal | undefined;
   onProgress?: ((message: string) => void) | undefined;
+  /** Called after a step's action and origin check, before its viewing hold. */
+  onStepComplete?: ((step: JourneyStep) => void) | undefined;
 }
 
 /**
@@ -127,6 +129,7 @@ export class Actor {
       }
 
       this.assertApprovedPage();
+      this.options.onStepComplete?.(step);
 
       if (step.action !== 'wait' && effective) {
         // A step's explicit duration overrides the default hold; otherwise
