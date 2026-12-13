@@ -1,26 +1,18 @@
 <div align="center">
 
-<img src=".github/assets/readme-hero.png" alt="Journey - product demos that look directed" width="900" />
+<img src=".github/assets/readme-hero.png" alt="Journey - product demos that look directed" width="860" />
 
-### Product demos that look directed.
+Journey turns real websites and web applications into cinematic, repeatable product demonstrations - intelligent planning, real browser interactions and automatic camera direction.
 
-Journey turns real websites and web applications into cinematic, repeatable product demonstrations -
-intelligent planning, real browser interactions and automatic camera direction.
+[![Version](https://img.shields.io/badge/version-v0.2.0--rc.1-65D6E8?labelColor=0B0F14)](CHANGELOG.md) [![Node 22+](https://img.shields.io/badge/Node-22%2B-5FA04E?logo=node.js&logoColor=white&labelColor=0B0F14)](https://nodejs.org) [![Platform](https://img.shields.io/badge/platform-Windows%2011%20%2B%20WSL2%20Linux-0078D4?labelColor=0B0F14)](docs/product/compatibility.md) [![Local-first](https://img.shields.io/badge/local--first-no%20cloud%20rendering-65D6E8?labelColor=0B0F14)](docs/product/privacy.md)
 
-[![Version](https://img.shields.io/badge/version-v0.2.0--rc.1-65D6E8?labelColor=0B0F14)](CHANGELOG.md)
-[![Node 22+](https://img.shields.io/badge/Node-22%2B-5FA04E?logo=node.js&logoColor=white&labelColor=0B0F14)](https://nodejs.org)
-[![Platform](https://img.shields.io/badge/platform-Windows%2011%20%2B%20WSL2%20Linux-0078D4?labelColor=0B0F14)](docs/product/compatibility.md)
-[![Local-first](https://img.shields.io/badge/local--first-no%20cloud%20rendering-65D6E8?labelColor=0B0F14)](docs/product/privacy.md)
-
-[What it does](#what-it-does) · [Why Journey](#why-journey) · [Get started](#get-started) ·
-[Studio](#create-with-studio) · [CLI](#automate-with-the-cli) · [How it works](#how-it-works) ·
-[Documentation](#documentation)
+[What it does](#what-it-does) · [Why Journey](#why-journey) · [Get started](#get-started) · [Studio](#create-with-studio) · [CLI](#automate-with-the-cli) · [How it works](#how-it-works) · [Documentation](#documentation)
 
 </div>
 
-![A goal-directed automatic tour of the Journey website, recorded with Journey](.github/assets/demo.gif)
+![Grafana OSS analytics dashboard being demonstrated by Journey](.github/assets/grafana-highlight.gif)
 
-<p align="center"><sub>Goal-directed automatic tour of the Journey website - planned, recorded and composed locally.</sub></p>
+<p align="center"><sub>Grafana OSS analytics walkthrough - manually authored steps, recorded and composed locally by Journey.</sub></p>
 
 ## What it does
 
@@ -154,15 +146,27 @@ module breakdown.
 
 ## Examples
 
+Three kinds of demonstration, three ways to make one:
+
+- **Automatic planning** - the goal-directed tour of the Journey website below. One objective, a deterministic plan, no model.
+- **Editing** - the Studio screenshot above: steps and scenes edited by hand.
+- **Manually authored** - the Grafana highlight at the top, a hand-written 10-step sequence against a third-party dashboard.
+
+![A goal-directed automatic tour of the Journey website](.github/assets/demo.gif)
+
+<p align="center"><sub>Automatic planning: "show the product overview and how to install it" interpreted by the deterministic planner.</sub></p>
+
+Project files:
+
 - [`examples/fixture-demo`](examples/fixture-demo) - the fixture site, dark theme, normal pace.
 - [`examples/landing-page`](examples/landing-page) and [`examples/form-walkthrough`](examples/form-walkthrough) -
   two more small projects.
-- [`examples/showcases/grafana`](examples/showcases/grafana) - an independent third-party showcase:
-  a Grafana OSS dashboard recorded with Journey, with the dashboard, data source and launch script.
+- [`examples/showcases/grafana`](examples/showcases/grafana) - the independent third-party showcase:
+  the Grafana OSS dashboard, data source and launch script used for the highlight above.
 - [`examples/videos`](examples/videos) - recorded MP4s of the fixture landing page in dark and light themes.
 
-Example videos of the fixture page show the whole pipeline; the Grafana showcase shows Journey
-applied to an application it does not own.
+The fixture videos show the whole pipeline; the Grafana showcase shows Journey applied to an
+application it does not own.
 
 ## Documentation
 
