@@ -1,0 +1,160 @@
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { FastifyInstance } from 'fastify';
+import { chromium, type Browser, type Page } from 'playwright';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createStudioServer } from './app.js';
+
+/**
+ * Browser-level Studio qualification: the real built UI in a real browser.
+ * Skipped until the UI is built (`pnpm build`), since `pnpm verify` builds
+ * first and a source-only checkout has no dist.
+ */
+const uiDir = fileURLToPath(new URL('../dist', import.meta.url));
+const hasUi = existsSync(join(uiDir, 'index.html'));
+
+/** Poll UI state for up to 10 s; the 1 s default is too short under load. */
+function poll<T>(read: () => T | Promise<T>) {
+  return expect.poll(read, { timeout: 10_000 });
+}
+
+const project = {
+  schemaVersion: 1,
+  name: 'Imported project',
+  target: { url: 'http://localhost:3000' },
+  presentation: { width: 1920, height: 1080, fps: 30, theme: 'dark', motion: 'smooth' },
+  steps: [
+    { id: 'step-001', action: 'navigate', url: 'http://localhost:3000' },
+    { id: 'step-002', action: 'wait', durationMs: 500 },
+  ],
+};
+
+describe.skipIf(!hasUi)('Studio UI', () => {
+  let app: FastifyInstance;
+  let browser: Browser;
+  let page: Page;
+  let baseUrl: string;
+  let directory: string;
+
+  beforeAll(async () => {
+    directory = mkdtempSync(join(tmpdir(), 'journey-studio-ui-'));
+    app = await createStudioServer({
+      port: 0,
+      runsDir: join(directory, 'runs'),
+      projectsDir: join(directory, 'projects'),
+      uiDir,
+    });
+    baseUrl = await app.listen({ port: 0, host: '127.0.0.1' });
+    browser = await chromium.launch({ headless: true });
+    page = await browser.newPage();
+    await page.goto(baseUrl);
+  }, 120_000);
+
+  afterAll(async () => {
+    await browser?.close();
+    await app?.close();
+    rmSync(directory, { recursive: true, force: true });
+  }, 120_000);
+
+  const importProject = async (): Promise<void> => {
+    const file = join(directory, 'import.journey.json');
+    writeFileSync(file, JSON.stringify(project));
+    await page.locator('input[type=file]').setInputFiles(file);
+    await poll(() => page.getByLabel('Project name').inputValue()).toBe('Imported project');
+  };
+
+  it('imports a project, edits presentation, undoes and exports it', async () => {
+    await importProject();
+
+    await page.getByLabel('Presentation preset').selectOption({ label: 'Square 1080 (1:1)' });
+    await poll(() => page.getByLabel('Presentation width').inputValue()).toBe('1080');
+    await poll(() => page.getByLabel('Presentation height').inputValue()).toBe('1080');
+
+    await page.getByRole('button', { name: 'Undo' }).click();
+    await poll(() => page.getByLabel('Presentation width').inputValue()).toBe('1920');
+    await poll(() => page.getByLabel('Presentation height').inputValue()).toBe('1080');
+
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Export JSON' }).click();
+    expect((await download).suggestedFilename()).toBe('Imported-project.journey.json');
+  }, 120_000);
+
+  it('adds, duplicates and edits a step', async () => {
+    await page.goto(baseUrl);
+    await importProject();
+
+    await page.getByLabel('Target name').fill('Features');
+    await page.getByRole('button', { name: 'Add step' }).click();
+    await poll(() => page.locator('ol li[data-step]').count()).toBe(3);
+
+    await page.getByRole('button', { name: 'Duplicate step 3' }).click();
+    await poll(() => page.locator('ol li[data-step]').count()).toBe(4);
+
+    await page.getByRole('button', { name: 'Edit step 3' }).click();
+    await page.getByLabel('Camera zoom override').fill('1.2');
+    await page.getByLabel('Scene').fill('Demo flows');
+    await page.getByRole('button', { name: 'Save step' }).click();
+    await poll(() => page.getByText('zoom 1.2').count()).toBeGreaterThan(0);
+    await poll(() => page.getByText('Demo flows').count()).toBeGreaterThan(0);
+  }, 120_000);
+
+  it('manages scenes across steps and confirms project deletion', async () => {
+    await page.goto(baseUrl);
+    await importProject();
+
+    // Deterministic segmentation from navigation boundaries.
+    await page.getByRole('button', { name: 'Auto-scene by navigation' }).click();
+    await expect
+      .poll(() => page.getByRole('button', { name: 'localhost:3000' }).count())
+      .toBeGreaterThan(0);
+
+    // Rename the scene everywhere it appears.
+    await page.getByRole('button', { name: 'localhost:3000' }).first().click();
+    await page.getByLabel('Rename scene localhost:3000').fill('Introduction');
+    await page.getByLabel('Rename scene localhost:3000').press('Enter');
+    await expect
+      .poll(() => page.getByRole('button', { name: 'Introduction' }).count())
+      .toBeGreaterThan(0);
+
+    // Clearing removes it from every step.
+    await page.getByRole('button', { name: 'Clear scene Introduction' }).click();
+    await poll(() => page.getByRole('button', { name: 'Introduction' }).count()).toBe(0);
+
+    // Destructive project deletion asks first, and "Keep" really keeps it.
+    await page.getByRole('button', { name: 'Save project' }).click();
+    await poll(() => page.getByText('Imported project').count()).toBeGreaterThan(0);
+    await page.getByRole('button', { name: 'Delete' }).click();
+    await page.getByRole('button', { name: 'Keep' }).click();
+    await poll(() => page.getByRole('button', { name: 'Delete' }).count()).toBe(1);
+    await page.getByRole('button', { name: 'Delete' }).click();
+    await page.getByRole('button', { name: 'Yes, delete' }).click();
+    await poll(() => page.getByText('No saved projects yet.').count()).toBe(1);
+  }, 120_000);
+
+  it('does not overflow horizontally at a narrow width', async () => {
+    await page.goto(baseUrl);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await importProject();
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
+  }, 120_000);
+
+  it('operates primary controls from the keyboard', async () => {
+    await page.goto(baseUrl);
+    await importProject();
+
+    // A native select is changed with the arrow keys, not only the mouse.
+    await page.getByLabel('Presentation preset').focus();
+    await page.keyboard.press('ArrowDown');
+    await poll(() => page.getByLabel('Presentation width').inputValue()).toBe('1280');
+
+    // Undo is reachable by focus and activates with Enter.
+    await page.getByRole('button', { name: 'Undo' }).focus();
+    await page.keyboard.press('Enter');
+    await poll(() => page.getByLabel('Presentation width').inputValue()).toBe('1920');
+  }, 120_000);
+});

@@ -1,0 +1,339 @@
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createCanvas } from '@napi-rs/canvas';
+import { afterAll, describe, expect, it } from 'vitest';
+import { exportRun } from '../replay/index.js';
+
+/**
+ * Media integration: a real FFmpeg encode of a synthetic run, checked with
+ * ffprobe and a full decode. FFmpeg is an operational requirement of export,
+ * not of `pnpm verify`, so the suite skips where it is not installed.
+ */
+const hasFfmpeg =
+  spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status === 0 &&
+  spawnSync('ffprobe', ['-version'], { stdio: 'ignore' }).status === 0;
+
+const directory = mkdtempSync(join(tmpdir(), 'journey-media-'));
+afterAll(() => {
+  rmSync(directory, { recursive: true, force: true });
+});
+
+let runCounter = 0;
+
+interface RunOptions {
+  frameTimes: number[];
+  endedAtMs: number;
+  presentation?: { width: number; height: number; fps: number };
+}
+
+/** A run directory as the recorder leaves it: real JPEG frames and manifests. */
+async function makeRun(options: RunOptions): Promise<string> {
+  runCounter += 1;
+  const id = `run-${runCounter}`;
+  const runDir = join(directory, id);
+  const framesDir = join(runDir, 'frames');
+  mkdirSync(framesDir, { recursive: true });
+  const frames = options.frameTimes.map((tMs, index) => {
+    const canvas = createCanvas(1_920, 1_080);
+    const context = canvas.getContext('2d');
+    context.fillStyle = '#101820';
+    context.fillRect(0, 0, 1_920, 1_080);
+    context.fillStyle = ['#e4572e', '#17bebb', '#ffc914'][index % 3]!;
+    context.fillRect(200 + index * 300, 300, 400, 300);
+    const file = `${String(index + 1).padStart(5, '0')}.jpg`;
+    writeFileSync(join(framesDir, file), canvas.toBuffer('image/jpeg', 90));
+    // Arrival is slightly later than presentation, as in a real capture.
+    return { file, tMs: tMs + 5, presentedAtMs: tMs, width: 1_920, height: 1_080 };
+  });
+  writeFileSync(join(runDir, 'frames.json'), JSON.stringify(frames));
+  writeFileSync(
+    join(runDir, 'timeline.json'),
+    JSON.stringify({
+      viewport: { width: 1_920, height: 1_080 },
+      endedAtMs: options.endedAtMs,
+      events: [],
+    }),
+  );
+  const presentation = options.presentation ?? { width: 1_280, height: 720, fps: 30 };
+  writeFileSync(
+    join(runDir, 'demo.journey.json'),
+    JSON.stringify({
+      schemaVersion: 1,
+      name: 'Media test',
+      target: { url: 'http://localhost:3000' },
+      presentation: { ...presentation, theme: 'dark', motion: 'smooth' },
+      steps: [{ id: 'step-001', action: 'navigate', url: 'http://localhost:3000' }],
+    }),
+  );
+  writeFileSync(
+    join(runDir, 'run.json'),
+    JSON.stringify({
+      schemaVersion: 1,
+      id,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      status: 'captured',
+      project: 'demo.journey.json',
+      video: null,
+      durationMs: null,
+      frames: frames.length,
+      viewport: { width: 1_920, height: 1_080 },
+    }),
+  );
+  return runDir;
+}
+
+interface Probe {
+  streams?: Array<{
+    codec_name?: string;
+    codec_type?: string;
+    width?: number;
+    height?: number;
+    r_frame_rate?: string;
+    nb_frames?: string;
+    duration?: string;
+  }>;
+  format?: { duration?: string; format_name?: string };
+}
+
+function probe(file: string): Probe {
+  const result = spawnSync(
+    'ffprobe',
+    [
+      '-v',
+      'error',
+      '-show_entries',
+      'stream=codec_name,codec_type,width,height,r_frame_rate,nb_frames,duration:format=format_name,duration',
+      '-of',
+      'json',
+      file,
+    ],
+    { encoding: 'utf8' },
+  );
+  expect(result.status).toBe(0);
+  return JSON.parse(result.stdout) as Probe;
+}
+
+describe.skipIf(!hasFfmpeg)('media export', () => {
+  it('encodes the configured presentation size with matching metadata', async () => {
+    const runDir = await makeRun({ frameTimes: [0, 200, 400], endedAtMs: 600 });
+    const output = await exportRun(runDir, { outputPath: join(runDir, 'demo.mp4') });
+
+    const media = probe(output);
+    const video = media.streams?.find((stream) => stream.codec_type === 'video');
+    expect(video?.codec_name).toBe('h264');
+    expect(video?.width).toBe(1_280);
+    expect(video?.height).toBe(720);
+    expect(video?.r_frame_rate).toBe('30/1');
+    // 600 ms timeline + 1200 ms tail = 1800 ms = 54 frames at 30 fps.
+    expect(Number(video?.nb_frames)).toBe(54);
+    expect(Number(video?.duration)).toBeCloseTo(1.8, 2);
+    expect(Number(media.format?.duration)).toBeCloseTo(1.8, 2);
+    expect(media.streams?.some((stream) => stream.codec_type === 'audio')).toBe(false);
+
+    // Complete decode, not just "the file exists".
+    const decode = spawnSync('ffmpeg', ['-v', 'error', '-i', output, '-f', 'null', '-'], {
+      encoding: 'utf8',
+    });
+    expect(decode.status).toBe(0);
+    expect(decode.stderr.trim()).toBe('');
+
+    const manifest = JSON.parse(readFileSync(join(runDir, 'run.json'), 'utf8')) as {
+      status: string;
+      video: string | null;
+      durationMs: number | null;
+      output?: { width: number; height: number; fps: number; frames: number };
+    };
+    // A capture-only run becomes completed once its video exists.
+    expect(manifest.status).toBe('completed');
+    expect(manifest.video).toBe('demo.mp4');
+    expect(manifest.durationMs).toBeCloseTo(1_800, 5);
+    expect(manifest.output).toEqual({ width: 1_280, height: 720, fps: 30, frames: 54 });
+  }, 60_000);
+
+  it('encodes square and portrait presentation outputs at the requested stage', async () => {
+    for (const stage of [
+      { width: 1_080, height: 1_080 },
+      { width: 1_080, height: 1_920 },
+    ]) {
+      const runDir = await makeRun({
+        frameTimes: [0, 100],
+        endedAtMs: 200,
+        presentation: { ...stage, fps: 10 },
+      });
+      const output = await exportRun(runDir, { outputPath: join(runDir, 'demo.mp4') });
+      const video = probe(output).streams?.find((stream) => stream.codec_type === 'video');
+      // The stage is exactly what was requested: the 16:9 capture is fitted
+      // inside it, never stretched to it.
+      expect({ width: video?.width, height: video?.height }).toEqual(stage);
+      const decode = spawnSync('ffmpeg', ['-v', 'error', '-i', output, '-f', 'null', '-'], {
+        encoding: 'utf8',
+      });
+      expect(decode.status).toBe(0);
+      expect(decode.stderr.trim()).toBe('');
+    }
+  }, 120_000);
+
+  it('encodes WebM (VP9) with the configured size and a full decode', async () => {
+    const runDir = await makeRun({ frameTimes: [0, 100], endedAtMs: 200 });
+    const output = await exportRun(runDir, { format: 'webm' });
+    expect(output.endsWith('.webm')).toBe(true);
+    const media = probe(output);
+    const video = media.streams?.find((stream) => stream.codec_type === 'video');
+    expect(video?.codec_name).toBe('vp9');
+    expect(video?.width).toBe(1_280);
+    expect(video?.height).toBe(720);
+    expect(media.format?.format_name).toContain('webm');
+    const decode = spawnSync('ffmpeg', ['-v', 'error', '-i', output, '-f', 'null', '-'], {
+      encoding: 'utf8',
+    });
+    expect(decode.status).toBe(0);
+    expect(decode.stderr.trim()).toBe('');
+  }, 60_000);
+
+  it('encodes a limited GIF within its technical bounds', async () => {
+    const runDir = await makeRun({
+      frameTimes: [0, 100],
+      endedAtMs: 200,
+      presentation: { width: 640, height: 360, fps: 10 },
+    });
+    const output = await exportRun(runDir, { format: 'gif' });
+    expect(output.endsWith('.gif')).toBe(true);
+    const media = probe(output);
+    expect(media.format?.format_name).toBe('gif');
+    const video = media.streams?.find((stream) => stream.codec_type === 'video');
+    expect(video?.codec_name).toBe('gif');
+    expect(video?.width).toBe(640);
+    expect(video?.height).toBe(360);
+    const decode = spawnSync('ffmpeg', ['-v', 'error', '-i', output, '-f', 'null', '-'], {
+      encoding: 'utf8',
+    });
+    expect(decode.status).toBe(0);
+    expect(decode.stderr.trim()).toBe('');
+  }, 60_000);
+
+  it('rejects a GIF beyond its bounds and a conflicting output extension', async () => {
+    const runDir = await makeRun({ frameTimes: [0], endedAtMs: 100 });
+    await expect(exportRun(runDir, { format: 'gif' })).rejects.toThrow(/GIF export is limited/);
+    await expect(
+      exportRun(runDir, { format: 'gif', outputPath: join(runDir, 'conflict.webm') }),
+    ).rejects.toThrow(/extension/);
+  }, 60_000);
+
+  it('refuses a GIF longer than its memory bound', async () => {
+    // The one-pass palette holds every frame in memory: a long GIF is refused
+    // instead of exhausting the machine.
+    const runDir = await makeRun({
+      frameTimes: [0, 40_000],
+      endedAtMs: 40_000,
+      presentation: { width: 640, height: 360, fps: 10 },
+    });
+    await expect(exportRun(runDir, { format: 'gif', fps: 10 })).rejects.toThrow(/limited to 30s/);
+  }, 60_000);
+
+  it('reports an encoder failure and leaves no output behind', async () => {
+    const runDir = await makeRun({ frameTimes: [0], endedAtMs: 100 });
+    const output = join(runDir, 'missing-directory', 'demo.mp4');
+    await expect(exportRun(runDir, { outputPath: output })).rejects.toThrow(/FFmpeg/);
+    expect(existsSync(output)).toBe(false);
+    expect(existsSync(`${output}.part.mp4`)).toBe(false);
+  }, 60_000);
+
+  it('cancels without leaving a partial file', async () => {
+    const runDir = await makeRun({ frameTimes: [0, 200], endedAtMs: 300 });
+    const output = join(runDir, 'cancelled.mp4');
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      exportRun(runDir, { outputPath: output, signal: controller.signal }),
+    ).rejects.toThrow(/cancelled/i);
+    expect(existsSync(output)).toBe(false);
+    expect(existsSync(`${output}.part.mp4`)).toBe(false);
+  }, 60_000);
+
+  it('never replaces an existing export with a failed one', async () => {
+    const runDir = await makeRun({ frameTimes: [0, 200], endedAtMs: 300 });
+    const output = join(runDir, 'keep.mp4');
+    await exportRun(runDir, { outputPath: output });
+    const previous = readFileSync(output);
+
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      exportRun(runDir, { outputPath: output, signal: controller.signal }),
+    ).rejects.toThrow();
+    expect(readFileSync(output)).toEqual(previous);
+    expect(existsSync(`${output}.part.mp4`)).toBe(false);
+  }, 120_000);
+
+  it('reports the real cause when a frame file is missing', async () => {
+    const runDir = await makeRun({ frameTimes: [0], endedAtMs: 100 });
+    rmSync(join(runDir, 'frames', '00001.jpg'));
+    // The decoder error explains the problem; the encoder error caused by
+    // killing FFmpeg afterwards must not replace it.
+    await expect(exportRun(runDir, { outputPath: join(runDir, 'demo.mp4') })).rejects.toThrow(
+      /ENOENT|no such file/i,
+    );
+    expect(existsSync(join(runDir, 'demo.mp4'))).toBe(false);
+  }, 60_000);
+
+  it('refuses to compose a run without frames', async () => {
+    const runDir = await makeRun({ frameTimes: [], endedAtMs: 500 });
+    await expect(exportRun(runDir)).rejects.toThrow(/No captured frames/);
+  }, 60_000);
+
+  it('extends the media to cover a frame stamped after the timeline end', async () => {
+    const runDir = await makeRun({ frameTimes: [0, 2_500], endedAtMs: 300 });
+    const output = await exportRun(runDir, { outputPath: join(runDir, 'demo.mp4') });
+    const media = probe(output);
+    // max(timeline end, last frame) + 1200 ms tail = 3700 ms.
+    expect(Number(media.format?.duration)).toBeCloseTo(3.7, 1);
+  }, 60_000);
+
+  it('reconciles a failed export when a re-export succeeds', async () => {
+    const runDir = await makeRun({ frameTimes: [0, 200], endedAtMs: 300 });
+    const manifestPath = join(runDir, 'run.json');
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as Record<string, unknown>;
+    writeFileSync(
+      manifestPath,
+      JSON.stringify({
+        ...manifest,
+        status: 'failed',
+        failureStage: 'export',
+        error: 'FFmpeg is not installed',
+      }),
+    );
+
+    await exportRun(runDir, { outputPath: join(runDir, 'demo.mp4') });
+
+    const updated = JSON.parse(readFileSync(manifestPath, 'utf8')) as Record<string, unknown>;
+    expect(updated.status).toBe('completed');
+    expect(updated.failureStage).toBeUndefined();
+    expect(updated.error).toBeUndefined();
+    expect(updated.video).toBe('demo.mp4');
+  }, 60_000);
+
+  it('keeps a capture failure when re-exporting its partial footage', async () => {
+    const runDir = await makeRun({ frameTimes: [0, 200], endedAtMs: 300 });
+    const manifestPath = join(runDir, 'run.json');
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as Record<string, unknown>;
+    writeFileSync(
+      manifestPath,
+      JSON.stringify({
+        ...manifest,
+        status: 'failed',
+        failureStage: 'capture',
+        error: 'The browser crashed',
+      }),
+    );
+
+    await exportRun(runDir, { outputPath: join(runDir, 'demo.mp4') });
+
+    const updated = JSON.parse(readFileSync(manifestPath, 'utf8')) as Record<string, unknown>;
+    // A video exists, but the recording itself failed and that stays visible.
+    expect(updated.status).toBe('failed');
+    expect(updated.error).toBe('The browser crashed');
+    expect(updated.video).toBe('demo.mp4');
+  }, 60_000);
+});

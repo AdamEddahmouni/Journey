@@ -1,0 +1,239 @@
+import { createCanvas, loadImage } from '@napi-rs/canvas';
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_MOTION_PROFILE, planCamera, planCursor } from '../motion/index.js';
+import { drawStage, stagePoint, stageTransform, THEMES, type DrawState } from './compositor.js';
+import { stageLayout } from './layout.js';
+
+/**
+ * The compositor mixes browser viewport coordinates with stage coordinates.
+ * These tests pin the mapping down so an overlay (cursor, ripple, highlight)
+ * can never drift from the page pixels it annotates.
+ */
+const viewport = { width: 1_920, height: 1_080 };
+const page = { x: 64, y: 36, width: 1_792, height: 1_008 };
+
+describe('stage coordinates', () => {
+  it('maps the viewport centre to the page centre at the overview', () => {
+    const transform = stageTransform(viewport, { zoom: 1, cx: 960, cy: 540 }, page);
+    const point = stagePoint(transform, page, 960, 540);
+    expect(point.x).toBeCloseTo(page.x + page.width / 2, 5);
+    expect(point.y).toBeCloseTo(page.y + page.height / 2, 5);
+  });
+
+  it('keeps a framed target at the page centre when zoomed in', () => {
+    const transform = stageTransform(viewport, { zoom: 2, cx: 480, cy: 270 }, page);
+    const point = stagePoint(transform, page, 480, 270);
+    expect(point.x).toBeCloseTo(page.x + page.width / 2, 5);
+    expect(point.y).toBeCloseTo(page.y + page.height / 2, 5);
+  });
+
+  it('maps viewport edges to page edges when the camera is clamped', () => {
+    // A camera cannot show content outside the viewport: request an
+    // impossible centre and it clamps to the edge.
+    const transform = stageTransform(viewport, { zoom: 1.5, cx: -500, cy: -500 }, page);
+    const topLeft = stagePoint(transform, page, 0, 0);
+    expect(topLeft.x).toBeCloseTo(page.x, 5);
+    expect(topLeft.y).toBeCloseTo(page.y, 5);
+  });
+
+  it('keeps a target box inside the page area', () => {
+    const camera = { zoom: 1.5, cx: 960, cy: 540 };
+    const transform = stageTransform(viewport, camera, page);
+    const box = { x: 900, y: 500, width: 120, height: 44 };
+    const corners = [
+      stagePoint(transform, page, box.x, box.y),
+      stagePoint(transform, page, box.x + box.width, box.y + box.height),
+    ];
+    for (const corner of corners) {
+      expect(corner.x).toBeGreaterThanOrEqual(page.x - 0.001);
+      expect(corner.y).toBeGreaterThanOrEqual(page.y - 0.001);
+      expect(corner.x).toBeLessThanOrEqual(page.x + page.width + 0.001);
+      expect(corner.y).toBeLessThanOrEqual(page.y + page.height + 0.001);
+    }
+  });
+
+  it('scales the page to the stage independently of the stage aspect', () => {
+    const transform = stageTransform(viewport, { zoom: 1, cx: 960, cy: 540 }, page);
+    expect(transform.scale).toBeCloseTo(page.width / viewport.width, 6);
+  });
+
+  it('bounds zoom upscaling so a framed target stays legible', () => {
+    // Zoom magnifies the captured frame. At the protocol maximum (1.5) the
+    // reference stage magnifies by at most ~1.4x, which keeps UI text crisp;
+    // this test pins that bound so a future layout change cannot silently
+    // make zoom blurrier than documented.
+    const at = (zoom: number) => stageTransform(viewport, { zoom, cx: 960, cy: 540 }, page);
+    expect(at(1).scale).toBeLessThan(1);
+    expect(at(1.5).scale).toBeGreaterThan(1);
+    expect(at(1.5).scale).toBeLessThanOrEqual(1.4 + 1e-9);
+  });
+});
+
+/**
+ * Direct rendering regression: draw a known image through the production
+ * compositor and read pixels back. The page is four coloured quadrants, so a
+ * coordinate error shows up as the wrong colour at a computed point instead of
+ * as a brittle full-frame snapshot.
+ */
+async function quadrantImage(): Promise<Awaited<ReturnType<typeof loadImage>>> {
+  const canvas = createCanvas(1_920, 1_080);
+  const context = canvas.getContext('2d');
+  context.fillStyle = '#ff0000';
+  context.fillRect(0, 0, 960, 540);
+  context.fillStyle = '#00ff00';
+  context.fillRect(960, 0, 960, 540);
+  context.fillStyle = '#0000ff';
+  context.fillRect(0, 540, 960, 540);
+  context.fillStyle = '#ffff00';
+  context.fillRect(960, 540, 960, 540);
+  return loadImage(canvas.toBuffer('image/png'));
+}
+
+async function draw(stage: { width: number; height: number }): Promise<{
+  context: ReturnType<ReturnType<typeof createCanvas>['getContext']>;
+  layout: ReturnType<typeof stageLayout>;
+}> {
+  const layout = stageLayout(stage, viewport);
+  const profile = DEFAULT_MOTION_PROFILE;
+  const state: DrawState = {
+    image: await quadrantImage(),
+    layout,
+    viewport,
+    tMs: 0,
+    theme: THEMES.dark,
+    caption: 'example.test',
+    profile,
+    cameraKeyframes: planCamera([], viewport, profile),
+    cursorPlan: planCursor([], viewport, profile),
+    ripples: [],
+  };
+  const canvas = createCanvas(stage.width, stage.height);
+  const context = canvas.getContext('2d');
+  drawStage(context, state);
+  return { context, layout };
+}
+
+function pixel(
+  context: ReturnType<ReturnType<typeof createCanvas>['getContext']>,
+  x: number,
+  y: number,
+): [number, number, number] {
+  const data = context.getImageData(Math.round(x), Math.round(y), 1, 1).data;
+  return [data[0]!, data[1]!, data[2]!];
+}
+
+function expectColor(actual: [number, number, number], expected: [number, number, number]): void {
+  for (let channel = 0; channel < 3; channel += 1) {
+    expect(actual[channel]).toBeCloseTo(expected[channel]!, -1);
+  }
+}
+
+describe('compositor rendering', () => {
+  it('draws each viewport quadrant at its projected stage position', async () => {
+    const { context, layout } = await draw({ width: 1_920, height: 1_080 });
+    const transform = stageTransform(viewport, { zoom: 1, cx: 960, cy: 540 }, layout.page);
+    const at = (x: number, y: number) => {
+      const point = stagePoint(transform, layout.page, x, y);
+      return pixel(context, point.x, point.y);
+    };
+    expectColor(at(480, 270), [255, 0, 0]);
+    expectColor(at(1_440, 270), [0, 255, 0]);
+    expectColor(at(480, 810), [0, 0, 255]);
+    expectColor(at(1_440, 810), [255, 255, 0]);
+  });
+
+  it('keeps the same picture when the stage is scaled down', async () => {
+    const { context, layout } = await draw({ width: 1_280, height: 720 });
+    const transform = stageTransform(viewport, { zoom: 1, cx: 960, cy: 540 }, layout.page);
+    const point = stagePoint(transform, layout.page, 480, 270);
+    expectColor(pixel(context, point.x, point.y), [255, 0, 0]);
+  });
+
+  it('leaves the margin outside the page as stage background', async () => {
+    const { context } = await draw({ width: 1_920, height: 1_080 });
+    const corner = pixel(context, 4, 4);
+    // The dark stage gradient, never the bright page quadrants.
+    expect(corner[0]).toBeLessThan(40);
+    expect(corner[1]).toBeLessThan(40);
+    expect(corner[2]).toBeLessThan(40);
+  });
+
+  it('shows the backdrop, not invented page content, before the first frame', async () => {
+    const layout = stageLayout({ width: 1_920, height: 1_080 }, viewport);
+    const profile = DEFAULT_MOTION_PROFILE;
+    const canvas = createCanvas(1_920, 1_080);
+    const context = canvas.getContext('2d');
+    drawStage(context, {
+      image: null,
+      layout,
+      viewport,
+      tMs: 0,
+      theme: THEMES.dark,
+      caption: 'example.test',
+      profile,
+      cameraKeyframes: planCamera([], viewport, profile),
+      cursorPlan: planCursor([], viewport, profile),
+      ripples: [],
+    });
+    const center = pixel(context, 960, 540);
+    expect(center[0]).toBeLessThan(40);
+    expect(center[1]).toBeLessThan(40);
+    expect(center[2]).toBeLessThan(40);
+  });
+
+  it('draws the click ripple exactly at the projected click point', async () => {
+    // The indicator must sit on the pixels it annotates, at any stage scale:
+    // render twice (with and without one ripple) and locate the difference.
+    const render = (ripples: Array<{ tMs: number; x: number; y: number; box: null }>) => {
+      const layout = stageLayout({ width: 1_920, height: 1_080 }, viewport);
+      const profile = DEFAULT_MOTION_PROFILE;
+      const canvas = createCanvas(1_920, 1_080);
+      const context = canvas.getContext('2d');
+      drawStage(context, {
+        image: null,
+        layout,
+        viewport,
+        tMs: 100,
+        theme: THEMES.dark,
+        caption: 'example.test',
+        profile,
+        cameraKeyframes: planCamera([], viewport, profile),
+        cursorPlan: planCursor([], viewport, profile),
+        ripples,
+      });
+      return { context, layout };
+    };
+    const base = render([]);
+    const withRipple = render([{ tMs: 80, x: 1_000, y: 400, box: null }]);
+    const before = base.context.getImageData(0, 0, 1_920, 1_080).data;
+    const after = withRipple.context.getImageData(0, 0, 1_920, 1_080).data;
+    let minX = 1_920;
+    let minY = 1_080;
+    let maxX = -1;
+    let maxY = -1;
+    let changed = 0;
+    for (let y = 0; y < 1_080; y += 1) {
+      for (let x = 0; x < 1_920; x += 1) {
+        const index = (y * 1_920 + x) * 4;
+        const delta =
+          Math.abs(before[index]! - after[index]!) +
+          Math.abs(before[index + 1]! - after[index + 1]!) +
+          Math.abs(before[index + 2]! - after[index + 2]!);
+        if (delta > 12) {
+          changed += 1;
+          minX = Math.min(minX, x);
+          minY = Math.min(minY, y);
+          maxX = Math.max(maxX, x);
+          maxY = Math.max(maxY, y);
+        }
+      }
+    }
+    expect(changed).toBeGreaterThan(0);
+    const transform = stageTransform(viewport, { zoom: 1, cx: 960, cy: 540 }, base.layout.page);
+    const point = stagePoint(transform, base.layout.page, 1_000, 400);
+    // The ring's bounding box is centred on the click within a pixel of
+    // rasterization error (anti-aliasing makes the edge threshold asymmetric).
+    expect(Math.abs((minX + maxX) / 2 - point.x)).toBeLessThanOrEqual(1.5);
+    expect(Math.abs((minY + maxY) / 2 - point.y)).toBeLessThanOrEqual(1.5);
+  });
+});

@@ -1,6 +1,6 @@
 {
   "name": "@journey/core",
-  "version": "0.1.0",
+  "version": "0.2.0-rc.1",
   "private": true,
   "description": "The Journey engine: discovery, planning, execution, motion, capture and replay.",
   "type": "module",
@@ -12,21 +12,20 @@
       "import": "./dist/index.js"
     }
   },
-  "files": [
-    "dist"
-  ],
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "node ../../scripts/clean.mjs dist \u0026\u0026 tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
     "@journey/protocol": "workspace:*",
     "@napi-rs/canvas": "^1.2.1",
-    "pino": "^10.4.0",
     "playwright": "^1.65.2",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^26.6.11"
-  }
+  },
+  "files": [
+    "dist"
+  ]
 }

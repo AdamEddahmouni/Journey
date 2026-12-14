@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Configurator fixture</title>
+  </head>
+  <body>
+    <!--
+      Intended behavior: product configuration with a live preview.
+      Known features: size select and color radio group.
+      Expected transition: Black/Small -> Oak/Large shows "Preview: Oak / Large".
+    -->
+    <h1>Configure your desk</h1>
+    <label for="size">Size</label>
+    <select id="size">
+      <option>Small</option>
+      <option>Large</option>
+    </select>
+    <fieldset>
+      <legend>Color</legend>
+      <label><input type="radio" name="color" value="Black" checked /> Black</label>
+      <label><input type="radio" name="color" value="Oak" /> Oak</label>
+    </fieldset>
+    <h2 id="preview">Preview: Black / Small</h2>
+    <script>
+      function update() {
+        const size = document.getElementById('size').value;
+        const color = document.querySelector('input[name="color"]:checked').value;
+        document.getElementById('preview').textContent = `Preview: ${color} / ${size}`;
+      }
+      document.getElementById('size').addEventListener('change', update);
+      document.querySelectorAll('input[name="color"]').forEach((radio) => {
+        radio.addEventListener('change', update);
+      });
+    </script>
+  </body>
+</html>

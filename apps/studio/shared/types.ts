@@ -5,6 +5,8 @@ export interface HealthResponse {
   ok: boolean;
   service: string;
   version: string;
+  /** AI planner configuration, origin only - never the key or full URL. */
+  ai?: { configured: boolean; endpoint: string | null; local: boolean } | undefined;
 }
 
 export interface SessionResponse {
@@ -31,6 +33,8 @@ export interface JobResult {
   videoPath?: string | null | undefined;
   durationMs?: number | undefined;
   frames?: number | undefined;
+  /** Encoded output properties, when the job produced a video. */
+  output?: { width: number; height: number; fps: number; frames: number } | undefined;
 }
 
 export interface JobSummary {
@@ -91,6 +95,9 @@ export interface CreateRunResponse {
 export interface ExportRequest {
   theme?: 'light' | 'dark' | undefined;
   pace?: Pace | undefined;
+  /** Container for the re-export; MP4 when omitted. */
+  format?: 'mp4' | 'webm' | 'gif' | undefined;
+  fps?: number | undefined;
 }
 
 export interface ExportResponse {

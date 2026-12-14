@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "name": "Grafana analytics walkthrough",
+  "target": { "url": "http://127.0.0.1:3001/d/journey-analytics/journey-analytics" },
+  "presentation": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "theme": "dark",
+    "motion": "smooth"
+  },
+  "steps": [
+    {
+      "id": "step-001",
+      "action": "navigate",
+      "url": "http://127.0.0.1:3001/d/journey-analytics/journey-analytics",
+      "scene": "Dashboard"
+    },
+    { "id": "step-002", "action": "wait", "durationMs": 2500, "scene": "Dashboard" },
+    {
+      "id": "step-003",
+      "action": "click",
+      "target": {
+        "strategy": "testId",
+        "value": "data-testid TimePicker Open Button"
+      },
+      "scene": "Time range"
+    },
+    { "id": "step-004", "action": "wait", "durationMs": 500, "scene": "Time range" },
+    {
+      "id": "step-005",
+      "action": "click",
+      "target": { "strategy": "text", "text": "Last 30 minutes" },
+      "scene": "Time range"
+    },
+    { "id": "step-006", "action": "wait", "durationMs": 900, "scene": "Time range" },
+    {
+      "id": "step-007",
+      "action": "click",
+      "target": { "strategy": "role", "role": "button", "name": "Zoom out time range" },
+      "scene": "Time range"
+    },
+    {
+      "id": "step-008",
+      "action": "click",
+      "target": { "strategy": "role", "role": "button", "name": "Refresh" },
+      "scene": "Time range"
+    },
+    { "id": "step-009", "action": "wait", "durationMs": 900, "scene": "Time range" },
+    {
+      "id": "step-010",
+      "action": "scroll",
+      "target": { "strategy": "text", "text": "Error budget burn" },
+      "scene": "Overview"
+    }
+  ]
+}

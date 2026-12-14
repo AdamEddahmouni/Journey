@@ -1,48 +1,71 @@
-import type { JourneyProject } from '@journey/protocol';
+import { safeParseProject, type JourneyProject } from '@journey/protocol';
 import type {
   CreateRunResponse,
   ExportResponse,
+  HealthResponse,
   JobEvent,
   JobSummary,
   PlanResponse,
   RunSummary,
   StoredProjectSummary,
 } from '@shared/types';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { JobPanel } from '@/components/JobPanel';
 import { ProjectsPanel } from '@/components/ProjectsPanel';
 import { Logo } from '@/components/Logo';
+import { PresentationControls } from '@/components/PresentationControls';
+import { RunsPanel } from '@/components/RunsPanel';
+import { SourcePanel, type SourceOptions } from '@/components/SourcePanel';
 import { StepList } from '@/components/StepList';
+import { VideoPanel } from '@/components/VideoPanel';
 import { useJobStream } from '@/hooks/useJobStream';
 import { api, postJson } from '@/lib/api';
+import { errorMessage } from '@/lib/utils';
 
 const primaryButton =
-  'rounded-md bg-neutral-100 px-4 py-2 text-sm font-medium text-neutral-950 hover:bg-white disabled:cursor-not-allowed disabled:opacity-40';
+  'inline-flex min-h-9 items-center justify-center rounded-md bg-neutral-100 px-4 py-2 text-sm font-medium text-neutral-950 hover:bg-white disabled:cursor-not-allowed disabled:opacity-40';
 const secondaryButton =
-  'rounded-md border border-neutral-700 px-3 py-1.5 text-sm font-medium text-neutral-200 hover:border-neutral-500 disabled:cursor-not-allowed disabled:opacity-40';
+  'inline-flex min-h-9 items-center justify-center rounded-md border border-neutral-700 px-3 py-1.5 text-sm font-medium text-neutral-200 hover:border-neutral-500 disabled:cursor-not-allowed disabled:opacity-40';
 const fieldClass =
-  'w-full rounded-md border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 placeholder:text-neutral-500 focus:border-neutral-400 focus:outline-none';
-const cardClass = 'grid gap-4 rounded-xl border border-neutral-800 bg-neutral-900/50 p-5';
+  'min-h-9 w-full rounded-md border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 placeholder:text-neutral-400 focus:border-neutral-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-neutral-500';
+const cardClass =
+  'grid min-w-0 gap-4 rounded-xl border border-neutral-800 bg-neutral-900/50 p-4 sm:p-5';
 
 export default function App() {
-  const [url, setUrl] = useState('http://localhost:3000');
-  const [goal, setGoal] = useState('');
-  const [mode, setMode] = useState<'automatic' | 'ai'>('automatic');
-  const [theme, setTheme] = useState<'dark' | 'light'>('dark');
-  const [pace, setPace] = useState<'fast' | 'normal' | 'slow'>('normal');
+  const [source, setSource] = useState<SourceOptions>({
+    url: 'http://localhost:3000',
+    goal: '',
+    mode: 'automatic',
+    theme: 'dark',
+    pace: 'normal',
+  });
+  const [exportFormat, setExportFormat] = useState<'mp4' | 'webm' | 'gif'>('mp4');
+  /** Mirrors the CLI's --allow-consequential-actions, off by default. */
+  const [allowConsequential, setAllowConsequential] = useState(false);
 
   const [project, setProject] = useState<JourneyProject | null>(null);
   const [savedId, setSavedId] = useState<string | null>(null);
   const [notes, setNotes] = useState<string[]>([]);
+  /** Edits since the last plan/open/import/save: replaced only on confirmation. */
+  const [dirty, setDirty] = useState(false);
+  /** A run whose video is being shown, independent of the last job. */
+  const [viewedRunId, setViewedRunId] = useState<string | null>(null);
 
   const [jobId, setJobId] = useState<string | null>(null);
   const [job, setJob] = useState<JobSummary | null>(null);
   const [events, setEvents] = useState<JobEvent[]>([]);
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
+  const [videoFormat, setVideoFormat] = useState<'mp4' | 'webm' | 'gif'>('mp4');
 
-  const [busy, setBusy] = useState<string | null>(null);
+  const [busy, setBusy] = useState<'plan' | 'save' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [runs, setRuns] = useState<RunSummary[]>([]);
   const [projectRefresh, setProjectRefresh] = useState(0);
+  const [aiInfo, setAiInfo] = useState<HealthResponse['ai'] | null>(null);
+  const [undoStack, setUndoStack] = useState<JourneyProject[]>([]);
+  const [redoStack, setRedoStack] = useState<JourneyProject[]>([]);
+  const importInput = useRef<HTMLInputElement | null>(null);
+  const sequenceHeading = useRef<HTMLHeadingElement | null>(null);
 
   const refreshRuns = useCallback(async () => {
     try {
@@ -57,22 +80,50 @@ export default function App() {
     void refreshRuns();
   }, [refreshRuns]);
 
+  // What the AI planner would send, and where - shown before anything leaves
+  // the machine. The endpoint is an origin; the key never reaches the UI.
+  useEffect(() => {
+    void (async () => {
+      try {
+        const health = await api<HealthResponse>('/api/health');
+        setAiInfo(health.ai ?? null);
+      } catch {
+        // Generic disclosure wording is used if health is unavailable.
+      }
+    })();
+  }, []);
+
   const handleJobEvent = useCallback(
     (event: JobEvent) => {
-      setEvents((previous) => [...previous, event]);
+      // Keep a bounded log; the panel only shows the tail.
+      setEvents((previous) => [...previous, event].slice(-50));
+      setJob((previous) => {
+        if (!previous) return previous;
+        if (event.type === 'progress') {
+          return {
+            ...previous,
+            progress: event.progress ?? previous.progress,
+            message: event.message ?? previous.message,
+          };
+        }
+        if (event.type === 'log') {
+          return { ...previous, message: event.message ?? previous.message };
+        }
+        return {
+          ...previous,
+          status: event.status ?? previous.status,
+          progress: event.status === 'completed' ? 1 : previous.progress,
+          message: event.message ?? previous.message,
+          result: event.result ?? previous.result,
+          error: event.error ?? null,
+          finishedAt: new Date().toISOString(),
+        };
+      });
       if (event.type !== 'done') return;
-      setJob((previous) =>
-        previous
-          ? {
-              ...previous,
-              status: event.status ?? previous.status,
-              progress: event.status === 'completed' ? 1 : previous.progress,
-              error: event.error ?? null,
-            }
-          : previous,
-      );
+      setViewedRunId(null);
       if (event.result?.runId) {
         setVideoUrl(`/api/runs/${encodeURIComponent(event.result.runId)}/video?t=${Date.now()}`);
+        setVideoFormat(formatFromPath(event.result.videoPath) ?? 'mp4');
       }
       void refreshRuns();
     },
@@ -80,8 +131,6 @@ export default function App() {
   );
 
   useJobStream(jobId, handleJobEvent);
-
-  const message = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
 
   const startJob = (kind: JobSummary['kind'], jobIdFromServer: string) => {
     setEvents([]);
@@ -101,24 +150,30 @@ export default function App() {
   };
 
   const planProject = async () => {
+    if (!confirmReplace()) return;
     setBusy('plan');
     setError(null);
     setNotes([]);
     try {
       const response = await postJson<PlanResponse>('/api/plan', {
-        url,
-        goal: goal.trim() || undefined,
-        mode,
+        url: source.url,
+        goal: source.goal.trim() || undefined,
+        mode: source.mode,
       });
       setProject(response.project);
       setSavedId(null);
       setNotes(response.notes);
+      setDirty(false);
+      setUndoStack([]);
+      setRedoStack([]);
       setEvents([]);
       setJob(null);
       setJobId(null);
       setVideoUrl(null);
+      // Move keyboard focus to the result so it is announced and editable.
+      requestAnimationFrame(() => sequenceHeading.current?.focus());
     } catch (cause) {
-      setError(message(cause));
+      setError(errorMessage(cause));
     } finally {
       setBusy(null);
     }
@@ -131,12 +186,13 @@ export default function App() {
       const response = await postJson<CreateRunResponse>('/api/runs', {
         project,
         kind,
-        theme,
-        pace,
+        theme: source.theme,
+        pace: source.pace,
+        allowConsequentialActions: allowConsequential,
       });
       startJob(kind, response.jobId);
     } catch (cause) {
-      setError(message(cause));
+      setError(errorMessage(cause));
     }
   };
 
@@ -145,11 +201,11 @@ export default function App() {
     try {
       const response = await postJson<ExportResponse>(
         `/api/runs/${encodeURIComponent(runId)}/export`,
-        { theme, pace },
+        { theme: source.theme, pace: source.pace, format: exportFormat },
       );
       startJob('export', response.jobId);
     } catch (cause) {
-      setError(message(cause));
+      setError(errorMessage(cause));
     }
   };
 
@@ -158,7 +214,7 @@ export default function App() {
     try {
       await postJson(`/api/jobs/${encodeURIComponent(jobId)}/cancel`, {});
     } catch (cause) {
-      setError(message(cause));
+      setError(errorMessage(cause));
     }
   };
 
@@ -174,15 +230,17 @@ export default function App() {
           })
         : await postJson<StoredProjectSummary>('/api/projects', { project });
       setSavedId(saved.id);
+      setDirty(false);
       setProjectRefresh((value) => value + 1);
     } catch (cause) {
-      setError(message(cause));
+      setError(errorMessage(cause));
     } finally {
       setBusy(null);
     }
   };
 
   const openProject = async (projectId: string) => {
+    if (!confirmReplace()) return;
     setError(null);
     try {
       const payload = await api<{ project: JourneyProject }>(
@@ -190,18 +248,121 @@ export default function App() {
       );
       setProject(payload.project);
       setSavedId(projectId);
+      setDirty(false);
       setNotes([]);
+      setUndoStack([]);
+      setRedoStack([]);
       setEvents([]);
       setJob(null);
       setJobId(null);
       setVideoUrl(null);
     } catch (cause) {
-      setError(message(cause));
+      setError(errorMessage(cause));
     }
   };
 
   const updateProject = (patch: Partial<JourneyProject>) => {
-    setProject((previous) => (previous ? { ...previous, ...patch } : previous));
+    if (!project) return;
+    setUndoStack((stack) => [...stack.slice(-99), project]);
+    setRedoStack([]);
+    setProject({ ...project, ...patch });
+    setDirty(true);
+  };
+
+  /** Replacing the open project is only allowed with nothing unsaved, or after a confirmation. */
+  const confirmReplace = (): boolean => {
+    if (!dirty) return true;
+    return window.confirm('Discard unsaved changes to the current project?');
+  };
+
+  // A closed tab must not silently drop unsaved edits either.
+  useEffect(() => {
+    if (!dirty) return;
+    const handler = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', handler);
+    return () => window.removeEventListener('beforeunload', handler);
+  }, [dirty]);
+
+  const updatePresentation = (patch: Partial<JourneyProject['presentation']>) => {
+    if (!project) return;
+    updateProject({ presentation: { ...project.presentation, ...patch } });
+  };
+
+  const undo = () => {
+    const previous = undoStack[undoStack.length - 1];
+    if (!previous || !project) return;
+    setUndoStack(undoStack.slice(0, -1));
+    setRedoStack([...redoStack, project]);
+    setProject(previous);
+  };
+
+  const redo = () => {
+    const next = redoStack[redoStack.length - 1];
+    if (!next || !project) return;
+    setRedoStack(redoStack.slice(0, -1));
+    setUndoStack([...undoStack, project]);
+    setProject(next);
+  };
+
+  // Editor shortcuts stay out of text fields, where native undo is correct.
+  useEffect(() => {
+    const handler = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey)) return;
+      const target = event.target as HTMLElement | null;
+      if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
+      const key = event.key.toLowerCase();
+      if (key === 'z' && !event.shiftKey) {
+        event.preventDefault();
+        undo();
+      } else if ((key === 'z' && event.shiftKey) || key === 'y') {
+        event.preventDefault();
+        redo();
+      }
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  });
+
+  const exportProject = () => {
+    if (!project) return;
+    const blob = new Blob([`${JSON.stringify(project, null, 2)}\n`], {
+      type: 'application/json',
+    });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = `${project.name.replace(/[^\w.-]+/g, '-') || 'journey'}.journey.json`;
+    link.click();
+    URL.revokeObjectURL(link.href);
+  };
+
+  const importProject = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    // Allow importing the same file again after a correction.
+    event.target.value = '';
+    if (!file) return;
+    if (!confirmReplace()) return;
+    setError(null);
+    try {
+      const parsed = safeParseProject(JSON.parse(await file.text()));
+      if (!parsed.success) {
+        throw new Error(
+          parsed.error.issues
+            .map((issue) => `${issue.path.join('.') || 'project'}: ${issue.message}`)
+            .join('; '),
+        );
+      }
+      setProject(parsed.data);
+      setSavedId(null);
+      setNotes([]);
+      setDirty(false);
+      setUndoStack([]);
+      setRedoStack([]);
+      setJob(null);
+      setJobId(null);
+      setVideoUrl(null);
+    } catch (cause) {
+      setError(errorMessage(cause));
+    }
   };
 
   const logLines = events
@@ -209,13 +370,18 @@ export default function App() {
     .slice(-8)
     .map((event) => event.message as string);
 
+  // Only one job is tracked at a time, so starting another would orphan the
+  // first (it keeps running with no cancel control). Controls wait instead.
+  const jobRunning = job?.status === 'running';
+  const viewedRun = viewedRunId ? runs.find((run) => run.id === viewedRunId) : undefined;
+
   return (
     <main className="min-h-screen bg-neutral-950 text-neutral-100">
-      <div className="mx-auto grid max-w-6xl gap-6 px-6 py-10">
-        <header className="flex flex-wrap items-end justify-between gap-3">
-          <div>
+      <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6 px-4 py-8 sm:px-6 sm:py-10">
+        <header className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
             <Logo />
-            <h1 className="mt-3 text-3xl font-semibold tracking-tight">
+            <h1 className="mt-3 text-2xl font-semibold tracking-tight sm:text-3xl">
               From working app to product demonstration.
             </h1>
           </div>
@@ -225,99 +391,36 @@ export default function App() {
         </header>
 
         {error && (
-          <div className="rounded-md border border-red-900/60 bg-red-950/30 px-4 py-3 text-sm text-red-300">
+          <div
+            role="alert"
+            className="rounded-md border border-red-900/60 bg-red-950/30 px-4 py-3 text-sm text-red-300"
+          >
             {error}
           </div>
         )}
 
-        <div className="grid gap-6 lg:grid-cols-[1.1fr_1fr]">
-          <section className={cardClass}>
-            <h2 className="text-sm font-semibold uppercase tracking-wide text-neutral-400">
-              Source application
-            </h2>
-            <label className="grid gap-2 text-sm font-medium">
-              URL
-              <input
-                type="url"
-                className={fieldClass}
-                placeholder="http://localhost:3000"
-                value={url}
-                onChange={(event) => setUrl(event.target.value)}
-              />
-            </label>
-            <label className="grid gap-2 text-sm font-medium">
-              Demonstration objective{' '}
-              <span className="font-normal text-neutral-500">(optional)</span>
-              <textarea
-                rows={2}
-                className={fieldClass}
-                placeholder="Show the main features of the application."
-                value={goal}
-                onChange={(event) => setGoal(event.target.value)}
-              />
-            </label>
-            <div className="flex flex-wrap gap-3">
-              <label className="grid gap-1 text-xs text-neutral-400">
-                Planner
-                <select
-                  className={fieldClass}
-                  value={mode}
-                  onChange={(event) => setMode(event.target.value as 'automatic' | 'ai')}
-                >
-                  <option value="automatic">Automatic (no AI)</option>
-                  <option value="ai">AI-assisted</option>
-                </select>
-              </label>
-              <label className="grid gap-1 text-xs text-neutral-400">
-                Theme
-                <select
-                  className={fieldClass}
-                  value={theme}
-                  onChange={(event) => setTheme(event.target.value as 'dark' | 'light')}
-                >
-                  <option value="dark">Dark</option>
-                  <option value="light">Light</option>
-                </select>
-              </label>
-              <label className="grid gap-1 text-xs text-neutral-400">
-                Pace
-                <select
-                  className={fieldClass}
-                  value={pace}
-                  onChange={(event) => setPace(event.target.value as 'fast' | 'normal' | 'slow')}
-                >
-                  <option value="fast">Fast</option>
-                  <option value="normal">Normal</option>
-                  <option value="slow">Slow</option>
-                </select>
-              </label>
-            </div>
-            <div>
-              <button
-                type="button"
-                className={primaryButton}
-                disabled={busy === 'plan' || !url.trim()}
-                onClick={() => void planProject()}
-              >
-                {busy === 'plan' ? 'Inspecting application…' : 'Discover & plan'}
-              </button>
-            </div>
-            {notes.length > 0 && (
-              <ul className="grid gap-1 text-xs text-amber-300/80">
-                {notes.map((note, index) => (
-                  <li key={index}>Note: {note}</li>
-                ))}
-              </ul>
-            )}
-          </section>
+        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[1.1fr_1fr]">
+          <SourcePanel
+            options={source}
+            onChange={(patch) => setSource((current) => ({ ...current, ...patch }))}
+            aiInfo={aiInfo}
+            busy={busy === 'plan' || jobRunning}
+            notes={notes}
+            onPlan={() => void planProject()}
+          />
 
-          <section className={cardClass}>
+          <section aria-labelledby="sequence-heading" className={cardClass}>
             <div className="flex items-center justify-between gap-3">
-              <h2 className="text-sm font-semibold uppercase tracking-wide text-neutral-400">
+              <h2
+                id="sequence-heading"
+                ref={sequenceHeading}
+                tabIndex={-1}
+                className="text-sm font-semibold uppercase tracking-wide text-neutral-400 focus:outline-none"
+              >
                 Demonstration sequence
               </h2>
               {project && (
-                <span className="text-xs text-neutral-500">{project.steps.length} steps</span>
+                <span className="text-xs text-neutral-400">{project.steps.length} steps</span>
               )}
             </div>
             {project ? (
@@ -328,8 +431,45 @@ export default function App() {
                   value={project.name}
                   onChange={(event) => updateProject({ name: event.target.value })}
                 />
+                <PresentationControls
+                  presentation={project.presentation}
+                  onChange={updatePresentation}
+                />
                 <StepList steps={project.steps} onChange={(steps) => updateProject({ steps })} />
                 <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    className={secondaryButton}
+                    disabled={undoStack.length === 0}
+                    onClick={undo}
+                  >
+                    Undo
+                  </button>
+                  <button
+                    type="button"
+                    className={secondaryButton}
+                    disabled={redoStack.length === 0}
+                    onClick={redo}
+                  >
+                    Redo
+                  </button>
+                  <button type="button" className={secondaryButton} onClick={exportProject}>
+                    Export JSON
+                  </button>
+                  <button
+                    type="button"
+                    className={secondaryButton}
+                    onClick={() => importInput.current?.click()}
+                  >
+                    Import JSON
+                  </button>
+                  <input
+                    ref={importInput}
+                    type="file"
+                    accept="application/json,.json"
+                    className="hidden"
+                    onChange={(event) => void importProject(event)}
+                  />
                   <button
                     type="button"
                     className={secondaryButton}
@@ -341,6 +481,7 @@ export default function App() {
                   <button
                     type="button"
                     className={secondaryButton}
+                    disabled={jobRunning}
                     onClick={() => void startRun('preview')}
                   >
                     Preview run
@@ -348,147 +489,107 @@ export default function App() {
                   <button
                     type="button"
                     className={primaryButton}
+                    disabled={jobRunning}
                     onClick={() => void startRun('record')}
                   >
-                    Record 1080p
+                    Record {project.presentation.width}×{project.presentation.height}
                   </button>
+                  <label
+                    className={`flex items-center gap-2 text-xs ${allowConsequential ? 'text-amber-300' : 'text-neutral-400'}`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={allowConsequential}
+                      onChange={(event) => setAllowConsequential(event.target.checked)}
+                    />
+                    Allow purchase/delete actions
+                  </label>
                 </div>
               </>
             ) : (
-              <p className="text-sm text-neutral-500">
-                Plan a demonstration from a URL, or open a saved project below.
-              </p>
+              <div className="grid gap-2">
+                <p className="text-sm text-neutral-400">
+                  Plan a demonstration from a URL, open a saved project below, or import a project
+                  file.
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    className={secondaryButton}
+                    onClick={() => importInput.current?.click()}
+                  >
+                    Import JSON
+                  </button>
+                  <input
+                    ref={importInput}
+                    type="file"
+                    accept="application/json,.json"
+                    className="hidden"
+                    onChange={(event) => void importProject(event)}
+                  />
+                </div>
+              </div>
             )}
           </section>
         </div>
 
-        {job && (
-          <section className={cardClass}>
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-sm font-semibold uppercase tracking-wide text-neutral-400">
-                {job.kind} run · {job.status}
-              </h2>
-              <div className="flex items-center gap-2">
-                <span className="font-mono text-xs text-neutral-500">
-                  {Math.round(job.progress * 100)}%
-                </span>
-                <button
-                  type="button"
-                  className={secondaryButton}
-                  disabled={job.status !== 'running'}
-                  onClick={() => void cancelJob()}
-                >
-                  Cancel
-                </button>
-              </div>
-            </div>
-            <div className="h-2 overflow-hidden rounded-full bg-neutral-800">
-              <div
-                className="h-full rounded-full bg-[#65d6e8] transition-[width] duration-300"
-                style={{ width: `${Math.round(job.progress * 100)}%` }}
-              />
-            </div>
-            <div className="grid gap-1 font-mono text-xs text-neutral-400">
-              {logLines.length === 0 && <p className="text-neutral-600">Waiting for output…</p>}
-              {logLines.map((line, index) => (
-                <p key={index} className="truncate">
-                  {line}
-                </p>
-              ))}
-              {job.error && <p className="text-red-400">{job.error}</p>}
-            </div>
-          </section>
-        )}
+        {job && <JobPanel job={job} logLines={logLines} onCancel={() => void cancelJob()} />}
 
         {videoUrl && (
-          <section className={cardClass}>
-            <div className="flex items-center justify-between gap-3">
-              <h2 className="text-sm font-semibold uppercase tracking-wide text-neutral-400">
-                Demonstration video
-              </h2>
-              {job?.result?.runId && (
-                <button
-                  type="button"
-                  className={secondaryButton}
-                  onClick={() => void startExport(job.result!.runId!)}
-                >
-                  Re-export with current theme
-                </button>
-              )}
-            </div>
-            <video
-              className="w-full rounded-lg border border-neutral-800"
-              controls
-              src={videoUrl}
-            />
-            {job?.result?.durationMs != null && (
-              <p className="text-xs text-neutral-500">
-                {(job.result.durationMs / 1000).toFixed(1)}s · 1920×1080 · 30 fps · H.264 MP4
-              </p>
-            )}
-          </section>
+          <VideoPanel
+            videoUrl={videoUrl}
+            videoFormat={videoFormat}
+            meta={
+              viewedRun
+                ? { durationMs: viewedRun.durationMs ?? undefined }
+                : job?.result
+                  ? { durationMs: job.result.durationMs, output: job.result.output }
+                  : null
+            }
+            reExportRunId={viewedRunId ?? job?.result?.runId ?? null}
+            onReExport={(runId) => void startExport(runId)}
+          />
         )}
 
-        <div className="grid gap-6 lg:grid-cols-2">
-          <section className={cardClass}>
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold uppercase tracking-wide text-neutral-400">
-                Recent runs
-              </h2>
-              <button
-                type="button"
-                className="text-xs text-neutral-500 hover:text-neutral-300"
-                onClick={() => void refreshRuns()}
-              >
-                Refresh
-              </button>
-            </div>
-            {runs.length === 0 ? (
-              <p className="text-sm text-neutral-500">No runs recorded yet.</p>
-            ) : (
-              <ul className="grid gap-2">
-                {runs.slice(0, 8).map((run) => (
-                  <li
-                    key={run.id}
-                    className="flex items-center gap-3 rounded-md border border-neutral-800 px-3 py-2 text-sm"
-                  >
-                    <span className="min-w-0 flex-1 truncate font-mono text-xs text-neutral-400">
-                      {run.id}
-                    </span>
-                    <span className="shrink-0 text-xs text-neutral-500">
-                      {run.durationMs ? `${(run.durationMs / 1000).toFixed(1)}s` : run.status}
-                    </span>
-                    <button
-                      type="button"
-                      className="rounded border border-neutral-700 px-2 py-0.5 text-xs hover:border-neutral-500 disabled:opacity-40"
-                      disabled={!run.video}
-                      onClick={() =>
-                        setVideoUrl(`/api/runs/${encodeURIComponent(run.id)}/video?t=${Date.now()}`)
-                      }
-                    >
-                      Play
-                    </button>
-                    <button
-                      type="button"
-                      className="rounded border border-neutral-700 px-2 py-0.5 text-xs hover:border-neutral-500"
-                      onClick={() => void startExport(run.id)}
-                    >
-                      Export
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
+        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
+          <RunsPanel
+            runs={runs}
+            exportFormat={exportFormat}
+            busy={jobRunning}
+            onExportFormat={setExportFormat}
+            onRefresh={() => void refreshRuns()}
+            onPlay={(run) => {
+              setViewedRunId(run.id);
+              setVideoUrl(`/api/runs/${encodeURIComponent(run.id)}/video?t=${Date.now()}`);
+              setVideoFormat(formatFromPath(run.video) ?? 'mp4');
+            }}
+            onExport={(runId) => void startExport(runId)}
+          />
 
-          <section className={cardClass}>
-            <h2 className="text-sm font-semibold uppercase tracking-wide text-neutral-400">
+          <section aria-labelledby="saved-heading" className={cardClass}>
+            <h2
+              id="saved-heading"
+              className="text-sm font-semibold uppercase tracking-wide text-neutral-400"
+            >
               Saved projects
             </h2>
-            <ProjectsPanel refreshKey={projectRefresh} onOpen={(id) => void openProject(id)} />
+            <ProjectsPanel
+              refreshKey={projectRefresh}
+              onOpen={(id) => void openProject(id)}
+              onDeleted={(id) => setSavedId((current) => (current === id ? null : current))}
+            />
           </section>
         </div>
       </div>
     </main>
   );
+}
+
+/** Container of an exported file, for choosing the right player element. */
+function formatFromPath(path: string | null | undefined): 'mp4' | 'webm' | 'gif' | null {
+  const lower = path?.toLowerCase() ?? '';
+  if (lower.endsWith('.webm')) return 'webm';
+  if (lower.endsWith('.gif')) return 'gif';
+  if (lower.endsWith('.mp4')) return 'mp4';
+  return null;
 }

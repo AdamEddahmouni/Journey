@@ -1,34 +1,78 @@
 import { projectSchema } from '@journey/protocol';
 import { describe, expect, it } from 'vitest';
-import type { DiscoveryResult } from '../explorer/index.js';
-import { planDeterministic } from './index.js';
+import type { DiscoveredElement, DiscoveredPage, DiscoveryResult } from '../explorer/index.js';
+import { planDeterministic, interpretGoal, syntheticValueFor } from './index.js';
+
+function element(
+  overrides: Partial<DiscoveredElement> & Pick<DiscoveredElement, 'role' | 'name'>,
+): DiscoveredElement {
+  return {
+    text: overrides.name,
+    sensitive: false,
+    href: null,
+    tag: 'button',
+    inputType: null,
+    disabled: false,
+    inViewport: true,
+    unique: true,
+    targetable: true,
+    nameTruncated: false,
+    section: 'main',
+    top: 100,
+    state: {},
+    ...overrides,
+  };
+}
+
+function page(overrides: Partial<DiscoveredPage> & Pick<DiscoveredPage, 'url'>): DiscoveredPage {
+  return {
+    title: '',
+    headings: [],
+    headingDetails: [],
+    landmarks: [],
+    elements: [],
+    links: [],
+    dynamic: false,
+    settleMs: 0,
+    viewport: { width: 1440, height: 900 },
+    ...overrides,
+  };
+}
 
 const discovery: DiscoveryResult = {
   startUrl: 'http://localhost:3000/',
   pages: [
-    {
+    page({
       url: 'http://localhost:3000/',
       title: 'Home',
       headings: ['Welcome', 'Features', 'How it works'],
+      headingDetails: [
+        { text: 'Welcome', level: 1, top: 80 },
+        { text: 'Features', level: 2, top: 1_000 },
+        { text: 'How it works', level: 2, top: 1_700 },
+      ],
       elements: [
-        {
+        element({
           role: 'link',
           name: 'Pricing',
-          sensitive: false,
           href: 'http://localhost:3000/pricing',
-        },
-        { role: 'button', name: 'Start free', sensitive: false, href: null },
-        { role: 'button', name: 'Delete account', sensitive: true, href: null },
+          section: 'nav: Main',
+          top: 40,
+        }),
+        element({ role: 'button', name: 'Start free', section: 'main', top: 300 }),
+        element({ role: 'button', name: 'Delete account', sensitive: true }),
       ],
       links: ['http://localhost:3000/pricing'],
-    },
-    {
+    }),
+    page({
       url: 'http://localhost:3000/pricing',
       title: 'Pricing',
       headings: ['Plans', 'Starter'],
-      elements: [],
-      links: [],
-    },
+      headingDetails: [
+        { text: 'Plans', level: 1, top: 80 },
+        { text: 'Starter', level: 2, top: 1_200 },
+      ],
+    }),
   ],
 };
 
@@ -44,7 +88,7 @@ describe('deterministic planner', () => {
   it('starts with navigation and produces a valid bounded project', () => {
     const steps = planDeterministic(discovery);
     expect(steps[0]).toMatchObject({ action: 'navigate', url: discovery.startUrl });
-    expect(steps.length).toBeLessThanOrEqual(12);
+    expect(steps.length).toBeLessThanOrEqual(16);
     expect(() =>
       projectSchema.parse({
         schemaVersion: 1,
@@ -61,6 +105,33 @@ describe('deterministic planner', () => {
     expect(JSON.stringify(steps)).not.toContain('Delete account');
   });
 
+  it('narrows the tour to sections that match the demonstration goal', () => {
+    const app = page({
+      url: 'http://localhost:3000/',
+      title: 'App',
+      headings: ['Intro', 'Features', 'Security', 'Pricing', 'Team', 'Contact'],
+      headingDetails: [
+        { text: 'Intro', level: 1, top: 80 },
+        { text: 'Features', level: 2, top: 1_000 },
+        { text: 'Security', level: 2, top: 1_700 },
+        { text: 'Pricing', level: 2, top: 2_400 },
+        { text: 'Team', level: 2, top: 3_100 },
+        { text: 'Contact', level: 2, top: 3_800 },
+      ],
+    });
+    const result: DiscoveryResult = { startUrl: app.url, pages: [app] };
+    const scrollNames = (goal?: string) =>
+      planDeterministic(result, 16, goal).flatMap((step) =>
+        step.action === 'scroll' && step.target.strategy === 'heading' ? [step.target.name] : [],
+      );
+    // Without a goal the first sections are toured in document order.
+    expect(scrollNames()).toContain('Features');
+    // With a goal, only the matching section is toured.
+    const focused = scrollNames('show the security model');
+    expect(focused).toContain('Security');
+    expect(focused).not.toContain('Features');
+  });
+
   it('follows the link to a discovered page', () => {
     const steps = planDeterministic(discovery);
     expect(
@@ -75,5 +146,181 @@ describe('deterministic planner', () => {
 
   it('respects the step budget', () => {
     expect(planDeterministic(discovery, 3)).toHaveLength(3);
+  });
+
+  it('demonstrates form controls with synthetic values instead of scrolling past them', () => {
+    const app = page({
+      url: 'http://localhost:3000/forms',
+      headings: ['Contact'],
+      headingDetails: [{ text: 'Contact', level: 1, top: 60 }],
+      elements: [
+        element({ role: 'textbox', name: 'Name', tag: 'input', top: 120 }),
+        element({ role: 'textbox', name: 'Email', tag: 'input', inputType: 'email', top: 160 }),
+        element({
+          role: 'combobox',
+          name: 'Topic',
+          tag: 'select',
+          top: 200,
+          state: { value: 'Sales' },
+          options: ['Sales', 'Support'],
+        }),
+        element({
+          role: 'checkbox',
+          name: 'I agree to the terms',
+          tag: 'input',
+          inputType: 'checkbox',
+          top: 240,
+          state: { checked: false },
+        }),
+        element({
+          role: 'button',
+          name: 'Send message',
+          sensitive: true,
+          top: 280,
+        }),
+      ],
+    });
+    const steps = planDeterministic({ startUrl: app.url, pages: [app] });
+    const actions = steps.map((step) => step.action);
+    expect(actions).toEqual(['navigate', 'type', 'type', 'select', 'click']);
+    expect(JSON.stringify(steps)).not.toContain('Send message');
+    expect(JSON.stringify(steps)).toContain('demo@example.com');
+  });
+
+  it('switches to the unselected tab and does not repeat the selected one', () => {
+    const app = page({
+      url: 'http://localhost:3000/spa',
+      headings: ['Overview'],
+      headingDetails: [{ text: 'Overview', level: 1, top: 40 }],
+      elements: [
+        element({ role: 'tab', name: 'Overview', top: 80, state: { selected: true } }),
+        element({ role: 'tab', name: 'Settings', top: 120, state: { selected: false } }),
+      ],
+    });
+    const steps = planDeterministic({ startUrl: app.url, pages: [app] });
+    expect(steps).toHaveLength(2);
+    expect(steps[1]).toMatchObject({
+      action: 'click',
+      target: { strategy: 'role', role: 'tab', name: 'Settings' },
+    });
+  });
+
+  it('matches a link to a page that redirected to a trailing slash', () => {
+    const home = page({
+      url: 'http://localhost:3000/shop',
+      elements: [
+        element({ role: 'link', name: 'Pricing', href: 'http://localhost:3000/pricing', top: 40 }),
+      ],
+    });
+    const pricing = page({ url: 'http://localhost:3000/pricing/', title: 'Pricing' });
+    const steps = planDeterministic({ startUrl: home.url, pages: [home, pricing] });
+    expect(
+      steps.some(
+        (step) =>
+          step.action === 'click' &&
+          step.target.strategy === 'role' &&
+          step.target.name === 'Pricing',
+      ),
+    ).toBe(true);
+  });
+
+  it('skips headings whose text target would be ambiguous or overridden', () => {
+    const app = page({
+      url: 'http://localhost:3000/content',
+      headingDetails: [
+        { text: 'Intro', level: 1, top: 50 },
+        { text: 'Features', level: 2, top: 1_000 },
+        { text: 'Features and pricing', level: 2, top: 1_700 },
+        { text: 'Visible heading text', level: 2, top: 2_400, override: true },
+      ],
+    });
+    const steps = planDeterministic({ startUrl: app.url, pages: [app] });
+    const scrolled = steps.flatMap((step) =>
+      step.action === 'scroll' && step.target.strategy === 'heading' ? [step.target.name] : [],
+    );
+
+    expect(scrolled).toContain('Features and pricing');
+    // Substring ambiguity: "Features" is also matched by "Features and pricing".
+    expect(scrolled).not.toContain('Features');
+    // The accessible name comes from aria-label, not the visible text.
+    expect(scrolled).not.toContain('Visible heading text');
+  });
+
+  it('does not scroll to headings that are already visible', () => {
+    const app = page({
+      url: 'http://localhost:3000/short',
+      headings: ['Short page'],
+      headingDetails: [{ text: 'Short page', level: 1, top: 40 }],
+    });
+    const steps = planDeterministic({ startUrl: app.url, pages: [app] });
+    expect(steps.map((step) => step.action)).toEqual(['navigate']);
+  });
+
+  it('paces a page whose content arrives late', () => {
+    const app = page({
+      url: 'http://localhost:3000/late',
+      dynamic: true,
+      settleMs: 2_200,
+      headingDetails: [{ text: 'Late content', level: 2, top: 60 }],
+    });
+    const steps = planDeterministic({ startUrl: app.url, pages: [app] });
+    expect(steps[1]).toMatchObject({ action: 'wait', durationMs: 2_400 });
+  });
+});
+
+describe('goal interpretation', () => {
+  const app = page({
+    url: 'http://localhost:3000/app',
+    title: 'Acme Analytics',
+    headings: ['Reports', 'Billing'],
+    headingDetails: [
+      { text: 'Reports', level: 2, top: 100 },
+      { text: 'Billing', level: 2, top: 900 },
+    ],
+    elements: [
+      element({ role: 'button', name: 'Create report', top: 120 }),
+      element({ role: 'textbox', name: 'Filter by owner', tag: 'input', top: 180 }),
+      element({ role: 'button', name: 'Export report', top: 220 }),
+    ],
+  });
+  const result: DiscoveryResult = { startUrl: app.url, pages: [app] };
+
+  it('classifies supported goals deterministically and never claims understanding', () => {
+    expect(interpretGoal(undefined, result).category).toBe('overview');
+    expect(interpretGoal('show me the product', result).category).toBe('overview');
+    expect(interpretGoal('billing', result).category).toBe('section');
+    expect(interpretGoal('export report', result).category).toBe('feature');
+    expect(interpretGoal('create report and export report', result).category).toBe('workflow');
+    expect(interpretGoal('quantum teleportation', result).category).toBe('unsupported');
+  });
+
+  it('keeps only the best-matching controls for a feature goal', () => {
+    const intent = interpretGoal('export report', result);
+    expect(intent.controls).toEqual(['button\u0000Export report']);
+  });
+
+  it('opens the page that matches the goal instead of the entry point', () => {
+    const home = page({ url: 'http://localhost:3000/', title: 'Home' });
+    const pricing = page({
+      url: 'http://localhost:3000/pricing',
+      title: 'Pricing',
+      headings: ['Plans'],
+      headingDetails: [{ text: 'Plans', level: 2, top: 120 }],
+      elements: [element({ role: 'button', name: 'Compare plans', top: 200 })],
+    });
+    const steps = planDeterministic(
+      { startUrl: home.url, pages: [home, pricing] },
+      16,
+      'compare plans',
+    );
+    expect(steps[0]).toMatchObject({ action: 'navigate', url: pricing.url });
+  });
+});
+
+describe('synthetic demonstration values', () => {
+  it('matches common field semantics and never fills sensitive fields', () => {
+    expect(syntheticValueFor(element({ role: 'textbox', name: 'Email' }))).toBe('demo@example.com');
+    expect(syntheticValueFor(element({ role: 'textbox', name: 'Phone' }))).toBe('555-0100');
+    expect(syntheticValueFor(element({ role: 'checkbox', name: 'Card number' }))).toBeNull();
   });
 });

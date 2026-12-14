@@ -40,11 +40,119 @@ const httpUrlSchema = z.url({
 });
 
 /**
+ * Concrete ARIA roles. Abstract roles (`widget`, `input`, ...) cannot be
+ * matched by a browser locator, so they are deliberately absent. Early
+ * validation turns an unknown role into a clear protocol error instead of a
+ * delayed Playwright failure while a recording is running.
+ */
+export const ARIA_ROLES = [
+  'alert',
+  'alertdialog',
+  'application',
+  'article',
+  'banner',
+  'blockquote',
+  'button',
+  'caption',
+  'cell',
+  'checkbox',
+  'code',
+  'columnheader',
+  'combobox',
+  'comment',
+  'complementary',
+  'contentinfo',
+  'definition',
+  'deletion',
+  'dialog',
+  'directory',
+  'document',
+  'emphasis',
+  'feed',
+  'figure',
+  'form',
+  'generic',
+  'grid',
+  'gridcell',
+  'group',
+  'heading',
+  'img',
+  'insertion',
+  'link',
+  'list',
+  'listbox',
+  'listitem',
+  'log',
+  'main',
+  'marquee',
+  'math',
+  'menu',
+  'menubar',
+  'menuitem',
+  'menuitemcheckbox',
+  'menuitemradio',
+  'meter',
+  'navigation',
+  'none',
+  'note',
+  'option',
+  'paragraph',
+  'presentation',
+  'progressbar',
+  'radio',
+  'radiogroup',
+  'region',
+  'row',
+  'rowgroup',
+  'rowheader',
+  'scrollbar',
+  'search',
+  'searchbox',
+  'separator',
+  'slider',
+  'spinbutton',
+  'status',
+  'strong',
+  'subscript',
+  'suggestion',
+  'superscript',
+  'switch',
+  'tab',
+  'table',
+  'tablist',
+  'tabpanel',
+  'term',
+  'textbox',
+  'time',
+  'timer',
+  'toolbar',
+  'tooltip',
+  'tree',
+  'treegrid',
+  'treeitem',
+] as const;
+
+export type AriaRole = (typeof ARIA_ROLES)[number];
+
+/** A standard ARIA role, validated early instead of at locator time. */
+const ariaRoleSchema = z
+  .string()
+  .min(1)
+  .superRefine((role, context) => {
+    if (!(ARIA_ROLES as readonly string[]).includes(role)) {
+      context.addIssue({
+        code: 'custom',
+        message: `Unknown ARIA role "${role}". Use a standard role such as "button", "link" or "textbox".`,
+      });
+    }
+  });
+
+/**
  * How an element is located. Prefer accessible semantics and stable test IDs
  * over CSS selectors or coordinates.
  */
 export const targetSchema = z.discriminatedUnion('strategy', [
-  z.object({ strategy: z.literal('role'), role: z.string().min(1), name: z.string().min(1) }),
+  z.object({ strategy: z.literal('role'), role: ariaRoleSchema, name: z.string().min(1) }),
   z.object({ strategy: z.literal('label'), name: z.string().min(1) }),
   z.object({ strategy: z.literal('heading'), name: z.string().min(1) }),
   z.object({ strategy: z.literal('testId'), value: z.string().min(1) }),
@@ -54,7 +162,11 @@ export const targetSchema = z.discriminatedUnion('strategy', [
 
 export type ElementTarget = z.infer<typeof targetSchema>;
 
-/** Per-step cinematic overrides. Bounds match the default motion profile. */
+/**
+ * Per-step cinematic overrides. `zoom` caps the camera framing for the step
+ * (1 = overview; the engine never crops the target to honour it) and
+ * `durationMs` overrides the hold on the step's result.
+ */
 export const motionSchema = z.object({
   zoom: z.number().min(1).max(1.5).optional(),
   durationMs: z.number().int().min(0).max(5_000).optional(),
@@ -65,6 +177,12 @@ export type StepMotion = z.infer<typeof motionSchema>;
 const stepBase = {
   id: idSchema,
   motion: motionSchema.optional(),
+  /**
+   * Optional logical section (for example "Introduction" or "Checkout").
+   * Scenes are a grouping of ordinary steps, not a new action language;
+   * files without them stay valid.
+   */
+  scene: z.string().min(1).max(60).optional(),
 };
 
 export const stepSchema = z.discriminatedUnion('action', [
@@ -123,14 +241,29 @@ export const stepSchema = z.discriminatedUnion('action', [
 export type JourneyStep = z.infer<typeof stepSchema>;
 
 export const presentationSchema = z.object({
+  /**
+   * Output stage size, in pixels. The application viewport is independent of
+   * it; the composition scales into the stage. The renderer requires even
+   * dimensions and supports up to 3840x2160.
+   */
   width: z.number().int().min(320).max(7_680),
   height: z.number().int().min(240).max(4_320),
   fps: z.number().int().min(1).max(120),
   theme: z.enum(['light', 'dark']),
+  /** `smooth` animates camera and cursor; `none` keeps the overview and snaps the cursor. */
   motion: z.enum(['smooth', 'none']),
 });
 
 export type Presentation = z.infer<typeof presentationSchema>;
+
+/** Presentation used when a demonstration is generated without explicit settings. */
+export const DEFAULT_PRESENTATION: Presentation = {
+  width: 1_920,
+  height: 1_080,
+  fps: 30,
+  theme: 'dark',
+  motion: 'smooth',
+};
 
 export const projectSchema = z.object({
   schemaVersion: z.literal(SCHEMA_VERSION),

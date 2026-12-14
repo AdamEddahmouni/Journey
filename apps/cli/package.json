@@ -1,6 +1,6 @@
 {
   "name": "@journey/cli",
-  "version": "0.1.0",
+  "version": "0.2.0-rc.1",
   "private": true,
   "description": "The Journey command-line interface.",
   "type": "module",
@@ -9,7 +9,7 @@
   },
   "main": "./dist/index.js",
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "node ../../scripts/clean.mjs dist \u0026\u0026 tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "start": "node dist/bin.js"
   },
@@ -17,10 +17,12 @@
     "@journey/core": "workspace:*",
     "@journey/protocol": "workspace:*",
     "@journey/studio": "workspace:*",
-    "commander": "^15.1.0",
-    "pino": "^10.4.0"
+    "commander": "^15.1.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.11"
-  }
+  },
+  "files": [
+    "dist"
+  ]
 }

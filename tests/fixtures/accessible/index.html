@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Accessible names fixture</title>
+    <style>
+      .tall {
+        height: 1500px;
+      }
+      .scroller {
+        height: 200px;
+        overflow-y: auto;
+        border: 1px solid #ccc;
+      }
+    </style>
+  </head>
+  <body>
+    <!--
+      Intended behavior: exercise accessible-name resolution and target safety.
+      Known features: label[for], aria-label, aria-labelledby, nested text,
+      duplicate names, a disabled control, a hidden control, a 400-character
+      label and an invalid ARIA role.
+      Expected state: every real control is named; duplicates are ambiguous;
+      the disabled and hidden controls are not targetable; the long label is
+      preserved as a display name but is not used as a truncated locator.
+    -->
+    <h1>Accessible names</h1>
+
+    <label for="full-name">Full name</label>
+    <input id="full-name" />
+
+    <input aria-label="Company" id="company" />
+
+    <span id="role-label">Job title</span>
+    <input id="job" aria-labelledby="role-label" />
+
+    <button id="nested"><span>Save</span> <strong>draft</strong></button>
+    <button id="save">Save</button>
+
+    <button id="duplicate">Duplicate</button>
+    <button id="duplicate-2">Duplicate</button>
+
+    <button id="disabled" disabled>Disabled action</button>
+    <button id="hidden" style="display: none">Hidden action</button>
+
+    <button id="long-label">
+      This button has a deliberately long label that keeps going so that the stored name has to be
+      capped before it is used as a locator identity, and the cap must never be mistaken for the
+      real accessible name because a truncated name cannot be resolved by the browser again later
+      on. This extra sentence makes the label comfortably longer than the storage cap so the
+      truncation path is actually exercised by the fixture.
+    </button>
+
+    <button role="buttn">Invalid role element</button>
+
+    <div class="tall"></div>
+
+    <h2>Nested scrolling</h2>
+    <div class="scroller" id="scroller">
+      <div class="tall"></div>
+      <button id="deep">Deep action</button>
+    </div>
+
+    <h2 aria-label="Overridden accessible name">Visible heading text</h2>
+    <h2>Features</h2>
+    <h2>Features and pricing</h2>
+
+    <h2>Disclosure</h2>
+    <details>
+      <summary>Shipping details</summary>
+      <p>Ships in two days.</p>
+    </details>
+  </body>
+</html>

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Journey">
+  <!-- Monochrome trail-and-cursor stamp for one-colour contexts. -->
+  <path
+    d="M8 48 C 22 50, 27 26, 44 25"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="3"
+    stroke-linecap="round"
+    stroke-dasharray="1 6"
+  />
+  <circle cx="8" cy="48" r="3" fill="currentColor" />
+  <path
+    d="M44 17 L44 33 L48 29 L51 36 L54 34 L51 28 L57 28 Z"
+    fill="currentColor"
+    stroke-linejoin="round"
+  />
+</svg>

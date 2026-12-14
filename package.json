@@ -1,6 +1,6 @@
 {
   "name": "journey",
-  "version": "0.1.0",
+  "version": "0.2.0-rc.1",
   "private": true,
   "description": "An intelligent, local-first presentation engine that transforms real websites and web applications into cinematic, repeatable product demonstrations.",
   "type": "module",
@@ -10,13 +10,17 @@
   },
   "scripts": {
     "build": "pnpm -r --if-present run build",
-    "typecheck": "pnpm -r --if-present run typecheck",
+    "typecheck": "pnpm -r --if-present run typecheck && tsc -p tsconfig.test.json --noEmit",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "journey": "pnpm --filter @journey/cli start",
+    "record:e2e": "node scripts/run-e2e.mjs",
+    "record:e2e:keep": "node scripts/run-e2e.mjs --keep",
+    "check:links": "node scripts/check-links.mjs",
+    "verify": "pnpm build && pnpm lint && pnpm format:check && pnpm check:links && pnpm typecheck && pnpm test",
+    "journey": "node apps/cli/dist/bin.js",
     "studio": "pnpm --filter @journey/studio dev"
   },
   "devDependencies": {

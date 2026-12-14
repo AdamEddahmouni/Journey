@@ -12,20 +12,34 @@ export interface ViewportSize {
   height: number;
 }
 
-export interface CursorEvent {
-  type: 'cursor';
-  tMs: number;
-  x: number;
-  y: number;
+/**
+ * The browser viewport every Journey run uses, in CSS pixels. Discovery,
+ * preview, presentation and capture share it so the map a plan is built from
+ * matches what the recording actually shows.
+ */
+export const APPLICATION_VIEWPORT: ViewportSize = { width: 1_920, height: 1_080 };
+
+/** Per-step presentation overrides carried from the project into the timeline. */
+export interface PointerMotion {
+  zoom?: number | undefined;
+  durationMs?: number | undefined;
 }
 
 export interface PointerActionEvent {
   type: 'click' | 'hover' | 'type' | 'select' | 'focus';
   tMs: number;
+  /**
+   * When the browser actually delivered the trusted input event, on the run
+   * clock. `tMs` is when the step was recorded, before dispatch; the gap is
+   * tens to hundreds of milliseconds. Absent for legacy timelines and when
+   * the event could not be observed (for example a click that navigated).
+   */
+  dispatchedAtMs?: number;
   x: number;
   y: number;
   box: Box | null;
   label: string | null;
+  motion?: PointerMotion;
 }
 
 export interface ScrollEvent {
@@ -48,12 +62,10 @@ export interface WaitEvent {
   durationMs: number;
 }
 
-export type TimelineEvent =
-  CursorEvent | PointerActionEvent | ScrollEvent | NavigateEvent | WaitEvent;
+export type TimelineEvent = PointerActionEvent | ScrollEvent | NavigateEvent | WaitEvent;
 
 export interface Timeline {
   viewport: ViewportSize;
-  startedAtMs: number;
   endedAtMs: number;
   events: TimelineEvent[];
 }

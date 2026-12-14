@@ -1,6 +1,6 @@
 {
   "name": "@journey/studio",
-  "version": "0.1.0",
+  "version": "0.2.0-rc.1",
   "private": true,
   "description": "Journey Studio Lite: the lightweight local graphical interface.",
   "type": "module",
@@ -12,8 +12,8 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "tsc -p tsconfig.json --noEmit && vite build && tsc -p tsconfig.server.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.server.json --noEmit",
+    "build": "node ../../scripts/clean.mjs dist dist-server \u0026\u0026 tsc -p tsconfig.json --noEmit \u0026\u0026 vite build \u0026\u0026 tsc -p tsconfig.server.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit \u0026\u0026 tsc -p tsconfig.server.json --noEmit",
     "preview": "vite preview",
     "server": "node dist-server/server/main.js"
   },
@@ -36,5 +36,9 @@
     "@vitejs/plugin-react": "^6.3.1",
     "tailwindcss": "^4.3.5",
     "vite": "^8.4.1"
-  }
+  },
+  "files": [
+    "dist",
+    "dist-server"
+  ]
 }

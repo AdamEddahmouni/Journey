@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Broken fixture</title>
+  </head>
+  <body>
+    <!--
+      Intended behavior: deliberately unreliable application.
+      Known features: a 404 link, a missing image and a button that throws.
+      Expected behavior: discovery stays bounded and does not crash; assertions
+      on missing elements fail with a clear error.
+    -->
+    <h1>Broken fixture</h1>
+    <a href="missing.html">Missing page</a>
+    <img src="missing.png" alt="Missing image" />
+    <button id="explode">Explode</button>
+    <button>Duplicate</button>
+    <button>Duplicate</button>
+    <p id="errors">No errors</p>
+    <script>
+      window.addEventListener('error', () => {
+        document.getElementById('errors').textContent = 'Caught 1 error';
+      });
+      document.getElementById('explode').addEventListener('click', () => {
+        throw new Error('Intentional fixture error');
+      });
+    </script>
+  </body>
+</html>

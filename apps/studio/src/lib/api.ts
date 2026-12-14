@@ -20,8 +20,18 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     const text = await response.text().catch(() => '');
     let message = text;
     try {
-      const parsed = JSON.parse(text) as { error?: string };
-      if (parsed.error) message = parsed.error;
+      const parsed = JSON.parse(text) as {
+        error?: string;
+        message?: string;
+        issues?: Array<{ path?: string; message?: string }>;
+      };
+      message = parsed.error ?? parsed.message ?? message;
+      // The server explains exactly which field is wrong; keep that detail.
+      if (Array.isArray(parsed.issues) && parsed.issues.length > 0) {
+        message += ` ${parsed.issues
+          .map((issue) => `${issue.path ? `${issue.path}: ` : ''}${issue.message ?? ''}`.trim())
+          .join('; ')}`;
+      }
     } catch {
       // Keep the raw text.
     }

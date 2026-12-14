@@ -1,0 +1,36 @@
+# Engineering
+
+How Journey is engineered: the standard, the workflow, the procedures, quality, tooling and releases.
+These documents are the authoritative source for maintainers and contributors. Product and user
+documentation lives in sibling folders (`docs/product`, `docs/usage`, `docs/architecture`, `docs/release`).
+
+| Document                                                 | Answers                                                                        |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| [engineering-standard.md](engineering-standard.md)       | What good code and engineering decisions look like here                        |
+| [development-workflow.md](development-workflow.md)       | How a change moves from idea to merged PR (classes, branches, commits, review) |
+| [procedures.md](procedures.md)                           | Step-by-step SOPs for engineering, QA, stewardship and Journey-specific work   |
+| [quality-and-validation.md](quality-and-validation.md)   | How demonstrations, motion, capture, Studio and brand quality are judged       |
+| [tooling.md](tooling.md)                                 | Approved tools, adoption decisions and plugin/MCP security                     |
+| [release-and-maintenance.md](release-and-maintenance.md) | Versioning, release gates, incidents, maintenance and open blockers            |
+
+### v0.2.0 campaign evidence
+
+| Document                                                             | Answers                                                                    |
+| -------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| [v0.2.0-requirements-register.md](v0.2.0-requirements-register.md)   | Requirement by requirement: what exists, how it is qualified, what remains |
+| [v0.2.0-progress.md](v0.2.0-progress.md)                             | The campaign's current checkpoint state                                    |
+| [v0.2.0-security-review.md](v0.2.0-security-review.md)               | Attack surfaces, findings, tool outputs and supply-chain assessment        |
+| [v0.2.0-performance.md](v0.2.0-performance.md)                       | Reproducible timings, process-tree memory and reliability evidence         |
+| [v0.2.0-platform-qualification.md](v0.2.0-platform-qualification.md) | What was actually exercised on Windows, Linux and macOS                    |
+| [v0.2.0-final-review.md](v0.2.0-final-review.md)                     | Independent multi-perspective review and how findings were resolved        |
+| [showcases.md](showcases.md)                                         | The flagship real-application demonstrations and how to play them          |
+
+Start with [CONTRIBUTING.md](../../CONTRIBUTING.md) for setup. Agents start with
+[AGENTS.md](../../AGENTS.md), which points back here for detail.
+
+Rules of the road: one authoritative location per instruction, commands are tested, and documents are
+formatted with Prettier like everything else.
+
+## Deferred improvements
+
+`journey doctor` now checks Node.js, FFmpeg, `ffprobe`, Chromium and the optional AI endpoint, and it can validate a project file. Remaining platform qualification and release blockers are tracked in [release-and-maintenance.md](release-and-maintenance.md).

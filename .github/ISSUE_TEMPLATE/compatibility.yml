@@ -1,0 +1,95 @@
+name: Application compatibility report
+description: Journey worked, partially worked, or failed on a specific website or app.
+title: 'compat: '
+labels: [needs-triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this form to report how Journey behaved on one application. Describe the application
+        as precisely as you can - a URL that reproduces the problem is ideal.
+        **Do not attach credentials, saved session files, or recordings containing private data.**
+  - type: input
+    id: app
+    attributes:
+      label: Application
+      description: Name, and URL or localhost address if you can share it.
+      placeholder: Grafana 13.4.0 - http://localhost:3000
+    validations:
+      required: true
+  - type: dropdown
+    id: app-type
+    attributes:
+      label: Application type
+      options:
+        - Local development server
+        - Self-hosted open-source application
+        - Commercial SaaS product (demo account)
+        - Documentation or marketing site
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Journey version / commit
+      placeholder: v0.2.0-rc.1 or a commit SHA
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: OS, Node.js, pnpm, FFmpeg and Chromium versions.
+      placeholder: Windows 11 24H2, Node 22.23, pnpm 11.9, FFmpeg 9.0, Chromium via Playwright 1.65
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Planning mode
+      options:
+        - Automatic (deterministic)
+        - AI-assisted
+        - Manual steps
+        - Studio
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. journey plan http://localhost:3000
+        2. journey record demo.journey.json
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: Include the exact error text and where in the run it happened.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Sanitized output / run manifest
+      description: Paste CLI output or the relevant part of run.json. Remove tokens, cookies and personal data.
+      render: shell
+  - type: checkboxes
+    id: confirmations
+    attributes:
+      label: Confirmations
+      options:
+        - label: I removed credentials, cookies, saved session files and personal data from this report.
+          required: true
+        - label: I am allowed to describe or share this application.
+          required: true

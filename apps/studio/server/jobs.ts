@@ -21,6 +21,11 @@ export interface Job {
 export class JobManager {
   private readonly jobs = new Map<string, Job>();
 
+  /** Bound per-job event history: a long session must not grow forever. */
+  static readonly MAX_EVENTS = 500;
+  /** Finished jobs are kept only for the recent history the UI can show. */
+  static readonly MAX_FINISHED_JOBS = 20;
+
   create(kind: JobKind): Job {
     const job: Job = {
       id: randomUUID(),
@@ -49,6 +54,9 @@ export class JobManager {
     if (typeof event.progress === 'number') job.progress = event.progress;
     if (event.message) job.message = event.message;
     job.events.push(event);
+    if (job.events.length > JobManager.MAX_EVENTS) {
+      job.events.splice(0, job.events.length - JobManager.MAX_EVENTS);
+    }
     job.emitter.emit('event', event);
   }
 
@@ -58,6 +66,7 @@ export class JobManager {
     job.finishedAt = new Date().toISOString();
     job.progress = 1;
     this.emit(job, { type: 'done', status: 'completed', result });
+    this.prune();
   }
 
   fail(job: Job, error: unknown): void {
@@ -66,6 +75,20 @@ export class JobManager {
     job.status = cancelled ? 'cancelled' : 'failed';
     job.finishedAt = new Date().toISOString();
     this.emit(job, { type: 'done', status: job.status, error: job.error });
+    this.prune();
+  }
+
+  /** Drop the oldest finished jobs beyond the retained history. */
+  private prune(): void {
+    const finished = [...this.jobs.values()]
+      .filter((job) => job.status !== 'running')
+      .sort((a, b) => (a.finishedAt ?? '').localeCompare(b.finishedAt ?? ''));
+    for (const job of finished.slice(
+      0,
+      Math.max(0, finished.length - JobManager.MAX_FINISHED_JOBS),
+    )) {
+      this.jobs.delete(job.id);
+    }
   }
 
   cancel(id: string): boolean {

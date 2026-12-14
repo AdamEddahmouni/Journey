@@ -2,7 +2,81 @@
 
 All notable changes to this project are documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project intends to follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.2.0-rc.1] - Unreleased
+
+Release candidate for Journey v0.2.0 "Intelligent Demonstrations". It is not
+published: the final license and publication need founder approval. See
+[docs/release/v0.2.0-rc.md](docs/release/v0.2.0-rc.md) for the technical candidate note and
+[docs/release/v0.2.0.md](docs/release/v0.2.0.md) for the prepared release notes.
+
+### Added
+
+- WebM (VP9) and GIF export in addition to MP4, through the engine, `journey export
+--format` and Studio; GIF is explicitly bounded to 1280x720 at 20 fps.
+- Authorized browser sessions: `journey session save/clear` and `--storage-state`
+  for discovery, planning, preview and recording. Session state stays local and
+  is never written into a project or sent to an AI provider.
+- Optional `scene` grouping on steps, edited and displayed in Studio.
+- Goal-focused deterministic tours: a stated objective narrows which page
+  sections are toured, with no LLM required.
+- Studio step editing in place, duplication, motion/assertion/scroll fields,
+  presentation presets and controls, undo/redo, and project JSON import/export.
+- Local live presentation: `journey present` runs a validated project step by
+  step in a real browser under viewer control, with the same Actor and safety
+  policy as a recording.
+- Optional MCP adapter: `journey mcp` serves four bounded tools over stdio
+  (inspect and validate a project, plan from a URL, re-export a run).
+- Stateful discovery: page sections, views, declared and observed view
+  transitions, and control prerequisites; `discover --probe-states` activates
+  up to four safe view controls per page and restores the default state.
+- Conservative replay recovery: a delayed target is waited for, then at most
+  one uniquely equivalent control is used. Every recovery is recorded in the
+  run manifest and printed by the CLI; ambiguous matches fail explicitly.
+- `journey doctor [project]` now checks Chromium, `ffprobe` and the configured
+  AI endpoint, and can validate a project file.
+
+### Changed
+
+- The click ripple and target highlight mark the browser's measured input
+  dispatch time instead of the earlier timeline record.
+- Run manifests report stored frame bytes, and capture stops with a clear error
+  below 512 MB free disk instead of filling the volume.
+
+### Fixed
+
+- The J015 second-round review fixes (heading target semantics, per-page AI
+  grounding, safety deny-list parity) are integrated into the release chain.
+
+### Added (earlier in the v0.2.0 chain)
+
+- Explorer resolves element identity from the browser accessibility snapshot
+  (label associations, `aria-label`, `aria-labelledby`, wrapping labels, native
+  roles) and maps landmarks, heading positions, control state, options,
+  section context and uniqueness. Pages settle for client-rendered content
+  within a bounded window.
+- Shared plan validation used by automatic, AI-assisted and manual planning,
+  plus CLI `validate` and Studio run creation: initial navigation, approved
+  origins, unique ids, ARIA roles, consequential/sensitive targets, declared
+  duration and redundant actions.
+- Deterministic planner tours by relevance and document order, demonstrates
+  tabs, forms, selects, checkboxes and radios with synthetic values, switches
+  one view, follows one related page and paces late content. No minimum length.
+- CLI manual planning via `--steps` (project or step array), with clear errors
+  instead of an unhandled validation failure.
+- AI planning sends richer control semantics, validates through the shared
+  boundary, performs at most one repair request and falls back deterministically.
+
+### Changed (earlier in the v0.2.0 chain)
+
+- Protocol role targets reject unknown ARIA roles at parse time.
+- Discovery refuses links whose URL looks consequential, in addition to links
+  whose label does.
+
+### Fixed (earlier in the v0.2.0 chain)
+
+- Scroll actions that cannot move (already visible target, nested container at
+  its limit) are skipped entirely: no timeline event and no presentation hold.
+- Nested scroll containers are scrolled instead of the window.
 
 ## [0.1.0] - 2026-12-09
 

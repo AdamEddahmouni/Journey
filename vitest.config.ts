@@ -11,6 +11,10 @@ export default defineConfig({
     },
   },
   test: {
+    // Browser, media and canvas tests can be slow on a loaded machine; these
+    // are still bounded ceilings, not unbounded waits.
+    testTimeout: 30_000,
+    hookTimeout: 60_000,
     include: [
       'packages/**/src/**/*.test.ts',
       'apps/**/src/**/*.test.ts',

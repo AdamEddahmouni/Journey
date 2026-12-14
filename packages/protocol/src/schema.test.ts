@@ -52,8 +52,46 @@ describe('project schema', () => {
     expect(result.success).toBe(false);
   });
 
+  it('rejects an unknown ARIA role with a clear message', () => {
+    const result = safeParseProject({
+      ...exampleProject,
+      steps: [
+        {
+          id: 'step-001',
+          action: 'click',
+          target: { strategy: 'role', role: 'buttn', name: 'Get started' },
+        },
+      ],
+    });
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.issues[0]?.message).toMatch(/Unknown ARIA role "buttn"/);
+    }
+  });
+
   it('keeps the action list closed', () => {
     expect(ACTION_NAMES).not.toContain('executeJavaScript');
     expect(ACTION_NAMES).toContain('click');
+  });
+
+  it('accepts an optional scene without requiring one', () => {
+    const withScene = safeParseProject({
+      ...exampleProject,
+      steps: [
+        { id: 'step-001', action: 'navigate', url: 'http://localhost:3000', scene: 'Introduction' },
+      ],
+    });
+    expect(withScene.success).toBe(true);
+    if (withScene.success) expect(withScene.data.steps[0]?.scene).toBe('Introduction');
+
+    const tooLong = safeParseProject({
+      ...exampleProject,
+      steps: [
+        { id: 'step-001', action: 'navigate', url: 'http://localhost:3000', scene: 'x'.repeat(61) },
+      ],
+    });
+    expect(tooLong.success).toBe(false);
+    // A v0.1.0 project without scenes stays valid.
+    expect(safeParseProject(exampleProject).success).toBe(true);
   });
 });

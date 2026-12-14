@@ -1,23 +1,44 @@
 # Pull request
 
-## What changed
+## Summary
 
-<!-- One or two sentences. Link the issue if there is one. -->
+<!-- What changed, in one or two sentences. Link the issue: Fixes #12 -->
 
-## Why
+## Motivation
 
-<!-- The problem this solves. -->
+<!-- The problem this solves and why it is worth solving. -->
 
-## Checklist
+## Changes
 
-- [ ] `pnpm build` passes
-- [ ] `pnpm lint` passes
-- [ ] `pnpm typecheck` passes
-- [ ] `pnpm test` passes (and `JOURNEY_E2E=1` when the recording pipeline changed)
-- [ ] New protocol actions/fields start in `packages/protocol` with validation and tests
-- [ ] No secrets, customer data or generated artifacts (`artifacts/`) are committed
-- [ ] Docs updated when behavior or commands change
+<!-- The notable changes a reviewer should look at first. -->
+
+## Testing
+
+<!-- The commands you ran and their real output. Never paste expected output. -->
+
+Run: `pnpm verify`
+
+- [ ] `pnpm verify` passes
+- [ ] Tests added or updated for the change
+- [ ] `pnpm record:e2e` passes when the recording pipeline changed (and I watched the output)
+
+## Compatibility
+
+<!-- Does this touch the project format, CLI options, protocol actions or public API?
+     New protocol actions or fields must start in packages/protocol with validation and tests. -->
 
 ## Screenshots / video
 
-<!-- For UI or output changes, attach a before/after. -->
+<!-- For UI or visible-output changes, attach a before/after. -->
+
+## Security implications
+
+<!-- Only when relevant: new network access, file access, execution, or untrusted input. -->
+
+## Notes for reviewers
+
+<!-- Known limitations, follow-ups, or open questions. -->
+
+- [ ] I understand the change and can answer review questions about it (including AI-assisted work)
+- [ ] No secrets, customer data or generated artifacts (`artifacts/`) are committed
+- [ ] Docs updated when behavior or commands changed

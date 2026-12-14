@@ -1,26 +1,39 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import {
+  aiEndpointIssue,
   aiProviderFromEnv,
+  checkChromium,
+  DEFAULT_EXPLORER_OPTIONS,
+  describeAiEndpoint,
   discover,
   exportRun,
   plan,
+  presentProject,
   previewProject,
   recordProject,
+  saveAuthorizedSession,
+  validateProject,
+  type AiProviderConfig,
   type PlannerMode,
   type Pace,
+  type PlanResult,
   type ThemeName,
+  type VideoFormat,
 } from '@journey/core';
 import {
+  DEFAULT_PRESENTATION,
   parseProject,
   projectSchema,
+  stepSchema,
   type ElementTarget,
   type JourneyProject,
   type JourneyStep,
 } from '@journey/protocol';
 import type { Command } from 'commander';
+import { runMcpServer } from './mcp.js';
 
 /**
  * The CLI contract from the MVP specification (section 7.4). Commands are
@@ -38,13 +51,7 @@ export function registerCommands(program: Command): void {
         schemaVersion: 1,
         name: options.name,
         target: { url: options.url },
-        presentation: {
-          width: 1920,
-          height: 1080,
-          fps: 30,
-          theme: 'dark',
-          motion: 'smooth',
-        },
+        presentation: DEFAULT_PRESENTATION,
         steps: [
           { id: 'step-001', action: 'navigate', url: options.url },
           { id: 'step-002', action: 'wait', durationMs: 1_000 },
@@ -58,64 +65,82 @@ export function registerCommands(program: Command): void {
     .command('discover <url>')
     .description('Inspect an application')
     .option('--json', 'print the raw discovery result')
-    .action(async (url: string, options: { json?: boolean }) => {
-      progress(`Discovering ${url}`);
-      const result = await discover(url, {
-        maxPages: 10,
-        maxDepth: 2,
-        timeoutMs: 60_000,
-        headless: true,
-      });
-      if (options.json) {
-        console.log(JSON.stringify(result, null, 2));
-        return;
-      }
-      console.log(`\nDiscovered ${result.pages.length} page(s):`);
-      for (const page of result.pages) {
-        console.log(`\n  ${page.url}`);
-        console.log(`    title:    ${page.title}`);
-        if (page.headings.length > 0) {
-          console.log(`    headings: ${page.headings.slice(0, 5).join(' | ')}`);
-        }
-        const sensitive = page.elements.filter((element) => element.sensitive).length;
-        console.log(`    elements: ${page.elements.length} (${sensitive} sensitive)`);
-      }
-    });
-
-  program
-    .command('plan <url>')
-    .description('Generate a demonstration sequence')
-    .option('--goal <goal>', 'demonstration objective')
-    .option('--planner <mode>', 'automatic | ai | manual', 'automatic')
-    .option('--max-steps <count>', 'maximum steps', '12')
-    .option('-o, --out <file>', 'output project file', 'demo.journey.json')
-    .option('--name <name>', 'project name', 'Product demonstration')
+    .option('--probe-states', 'activate up to four safe view controls per page to observe them')
+    .option(
+      '--storage-state <file>',
+      'authorized browser session state for a logged-in application',
+    )
     .action(
       async (
         url: string,
-        options: { goal?: string; planner: string; maxSteps: string; out: string; name: string },
+        options: { json?: boolean; probeStates?: boolean; storageState?: string },
       ) => {
-        const result = await plan({
-          url,
-          goal: options.goal,
-          mode: parsePlannerMode(options.planner),
-          maxSteps: Number(options.maxSteps),
-          ai: aiFromEnv(),
+        progress(`Discovering ${url}`);
+        const result = await discover(url, {
+          ...DEFAULT_EXPLORER_OPTIONS,
+          ...(options.probeStates ? { maxProbesPerPage: 4 } : {}),
+          storageState: options.storageState,
         });
-        const project = buildProject(url, options.name, result.steps);
-        writeFileSync(resolve(options.out), `${JSON.stringify(project, null, 2)}\n`);
-        printPlan(result.steps, result.notes);
-        console.log(`\nWrote ${options.out}`);
+        if (options.json) {
+          console.log(JSON.stringify(result, null, 2));
+          return;
+        }
+        console.log(`\nDiscovered ${result.pages.length} page(s):`);
+        for (const page of result.pages) {
+          console.log(`\n  ${page.url}`);
+          console.log(`    title:    ${page.title}`);
+          if (page.headings.length > 0) {
+            console.log(`    headings: ${page.headings.slice(0, 5).join(' | ')}`);
+          }
+          const sensitive = page.elements.filter((element) => element.sensitive).length;
+          console.log(`    elements: ${page.elements.length} (${sensitive} sensitive)`);
+          if (page.views?.length) {
+            console.log(
+              `    views:    ${page.views.length} (${page.views.filter((view) => view.active).length} active)`,
+            );
+          }
+          if (page.transitions?.length) {
+            const observed = page.transitions.filter((entry) => entry.observed).length;
+            console.log(`    transitions: ${page.transitions.length} (${observed} observed)`);
+          }
+        }
       },
     );
+
+  addSessionOption(
+    addPlanOptions(
+      program
+        .command('plan <url>')
+        .description('Generate a demonstration sequence')
+        .option('-o, --out <file>', 'output project file', 'demo.journey.json')
+        .option('--name <name>', 'project name', 'Product demonstration'),
+    ),
+  ).action(async (url: string, options: PlanOptions & { out: string; name: string }) => {
+    const result = await planFromOptions(url, options);
+    const project = buildProject(url, options.name, result.steps);
+    writeFileSync(resolve(options.out), `${JSON.stringify(project, null, 2)}\n`);
+    printPlan(result.steps, result.notes);
+    console.log(`\nWrote ${options.out}`);
+  });
 
   program
     .command('validate <file>')
     .description('Validate a project')
     .action((file: string) => {
       const project = readProject(file);
+      const issues = validateProject(project);
+      const errors = issues.filter((issue) => issue.severity === 'error');
+      for (const issue of issues) {
+        const location = issue.stepId ? `[${issue.stepId}] ` : '';
+        console.log(`${issue.severity === 'error' ? 'FAIL' : 'WARN'}  ${location}${issue.message}`);
+      }
+      if (errors.length > 0) {
+        console.error(`\nInvalid project: ${errors.length} error(s).`);
+        process.exitCode = 1;
+        return;
+      }
       console.log(
-        `Valid project: ${project.name} (${project.steps.length} steps, target ${project.target.url})`,
+        `\nValid project: ${project.name} (${project.steps.length} steps, target ${project.target.url})`,
       );
     });
 
@@ -124,132 +149,182 @@ export function registerCommands(program: Command): void {
     .description('Execute a visible preview')
     .option('--headless', 'run without a visible browser')
     .option('--allow-consequential-actions', 'permit clicks the safety policy blocks by default')
+    .option(
+      '--storage-state <file>',
+      'authorized browser session state for a logged-in application',
+    )
     .action(
       async (
         file: string,
-        options: { headless?: boolean; allowConsequentialActions?: boolean },
+        options: {
+          headless?: boolean;
+          allowConsequentialActions?: boolean;
+          storageState?: string;
+        },
       ) => {
         const project = readProject(file);
         progress(`Previewing ${project.name}`);
-        await previewProject(project, {
-          headed: !options.headless,
-          allowConsequentialActions: Boolean(options.allowConsequentialActions),
-          onProgress: (message) => console.log(`  ${message}`),
-        });
+        await withInterruptCancellation((signal) =>
+          previewProject(project, {
+            headed: !options.headless,
+            allowConsequentialActions: Boolean(options.allowConsequentialActions),
+            storageState: options.storageState,
+            signal,
+            onProgress: (message) => console.log(`  ${message}`),
+          }),
+        );
         console.log('Preview complete.');
       },
     );
 
-  program
-    .command('record <file>')
-    .description('Execute and capture the demonstration')
-    .option('-o, --out <dir>', 'runs directory', 'artifacts/runs')
-    .option('--theme <theme>', 'light | dark')
-    .option('--pace <pace>', 'fast | normal | slow')
-    .option('--headed', 'show the browser while recording')
-    .option('--allow-consequential-actions', 'permit clicks the safety policy blocks by default')
-    .option('--no-export', 'capture only; do not compose a video')
-    .action(
-      async (
-        file: string,
-        options: {
-          out: string;
-          theme?: string;
-          pace?: string;
-          headed?: boolean;
-          allowConsequentialActions?: boolean;
-          export?: boolean;
-        },
-      ) => {
-        const project = readProject(file);
-        const result = await recordProject(project, {
-          outputDir: resolve(options.out),
-          headed: Boolean(options.headed),
-          theme: parseTheme(options.theme),
-          pace: parsePace(options.pace),
-          allowConsequentialActions: Boolean(options.allowConsequentialActions),
-          skipExport: options.export === false,
-          onProgress: progress,
-        });
-        console.log(`\nRun:   ${result.runDir}`);
-        if (result.videoPath) console.log(`Video: ${result.videoPath}`);
-      },
-    );
+  addSessionOption(
+    addRecordingOptions(
+      program
+        .command('record <file>')
+        .description('Execute and capture the demonstration')
+        .option('-o, --out <dir>', 'runs directory', 'artifacts/runs')
+        .option('--no-export', 'capture only; do not compose a video'),
+    ),
+  ).action(async (file: string, options: RecordOptions & { out: string; export?: boolean }) => {
+    const project = readProject(file);
+    await recordFromOptions(project, options, options.export === false);
+  });
 
   program
     .command('export <run>')
-    .description('Render an existing recording into MP4')
+    .description('Render an existing recording into MP4, WebM or GIF')
     .option('--theme <theme>', 'light | dark')
     .option('--pace <pace>', 'fast | normal | slow')
+    .option('--size <WxH>', 'output size override, e.g. 1280x720')
+    .option('--format <format>', 'mp4 | webm | gif', 'mp4')
+    .option('--fps <fps>', 'output frame rate override')
     .option('-o, --out <file>', 'output video file')
-    .action(async (run: string, options: { theme?: string; pace?: string; out?: string }) => {
-      progress('Composing video', 0);
-      const output = await exportRun(resolve(run), {
-        theme: parseTheme(options.theme),
-        pace: parsePace(options.pace),
-        outputPath: options.out ? resolve(options.out) : undefined,
-        onProgress: (fraction) => progress('Composing video', fraction),
-      });
-      console.log(`\nExported ${output}`);
-    });
-
-  program
-    .command('generate <url>')
-    .description('Generate a plan and, after approval, export a demonstration')
-    .option('--goal <goal>', 'demonstration objective')
-    .option('--planner <mode>', 'automatic | ai | manual', 'automatic')
-    .option('--max-steps <count>', 'maximum steps', '12')
-    .option('--name <name>', 'project name', 'Generated demonstration')
-    .option('-o, --out <dir>', 'runs directory', 'artifacts/runs')
-    .option('--yes', 'record without asking for confirmation')
-    .option('--headed', 'show the browser while recording')
-    .option('--theme <theme>', 'light | dark')
-    .option('--pace <pace>', 'fast | normal | slow')
-    .option('--allow-consequential-actions', 'permit clicks the safety policy blocks by default')
     .action(
       async (
-        url: string,
+        run: string,
         options: {
-          goal?: string;
-          planner: string;
-          maxSteps: string;
-          name: string;
-          out: string;
-          yes?: boolean;
-          headed?: boolean;
           theme?: string;
           pace?: string;
-          allowConsequentialActions?: boolean;
+          size?: string;
+          format?: string;
+          fps?: string;
+          out?: string;
         },
       ) => {
-        progress(`Planning demonstration for ${url}`);
-        const result = await plan({
-          url,
-          goal: options.goal,
-          mode: parsePlannerMode(options.planner),
-          maxSteps: Number(options.maxSteps),
-          ai: aiFromEnv(),
-        });
-        printPlan(result.steps, result.notes);
-
-        if (!options.yes && !(await confirm('Record this demonstration?'))) {
-          console.log('Not recorded. Adjust --goal or --planner and try again.');
-          return;
-        }
-
-        const project = buildProject(url, options.name, result.steps);
-        const run = await recordProject(project, {
-          outputDir: resolve(options.out),
-          headed: Boolean(options.headed),
-          theme: parseTheme(options.theme),
-          pace: parsePace(options.pace),
-          allowConsequentialActions: Boolean(options.allowConsequentialActions),
-          onProgress: progress,
-        });
-        console.log(`\nRun:   ${run.runDir}`);
-        if (run.videoPath) console.log(`Video: ${run.videoPath}`);
+        progress('Composing video', 0);
+        const stage = options.size ? parseStageSize(options.size) : undefined;
+        const output = await withInterruptCancellation((signal) =>
+          exportRun(resolve(run), {
+            theme: parseTheme(options.theme),
+            pace: parsePace(options.pace),
+            stage,
+            format: parseVideoFormat(options.format),
+            fps: options.fps === undefined ? undefined : parseInteger(options.fps, 'fps', 1),
+            outputPath: options.out ? resolve(options.out) : undefined,
+            signal,
+            onProgress: (fraction) => progress('Composing video', fraction),
+          }),
+        );
+        console.log(`\nExported ${output}`);
       },
     );
+
+  addSessionOption(
+    addRecordingOptions(
+      addPlanOptions(
+        program
+          .command('generate <url>')
+          .description('Generate a plan and, after approval, export a demonstration')
+          .option('--name <name>', 'project name', 'Generated demonstration')
+          .option('-o, --out <dir>', 'runs directory', 'artifacts/runs')
+          .option('--yes', 'record without asking for confirmation'),
+      ),
+    ),
+  ).action(
+    async (
+      url: string,
+      options: PlanOptions & RecordOptions & { name: string; out: string; yes?: boolean },
+    ) => {
+      progress(`Planning demonstration for ${url}`);
+      const result = await planFromOptions(url, options);
+      printPlan(result.steps, result.notes);
+
+      if (!options.yes && !(await confirm('Record this demonstration?'))) {
+        console.log('Not recorded. Adjust --goal or --planner and try again.');
+        return;
+      }
+
+      const project = buildProject(url, options.name, result.steps);
+      await recordFromOptions(project, options);
+    },
+  );
+
+  addSessionOption(
+    program
+      .command('present <file>')
+      .description('Present a demonstration step by step in a real browser')
+      .option('--headless', 'run without a visible browser')
+      .option('--allow-consequential-actions', 'permit clicks the safety policy blocks by default'),
+  ).action(
+    async (
+      file: string,
+      options: { headless?: boolean; allowConsequentialActions?: boolean; storageState?: string },
+    ) => {
+      const project = readProject(file);
+      const interactive = Boolean(process.stdin.isTTY);
+      const readline = interactive
+        ? createInterface({ input: process.stdin, output: process.stdout })
+        : null;
+      try {
+        const outcome = await presentProject(project, {
+          headed: !options.headless,
+          allowConsequentialActions: Boolean(options.allowConsequentialActions),
+          storageState: options.storageState,
+          onProgress: (message) => console.log(`  ${message}`),
+          requestAdvance: async (info) => {
+            console.log(
+              `\n[${info.index}/${info.total}]${info.scene ? ` (${info.scene})` : ''} ${describeStep(info.step)}`,
+            );
+            if (!readline) {
+              await new Promise((resolveDelay) => setTimeout(resolveDelay, 400));
+              return 'advance';
+            }
+            const answer = (await readline.question('Enter = next · p = pause · q = stop > '))
+              .trim()
+              .toLowerCase();
+            if (answer === 'q') return 'stop';
+            if (answer === 'p') return 'pause';
+            return 'advance';
+          },
+          onStepError: async (info, error) => {
+            console.error(`Step ${info.index} failed: ${error.message}`);
+            if (!readline) return false;
+            const answer = await readline.question('Continue with the next step? [y/N] ');
+            return /^y(es)?$/i.test(answer.trim());
+          },
+        });
+
+        console.log(`\nPresented ${outcome.executed}/${outcome.total} step(s).`);
+        if (outcome.stopped) console.log('Stopped by the viewer.');
+        if (outcome.failure) {
+          console.error(`Failed at step ${outcome.failure.index}: ${outcome.failure.message}`);
+          process.exitCode = 1;
+        }
+        if (outcome.completed) console.log('Presentation complete.');
+      } finally {
+        readline?.close();
+      }
+    },
+  );
+
+  program
+    .command('mcp')
+    .description('Serve Journey operations over the MCP stdio protocol (optional adapter)')
+    .action(async () => {
+      // Stdout belongs to the protocol: every human notice goes to stderr.
+      console.error('Journey MCP server listening on stdio.');
+      await runMcpServer();
+    });
 
   program
     .command('studio')
@@ -259,7 +334,7 @@ export function registerCommands(program: Command): void {
     .action(async (options: { port: string; open?: boolean }) => {
       const { startStudioServer } = await import('@journey/studio/server');
       const handle = await startStudioServer({
-        port: Number(options.port),
+        port: parseInteger(options.port, 'port', 0),
         openBrowser: options.open !== false,
       });
       console.log(`Journey Studio running at ${handle.url}`);
@@ -272,9 +347,208 @@ export function registerCommands(program: Command): void {
     });
 
   program
-    .command('doctor')
-    .description('Diagnose installation and dependency problems')
+    .command('doctor [project]')
+    .description('Diagnose installation and dependency problems, and validate a project file')
     .action(runDoctor);
+
+  const session = program
+    .command('session')
+    .description('Manage authorized browser sessions (stored locally, never in a project)');
+
+  session
+    .command('save <url>')
+    .description('Open a browser, sign in, and save the session state')
+    .option('-o, --out <file>', 'session file', 'artifacts/sessions/session.json')
+    .action(async (url: string, options: { out: string }) => {
+      let parsed: URL;
+      try {
+        parsed = new URL(url);
+      } catch {
+        return fail(`Invalid URL "${url}".`);
+      }
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        return fail(`Session URLs must be http(s), got "${parsed.protocol}".`);
+      }
+      const out = resolve(options.out);
+      const readline = createInterface({ input: process.stdin, output: process.stdout });
+      try {
+        console.log('A browser window will open. Sign in, then return here.');
+        const saved = await saveAuthorizedSession(url, out, {
+          headed: true,
+          onOpened: (opened) => console.log(`Opened ${opened}`),
+          waitForUser: async () => {
+            await readline.question(
+              'Press Enter when the application shows the signed-in state... ',
+            );
+          },
+        });
+        console.log(`\nSession saved to ${saved}`);
+        console.log(
+          'This file grants access like a password. Keep it local, never commit it; delete it to revoke.',
+        );
+      } finally {
+        readline.close();
+      }
+    });
+
+  session
+    .command('clear <file>')
+    .description('Delete a saved session file (revokes it)')
+    .action((file: string) => {
+      const path = resolve(file);
+      if (!existsSync(path)) return fail(`No session file at ${path}.`);
+      unlinkSync(path);
+      console.log(`Removed ${path}.`);
+    });
+}
+
+interface PlanOptions {
+  goal?: string | undefined;
+  planner: string;
+  maxSteps: string;
+  /** Steps for manual planning: a project file or a JSON array. */
+  steps?: string | undefined;
+  /** Authorized session state file for a logged-in application. */
+  storageState?: string | undefined;
+}
+
+interface RecordOptions {
+  theme?: string | undefined;
+  pace?: string | undefined;
+  headed?: boolean | undefined;
+  allowConsequentialActions?: boolean | undefined;
+  /** Authorized session state file for a logged-in application. */
+  storageState?: string | undefined;
+}
+
+/** Options shared by every command that produces a plan. */
+function addPlanOptions(command: Command): Command {
+  return command
+    .option('--goal <goal>', 'demonstration objective')
+    .option('--planner <mode>', 'automatic | ai | manual', 'automatic')
+    .option(
+      '--max-steps <count>',
+      'maximum generated steps (manual plans keep their own length)',
+      '16',
+    )
+    .option('--steps <file>', 'manual mode: a project file or a JSON array of steps');
+}
+
+/** Options shared by every command that records a demonstration. */
+function addRecordingOptions(command: Command): Command {
+  return command
+    .option('--theme <theme>', 'light | dark')
+    .option('--pace <pace>', 'fast | normal | slow')
+    .option('--headed', 'show the browser while recording')
+    .option('--allow-consequential-actions', 'permit clicks the safety policy blocks by default');
+}
+
+/** Authorized session state, shared by discovery and recording commands. */
+function addSessionOption(command: Command): Command {
+  return command.option(
+    '--storage-state <file>',
+    'authorized browser session state for a logged-in application',
+  );
+}
+
+async function planFromOptions(url: string, options: PlanOptions): Promise<PlanResult> {
+  const mode = parsePlannerMode(options.planner);
+  const ai = aiProviderFromEnv();
+  if (mode === 'ai') discloseAi(ai);
+
+  if (mode === 'manual') {
+    if (!options.steps) {
+      return fail(
+        'Manual planning needs an action sequence. Create a draft with "journey init", edit it, then run "journey plan <url> --planner manual --steps <file>".',
+      );
+    }
+    return plan({ url, mode, manualSteps: readManualSteps(options.steps) });
+  }
+
+  return plan({
+    url,
+    goal: options.goal,
+    mode,
+    maxSteps: parseInteger(options.maxSteps, 'max-steps', 1),
+    ai,
+    storageState: options.storageState,
+  });
+}
+
+/**
+ * Manual planning operates on an editable project file. Accept either a full
+ * project (only its steps are used) or a bare JSON array of steps, and report
+ * exactly which step is malformed.
+ */
+function readManualSteps(file: string): JourneyStep[] {
+  const path = resolve(file);
+  if (!existsSync(path)) fail(`Steps file not found: ${path}`);
+  let value: unknown;
+  try {
+    value = JSON.parse(readFileSync(path, 'utf8'));
+  } catch (error) {
+    return fail(`Steps file ${path} is not valid JSON: ${formatError(error)}`);
+  }
+  const raw = Array.isArray(value)
+    ? value
+    : typeof value === 'object' && value !== null && 'steps' in value
+      ? (value as { steps?: unknown }).steps
+      : undefined;
+  if (!Array.isArray(raw)) {
+    return fail(`Steps file ${path} must contain a steps array or a Journey project.`);
+  }
+  const steps: JourneyStep[] = [];
+  raw.forEach((candidate, index) => {
+    const parsed = stepSchema.safeParse(candidate);
+    if (!parsed.success) {
+      return fail(`Step ${index + 1} in ${path} is invalid: ${formatError(parsed.error)}`);
+    }
+    steps.push(parsed.data);
+  });
+  return steps;
+}
+
+async function recordFromOptions(
+  project: JourneyProject,
+  options: RecordOptions & { out: string },
+  skipExport = false,
+): Promise<void> {
+  const run = await withInterruptCancellation((signal) =>
+    recordProject(project, {
+      outputDir: resolve(options.out),
+      headed: Boolean(options.headed),
+      theme: parseTheme(options.theme),
+      pace: parsePace(options.pace),
+      allowConsequentialActions: Boolean(options.allowConsequentialActions),
+      storageState: options.storageState,
+      skipExport,
+      signal,
+      onProgress: progress,
+    }),
+  );
+  console.log(`\nRun:   ${run.runDir}`);
+  if (run.videoPath) console.log(`Video: ${run.videoPath}`);
+  for (const recovery of run.recoveries) {
+    console.log(`Recovered: ${recovery.requested} -> ${recovery.recovered} (${recovery.reason})`);
+  }
+}
+
+/**
+ * Ctrl+C during a recording or export aborts it through the engine's normal
+ * cancellation path, so the browser closes, the encoder stops and the run
+ * manifest records `cancelled` instead of leaving a half-written run behind.
+ * The listeners are removed afterwards; a second Ctrl+C terminates as usual.
+ */
+async function withInterruptCancellation<T>(work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const controller = new AbortController();
+  const abort = (): void => controller.abort();
+  const signals = ['SIGINT', 'SIGTERM'] as const;
+  for (const signal of signals) process.once(signal, abort);
+  try {
+    return await work(controller.signal);
+  } finally {
+    for (const signal of signals) process.off(signal, abort);
+  }
 }
 
 function buildProject(url: string, name: string, steps: JourneyStep[]): JourneyProject {
@@ -282,7 +556,7 @@ function buildProject(url: string, name: string, steps: JourneyStep[]): JourneyP
     schemaVersion: 1,
     name,
     target: { url },
-    presentation: { width: 1920, height: 1080, fps: 30, theme: 'dark', motion: 'smooth' },
+    presentation: DEFAULT_PRESENTATION,
     steps,
   });
 }
@@ -370,8 +644,59 @@ function parsePace(value: string | undefined): Pace | undefined {
   return fail(`Unknown pace "${value}". Use fast, normal or slow.`);
 }
 
-function aiFromEnv() {
-  return aiProviderFromEnv();
+function parseVideoFormat(value: string | undefined): VideoFormat | undefined {
+  if (value === undefined) return undefined;
+  if (value === 'mp4' || value === 'webm' || value === 'gif') return value;
+  return fail(`Unknown format "${value}". Use mp4, webm or gif.`);
+}
+
+function parseStageSize(value: string): { width: number; height: number } {
+  const match = /^(\d{2,5})x(\d{2,5})$/i.exec(value.trim());
+  if (!match) return fail(`--size must look like 1280x720, got "${value}".`);
+  return { width: Number(match[1]), height: Number(match[2]) };
+}
+
+function parseInteger(value: string, option: string, min: number): number {
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed < min) {
+    return fail(`--${option} must be an integer >= ${min}, got "${value}".`);
+  }
+  return parsed;
+}
+
+/**
+ * Tell the user what leaves the machine before AI planning runs. The
+ * application map contains URLs, titles, headings and control labels - never
+ * typed field values, cookies or screenshots.
+ */
+function discloseAi(ai: AiProviderConfig | undefined): void {
+  if (!ai) {
+    console.log('AI planner: no provider configured; using deterministic planning.');
+    return;
+  }
+  const what =
+    'the discovered application map (page URLs, titles, headings, landmarks and control labels, roles and states - no typed values, cookies or screenshots)';
+  const { origin, local } = describeAiEndpoint(ai.baseUrl);
+  if (origin === null) {
+    console.log(
+      `AI planner: sending ${what} to the configured AI provider (JOURNEY_AI_BASE_URL is not a valid URL).`,
+    );
+    return;
+  }
+  const issue = aiEndpointIssue(ai.baseUrl);
+  if (issue) {
+    console.log(`AI planner: ${issue}`);
+    return;
+  }
+  console.log(
+    `AI planner: sending ${what} to ${origin} (${local ? 'local model endpoint' : 'remote AI provider'}).`,
+  );
+  // The API key travels in the same request: say so when it is not encrypted.
+  if (!local && origin.startsWith('http://')) {
+    console.log(
+      'AI planner: WARNING: plaintext HTTP was explicitly allowed - the application map and the API key are sent unencrypted.',
+    );
+  }
 }
 
 function progress(message: string, fraction?: number): void {
@@ -394,17 +719,71 @@ async function confirm(question: string): Promise<boolean> {
   }
 }
 
-function runDoctor(): void {
-  const checks: Array<{ name: string; ok: boolean }> = [
+function runDoctor(projectFile?: string): void {
+  const checks: Array<{ name: string; ok: boolean; hint?: string }> = [
     {
       name: `Node.js >= 22 (found ${process.versions.node})`,
       ok: Number.parseInt(process.versions.node, 10) >= 22,
+      hint: 'Install Node.js 22 or newer from https://nodejs.org.',
     },
-    { name: 'FFmpeg available on PATH', ok: hasFfmpeg() },
+    {
+      name: 'FFmpeg available on PATH',
+      ok: hasCommand('ffmpeg'),
+      hint: 'Install FFmpeg and add it to PATH: https://ffmpeg.org/download.html',
+    },
+    {
+      name: 'ffprobe available on PATH',
+      ok: hasCommand('ffprobe'),
+      hint: 'ffprobe ships with FFmpeg; add the same bin directory to PATH.',
+    },
   ];
+
+  const chromium = checkChromium();
+  checks.push({
+    name: `Chromium for Playwright (${chromium.detail})`,
+    ok: chromium.ok,
+    hint: chromium.hint,
+  });
+
+  // Optional AI configuration: unset is fine, a malformed or insecure endpoint is not.
+  const ai = aiProviderFromEnv();
+  if (ai) {
+    const { origin } = describeAiEndpoint(ai.baseUrl);
+    const issue = aiEndpointIssue(ai.baseUrl);
+    checks.push({
+      name: `AI planner endpoint ${origin ?? `(invalid URL: ${ai.baseUrl})`}`,
+      ok: origin !== null && issue === null,
+      hint:
+        issue ?? 'Set JOURNEY_AI_BASE_URL to a valid http(s) endpoint, or unset the AI variables.',
+    });
+  }
+
+  if (projectFile) {
+    try {
+      const project = readProject(projectFile);
+      const issues = validateProject(project);
+      for (const issue of issues) {
+        console.log(
+          `${issue.severity === 'error' ? 'FAIL' : 'WARN'}  ${issue.stepId ? `[${issue.stepId}] ` : ''}${issue.message}`,
+        );
+      }
+      checks.push({
+        name: `Project ${projectFile} (${project.steps.length} steps)`,
+        ok: issues.every((issue) => issue.severity !== 'error'),
+        hint: 'Fix the reported project errors, then run: journey validate <file>',
+      });
+    } catch (error) {
+      checks.push({
+        name: `Project ${projectFile}`,
+        ok: false,
+        hint: formatError(error),
+      });
+    }
+  }
 
   for (const check of checks) {
     console.log(`${check.ok ? 'PASS' : 'FAIL'}  ${check.name}`);
+    if (!check.ok && check.hint) console.log(`      fix: ${check.hint}`);
   }
 
   if (checks.some((check) => !check.ok)) {
@@ -412,8 +791,8 @@ function runDoctor(): void {
   }
 }
 
-function hasFfmpeg(): boolean {
-  const result = spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' });
+function hasCommand(name: string): boolean {
+  const result = spawnSync(name, ['-version'], { stdio: 'ignore' });
   return result.status === 0;
 }
 
@@ -428,7 +807,11 @@ function formatError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/**
+ * Report a user-facing failure by throwing. The executable entry point prints
+ * the message without a stack trace and sets a non-zero exit code, which also
+ * keeps commands testable in-process.
+ */
 function fail(message: string): never {
-  console.error(message);
-  process.exit(1);
+  throw new Error(message);
 }

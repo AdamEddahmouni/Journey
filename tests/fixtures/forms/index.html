@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Forms fixture</title>
+  </head>
+  <body>
+    <!--
+      Intended behavior: accessible names come from four different mechanisms.
+      Known features: label[for], aria-label, aria-labelledby, wrapping label, select, checkbox.
+      Expected transition: values are filled, Topic is Support and terms is checked.
+      The state line exposes the actual field values so tests assert state, not events.
+    -->
+    <h1>Contact</h1>
+    <form aria-label="Contact form" action="/forms/sent" method="post">
+      <label for="name">Name</label>
+      <input id="name" name="name" />
+
+      <label for="email">Email</label>
+      <input id="email" type="email" name="email" />
+
+      <span id="bio-label">Bio</span>
+      <textarea id="bio" aria-labelledby="bio-label"></textarea>
+
+      <input aria-label="Phone" id="phone" />
+
+      <label for="topic">Topic</label>
+      <select id="topic">
+        <option>Sales</option>
+        <option>Support</option>
+      </select>
+
+      <label><input type="checkbox" id="terms" /> I agree to the terms</label>
+
+      <button type="submit" id="send">Send message</button>
+    </form>
+    <p id="state" aria-live="polite"></p>
+    <script>
+      const ids = ['name', 'email', 'bio', 'phone', 'topic'];
+      function render() {
+        const values = ids.map((id) => `${id}=${document.getElementById(id).value}`);
+        values.push(`terms=${document.getElementById('terms').checked}`);
+        document.getElementById('state').textContent = values.join(' ');
+      }
+      document
+        .querySelectorAll('input, textarea, select')
+        .forEach((field) => field.addEventListener('input', render));
+      document.getElementById('terms').addEventListener('change', render);
+      render();
+    </script>
+  </body>
+</html>

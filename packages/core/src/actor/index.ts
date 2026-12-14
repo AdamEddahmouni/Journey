@@ -8,13 +8,22 @@
 
 import type { ElementTarget, JourneyStep } from '@journey/protocol';
 import type { Locator, Page } from 'playwright';
-import { motionProfileForPace, type Pace } from '../motion/index.js';
+import { clamp, motionProfileForPace, type Pace } from '../motion/index.js';
 import {
   assertActionAllowed,
   assertApprovedNavigation,
+  isApprovedUrl,
+  isSensitiveField,
+  SafetyError,
   type SafetyPolicy,
 } from '../safety/index.js';
-import { centerOf, type Box, type TimelineEvent } from '../timeline.js';
+import {
+  centerOf,
+  type Box,
+  type PointerActionEvent,
+  type PointerMotion,
+  type TimelineEvent,
+} from '../timeline.js';
 
 export class ActorAbortError extends Error {
   override name = 'ActorAbortError';
@@ -31,15 +40,35 @@ export interface ActorOptions {
   pace?: Pace | undefined;
   /** Hard length bound for one recording (default 180s, per the MVP). */
   maxDurationMs?: number | undefined;
+  /** How long a target may be missing before recovery gives up (default 5s). */
+  recoveryBudgetMs?: number | undefined;
   signal?: AbortSignal | undefined;
-  onEvent?: (event: TimelineEvent) => void;
   onProgress?: ((message: string) => void) | undefined;
+  /** Called after a step's action and origin check, before its viewing hold. */
+  onStepComplete?: ((step: JourneyStep) => void) | undefined;
+}
+
+/**
+ * One conservative recovery the Actor made while resolving a target. A
+ * decision is only recorded when the intended identity was preserved: a
+ * delayed element that appeared, or a uniquely equivalent control whose
+ * accessible name changed. Ambiguous substitutions are refused instead.
+ */
+export interface RecoveryDecision {
+  /** The step action this recovery belongs to, e.g. "click". */
+  action: string;
+  reason: 'delayed' | 'equivalent-identity';
+  /** The target as written in the project. */
+  requested: string;
+  /** What actually resolved, in human-readable form. */
+  recovered: string;
 }
 
 export class Actor {
   private readonly page: Page;
   private readonly options: ActorOptions;
   private readonly events: TimelineEvent[] = [];
+  private readonly recoveryLog: RecoveryDecision[] = [];
 
   constructor(page: Page, options: ActorOptions) {
     this.page = page;
@@ -50,140 +79,295 @@ export class Actor {
     return this.events;
   }
 
-  async run(steps: JourneyStep[]): Promise<JourneyStep[]> {
-    const completed: JourneyStep[] = [];
+  /** Conservative recovery decisions made during this run, in order. */
+  get recoveries(): readonly RecoveryDecision[] {
+    return this.recoveryLog;
+  }
 
+  async run(steps: JourneyStep[]): Promise<void> {
     for (const step of steps) {
       this.throwIfAborted();
-      if (this.now() > (this.options.maxDurationMs ?? 180_000)) {
-        throw new Error('Maximum recording duration (180 s) exceeded.');
+      const maxDurationMs = this.options.maxDurationMs ?? 180_000;
+      if (this.now() > maxDurationMs) {
+        throw new Error(
+          `Maximum recording duration (${Math.round(maxDurationMs / 1000)} s) exceeded.`,
+        );
       }
       this.options.onProgress?.(`${step.action} (${step.id})`);
 
+      // A scroll that cannot move is suppressed entirely: no timeline event
+      // and no presentation hold for an action the viewer would not see.
+      let effective = true;
       switch (step.action) {
         case 'navigate':
           await this.navigate(step.url);
           break;
         case 'click':
-          await this.click(step.target);
+          await this.click(step.target, step.motion);
           break;
         case 'hover':
-          await this.hover(step.target);
+          await this.hover(step.target, step.motion);
           break;
         case 'scroll':
-          await this.scrollTo(step.target, step.offsetY ?? 0);
+          effective = await this.scrollTo(step.target, step.offsetY ?? 0);
           break;
         case 'type':
-          await this.type(step.target, step.text);
+          await this.type(step.target, step.text, step.motion);
           break;
         case 'select':
-          await this.select(step.target, step.value);
+          await this.select(step.target, step.value, step.motion);
           break;
         case 'wait':
           await this.wait(step.durationMs);
           break;
         case 'focus':
-          await this.focus(step.target);
+          await this.focus(step.target, step.motion);
           break;
         case 'assert':
           await this.assert(step.target, step.state, step.text);
           break;
       }
 
-      completed.push(step);
+      this.assertApprovedPage();
+      this.options.onStepComplete?.(step);
 
-      if (step.action !== 'wait') {
-        await this.hold(
+      if (step.action !== 'wait' && effective) {
+        // A step's explicit duration overrides the default hold; otherwise
+        // each action type gets its own viewing time.
+        const hold =
+          step.motion?.durationMs ??
           this.options.postInteractionHoldMs ??
-            motionProfileForPace(this.options.pace ?? 'normal').postInteractionHoldMs,
-        );
+          holdForAction(step.action, this.options.pace);
+        await this.hold(hold);
       }
     }
-
-    return completed;
   }
 
   private async navigate(url: string): Promise<void> {
     assertApprovedNavigation(url, this.options.policy);
     this.record({ type: 'navigate', tMs: this.now(), url });
     await this.page.goto(url, { waitUntil: 'load', timeout: this.timeout });
-    await this.hold(400);
   }
 
-  private async click(target: ElementTarget): Promise<void> {
-    const locator = await this.prepare(target);
+  private async click(target: ElementTarget, motion?: PointerMotion): Promise<void> {
+    const beforeUrl = this.page.url();
+    const locator = await this.prepare(target, 'click');
     const label = await this.describe(locator);
     assertActionAllowed(label, this.options.policy);
-    this.recordPointer('click', locator, label);
+    const event = await this.recordPointer('click', locator, label, motion);
+    await this.armDispatchProbe();
     await locator.click({ timeout: this.timeout });
+    await this.readDispatchProbe(event);
     await this.page.waitForLoadState('domcontentloaded', { timeout: 3_000 }).catch(() => {});
-    await this.hold(300);
+    await this.settle();
+    this.recordNavigation(beforeUrl);
   }
 
-  private async hover(target: ElementTarget): Promise<void> {
-    const locator = await this.prepare(target);
-    this.recordPointer('hover', locator, await this.describe(locator));
+  private async hover(target: ElementTarget, motion?: PointerMotion): Promise<void> {
+    const locator = await this.prepare(target, 'hover');
+    await this.recordPointer('hover', locator, await this.describe(locator), motion);
     await locator.hover({ timeout: this.timeout });
   }
 
-  private async focus(target: ElementTarget): Promise<void> {
-    const locator = await this.prepare(target);
-    this.recordPointer('focus', locator, await this.describe(locator));
-    await locator.focus({ timeout: this.timeout }).catch(() => {});
+  private async focus(target: ElementTarget, motion?: PointerMotion): Promise<void> {
+    const locator = await this.prepare(target, 'focus');
+    await this.recordPointer('focus', locator, await this.describe(locator), motion);
+    await locator.focus({ timeout: this.timeout });
   }
 
-  private async type(target: ElementTarget, text: string): Promise<void> {
-    const locator = await this.prepare(target);
-    this.recordPointer('type', locator, await this.describe(locator));
+  private async type(target: ElementTarget, text: string, motion?: PointerMotion): Promise<void> {
+    const beforeUrl = this.page.url();
+    const locator = await this.prepare(target, 'type');
+    const label = await this.describe(locator);
+    // A CSS-targeted step can point at a field the planner never saw: the
+    // runtime label is the last line of defence, exactly as for click/select.
+    if (isSensitiveField(label)) {
+      throw new SafetyError(`Refusing to type into the sensitive field "${label}".`);
+    }
+    assertActionAllowed(label, this.options.policy);
+    await this.recordPointer('type', locator, label, motion);
     await locator.click({ timeout: this.timeout });
     await locator.pressSequentially(text, { delay: 45, timeout: this.timeout });
+    await this.settle();
+    this.recordNavigation(beforeUrl);
   }
 
-  private async select(target: ElementTarget, value: string): Promise<void> {
-    const locator = await this.prepare(target);
-    this.recordPointer('select', locator, await this.describe(locator));
+  private async select(
+    target: ElementTarget,
+    value: string,
+    motion?: PointerMotion,
+  ): Promise<void> {
+    const beforeUrl = this.page.url();
+    const locator = await this.prepare(target, 'select');
+    const label = await this.describe(locator);
+    // Choosing an option can change application state (or submit a form on
+    // change), so the chosen value is part of the safety decision.
+    assertActionAllowed(`${label} ${value}`, this.options.policy);
+    await this.recordPointer('select', locator, label, motion);
     await locator.selectOption(value, { timeout: this.timeout });
+    await this.settle();
+    this.recordNavigation(beforeUrl);
   }
 
-  private async scrollTo(target: ElementTarget, offsetY: number): Promise<void> {
-    const locator = await this.resolve(target);
-    const targetY = await locator.evaluate((el, offset) => {
-      const rect = el.getBoundingClientRect();
-      const top = rect.top + window.scrollY;
-      // Park the target in the upper quarter of the viewport so the
-      // scrolling reads clearly in the demonstration.
-      const desired = top - window.innerHeight * 0.25 + offset;
-      const max = document.documentElement.scrollHeight - window.innerHeight;
-      return Math.max(0, Math.min(desired, max));
-    }, offsetY);
-    const fromY = await this.page.evaluate(() => window.scrollY);
+  /**
+   * Scroll the target into the upper quarter of its scroll container.
+   * Returns false when there was nothing to move (already visible, no
+   * scrollable area, or a nested container at its limit).
+   */
+  private async scrollTo(target: ElementTarget, offsetY: number): Promise<boolean> {
+    const locator = await this.resolve(target, 'scroll');
     const profile = motionProfileForPace(this.options.pace ?? 'normal');
-    const durationMs = Math.round(
-      Math.min(profile.scrollMaxMs, Math.max(profile.scrollMinMs, Math.abs(targetY - fromY) * 0.5)),
-    );
 
-    this.record({ type: 'scroll', tMs: this.now(), fromY, toY: targetY, durationMs });
-    await this.page.evaluate(
-      async ({ startY, endY, duration }) => {
+    // Measure before moving: when the target is already fully visible (or the
+    // page cannot scroll further) there is nothing to animate, and recording a
+    // zero-distance scroll would only waste presentation time.
+    const measured = await locator.evaluate((el, offset) => {
+      const findScroller = (): Element | null => {
+        let candidate: Element | null = el.parentElement;
+        while (candidate && candidate !== document.body && candidate !== document.documentElement) {
+          const style = getComputedStyle(candidate);
+          if (
+            (style.overflowY === 'auto' ||
+              style.overflowY === 'scroll' ||
+              style.overflowY === 'overlay') &&
+            candidate.scrollHeight > candidate.clientHeight + 1
+          ) {
+            return candidate;
+          }
+          candidate = candidate.parentElement;
+        }
+        return null;
+      };
+
+      const rect = el.getBoundingClientRect();
+      const viewportHeight = window.innerHeight;
+      const fullyVisible = rect.top >= 0 && rect.bottom <= viewportHeight;
+      const scroller = findScroller();
+
+      if (fullyVisible) {
+        return {
+          skip: true,
+          nested: scroller !== null,
+          fromY: Math.round(scroller ? scroller.scrollTop : window.scrollY),
+          toY: Math.round(scroller ? scroller.scrollTop : window.scrollY),
+        };
+      }
+
+      if (scroller) {
+        const containerRect = scroller.getBoundingClientRect();
+        const desired =
+          scroller.scrollTop +
+          (rect.top - containerRect.top) -
+          scroller.clientHeight * 0.25 +
+          offset;
+        const max = scroller.scrollHeight - scroller.clientHeight;
+        const toY = Math.max(0, Math.min(desired, max));
+        const fromY = scroller.scrollTop;
+        return {
+          skip: Math.abs(toY - fromY) < 4,
+          nested: true,
+          fromY: Math.round(fromY),
+          toY: Math.round(toY),
+        };
+      }
+
+      const desired = rect.top + window.scrollY - viewportHeight * 0.25 + offset;
+      const max = document.documentElement.scrollHeight - viewportHeight;
+      const toY = Math.max(0, Math.min(desired, max));
+      const fromY = window.scrollY;
+      return {
+        skip: Math.abs(toY - fromY) < 4,
+        nested: false,
+        fromY: Math.round(fromY),
+        toY: Math.round(toY),
+      };
+    }, offsetY);
+
+    if (measured.skip) return false;
+
+    const durationMs = Math.round(
+      clamp(
+        profile.scrollMinMs +
+          (profile.scrollMaxMs - profile.scrollMinMs) *
+            Math.min(1, Math.abs(measured.toY - measured.fromY) / 1_600),
+        profile.scrollMinMs,
+        profile.scrollMaxMs,
+      ),
+    );
+    this.record({
+      type: 'scroll',
+      tMs: this.now(),
+      fromY: measured.fromY,
+      toY: measured.toY,
+      durationMs,
+    });
+
+    await locator.evaluate(
+      async (el, { startY, endY, duration, nested }) => {
+        const scroller = nested
+          ? (() => {
+              let candidate: Element | null = el.parentElement;
+              while (
+                candidate &&
+                candidate !== document.body &&
+                candidate !== document.documentElement
+              ) {
+                const style = getComputedStyle(candidate);
+                if (
+                  (style.overflowY === 'auto' ||
+                    style.overflowY === 'scroll' ||
+                    style.overflowY === 'overlay') &&
+                  candidate.scrollHeight > candidate.clientHeight + 1
+                ) {
+                  return candidate;
+                }
+                candidate = candidate.parentElement;
+              }
+              return null;
+            })()
+          : null;
+        const setY = (value: number): void => {
+          if (scroller) scroller.scrollTop = value;
+          else window.scrollTo(0, value);
+        };
         const start = performance.now();
         await new Promise<void>((resolve) => {
+          let finished = false;
+          const finish = (): void => {
+            if (finished) return;
+            finished = true;
+            setY(endY);
+            resolve();
+          };
+          // requestAnimationFrame is paused in a hidden or occluded page: the
+          // animation must still end instead of hanging the whole run.
+          const timer = setTimeout(finish, duration + 250);
           const tick = (now: number) => {
-            const progress = Math.min(1, (now - start) / duration);
+            if (finished) return;
+            const progress = Math.min(1, (now - start) / Math.max(1, duration));
             const eased =
-              progress < 0.5 ? 2 * progress * progress : 1 - Math.pow(-2 * progress + 2, 2) / 2;
-            window.scrollTo(0, startY + (endY - startY) * eased);
+              progress < 0.5
+                ? 4 * progress * progress * progress
+                : 1 - Math.pow(-2 * progress + 2, 3) / 2;
+            setY(startY + (endY - startY) * eased);
             if (progress < 1) {
               requestAnimationFrame(tick);
             } else {
-              resolve();
+              clearTimeout(timer);
+              finish();
             }
           };
           requestAnimationFrame(tick);
         });
       },
-      { startY: fromY, endY: targetY, duration: durationMs },
+      {
+        startY: measured.fromY,
+        endY: measured.toY,
+        duration: durationMs,
+        nested: measured.nested,
+      },
     );
-    await this.hold(durationMs > 0 ? 150 : 0);
+    return true;
   }
 
   private async wait(durationMs: number): Promise<void> {
@@ -197,45 +381,201 @@ export class Actor {
     state: 'visible' | 'hidden' | undefined,
     text: string | undefined,
   ): Promise<void> {
-    const locator = await this.resolve(target);
-    if (state === 'hidden') {
-      await locator.waitFor({ state: 'hidden', timeout: this.timeout });
-    } else {
-      await locator.waitFor({ state: 'visible', timeout: this.timeout });
+    // A hidden assertion is satisfied by absence: requiring the element to
+    // exist first would make "this is gone" impossible to state.
+    const locator =
+      state === 'hidden' ? await this.stableLocator(target) : await this.resolve(target, 'assert');
+    const expected = state ?? 'visible';
+    try {
+      await locator.waitFor({ state: expected, timeout: this.timeout });
+    } catch {
+      throw new Error(
+        `Assertion failed: ${describeTarget(target)} was not ${expected} within ${this.timeout} ms.`,
+      );
     }
     if (text !== undefined) {
-      const content = await locator.textContent({ timeout: this.timeout });
-      if (!content?.includes(text)) {
-        throw new Error(`Assertion failed: expected "${text}" in "${content ?? ''}".`);
+      // A hidden element may be absent entirely; then "hidden" is satisfied
+      // and there is no text left to contradict. A present element still has
+      // to match, with a clear assertion message instead of a raw timeout.
+      const content = await locator.textContent({ timeout: 2_000 }).catch(() => null);
+      if (content !== null && !content.includes(text)) {
+        throw new Error(
+          `Assertion failed: expected "${text}" in ${describeTarget(target)}, got "${content.slice(0, 200)}".`,
+        );
       }
     }
   }
 
   /** Resolve, bring on screen and return a locator ready for interaction. */
-  private async prepare(target: ElementTarget): Promise<Locator> {
-    const locator = await this.resolve(target);
+  private async prepare(target: ElementTarget, action: string): Promise<Locator> {
+    const locator = await this.resolve(target, action);
     await locator.scrollIntoViewIfNeeded({ timeout: this.timeout });
     return locator;
   }
 
-  private async resolve(target: ElementTarget): Promise<Locator> {
+  /**
+   * Resolve a target with bounded, conservative recovery.
+   *
+   * The intended identity is always preserved. Resolution first prefers an
+   * exact accessible name so a substring sibling cannot steal the action, then
+   * waits a bounded time for a delayed application. Only when the original
+   * target is still missing does it consider one uniquely equivalent control
+   * (same role, near-identical accessible name); an ambiguous match fails
+   * explicitly instead of guessing. Every recovery is recorded and reported.
+   */
+  private async resolve(target: ElementTarget, action = 'resolve'): Promise<Locator> {
+    const base = await this.stableLocator(target);
+    const deadline = Date.now() + (this.options.recoveryBudgetMs ?? 5_000);
+    let count = await base.count().catch(() => 0);
+    const initiallyMissing = count === 0;
+    while (count === 0 && Date.now() < deadline) {
+      this.throwIfAborted();
+      await this.page.waitForTimeout(200);
+      count = await base.count().catch(() => 0);
+    }
+    if (count === 1) {
+      if (initiallyMissing) {
+        this.noteRecovery({
+          action,
+          reason: 'delayed',
+          requested: describeTarget(target),
+          recovered: describeTarget(target),
+        });
+      }
+      return base;
+    }
+    // More than one match: Playwright's strict mode reports it precisely, and
+    // substituting one of them here would be a silent ambiguous choice.
+    if (count > 1) return base;
+
+    const recovered = await this.recoverEquivalent(target, action);
+    if (recovered) return recovered;
+
+    throw new Error(
+      `Timeout ${Math.round(
+        (this.options.recoveryBudgetMs ?? 5_000) / 1_000,
+      )}s exceeded: could not resolve ${describeTarget(target)} for "${action}" and no unique equivalent control was found. The application may have changed; update the step target.`,
+    );
+  }
+
+  /**
+   * Prefer an exact accessible name; fall back to the documented substring
+   * matching only when no exact match exists. This keeps "Save" from
+   * resolving to both "Save" and "Save draft".
+   */
+  private async stableLocator(target: ElementTarget): Promise<Locator> {
+    const exact = this.locatorFor(target, true);
+    const exactCount = await exact.count().catch(() => 0);
+    if (exactCount >= 1) return exact;
+    return this.locatorFor(target, false);
+  }
+
+  private locatorFor(target: ElementTarget, exact: boolean): Locator {
     const page = this.page;
     switch (target.strategy) {
       case 'role':
         return page.getByRole(target.role as Parameters<Page['getByRole']>[0], {
           name: target.name,
+          exact,
         });
       case 'label':
-        return page.getByLabel(target.name);
+        return page.getByLabel(target.name, { exact });
       case 'heading':
-        return page.getByRole('heading', { name: target.name });
+        return page.getByRole('heading', { name: target.name, exact });
       case 'testId':
         return page.getByTestId(target.value);
       case 'text':
-        return page.getByText(target.text);
+        return page.getByText(target.text, { exact });
       case 'css':
         return page.locator(target.selector);
     }
+  }
+
+  /**
+   * The only substitution allowed: the same role with a near-identical
+   * accessible name (normalized, or a small edit distance), and only when
+   * exactly one candidate exists and its name is stable as a locator.
+   */
+  private async recoverEquivalent(target: ElementTarget, action: string): Promise<Locator | null> {
+    if (target.strategy !== 'role' && target.strategy !== 'label') return null;
+    const role = target.strategy === 'role' ? target.role : null;
+    const names = await this.page
+      .evaluate((roleName) => {
+        const clean = (value: string | null | undefined): string =>
+          (value ?? '').replace(/\s+/g, ' ').trim();
+        const labelledby = (el: Element): string => {
+          const ids = clean(el.getAttribute('aria-labelledby'));
+          if (!ids) return '';
+          return ids
+            .split(/\s+/)
+            .map((id) => clean(document.getElementById(id)?.textContent))
+            .join(' ');
+        };
+        const candidates = roleName
+          ? Array.from(document.querySelectorAll('*')).filter((el) => {
+              const explicit = clean(el.getAttribute('role'));
+              const tag = el.tagName.toLowerCase();
+              const implicitRole =
+                tag === 'button'
+                  ? 'button'
+                  : tag === 'a'
+                    ? 'link'
+                    : tag === 'input'
+                      ? el.getAttribute('type') === 'checkbox'
+                        ? 'checkbox'
+                        : 'textbox'
+                      : '';
+              return (explicit || implicitRole) === roleName;
+            })
+          : Array.from(
+              document.querySelectorAll('input, select, textarea, [aria-label], [aria-labelledby]'),
+            );
+        return candidates
+          .map((el) =>
+            clean(
+              [el.getAttribute('aria-label'), labelledby(el), el.textContent]
+                .filter(Boolean)
+                .join(' '),
+            ),
+          )
+          .filter((name) => name.length > 0)
+          .slice(0, 200);
+      }, role)
+      .catch(() => [] as string[]);
+
+    const wanted = normalizeName(target.name);
+    const equivalents = names.filter((name) => equivalentName(wanted, normalizeName(name)));
+    if (equivalents.length === 0) return null;
+    if (equivalents.length > 1) {
+      throw new Error(
+        `${describeTarget(target)} is missing and ${equivalents.length} controls are equivalent (${equivalents
+          .slice(0, 5)
+          .join('; ')}); refusing to guess.`,
+      );
+    }
+    const candidateName = equivalents[0] as string;
+    const candidate =
+      target.strategy === 'role'
+        ? this.page.getByRole(target.role as Parameters<Page['getByRole']>[0], {
+            name: candidateName,
+            exact: true,
+          })
+        : this.page.getByLabel(candidateName, { exact: true });
+    if ((await candidate.count().catch(() => 0)) !== 1) return null;
+    this.noteRecovery({
+      action,
+      reason: 'equivalent-identity',
+      requested: describeTarget(target),
+      recovered: `${target.strategy === 'role' ? target.role : 'label'} "${candidateName}"`,
+    });
+    return candidate;
+  }
+
+  private noteRecovery(decision: RecoveryDecision): void {
+    this.recoveryLog.push(decision);
+    this.options.onProgress?.(
+      `Recovered ${decision.requested} (${decision.reason}) -> ${decision.recovered}`,
+    );
   }
 
   private async describe(locator: Locator): Promise<string> {
@@ -249,32 +589,160 @@ export class Actor {
       .join(' ')
       .replace(/\s+/g, ' ')
       .trim();
-    return label.slice(0, 200) || '(unlabeled element)';
+    return label || '(unlabeled element)';
   }
 
   private async recordPointer(
     type: 'click' | 'hover' | 'type' | 'select' | 'focus',
     locator: Locator,
     label: string,
-  ): Promise<void> {
+    motion?: PointerMotion,
+  ): Promise<PointerActionEvent> {
     const box: Box | null = await locator.boundingBox();
     const point = box ? centerOf(box) : { x: 0, y: 0 };
-    this.record({ type, tMs: this.now(), x: point.x, y: point.y, box, label });
+    // The safety policy checked the full label; the timeline keeps a short one.
+    const event: PointerActionEvent = {
+      type,
+      tMs: this.now(),
+      x: point.x,
+      y: point.y,
+      box,
+      label: label.slice(0, 200),
+    };
+    if (motion) event.motion = motion;
+    this.record(event);
+    return event;
+  }
+
+  /**
+   * Observe when the browser actually delivers the next trusted click.
+   * `tMs` is recorded before Playwright's actionability checks and input
+   * dispatch, a gap measured at tens to hundreds of milliseconds; the
+   * indicator must not claim the click happened earlier than it did. The
+   * marker is read-only and removes itself. A click that navigates discards
+   * it, in which case the event keeps its recorded time.
+   */
+  private async armDispatchProbe(): Promise<void> {
+    await this.page
+      .evaluate(() => {
+        const state = window as unknown as { __journeyDispatchAt?: number | null };
+        state.__journeyDispatchAt = null;
+        const handler = (event: MouseEvent): void => {
+          if (!event.isTrusted) return;
+          state.__journeyDispatchAt = Date.now();
+          document.removeEventListener('click', handler, true);
+        };
+        document.addEventListener('click', handler, true);
+      })
+      .catch(() => {});
+  }
+
+  private async readDispatchProbe(event: PointerActionEvent): Promise<void> {
+    const dispatched = await this.page
+      .evaluate(
+        () =>
+          (window as unknown as { __journeyDispatchAt?: number | null }).__journeyDispatchAt ??
+          null,
+      )
+      .catch(() => null);
+    if (typeof dispatched !== 'number') return;
+    // The page and Node share the system clock: measure how long ago the
+    // browser dispatched, then place it on the run's monotonic clock.
+    const elapsed = Date.now() - dispatched;
+    const atMs = this.now() - elapsed;
+    if (Number.isFinite(atMs) && atMs >= event.tMs) event.dispatchedAtMs = Math.round(atMs);
   }
 
   private record(event: TimelineEvent): void {
     this.events.push(event);
-    this.options.onEvent?.(event);
+  }
+
+  /**
+   * A click, type or select can navigate the page. The motion system keys
+   * page-change behavior off navigate events, and the caption names the first
+   * host, so a navigation that happened through an interaction is recorded
+   * like an explicit navigate step.
+   */
+  private recordNavigation(beforeUrl: string): void {
+    const after = this.page.url();
+    if (!/^https?:/i.test(after)) return;
+    // A hash-only change is an in-page anchor or a SPA view flag, not a page
+    // change: the camera should not reset as if a new document loaded.
+    const withoutHash = (value: string): string => value.split('#')[0] ?? value;
+    if (withoutHash(after) === withoutHash(beforeUrl)) return;
+    this.record({ type: 'navigate', tMs: this.now(), url: after });
   }
 
   private now(): number {
     return Math.round(this.options.now());
   }
 
+  /**
+   * Defense in depth after every action. The navigation guard should have
+   * prevented leaving the approved origins; if a browser path slipped through
+   * anyway, stop the run instead of continuing on an unauthorized page.
+   */
+  private assertApprovedPage(): void {
+    const url = this.page.url();
+    if (!/^https?:/i.test(url)) return;
+    if (!isApprovedUrl(url, this.options.policy.approvedOrigins)) {
+      throw new SafetyError(`The browser left the approved origins: "${url}".`);
+    }
+  }
+
   private async hold(ms: number): Promise<void> {
     if (ms <= 0) return;
     this.throwIfAborted();
     await this.page.waitForTimeout(ms);
+  }
+
+  /**
+   * Wait for the DOM to go quiet after an action, bounded. This gives a
+   * delayed application the time it actually needs without adding a fixed
+   * cinematic delay to fast ones. A navigation destroys the context; the
+   * following step re-establishes it.
+   */
+  private async settle(): Promise<void> {
+    await this.page
+      .evaluate(
+        ({ quietMs, timeoutMs }) =>
+          new Promise<void>((resolve) => {
+            const start = performance.now();
+            let lastChange = start;
+            let finished = false;
+            const observer = new MutationObserver(() => {
+              lastChange = performance.now();
+            });
+            observer.observe(document, {
+              subtree: true,
+              childList: true,
+              attributes: true,
+              characterData: true,
+            });
+            const finish = (): void => {
+              if (finished) return;
+              finished = true;
+              observer.disconnect();
+              resolve();
+            };
+            // A fallback timer: requestAnimationFrame is paused in hidden
+            // pages, and a recording must never hang on a minimized window.
+            const timer = setTimeout(finish, timeoutMs + 50);
+            const tick = (): void => {
+              if (finished) return;
+              const now = performance.now();
+              if (now - lastChange >= quietMs || now - start >= timeoutMs) {
+                clearTimeout(timer);
+                finish();
+              } else {
+                requestAnimationFrame(tick);
+              }
+            };
+            requestAnimationFrame(tick);
+          }),
+        { quietMs: Math.round(140 * (this.options.pace === 'slow' ? 1.3 : 1)), timeoutMs: 700 },
+      )
+      .catch(() => {});
   }
 
   private get timeout(): number {
@@ -286,4 +754,95 @@ export class Actor {
       throw new ActorAbortError('Run cancelled.');
     }
   }
+}
+
+/**
+ * How long to leave an action's result on screen before the next step.
+ * A click that changed state deserves more viewing time than a hover; typing
+ * already consumed time while the text appeared.
+ */
+function holdForAction(action: JourneyStep['action'], pace?: Pace): number {
+  const base = motionProfileForPace(pace ?? 'normal').postInteractionHoldMs;
+  const factor =
+    action === 'click'
+      ? 1.15
+      : action === 'select'
+        ? 1.1
+        : action === 'type'
+          ? 0.6
+          : action === 'hover'
+            ? 0.5
+            : action === 'focus'
+              ? 0.6
+              : action === 'scroll'
+                ? 0.45
+                : action === 'navigate'
+                  ? 0.8
+                  : action === 'assert'
+                    ? 0.3
+                    : 1;
+  return Math.round(base * factor);
+}
+
+/** Human-readable form of a target, used in errors and recovery reports. */
+export function describeTarget(target: ElementTarget): string {
+  switch (target.strategy) {
+    case 'role':
+      return `${target.role} "${target.name}"`;
+    case 'label':
+      return `label "${target.name}"`;
+    case 'heading':
+      return `heading "${target.name}"`;
+    case 'testId':
+      return `test id "${target.value}"`;
+    case 'text':
+      return `text "${target.text}"`;
+    case 'css':
+      return `css "${target.selector}"`;
+    default:
+      return 'unknown target';
+  }
+}
+
+/** Case, whitespace and punctuation do not identify a control. */
+export function normalizeName(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+/**
+ * Whether two normalized accessible names identify the same control. Exact
+ * equality, or one name extending the other with a small edit distance (a
+ * plural, a suffix, a typo) - never two different words of similar length.
+ */
+export function equivalentName(a: string, b: string): boolean {
+  if (a.length === 0 || b.length === 0) return false;
+  if (a === b) return true;
+  const shortest = Math.min(a.length, b.length);
+  const longest = Math.max(a.length, b.length);
+  if (shortest < 4) return false;
+  const [shorter, longer] = a.length <= b.length ? [a, b] : [b, a];
+  // "Save changes" extends "Save change"; "Edit" does not extend "Exit".
+  if (!longer.startsWith(shorter)) return false;
+  return editDistance(a, b) <= Math.max(1, Math.floor(longest * 0.2));
+}
+
+function editDistance(a: string, b: string): number {
+  const rows = a.length + 1;
+  const cols = b.length + 1;
+  let previous = Array.from({ length: cols }, (_, index) => index);
+  for (let row = 1; row < rows; row += 1) {
+    const current = [row];
+    for (let col = 1; col < cols; col += 1) {
+      current[col] = Math.min(
+        (previous[col] ?? 0) + 1,
+        (current[col - 1] ?? 0) + 1,
+        (previous[col - 1] ?? 0) + (a[row - 1] === b[col - 1] ? 0 : 1),
+      );
+    }
+    previous = current;
+  }
+  return previous[cols - 1] ?? 0;
 }

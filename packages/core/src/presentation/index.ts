@@ -1,0 +1,149 @@
+/**
+ * Live presentation - a bounded, local, step-by-step demonstration.
+ *
+ * The same validated project, Actor and safety policy as a recording, but
+ * executed under viewer control: each step runs only when asked, and the
+ * presentation can pause between steps. A browser operation is never paused
+ * mid-action: a step either runs completely or does not start.
+ */
+
+import { projectSchema, type JourneyProject, type JourneyStep } from '@journey/protocol';
+import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
+import { Actor } from '../actor/index.js';
+import { installNavigationGuard } from '../actor/containment.js';
+import { createRunClock } from '../capture/clock.js';
+import { createSafetyPolicy } from '../safety/index.js';
+import { validateStorageState } from '../session.js';
+import { APPLICATION_VIEWPORT } from '../timeline.js';
+import { assertValidProject } from '../validation/index.js';
+
+/** What the viewer is deciding about: the step that would run next. */
+export interface PresentationStepInfo {
+  /** 1-based position. */
+  index: number;
+  total: number;
+  step: JourneyStep;
+  /** Scene name of this step, when the project groups it. */
+  scene: string | null;
+}
+
+/** The viewer's answer at a safe boundary. */
+export type PresentationDecision = 'advance' | 'pause' | 'stop';
+
+export interface PresentationOptions {
+  headed?: boolean | undefined;
+  allowConsequentialActions?: boolean | undefined;
+  storageState?: string | undefined;
+  /** Hard bound for the whole presentation, shared with the Actor. */
+  maxDurationMs?: number | undefined;
+  signal?: AbortSignal | undefined;
+  onProgress?: ((message: string) => void) | undefined;
+  /**
+   * Called before each step. `pause` asks again (the caller shows its own
+   * paused state); `stop` ends the presentation without running the step.
+   */
+  requestAdvance: (info: PresentationStepInfo) => Promise<PresentationDecision>;
+  /** Called when a step fails; the presentation ends unless it returns true. */
+  onStepError?: ((info: PresentationStepInfo, error: Error) => Promise<boolean>) | undefined;
+}
+
+export interface PresentationOutcome {
+  /** Every step ran successfully. */
+  completed: boolean;
+  /** How many steps actually ran. */
+  executed: number;
+  total: number;
+  /** The viewer stopped it. */
+  stopped: boolean;
+  /** Where and why it failed, if it did. */
+  failure: { index: number; message: string } | null;
+}
+
+/**
+ * Run a project as a live presentation. The browser, navigation guard and
+ * safety policy are exactly those of a recording; only the pacing is the
+ * viewer's.
+ */
+export async function presentProject(
+  projectInput: JourneyProject,
+  options: PresentationOptions,
+): Promise<PresentationOutcome> {
+  const project = projectSchema.parse(projectInput);
+  assertValidProject(project, {
+    allowConsequentialActions: options.allowConsequentialActions,
+  });
+
+  const browser: Browser = await chromium.launch({ headless: options.headed !== true });
+  let context: BrowserContext | null = null;
+  const outcome: PresentationOutcome = {
+    completed: false,
+    executed: 0,
+    total: project.steps.length,
+    stopped: false,
+    failure: null,
+  };
+
+  try {
+    context = await browser.newContext({
+      viewport: APPLICATION_VIEWPORT,
+      acceptDownloads: false,
+      serviceWorkers: 'block',
+      ...(options.storageState ? { storageState: validateStorageState(options.storageState) } : {}),
+    });
+    const policy = createSafetyPolicy(project.target.url, {
+      allowConsequentialActions: options.allowConsequentialActions,
+    });
+    await installNavigationGuard(context, {
+      approvedOrigins: policy.approvedOrigins,
+      onBlocked: (url) =>
+        options.onProgress?.(`Blocked navigation outside approved origins: ${url}`),
+    });
+    const page: Page = await context.newPage();
+    const clock = createRunClock();
+    const actor = new Actor(page, {
+      now: clock.now,
+      policy,
+      // A presentation is paced by a human: the recording bound does not
+      // apply unless the caller sets one.
+      maxDurationMs: options.maxDurationMs ?? Number.POSITIVE_INFINITY,
+      signal: options.signal,
+      onProgress: options.onProgress,
+    });
+
+    for (const [offset, step] of project.steps.entries()) {
+      const info: PresentationStepInfo = {
+        index: offset + 1,
+        total: project.steps.length,
+        step,
+        scene: step.scene ?? null,
+      };
+      let decision = await options.requestAdvance(info);
+      while (decision === 'pause') {
+        options.onProgress?.(`Paused before step ${info.index}.`);
+        decision = await options.requestAdvance(info);
+      }
+      if (decision === 'stop') {
+        outcome.stopped = true;
+        break;
+      }
+
+      try {
+        // One step at a time: the pause boundary is always between steps.
+        await actor.run([step]);
+        outcome.executed += 1;
+      } catch (cause) {
+        const error = cause instanceof Error ? cause : new Error(String(cause));
+        outcome.failure = { index: info.index, message: error.message };
+        const keepGoing = (await options.onStepError?.(info, error)) ?? false;
+        if (!keepGoing) break;
+      }
+    }
+
+    outcome.completed =
+      outcome.failure === null && !outcome.stopped && outcome.executed === outcome.total;
+    return outcome;
+  } finally {
+    await context?.close().catch(() => {});
+    await browser.close().catch(() => {});
+  }
+}

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>SPA fixture</title>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        margin: 2rem;
+      }
+      button[aria-selected='true'] {
+        font-weight: 700;
+      }
+    </style>
+  </head>
+  <body>
+    <!--
+      Intended behavior: client-side navigation without page loads.
+      Known features: two tabs that swap the heading and panel text and update the URL hash.
+      Expected transition: Overview -> Settings shows "Settings panel: adjust your preferences."
+    -->
+    <h1 id="title">Overview</h1>
+    <nav aria-label="Views">
+      <button id="tab-overview" aria-selected="true">Overview</button>
+      <button id="tab-settings" aria-selected="false">Settings</button>
+    </nav>
+    <section id="panel" aria-live="polite">Welcome to the dashboard overview.</section>
+    <script>
+      const title = document.getElementById('title');
+      const panel = document.getElementById('panel');
+      const tabs = {
+        overview: document.getElementById('tab-overview'),
+        settings: document.getElementById('tab-settings'),
+      };
+      function show(view) {
+        title.textContent = view === 'settings' ? 'Settings' : 'Overview';
+        panel.textContent =
+          view === 'settings'
+            ? 'Settings panel: adjust your preferences.'
+            : 'Welcome to the dashboard overview.';
+        for (const [name, tab] of Object.entries(tabs)) {
+          tab.setAttribute('aria-selected', String(name === view));
+        }
+        history.pushState({ view }, '', `#${view}`);
+      }
+      tabs.settings.addEventListener('click', () => show('settings'));
+      tabs.overview.addEventListener('click', () => show('overview'));
+    </script>
+  </body>
+</html>

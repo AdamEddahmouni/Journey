@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Journey documentation header</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        width: 1280px;
+        height: 320px;
+        overflow: hidden;
+      }
+      body {
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: 40px;
+        padding: 0 72px;
+        background: #070b10;
+        color: #f3f5f7;
+        font-family: 'Segoe UI', ui-sans-serif, system-ui, sans-serif;
+      }
+      .grid {
+        position: absolute;
+        inset: 0;
+        background-image: radial-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px);
+        background-size: 24px 24px;
+        mask-image: radial-gradient(80% 90% at 20% 50%, #000 20%, transparent 100%);
+      }
+      img {
+        position: relative;
+        width: 112px;
+        height: 112px;
+      }
+      .copy {
+        position: relative;
+        display: grid;
+        gap: 8px;
+      }
+      .kicker {
+        font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
+        font-size: 15px;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+        color: #65d6e8;
+      }
+      h1 {
+        margin: 0;
+        font-size: 54px;
+        letter-spacing: -0.03em;
+        font-weight: 620;
+      }
+      p {
+        margin: 0;
+        font-size: 20px;
+        color: #7c8794;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="grid"></div>
+    <img src="journey-mark.svg" alt="" />
+    <div class="copy">
+      <div class="kicker">Journey · engineering documentation</div>
+      <h1>Architecture, standards and qualification</h1>
+      <p>What the engine does, how it is verified, and what it does not claim.</p>
+    </div>
+  </body>
+</html>

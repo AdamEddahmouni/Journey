@@ -18,6 +18,17 @@ export function describeTarget(target: ElementTarget): string {
 }
 
 export function describeStep(step: JourneyStep): string {
+  const base = describeAction(step);
+  const motion = [
+    step.motion?.zoom === undefined ? null : `zoom ${step.motion.zoom}`,
+    step.motion?.durationMs === undefined ? null : `hold ${step.motion.durationMs} ms`,
+  ]
+    .filter((part): part is string => part !== null)
+    .join(', ');
+  return motion ? `${base} · ${motion}` : base;
+}
+
+function describeAction(step: JourneyStep): string {
   switch (step.action) {
     case 'navigate':
       return `navigate ${step.url}`;
@@ -34,6 +45,13 @@ export function describeStep(step: JourneyStep): string {
   }
 }
 
+let stepCounter = 0;
+
+/**
+ * A step id that is unique even when steps are created in the same
+ * millisecond (a duplicated step followed by another edit, for example).
+ */
 export function newStepId(): string {
-  return `step-${Date.now().toString(36)}`;
+  stepCounter += 1;
+  return `step-${Date.now().toString(36)}-${stepCounter.toString(36)}`;
 }

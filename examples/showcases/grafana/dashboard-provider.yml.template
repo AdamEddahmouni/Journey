@@ -1,0 +1,12 @@
+apiVersion: 1
+
+providers:
+  - name: Journey
+    orgId: 1
+    folder: Journey
+    type: file
+    disableDeletion: true
+    updateIntervalSeconds: 10
+    allowUiUpdates: true
+    options:
+      path: __DASHBOARD_PATH__

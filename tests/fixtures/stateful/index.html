@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Stateful fixture</title>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        margin: 2rem;
+      }
+      [hidden] {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <!--
+      A stateful application used by discovery tests: a real tablist whose
+      panels exist in the DOM but are hidden, a disclosure that reveals extra
+      controls, and a form section. Nothing here is destructive.
+    -->
+    <header><h1>Workspace</h1></header>
+    <nav aria-label="Primary">
+      <a href="/stateful/reports.html">Reports</a>
+    </nav>
+    <main>
+      <div role="tablist" aria-label="Workspace views">
+        <button role="tab" aria-selected="true" aria-controls="panel-overview" id="tab-overview">
+          Overview
+        </button>
+        <button role="tab" aria-selected="false" aria-controls="panel-members" id="tab-members">
+          Members
+        </button>
+        <button role="tab" aria-selected="false" aria-controls="panel-billing" id="tab-billing">
+          Billing
+        </button>
+      </div>
+
+      <section role="tabpanel" id="panel-overview" aria-labelledby="tab-overview">
+        <h2>Overview</h2>
+        <p>Workspace summary.</p>
+        <button id="more-filters" aria-expanded="false" aria-controls="extra-filters">
+          More filters
+        </button>
+        <div id="extra-filters" hidden>
+          <label for="date-filter">Date range</label>
+          <input id="date-filter" type="text" />
+          <button id="apply-filters">Apply filters</button>
+        </div>
+      </section>
+
+      <section role="tabpanel" id="panel-members" aria-labelledby="tab-members" hidden>
+        <h2>Members</h2>
+        <label for="invite-email">Invite email</label>
+        <input id="invite-email" type="email" />
+        <button id="invite">Send invite</button>
+      </section>
+
+      <section role="tabpanel" id="panel-billing" aria-labelledby="tab-billing" hidden>
+        <h2>Billing</h2>
+        <p>Current plan: Seed.</p>
+        <button id="compare-plans">Compare plans</button>
+      </section>
+
+      <section aria-labelledby="activity-heading">
+        <h2 id="activity-heading">Activity</h2>
+        <ul>
+          <li>Signed in from this device</li>
+          <li>Project created</li>
+        </ul>
+      </section>
+    </main>
+    <script>
+      const tabs = [...document.querySelectorAll('[role="tab"]')];
+      function select(tab) {
+        for (const candidate of tabs) {
+          const selected = candidate === tab;
+          candidate.setAttribute('aria-selected', String(selected));
+          document.getElementById(candidate.getAttribute('aria-controls')).hidden = !selected;
+        }
+      }
+      for (const tab of tabs) tab.addEventListener('click', () => select(tab));
+
+      const toggle = document.getElementById('more-filters');
+      toggle.addEventListener('click', () => {
+        const expanded = toggle.getAttribute('aria-expanded') === 'true';
+        toggle.setAttribute('aria-expanded', String(!expanded));
+        document.getElementById('extra-filters').hidden = expanded;
+      });
+    </script>
+  </body>
+</html>

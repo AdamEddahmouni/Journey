@@ -1,21 +1,24 @@
 import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
-import { basename, isAbsolute, join } from 'node:path';
+import { createReadStream, existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { basename, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import fastifyStatic from '@fastify/static';
 import {
   CORE_VERSION,
   aiProviderFromEnv,
+  DEFAULT_EXPLORER_OPTIONS,
+  describeAiEndpoint,
   discover,
   exportRun,
   listRuns,
   plan,
   previewProject,
   recordProject,
+  validateProject,
   type RunManifest,
 } from '@journey/core';
-import { projectSchema, type JourneyProject } from '@journey/protocol';
+import { DEFAULT_PRESENTATION, projectSchema, type JourneyProject } from '@journey/protocol';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type {
@@ -81,6 +84,8 @@ const createRunSchema = z.object({
 const exportSchema = z.object({
   theme: z.enum(['light', 'dark']).optional(),
   pace: z.enum(['fast', 'normal', 'slow']).optional(),
+  format: z.enum(['mp4', 'webm', 'gif']).optional(),
+  fps: z.number().int().min(1).max(120).optional(),
 });
 
 const projectBodySchema = z.object({ project: projectSchema });
@@ -97,10 +102,12 @@ export async function createStudioServer(
   const jobs = new JobManager();
   const projects = new ProjectStore(projectsDir);
   const sessionToken = randomUUID();
+  // An ephemeral port (0) is only known after listen, so it is not pinned.
+  const expectedPort = options.port === 0 ? null : (options.port ?? 4317);
 
   // DNS-rebinding and CSRF protection for the local API.
   app.addHook('onRequest', async (request, reply) => {
-    if (!hostAllowed(request.headers.host)) {
+    if (!hostAllowed(request.headers.host, expectedPort)) {
       return reply.code(403).send({ error: 'Unexpected Host header.' });
     }
     if (!isMutating(request.method)) return;
@@ -113,11 +120,30 @@ export async function createStudioServer(
     }
   });
 
-  app.get('/api/health', async () => ({
-    ok: true,
-    service: 'journey-studio',
-    version: CORE_VERSION,
-  }));
+  // Thrown route errors must use the same { error } envelope the UI reads;
+  // Fastify's default body has a different shape.
+  app.setErrorHandler((error: Error & { statusCode?: number }, _request, reply) => {
+    const statusCode =
+      error.statusCode && error.statusCode >= 400 && error.statusCode < 500
+        ? error.statusCode
+        : 500;
+    return reply.code(statusCode).send({ error: error.message });
+  });
+
+  app.get('/api/health', async () => {
+    const ai = aiProviderFromEnv();
+    const endpoint = ai ? describeAiEndpoint(ai.baseUrl) : null;
+    return {
+      ok: true,
+      service: 'journey-studio',
+      version: CORE_VERSION,
+      ai: {
+        configured: Boolean(ai),
+        endpoint: endpoint?.origin ?? null,
+        local: endpoint?.local ?? false,
+      },
+    };
+  });
 
   app.get('/api/session', async () => ({ token: sessionToken }));
 
@@ -134,7 +160,7 @@ export async function createStudioServer(
       schemaVersion: 1,
       name: `${new URL(body.url).hostname} demonstration`,
       target: { url: body.url },
-      presentation: { width: 1920, height: 1080, fps: 30, theme: 'dark', motion: 'smooth' },
+      presentation: DEFAULT_PRESENTATION,
       steps: result.steps,
     });
     const response: PlanResponse = { project, planner: result.planner, notes: result.notes };
@@ -144,12 +170,7 @@ export async function createStudioServer(
   app.post('/api/discover', async (request, reply) => {
     const body = parseBody(discoverRequestSchema, request.body, reply);
     if (!body) return;
-    return discover(body.url, {
-      maxPages: 10,
-      maxDepth: 2,
-      timeoutMs: 60_000,
-      headless: true,
-    });
+    return discover(body.url, DEFAULT_EXPLORER_OPTIONS);
   });
 
   app.get('/api/runs', async () => ({
@@ -163,14 +184,17 @@ export async function createStudioServer(
     })),
   }));
 
+  const findRun = (id: string): RunManifest | undefined =>
+    listRuns(runsDir).find((run) => run.id === id);
+
   app.get<{ Params: { id: string } }>('/api/runs/:id', async (request, reply) => {
-    const manifest = listRuns(runsDir).find((run) => run.id === request.params.id);
+    const manifest = findRun(request.params.id);
     if (!manifest) return reply.code(404).send({ error: 'Run not found.' });
     return manifest;
   });
 
   app.get<{ Params: { id: string } }>('/api/runs/:id/video', (request, reply) => {
-    const manifest = listRuns(runsDir).find((run) => run.id === request.params.id);
+    const manifest = findRun(request.params.id);
     if (!manifest) return reply.code(404).send({ error: 'Run not found.' });
     const videoPath = resolveRunVideo(runsDir, manifest);
     if (!videoPath) return reply.code(404).send({ error: 'This run has no exported video.' });
@@ -180,7 +204,7 @@ export async function createStudioServer(
   app.post<{ Params: { id: string }; Body: ExportRequest }>(
     '/api/runs/:id/export',
     async (request, reply) => {
-      const manifest = listRuns(runsDir).find((run) => run.id === request.params.id);
+      const manifest = findRun(request.params.id);
       if (!manifest) return reply.code(404).send({ error: 'Run not found.' });
       const body = parseBody(exportSchema, request.body ?? {}, reply);
       if (!body) return;
@@ -191,6 +215,8 @@ export async function createStudioServer(
           const videoPath = await exportRun(join(runsDir, manifest.id), {
             theme: body.theme,
             pace: body.pace,
+            format: body.format,
+            fps: body.fps,
             signal: job.controller.signal,
             onProgress: (fraction) =>
               jobs.emit(job, { type: 'progress', message: 'Composing video', progress: fraction }),
@@ -208,6 +234,14 @@ export async function createStudioServer(
   app.post<{ Body: CreateRunRequest }>('/api/runs', async (request, reply) => {
     const body = parseBody(createRunSchema, request.body, reply);
     if (!body) return;
+
+    // Reject an invalid plan before a job (and a browser) starts.
+    const errors = validateProject(body.project, {
+      allowConsequentialActions: body.allowConsequentialActions,
+    }).filter((issue) => issue.severity === 'error');
+    if (errors.length > 0) {
+      return reply.code(400).send({ error: errors.map((issue) => issue.message).join(' ') });
+    }
 
     const job = jobs.create(body.kind);
     void executeRun(job, body, body.project, { jobs, runsDir });
@@ -315,11 +349,28 @@ export async function startStudioServer(
 ): Promise<StudioServerHandle> {
   const port = options.port ?? Number(process.env.JOURNEY_STUDIO_PORT ?? 4317);
   const host = options.host ?? '127.0.0.1';
+  // Studio has no network authentication: its token and Origin checks assume
+  // the caller is on this machine. A non-loopback bind would expose it.
+  if (!isLoopbackHost(host)) {
+    throw new Error(
+      `Studio only binds to loopback hosts (127.0.0.1 or ::1), got "${host}". It has no network authentication.`,
+    );
+  }
   const app = await createStudioServer({ ...options, port, host });
   await app.listen({ host, port });
-  const url = `http://127.0.0.1:${port}`;
+  // Report the port that was actually bound (an ephemeral port is only known
+  // after listen).
+  const address = app.server.address();
+  const boundPort = typeof address === 'object' && address !== null ? address.port : port;
+  const displayHost = host === '::1' ? '[::1]' : host;
+  const url = `http://${displayHost}:${boundPort}`;
   if (options.openBrowser) openInBrowser(url);
   return { url, app, close: () => app.close() };
+}
+
+/** True for the addresses that mean "this machine only". */
+export function isLoopbackHost(host: string): boolean {
+  return host === '127.0.0.1' || host === '::1' || host === 'localhost';
 }
 
 interface RunContext {
@@ -362,6 +413,7 @@ async function executeRun(
       videoPath: result.videoPath,
       durationMs: result.durationMs,
       frames: result.frameCount,
+      output: result.output ?? undefined,
     });
   } catch (error) {
     context.jobs.fail(job, error);
@@ -383,16 +435,52 @@ function parseBody<T>(schema: z.ZodType<T>, value: unknown, reply: FastifyReply)
   return result.data;
 }
 
-function hostAllowed(hostHeader: string | undefined): boolean {
-  if (!hostHeader) return false;
-  const host = hostHeader.toLowerCase();
-  return host.startsWith('127.0.0.1') || host.startsWith('localhost') || host.startsWith('[::1]');
+/**
+ * Loopback hostnames accepted by the Studio API, in the form a Host header
+ * carries them. Studio is a single-user loopback service; it never claims a
+ * public interface, so anything else is refused.
+ */
+const LOOPBACK_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]']);
+/** A save-directory name: no separators, no traversal, no leading dot. */
+const RUN_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
+
+/** Media the Studio may serve from a run directory; nothing else. */
+const SERVED_MEDIA_EXTENSIONS = new Set(['.mp4', '.webm', '.gif']);
+
+/**
+ * Validate the Host header of a local API request.
+ *
+ * The header is parsed rather than prefix-matched, because `localhost` is a
+ * prefix of `localhost.attacker.example` - exactly the hostname a
+ * DNS-rebinding page would send. The port must be the port Studio listens on
+ * (an ephemeral port is not known before listen, so it is not pinned).
+ * IPv6 loopback is accepted in its URL form for forward compatibility even
+ * though the default listener binds IPv4 loopback only.
+ */
+function hostAllowed(hostHeader: string | undefined, expectedPort: number | null): boolean {
+  if (!hostHeader || hostHeader.includes(',')) return false; // missing or duplicated header
+  let parsed: URL;
+  try {
+    parsed = new URL(`http://${hostHeader}`);
+  } catch {
+    return false;
+  }
+  if (parsed.username || parsed.password || parsed.pathname !== '/') return false;
+  const port = parsed.port ? Number(parsed.port) : 80;
+  const portMatches = expectedPort === null || port === expectedPort;
+  return LOOPBACK_HOSTNAMES.has(parsed.hostname.toLowerCase()) && portMatches;
 }
 
+/**
+ * The Origin header of a mutation must be a loopback page: any port is
+ * accepted because the Vite dev server proxies the UI from a different port
+ * than the API. The session token, not this check, is the CSRF barrier.
+ */
 function originAllowed(origin: string): boolean {
   try {
+    // IPv6 hosts are bracketed in WHATWG URLs: "[::1]", never "::1".
     const { hostname } = new URL(origin);
-    return hostname === '127.0.0.1' || hostname === 'localhost' || hostname === '::1';
+    return LOOPBACK_HOSTNAMES.has(hostname.toLowerCase());
   } catch {
     return false;
   }
@@ -402,18 +490,44 @@ function isMutating(method: string): boolean {
   return method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS';
 }
 
+/**
+ * Resolve the video file for a run manifest.
+ *
+ * `run.json` is local data, but it is untrusted input: it can be crafted, or
+ * arrive with a shared artifact directory. Only an existing regular media file
+ * (MP4, WebM or GIF) whose resolved path stays inside the run's own directory
+ * is served. Absolute paths, traversal, and symlinks or junctions pointing
+ * elsewhere are rejected; legacy manifests that recorded an absolute path
+ * inside the run directory still work.
+ */
 function resolveRunVideo(runsDir: string, manifest: RunManifest): string | null {
-  if (!manifest.video) return null;
-  const videoPath = isAbsolute(manifest.video)
-    ? manifest.video
-    : join(runsDir, manifest.id, manifest.video);
-  return existsSync(videoPath) ? videoPath : null;
+  if (!manifest.video || !RUN_ID_PATTERN.test(manifest.id)) return null;
+  const runDir = resolve(runsDir, manifest.id);
+  const candidate = resolve(runDir, manifest.video);
+  let realRunDir: string;
+  let realCandidate: string;
+  try {
+    realRunDir = realpathSync(runDir);
+    realCandidate = realpathSync(candidate);
+  } catch {
+    return null;
+  }
+  const relativePath = relative(realRunDir, realCandidate);
+  if (relativePath === '' || relativePath.startsWith('..') || isAbsolute(relativePath)) return null;
+  if (!SERVED_MEDIA_EXTENSIONS.has(extname(realCandidate).toLowerCase())) return null;
+  try {
+    if (!statSync(realCandidate).isFile()) return null;
+  } catch {
+    return null;
+  }
+  return realCandidate;
 }
 
 function sendVideo(request: FastifyRequest, reply: FastifyReply, filePath: string): FastifyReply {
   const stats = statSync(filePath);
   const range = request.headers.range;
   const match = range ? /^bytes=(\d*)-(\d*)$/.exec(range) : null;
+  const contentType = videoContentType(filePath);
 
   if (match) {
     const start = match[1] ? Number(match[1]) : 0;
@@ -425,7 +539,7 @@ function sendVideo(request: FastifyRequest, reply: FastifyReply, filePath: strin
           'content-range': `bytes ${start}-${end}/${stats.size}`,
           'accept-ranges': 'bytes',
           'content-length': end - start + 1,
-          'content-type': 'video/mp4',
+          'content-type': contentType,
         })
         .send(createReadStream(filePath, { start, end }));
     }
@@ -435,9 +549,17 @@ function sendVideo(request: FastifyRequest, reply: FastifyReply, filePath: strin
     .headers({
       'content-length': stats.size,
       'accept-ranges': 'bytes',
-      'content-type': 'video/mp4',
+      'content-type': contentType,
     })
     .send(createReadStream(filePath));
+}
+
+/** The manifest decides the actual container; it is not always MP4. */
+function videoContentType(filePath: string): string {
+  const lower = filePath.toLowerCase();
+  if (lower.endsWith('.webm')) return 'video/webm';
+  if (lower.endsWith('.gif')) return 'image/gif';
+  return 'video/mp4';
 }
 
 function openInBrowser(url: string): void {

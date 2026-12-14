@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Dashboard fixture</title>
+    <style>
+      table {
+        border-collapse: collapse;
+      }
+      td,
+      th {
+        border: 1px solid #ccc;
+        padding: 0.3rem 0.7rem;
+      }
+    </style>
+  </head>
+  <body>
+    <!--
+      Intended behavior: a small interactive dashboard.
+      Known features: two tabs, a filter input and a live row count.
+      Expected transitions: Retention tab -> "Retention view: 3 rows";
+                            filtering "30" -> "Filtered view: 1 row".
+    -->
+    <h1>Metrics dashboard</h1>
+    <nav role="tablist" aria-label="Metrics">
+      <button role="tab" id="tab-funnels" aria-selected="true">Funnels</button>
+      <button role="tab" id="tab-retention" aria-selected="false">Retention</button>
+    </nav>
+    <label for="filter">Filter rows</label>
+    <input id="filter" />
+    <table>
+      <thead>
+        <tr>
+          <th>Stage</th>
+          <th>Users</th>
+        </tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <p id="summary">Funnels view: 3 rows</p>
+    <script>
+      const data = {
+        funnels: [
+          ['Signup', '1,240'],
+          ['Activation', '610'],
+          ['Purchase', '95'],
+        ],
+        retention: [
+          ['Day 1', '820'],
+          ['Day 7', '410'],
+          ['Day 30', '120'],
+        ],
+      };
+      let view = 'funnels';
+      const filter = document.getElementById('filter');
+      const summary = document.getElementById('summary');
+      function render() {
+        const query = filter.value.trim().toLowerCase();
+        const rows = data[view].filter((row) => row.join(' ').toLowerCase().includes(query));
+        document.getElementById('rows').innerHTML = rows
+          .map((row) => `<tr><td>${row[0]}</td><td>${row[1]}</td></tr>`)
+          .join('');
+        summary.textContent = query
+          ? `Filtered view: ${rows.length} row${rows.length === 1 ? '' : 's'}`
+          : `${view === 'funnels' ? 'Funnels' : 'Retention'} view: ${rows.length} rows`;
+      }
+      filter.addEventListener('input', render);
+      document.getElementById('tab-funnels').addEventListener('click', () => {
+        view = 'funnels';
+        document.getElementById('tab-funnels').setAttribute('aria-selected', 'true');
+        document.getElementById('tab-retention').setAttribute('aria-selected', 'false');
+        render();
+      });
+      document.getElementById('tab-retention').addEventListener('click', () => {
+        view = 'retention';
+        document.getElementById('tab-funnels').setAttribute('aria-selected', 'false');
+        document.getElementById('tab-retention').setAttribute('aria-selected', 'true');
+        render();
+      });
+      render();
+    </script>
+  </body>
+</html>

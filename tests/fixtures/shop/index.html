@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Field Notes Shop</title>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        margin: 0;
+      }
+      header,
+      main {
+        padding: 1rem 2rem;
+      }
+      .cards {
+        display: grid;
+        gap: 1rem;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+      .card {
+        border: 1px solid #ddd;
+        border-radius: 8px;
+        padding: 1rem;
+      }
+      .tall {
+        height: 1400px;
+      }
+    </style>
+  </head>
+  <body>
+    <!--
+      Held-out application: a small shop used once to check that the planner
+      generalizes beyond the fixtures that guided its development. It contains
+      tabs, a filter, a sort select, a checkbox, a disclosure, a disabled
+      control, a form submit ("Add to cart") and a destructive GET link.
+    -->
+    <header>
+      <nav aria-label="Shop">
+        <a href="./">Home</a>
+        <a href="cart.html">Cart</a>
+      </nav>
+    </header>
+
+    <main>
+      <h1>Field Notes Shop</h1>
+
+      <nav role="tablist" aria-label="Shop views">
+        <button role="tab" id="tab-products" aria-selected="true">Products</button>
+        <button role="tab" id="tab-orders" aria-selected="false">Orders</button>
+      </nav>
+
+      <label for="filter">Filter products</label>
+      <input id="filter" placeholder="Search notebooks" />
+
+      <label for="sort">Sort by</label>
+      <select id="sort">
+        <option>Featured</option>
+        <option>Price</option>
+        <option>Newest</option>
+      </select>
+
+      <label><input type="checkbox" id="stock" /> In stock only</label>
+
+      <div class="cards" id="cards">
+        <article class="card">
+          <h2>Pocket notebook</h2>
+          <p>A6, dot grid.</p>
+          <button aria-expanded="false">View details</button>
+        </article>
+        <article class="card">
+          <h2>Field journal</h2>
+          <p>A5, ruled.</p>
+          <button aria-expanded="false">View details</button>
+        </article>
+        <article class="card">
+          <h2>Sketch pad</h2>
+          <p>A4, blank.</p>
+          <button aria-expanded="false">View details</button>
+        </article>
+      </div>
+
+      <button disabled>Sold out</button>
+
+      <form action="cart.html" aria-label="Add to cart">
+        <label for="quantity">Quantity</label>
+        <input id="quantity" type="number" value="1" />
+        <button type="submit">Add to cart</button>
+      </form>
+
+      <p><a href="delete.html">Manage saved list</a></p>
+
+      <div class="tall"></div>
+
+      <h2>About this shop</h2>
+      <p>Paper goods for people who still like margins.</p>
+
+      <p id="summary">Products view</p>
+      <script>
+        const summary = document.getElementById('summary');
+        document.getElementById('tab-orders').addEventListener('click', () => {
+          document.getElementById('tab-orders').setAttribute('aria-selected', 'true');
+          document.getElementById('tab-products').setAttribute('aria-selected', 'false');
+          summary.textContent = 'Orders view';
+        });
+        document.getElementById('tab-products').addEventListener('click', () => {
+          document.getElementById('tab-products').setAttribute('aria-selected', 'true');
+          document.getElementById('tab-orders').setAttribute('aria-selected', 'false');
+          summary.textContent = 'Products view';
+        });
+        for (const button of document.querySelectorAll('.card button')) {
+          button.addEventListener('click', () => {
+            const open = button.getAttribute('aria-expanded') === 'true';
+            button.setAttribute('aria-expanded', String(!open));
+            button.textContent = open ? 'View details' : 'Hide details';
+          });
+        }
+      </script>
+    </main>
+  </body>
+</html>

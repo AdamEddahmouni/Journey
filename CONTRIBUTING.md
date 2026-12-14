@@ -1,0 +1,126 @@
+# Contributing to Journey
+
+Thanks for helping. Journey turns real websites into cinematic, repeatable product demonstrations, and it
+is built to stay understandable by one maintainer and many contributors - human or AI-assisted.
+
+You do **not** need an AI agent, a subscription or any proprietary tool to contribute. A terminal, Node and
+curiosity are enough.
+
+## Code of conduct
+
+Be decent. See [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). For security reports, use [SECURITY.md](SECURITY.md),
+never a public issue.
+
+## Ways to contribute
+
+- Report a bug with the issue template (include version, environment, steps, logs).
+- Propose a feature, or improve the docs, examples or website.
+- Pick a `good first issue` or a `help wanted` issue.
+- Improve a demonstration, add a fixture, or write tests.
+- Review a pull request.
+
+For anything larger than a small fix, **open an issue first**. It saves you from building something the
+project will not merge. The v0.1.0 MVP scope is complete; current work and open items are tracked in
+[docs/engineering/v0.2.0-progress.md](docs/engineering/v0.2.0-progress.md), the
+[roadmap](docs/product/roadmap.md) and the release notes.
+
+## Set up
+
+Prerequisites:
+
+- **Node.js 22+** and **pnpm 11+**
+- **FFmpeg** (with `ffprobe`) on `PATH` - needed to record and export video
+- A supported OS: Windows 11 (x64) is qualified. Linux (WSL2 Ubuntu) is qualified when FFmpeg is available; without it, media export is unavailable. macOS is not qualified. On Linux, add `--with-deps` to the Playwright install (CI does).
+
+```sh
+git clone https://github.com/AdamEddahmouni/journey
+cd journey
+pnpm install
+pnpm build
+pnpm --filter @journey/core exec playwright install chromium
+pnpm journey doctor
+```
+
+## Commands
+
+| Command                | What it does                                                       |
+| ---------------------- | ------------------------------------------------------------------ |
+| `pnpm build`           | Build all workspace packages                                       |
+| `pnpm lint`            | ESLint                                                             |
+| `pnpm format`          | Prettier write; `format:check` verifies without writing            |
+| `pnpm typecheck`       | Strict TypeScript across the workspace                             |
+| `pnpm test`            | Vitest: unit, integration, Studio API                              |
+| `pnpm record:e2e`      | Opt-in full recording pipeline (Chromium + FFmpeg, about a minute) |
+| `pnpm record:e2e:keep` | Same, keeping the video and frames under `artifacts/e2e/`          |
+| `pnpm verify`          | Everything CI runs: build, lint, format, links, typecheck, tests   |
+| `pnpm check:links`     | Verify every local Markdown link resolves                          |
+| `pnpm journey ...`     | Run the CLI from the repo root (`doctor`, `plan`, `record`, ...)   |
+| `pnpm studio`          | Studio UI with hot reload; needs `pnpm journey studio` for the API |
+
+Run `pnpm verify` before opening a pull request. If you changed the capture, motion, compositor or encoder
+path, also run `pnpm record:e2e` and watch the result.
+
+## Make a change
+
+1. Open or find an issue and say you are taking it (for anything non-trivial).
+2. Branch from `main`: `git switch -c fix/short-slug`.
+3. Implement the smallest correct change. Add a test that protects the behavior.
+4. Run `pnpm verify` (and `pnpm record:e2e` when relevant).
+5. Read your own full diff. Remove debug output and unrelated edits.
+6. Commit with a conventional message (`fix:`, `feat:`, `docs:`, `test:`, `chore:` ...).
+7. Open a pull request using the template: what, why, how you verified it, and screenshots or video for
+   visible changes.
+
+Reviewers look for correctness, scope, tests, readability and honest evidence. Keep the PR focused - one
+change per PR. See [docs/engineering](docs/engineering/README.md) for the full standard, workflow and
+procedures.
+
+## Commit messages
+
+Conventional prefixes are recommended, matching the history:
+
+```
+fix(capture): keep the final frame when the page is static
+docs: explain the recording qualification command
+```
+
+Subject in the imperative, lowercase, no trailing period. Put the reason in the body, reference issues
+(`Fixes #12`).
+
+## Pull request expectations
+
+- CI must be green; a red PR is not ready for review.
+- Explain how you tested it - real command output, not a description of intent.
+- New protocol actions or fields start in `packages/protocol` with validation and tests.
+- Update docs when behavior or commands change.
+- Do not commit secrets, personal data or generated media (`artifacts/` is ignored).
+- Backward compatibility matters: the project file format and CLI are contracts.
+
+## AI-assisted contributions
+
+AI assistance is welcome. The responsibility is yours, not the model's:
+
+- Understand every line you submit and be able to answer review questions about it.
+- Verify the behavior yourself; do not trust an agent's claim that tests pass.
+- Disclose significant agent involvement in the PR description if it helps review (for example,
+  "generated with <agent>, reviewed and tested by me").
+- Ensure you have the rights to the code you submit and that it contains no copied incompatible material.
+- Low-quality, unreviewed agent output may be closed without detailed review.
+
+You never have to reveal private agent conversations or use a particular agent to contribute.
+
+## Licensing
+
+No public distribution license has been selected yet, so **the project does not currently accept
+external code contributions** - code cannot be accepted under an unspecified future license. This is a
+founder decision and a public-launch blocker, tracked in
+[docs/engineering/release-and-maintenance.md](docs/engineering/release-and-maintenance.md#open-blockers-require-founder-decisions).
+
+What is welcome in the meantime: bug reports, feature proposals, documentation suggestions, and discussion.
+When a license and the contribution terms (DCO or CLA) are published, this section will state exactly how
+code contributions are accepted.
+
+## Getting stuck
+
+Open a discussion or an issue. Include the command, the full error and your environment - that is usually
+enough for someone to help.

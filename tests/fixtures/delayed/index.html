@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Delayed fixture</title>
+  </head>
+  <body>
+    <!--
+      Intended behavior: content appears after a delay.
+      Known feature: the "Late content" heading arrives 2 s after load.
+      Expected transition: Loading placeholder -> Late content.
+    -->
+    <h1>Delayed fixture</h1>
+    <section id="slot">Loading…</section>
+    <script>
+      setTimeout(() => {
+        document.getElementById('slot').innerHTML =
+          '<h2>Late content</h2><p>Arrived after 2 s.</p>';
+      }, 2000);
+    </script>
+  </body>
+</html>
