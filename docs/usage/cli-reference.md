@@ -25,7 +25,7 @@ command supports `-h, --help`.
 | `generate <url>`       | Plan, confirm, then record in one step                     |
 | `present <file>`       | Present a project step by step in a real browser           |
 | `mcp`                  | Serve bounded Journey operations over MCP stdio            |
-| `studio`               | Launch Studio Lite                                         |
+| `studio`               | Launch Studio                                              |
 | `doctor [project]`     | Diagnose dependencies and optionally validate a project    |
 | `session save <url>`   | Sign in and save authorized browser session state          |
 | `session clear <file>` | Delete a saved session file (revokes it)                   |
@@ -229,7 +229,7 @@ human notices go to stderr. The adapter exposes four bounded tools: `journey_ins
 journey studio [options]
 ```
 
-Starts Studio Lite, the local web UI and API.
+Starts Studio, the local web UI and API.
 
 | Option      | Default | Meaning                 |
 | ----------- | ------- | ----------------------- |

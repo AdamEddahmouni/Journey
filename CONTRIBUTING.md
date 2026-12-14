@@ -21,7 +21,8 @@ never a public issue.
 
 For anything larger than a small fix, **open an issue first**. It saves you from building something the
 project will not merge. The v0.1.0 MVP scope is complete; current work and open items are tracked in
-[docs/engineering/v0.2.0-progress.md](docs/engineering/v0.2.0-progress.md) and the release notes.
+[docs/engineering/v0.2.0-progress.md](docs/engineering/v0.2.0-progress.md), the
+[roadmap](docs/product/roadmap.md) and the release notes.
 
 ## Set up
 
@@ -29,7 +30,7 @@ Prerequisites:
 
 - **Node.js 22+** and **pnpm 11+**
 - **FFmpeg** (with `ffprobe`) on `PATH` - needed to record and export video
-- A supported OS: Windows 11 is verified. Linux (WSL2 Ubuntu) passes the full build and test suite but has not been qualified with a system FFmpeg for media export; macOS is unverified. On Linux, add `--with-deps` to the Playwright install (CI does).
+- A supported OS: Windows 11 (x64) is qualified. Linux (WSL2 Ubuntu) is qualified when FFmpeg is available; without it, media export is unavailable. macOS is not qualified. On Linux, add `--with-deps` to the Playwright install (CI does).
 
 ```sh
 git clone https://github.com/AdamEddahmouni/journey

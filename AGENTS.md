@@ -10,7 +10,7 @@ a 1080p MP4 plus a reusable project file.
 
 ## Orientation
 
-- `apps/cli` - the `journey` command. `apps/studio` - Studio Lite: React UI plus a loopback Fastify API.
+- `apps/cli` - the `journey` command. `apps/studio` - Studio: React UI plus a loopback Fastify API.
 - `packages/core` - the engine: `explorer`, `director`, `actor`, `motion`, `capture`, `replay`, `safety`.
 - `packages/protocol` - the versioned project and action schema. It is the compatibility boundary.
 - `tests/` - fixtures, integration and E2E tests. `docs/` - product, architecture, decisions, usage, release.

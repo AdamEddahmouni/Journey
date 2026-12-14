@@ -1,6 +1,6 @@
 # Studio guide
 
-Studio Lite is Journey's local graphical interface: a React UI served by a loopback Fastify API.
+Journey Studio (originally "Studio Lite") is Journey's local graphical interface: a React UI served by a loopback Fastify API.
 It edits projects, starts preview and recording jobs, and plays back or re-exports runs.
 
 ## Launch

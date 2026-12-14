@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/AdamEddahmouni/Journey/security/policy
+    about: Report security problems privately. Never open a public issue for them.
+  - name: Questions and ideas
+    url: https://github.com/AdamEddahmouni/Journey/discussions
+    about: Ask a question or discuss a direction before filing an issue.

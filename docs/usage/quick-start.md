@@ -120,7 +120,7 @@ pnpm journey preview planned.journey.json
 refuse an invalid project before a browser starts. The project format, actions and targets are
 documented in [Project format](project-format.md).
 
-## Use Studio Lite
+## Use Studio
 
 ```sh
 pnpm build
