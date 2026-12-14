@@ -115,12 +115,14 @@ Proposed comment for each: a short statement of what shipped, the command or fil
 gh issue close <n> --repo AdamEddahmouni/Journey --comment "<evidence summary>"
 ```
 
-### Needs a founder decision before closing
+### Conditional founder decisions
 
-| Issue | Title                                               | Situation                                                                                                                                     | Proposed action                                                                                              |
-| ----- | --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| #26   | qualify: Linux capture and export                   | Qualified on WSL2 Ubuntu with FFmpeg. Native Linux was not separately qualified.                                                              | Founder confirms WSL2 satisfies the intent, then close; otherwise re-scope to native Linux.                  |
-| #31   | dependency license audit before public distribution | The audit exists (`docs/release/provenance-audit.md`, license inventory, `THIRD_PARTY_NOTICES.md`), but public distribution still needs F-02. | Keep open until the license is selected and distribution is approved, then close with the audit as evidence. |
+| Issue | Title                                               | Situation                                                                                                                                     | Proposed action                                                                                                                                                                                                                           |
+| ----- | --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| #26   | qualify: Linux capture and export                   | WSL2 Ubuntu is qualified (build, tests, media with FFmpeg). Native Linux was not separately qualified. **Keep open.**                         | Rescope to native Linux: retitle `qualify: native Linux capture and export`, note the WSL2 qualification, and define acceptance as `pnpm verify` plus `record:e2e` on a native Linux install with FFmpeg, recorded in `compatibility.md`. |
+| #31   | dependency license audit before public distribution | The audit exists (`docs/release/provenance-audit.md`, license inventory, `THIRD_PARTY_NOTICES.md`), but public distribution still needs F-02. | Keep open until the license is selected and distribution is approved, then close with the audit as evidence.                                                                                                                              |
+
+Proposed comment for #26: "WSL2 Ubuntu is qualified for capture and export with FFmpeg. Native Linux has not been separately established, so this stays open and is rescoped to native Linux qualification: `pnpm verify` and `record:e2e` on a native Linux install, documented in docs/product/compatibility.md."
 
 ### M8 - Proposed scope update (partially addressed, keep open)
 
@@ -177,25 +179,27 @@ Order matters; each step assumes the previous one succeeded.
 
 1. **Approve the local branch.** Review this branch's diff and the founder package.
 2. **Resolve F-01..F-04** (Actions access, license, visual acceptance, platform claims) - see the [approval register](v0.2.0-approval-register.md).
-3. **Push the release chain** and merge PR #41 / the release branch to `main` (F-05).
-4. **Re-run validation at the merged commit:** `pnpm verify`, then the opt-in recording suite.
-5. **Regenerate packaging** (`node scripts/package-local.mjs`) from the merged commit; verify `SHA256SUMS`.
-6. **Apply M1-M6** (metadata, labels, milestone rename).
-7. **Apply M7-M8** (issue comments, closes and scope updates), one batch at a time.
-8. **Set up M9** (discussion categories).
-9. **Apply M10** where available; record M11 as blocked.
-10. **Upload M4** (social preview).
-11. **Draft and publish the release** (M12) - only with F-06.
+3. **Disarm Pages before any merge to `main`.** The `Pages` workflow runs on every push to `main` that touches `site/**`, and this branch edits `site/index.html`; merging without a guard would deploy the site. Either disable the workflow (Settings → Actions → Workflows → Pages → Disable) or require approval on the `github-pages` environment. Verify with `gh api repos/AdamEddahmouni/Journey/actions/workflows` before pushing. Website deployment is a separate founder decision: re-enable or dispatch only after it is approved.
+4. **Push the release chain** and merge PR #41 / the release branch to `main` (F-05).
+5. **Re-run validation at the merged commit:** `pnpm verify`, then the opt-in recording suite.
+6. **Regenerate packaging** (`node scripts/package-local.mjs`) from the merged commit; verify `SHA256SUMS`.
+7. **Apply M1-M6** (metadata, labels, milestone rename).
+8. **Apply M7-M8** (issue comments, closes and scope updates), one batch at a time.
+9. **Set up M9** (discussion categories).
+10. **Apply M10** where available; record M11 as blocked.
+11. **Upload M4** (social preview).
+12. **Draft and publish the release** (M12) - only with F-06.
+13. **Deploy the website** only if separately approved, then re-enable or dispatch Pages.
 
 ## 8. Release preparation
 
-- **Version decision first.** Every workspace package currently reports `0.2.0-rc.1` and the changelog section is `Unreleased`. Before tagging, either:
+- **Version stays `0.2.0-rc.1` until promotion is authorized.** Every workspace package reports `0.2.0-rc.1` and the changelog section is `Unreleased`. Do not bump versions in this campaign. Before tagging, the founder chooses either:
   - promote to `0.2.0`: bump all package versions, finalize the changelog with a dated `0.2.0` entry, update the README badge, regenerate packaging with `0.2.0` names; or
   - tag `v0.2.0-rc.1` as a GitHub pre-release.
     Never tag `v0.2.0` while the artifacts report `0.2.0-rc.1`.
 - **Tag:** annotated, on the release commit, named for the version decision above.
 - **Title:** `Journey v0.2.0 - Intelligent Demonstrations`.
-- **Body:** [v0.2.0.md](v0.2.0.md) with the internal preparation block removed, after founder review.
+- **Body:** [v0.2.0.md](v0.2.0.md) with the internal preparation block removed, after founder review. Its links are absolute GitHub URLs because relative links do not resolve from a release page; re-check every link on the draft release before publishing.
 - **Assets:** regenerate and attach from the release commit:
 
 | Asset                  | Source                                                                         |
