@@ -16,7 +16,7 @@ decides. This document prepares the decision; it does not make it.
 
 Reasons:
 
-1. Journey is intended to have a commercial sibling (Journey Pro). Apache-2.0's
+1. Journey is intended to have a separate commercial product. Apache-2.0's
    explicit patent grant protects both users and the founder in a way MIT does not.
 2. The trademark section keeps the Journey name and mark out of derivative
    branding without needing a separate policy.
@@ -24,7 +24,7 @@ Reasons:
 
 MIT is a reasonable choice if the priority is maximum adoption with the least
 reading. Neither license restricts commercial use; choosing one does not prevent
-Journey Pro.
+a separate commercial product.
 
 ## What the founder must decide
 

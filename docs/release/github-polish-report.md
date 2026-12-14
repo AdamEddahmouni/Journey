@@ -200,8 +200,9 @@ pass, not an external human review. Human visual acceptance of the showcase medi
 ## 12. Exact remote actions awaiting approval
 
 See [github-presentation-manifest.md](github-presentation-manifest.md), sections M1-M12. Summary:
-description, topics, social preview, three labels, milestone rename, six issue closures, three scope
-updates, discussion categories, security toggles, and the release.
+description, topics, social preview, three labels, milestone rename, four proposed issue closures, two
+conditional founder decisions (#26 stays open and is rescoped to native Linux; #31 waits on the
+license), four issue scope updates, discussion categories, security toggles, and the release.
 
 ## 13. Local artifacts
 
