@@ -12,7 +12,7 @@ Journey turns real websites and web applications into cinematic, repeatable prod
 
 ![Grafana OSS analytics dashboard being demonstrated by Journey](.github/assets/grafana-highlight.gif)
 
-<p align="center"><sub>Grafana OSS analytics walkthrough - manually authored steps, recorded and composed locally by Journey.</sub></p>
+<p align="center"><sub>Grafana OSS analytics highlight - manually authored steps, recorded and composed locally by Journey.</sub></p>
 
 ## What it does
 
