@@ -14,13 +14,12 @@
 
 ## Testing
 
-<!-- The commands you ran and their real result. Never paste expected output. -->
+<!-- The commands you ran and their real output. Never paste expected output. -->
 
-```
-pnpm verify
-```
+Run: `pnpm verify`
 
 - [ ] `pnpm verify` passes
+- [ ] Tests added or updated for the change
 - [ ] `pnpm record:e2e` passes when the recording pipeline changed (and I watched the output)
 
 ## Compatibility

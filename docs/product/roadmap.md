@@ -3,7 +3,7 @@
 Journey is pre-1.0. This page states direction without dates or promises: what is qualified today,
 what is known to be limited, and which directions are actively tracked in the issue tracker.
 
-## Implemented and qualified (v0.2.0 candidate)
+## Implemented and platform-qualified (v0.2.0 candidate, not yet released)
 
 - Bounded, stateful discovery of running web applications, with sections, views, transitions and
   control prerequisites.
@@ -43,4 +43,4 @@ items may change or disappear.
 The v0.1.0 MVP scope with the full post-release list is in the
 [MVP specification](mvp-spec.md). Current work is discussed in the issue tracker.
 
-Journey Pro is a separate commercial product and is not part of this repository's roadmap.
+Journey Pro, a separate commercial product, is outside this repository's scope.

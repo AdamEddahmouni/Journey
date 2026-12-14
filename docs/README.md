@@ -4,18 +4,18 @@ Start where you are:
 
 ## Using Journey
 
-| I want to...                                 | Read                                                     |
-| -------------------------------------------- | -------------------------------------------------------- |
-| Install it and record my first demonstration | [Quick start](usage/quick-start.md)                      |
-| Look up a command or option                  | [CLI reference](usage/cli-reference.md)                  |
-| Understand the project file                  | [Project format](usage/project-format.md)                |
-| Use the graphical interface                  | [Studio guide](usage/studio.md)                          |
-| Present a demonstration live                 | [CLI reference - `present`](usage/cli-reference.md)      |
-| Drive Journey from another program           | [Public API](usage/api.md) · [MCP adapter](usage/mcp.md) |
-| Fix something that is not working            | [Troubleshooting](usage/troubleshooting.md)              |
-| Know what is supported where                 | [Compatibility and migration](product/compatibility.md)  |
-| Know what Journey stores or sends            | [Privacy](product/privacy.md)                            |
-| See where the product is going               | [Roadmap](product/roadmap.md)                            |
+| I want to...                                 | Read                                                             |
+| -------------------------------------------- | ---------------------------------------------------------------- |
+| Install it and record my first demonstration | [Quick start](usage/quick-start.md)                              |
+| Look up a command or option                  | [CLI reference](usage/cli-reference.md)                          |
+| Understand the project file                  | [Project format](usage/project-format.md)                        |
+| Use the graphical interface                  | [Studio guide](usage/studio.md)                                  |
+| Present a demonstration live                 | [CLI reference - `present`](usage/cli-reference.md#present-file) |
+| Drive Journey from another program           | [Public API](usage/api.md) · [MCP adapter](usage/mcp.md)         |
+| Fix something that is not working            | [Troubleshooting](usage/troubleshooting.md)                      |
+| Know what is supported where                 | [Compatibility and migration](product/compatibility.md)          |
+| Know what Journey stores or sends            | [Privacy](product/privacy.md)                                    |
+| See where the product is going               | [Roadmap](product/roadmap.md)                                    |
 
 ## Understanding Journey
 
@@ -43,6 +43,3 @@ Start where you are:
 | The first release            | [v0.1.0](release/v0.1.0.md)                                           |
 | The v0.2.0 campaign closeout | [v0.2.0 final report](release/v0.2.0-final-report.md)                 |
 | Licensing status             | [Licensing recommendation](release/licensing-recommendation.md)       |
-
-Drafting note: the GitHub-facing metadata, issue dispositions and remote settings proposed for the
-v0.2.0 release are in the [GitHub presentation manifest](release/github-presentation-manifest.md).
