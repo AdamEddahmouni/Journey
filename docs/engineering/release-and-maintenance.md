@@ -86,9 +86,9 @@ UI/API - none are changed by this campaign:
 
 ## Open blockers (require founder decisions)
 
-- **License** - no public distribution license has been selected. `package.json` has no `license` field and
-  there is no `LICENSE` file. This blocks public release and must be decided before any contributor-rights
-  text (DCO/CLA) can be finalized.
-- **Contribution rights** - DCO vs CLA (or neither) follows from the license decision.
+- **License** - resolved 2026-12-15: Apache-2.0. `LICENSE` and `NOTICE` exist and every package declares
+  the license. Copyright holder: Adam Eddahmouni.
+- **Contribution rights** - resolved: neither DCO nor CLA; Apache-2.0 section 5 covers inbound
+  contributions.
 - **Distribution** - whether npm packages, binaries or source-only.
 - **Repository visibility** - currently private; the campaign does not change it.

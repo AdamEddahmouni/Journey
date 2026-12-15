@@ -222,7 +222,9 @@ writeFileSync(
   )}\n`,
 );
 
-// The distribution ships the third-party notices alongside the CLI.
+// The distribution ships the license, notice and third-party notices alongside the CLI.
+copyFileSync(join(root, 'LICENSE'), join(cliDir, 'LICENSE'));
+copyFileSync(join(root, 'NOTICE'), join(cliDir, 'NOTICE'));
 copyFileSync(join(root, 'THIRD_PARTY_NOTICES.md'), join(cliDir, 'THIRD_PARTY_NOTICES.md'));
 
 // 3. Archive the deployment. Windows bsdtar crashes on the pnpm store's

@@ -7,7 +7,7 @@ require founder approval (see the [approval register](v0.2.0-approval-register.m
 Remote state was inspected read-only with `gh` on 2026-12-12. Commands are written for
 `gh` where GitHub supports them; UI-only actions say so.
 
-Repository: `AdamEddahmouni/Journey` · default branch `main` · **private** · no license selected.
+Repository: `AdamEddahmouni/Journey` · default branch `main` · **private** · Apache-2.0 (selected 2026-12-15).
 
 ## 0. Summary of proposed changes
 
