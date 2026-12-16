@@ -175,7 +175,9 @@ describe('journey CLI', () => {
       error.mockRestore();
       vi.unstubAllEnvs();
     }
-  });
+    // Doctor shells out to ffmpeg/ffprobe; under a loaded parallel run the
+    // default 30 s budget is tight even though it takes ~5 s alone.
+  }, 60_000);
 
   it('rejects an unknown export format with the supported list', async () => {
     await expect(run(['export', 'missing-run', '--format', 'avi'])).rejects.toThrow(
