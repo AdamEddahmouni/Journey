@@ -1,8 +1,15 @@
 # GitHub presentation manifest (v0.2.0)
 
-Every proposed change to the remote repository, in one place. **Nothing here has been
-executed.** The local documentation and assets in this branch are prepared; the remote mutations
-require founder approval (see the [approval register](v0.2.0-approval-register.md)).
+Every proposed change to the remote repository, in one place. The founder authorized the
+non-public items on 2026-12-15, so **a subset has been executed** (below); the rest stays pending.
+The local documentation and assets in this branch are prepared; any remaining remote mutation
+requires founder approval (see the [approval register](v0.2.0-approval-register.md)).
+
+Applied on 2026-12-15: M1 (description), M2 (topics), M5 (labels), M6 (milestone rename), M7 (four
+issues closed), M8 (four scope comments), #26 (rescoped to native Linux), #31 (license comment), and
+the free security toggles (Dependabot alerts and security updates). M4 (social preview) and M9
+(Discussions categories) are UI-only; M11 (branch protection) remains blocked while the repository
+is private; M12 (release) was not executed. The repository is still private.
 
 Remote state was inspected read-only with `gh` on 2026-12-12. Commands are written for
 `gh` where GitHub supports them; UI-only actions say so.
