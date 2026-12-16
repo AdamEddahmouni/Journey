@@ -20,6 +20,10 @@ try {
   for (const [name, viewport] of [
     ['desktop', { width: 1440, height: 900 }],
     ['mobile', { width: 390, height: 844 }],
+    // 720x450 is the reflow a 200% zoom produces on a 1440x900 window;
+    // 320 is WCAG's minimum reflow width.
+    ['zoom', { width: 720, height: 450 }],
+    ['narrow', { width: 320, height: 568 }],
   ]) {
     const page = await browser.newPage({ viewport });
     const started = Date.now();
@@ -227,6 +231,73 @@ try {
     console.log(JSON.stringify({ viewport: name, loadMs, ...metrics, checkedLinks: links.length }));
     await page.close();
   }
+
+  // Interaction checks that need one page rather than a viewport.
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  await page.goto(origin, { waitUntil: 'load' });
+
+  // Keyboard: every stop must be named and show a focus indicator.
+  const focusStops = [];
+  for (let index = 0; index < 10; index += 1) {
+    await page.keyboard.press('Tab');
+    focusStops.push(
+      await page.evaluate(() => {
+        const element = document.activeElement;
+        const style = getComputedStyle(element);
+        return {
+          tag: element.tagName,
+          name: (element.textContent || element.getAttribute('aria-label') || '')
+            .trim()
+            .slice(0, 40),
+          outline: `${style.outlineStyle} ${style.outlineWidth}`,
+        };
+      }),
+    );
+  }
+  const unnamedStops = focusStops.filter((stop) => !stop.name);
+  const unfocusedStops = focusStops.filter(
+    (stop) => stop.outline.startsWith('none') || stop.outline.endsWith('0px'),
+  );
+  if (unnamedStops.length > 0) {
+    problems.push(`keyboard: ${unnamedStops.length} focus stop(s) without a name`);
+  }
+  if (unfocusedStops.length > 0) {
+    problems.push(
+      `keyboard: no visible focus outline on ${unfocusedStops.map((stop) => stop.tag).join(', ')}`,
+    );
+  }
+  console.log(JSON.stringify({ keyboard: focusStops.map((stop) => `${stop.tag}:${stop.name}`) }));
+
+  // Accessible names for the navigation landmarks and the demo video.
+  const names = await page.evaluate(() => ({
+    navs: [...document.querySelectorAll('nav')].map((nav) => nav.getAttribute('aria-label')),
+    video: document.querySelector('.shot video')?.getAttribute('aria-label') ?? null,
+  }));
+  if (names.navs.some((name) => !name)) problems.push('a navigation landmark has no name');
+  if (!names.video) problems.push('the demo video has no accessible name');
+
+  // WCAG 2.2.2: the looping video must be pausable.
+  const toggle = page.locator('.video-toggle');
+  const pausedBefore = await page.evaluate(() => document.querySelector('.shot video')?.paused);
+  // Keyboard activation: also proves the control is operable without a mouse.
+  await toggle.focus();
+  await page.keyboard.press('Enter');
+  const pausedAfter = await page.evaluate(() => document.querySelector('.shot video')?.paused);
+  if (pausedBefore === pausedAfter) problems.push('the demo video pause control changed nothing');
+  if ((await toggle.textContent())?.trim() !== (pausedAfter ? 'Play demo' : 'Pause demo')) {
+    problems.push('the demo video control label does not match playback');
+  }
+
+  // Reduced motion replaces the video (and its control) with the poster.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const reduced = await page.evaluate(() => ({
+    video: getComputedStyle(document.querySelector('.shot video')).display,
+    toggle: getComputedStyle(document.querySelector('.video-toggle')).display,
+  }));
+  if (reduced.video !== 'none') problems.push('reduced motion still shows the demo video');
+  if (reduced.toggle !== 'none') problems.push('reduced motion still shows the video control');
+
+  await page.close();
 } finally {
   await browser.close();
 }

@@ -269,6 +269,23 @@ figcaption {
   font-size: 0.82rem;
 }
 
+.video-toggle {
+  margin-top: 12px;
+  padding: 6px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--fog);
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.video-toggle:hover {
+  color: var(--paper);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
 /* Sections ------------------------------------------------------------ */
 
 .section {
@@ -487,16 +504,18 @@ footer {
     grid-template-columns: 1fr;
   }
 
-  .nav nav a:not(.github) {
-    display: none;
-  }
-
   .hero {
     padding-top: 64px;
   }
 
   .section {
     padding: 72px 24px;
+  }
+}
+
+@media (max-width: 640px) {
+  .nav nav a:not(.github) {
+    display: none;
   }
 }
 
@@ -513,7 +532,8 @@ footer {
     display: none;
   }
 
-  .shot video {
+  .shot video,
+  .video-toggle {
     display: none;
   }
 

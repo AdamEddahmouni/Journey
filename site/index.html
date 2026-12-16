@@ -78,9 +78,17 @@
           </ul>
 
           <figure class="shot">
-            <video autoplay muted loop playsinline poster="assets/demo-frame.png">
+            <video
+              autoplay
+              muted
+              loop
+              playsinline
+              poster="assets/demo-frame.png"
+              aria-label="Looping Journey demonstration recording"
+            >
               <source src="assets/demo.mp4" type="video/mp4" />
             </video>
+            <button class="video-toggle" type="button">Pause demo</button>
             <figcaption>
               Recorded with Journey - real Chromium interactions, composed locally.
             </figcaption>
@@ -256,6 +264,23 @@ pnpm journey generate http://localhost:3000</code></pre>
         </ul>
       </section>
     </main>
+
+    <script>
+      // WCAG 2.2.2: the looping hero video needs a pause mechanism.
+      const demo = document.querySelector('.shot video');
+      const toggle = document.querySelector('.video-toggle');
+      if (demo && toggle) {
+        toggle.addEventListener('click', () => {
+          if (demo.paused) {
+            void demo.play();
+            toggle.textContent = 'Pause demo';
+          } else {
+            demo.pause();
+            toggle.textContent = 'Play demo';
+          }
+        });
+      }
+    </script>
 
     <footer>
       <div class="footer-inner">
