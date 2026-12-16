@@ -83,19 +83,25 @@ procedures.
 
 ## Commit messages
 
-Conventional prefixes are recommended, matching the history:
+[Conventional Commits](https://www.conventionalcommits.org) are required. The `commit-msg` hook checks them with commitlint once `pnpm hooks:install` has run:
 
 ```
-fix(capture): keep the final frame when the page is static
+feat(capture): keep the final frame when the page is static
 docs: explain the recording qualification command
+fix(protocol)!: rename the step timeout field
 ```
 
-Subject in the imperative, lowercase, no trailing period. Put the reason in the body, reference issues
-(`Fixes #12`).
+- Types: `feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `chore`, `ci`, `build`, `style`, `revert`.
+- The scope is optional: `fix(capture): ...`.
+- Subject in the imperative, lowercase, no trailing period. Put the reason in the body, reference issues
+  (`Fixes #12`).
+- A breaking change is marked with `!` after the type or scope and explained in a `BREAKING CHANGE:` footer.
+- Merge and revert commits are exempt.
 
 ## Pull request expectations
 
 - CI must be green; a red PR is not ready for review.
+- The PR title follows the commit convention - it becomes the squash commit message.
 - Explain how you tested it - real command output, not a description of intent.
 - New protocol actions or fields start in `packages/protocol` with validation and tests.
 - Update docs when behavior or commands change.
