@@ -23,7 +23,9 @@ A release is a **release-class** change: every step is checked, and the maintain
    not change capture/motion/encoding, the latest recorded qualification may be cited with its date and
    commit; a release that changes the pipeline always re-runs it.
 4. **Docs** - README, quick start, release notes, `CHANGELOG.md`, and any changed command are accurate.
-5. **Version bump** - update the version in the root and workspace `package.json` manifests, keeping them in lockstep unless a package needs independent versioning; regenerate the lockfile if dependencies moved.
+5. **Version bump** - `pnpm release:set <version>` updates every workspace manifest, `CORE_VERSION` and the
+   README badge in lockstep and keeps an `[Unreleased]` changelog section; regenerate the lockfile if
+   dependencies moved. When the changelog section is final, `pnpm release:cut` dates it.
 6. **Release notes** - `docs/release/<version>.md`: what is new, installation, platform support, known
    limitations, troubleshooting, upgrade notes.
 7. **Final diff review** - read the whole release diff. Check for secrets, artifacts and accidental files.
@@ -54,6 +56,8 @@ A release is a **release-class** change: every step is checked, and the maintain
 4. **Recover** - restore the last known good state; verify with `pnpm verify` and, when relevant, the
    recording qualification.
 5. **Learn** - root cause, missing test, and the follow-up fix. Add the regression test before closing.
+   Write a postmortem from [templates/postmortem.md](templates/postmortem.md) for anything that affected
+   users or security.
 
 A rollback of a published artifact is only possible where the distribution channel allows it; immutable
 publishes are addressed by publishing a fixed version.

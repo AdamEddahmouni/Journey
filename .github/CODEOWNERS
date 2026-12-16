@@ -1,0 +1,8 @@
+# Every path is owned by the lead maintainer until maintainers are added.
+# See GOVERNANCE.md for how maintainership works.
+* @AdamEddahmouni
+
+# The compatibility boundary and the engineering standard warrant an explicit review.
+/packages/protocol/ @AdamEddahmouni
+/docs/engineering/ @AdamEddahmouni
+/AGENTS.md @AdamEddahmouni

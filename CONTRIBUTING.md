@@ -41,6 +41,8 @@ pnpm --filter @journey/core exec playwright install chromium
 pnpm journey doctor
 ```
 
+Optional: `pnpm hooks:install` runs the formatting and documentation checks before each commit.
+
 ## Commands
 
 | Command                | What it does                                                       |
@@ -52,8 +54,12 @@ pnpm journey doctor
 | `pnpm test`            | Vitest: unit, integration, Studio API                              |
 | `pnpm record:e2e`      | Opt-in full recording pipeline (Chromium + FFmpeg, about a minute) |
 | `pnpm record:e2e:keep` | Same, keeping the video and frames under `artifacts/e2e/`          |
-| `pnpm verify`          | Everything CI runs: build, lint, format, links, typecheck, tests   |
+| `pnpm verify`          | Everything CI runs: build, lint, format, docs, typecheck, tests    |
 | `pnpm check:links`     | Verify every local Markdown link resolves                          |
+| `pnpm check:docs`      | Validate docs, versions, changelog and links together              |
+| `pnpm docs:sync`       | Regenerate the generated documentation sections                    |
+| `pnpm release:check`   | Verify every version source agrees                                 |
+| `pnpm hooks:install`   | Use the repository git hooks for this checkout                     |
 | `pnpm journey ...`     | Run the CLI from the repo root (`doctor`, `plan`, `record`, ...)   |
 | `pnpm studio`          | Studio UI with hot reload; needs `pnpm journey studio` for the API |
 

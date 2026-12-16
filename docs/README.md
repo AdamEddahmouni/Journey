@@ -43,3 +43,60 @@ Start where you are:
 | The first release            | [v0.1.0](release/v0.1.0.md)                                           |
 | The v0.2.0 campaign closeout | [v0.2.0 final report](release/v0.2.0-final-report.md)                 |
 | Licensing status             | [Licensing recommendation](release/licensing-recommendation.md)       |
+
+## Complete index
+
+<!-- docs-catalog:begin -->
+
+| Folder       | Document                                                                                                  |
+| ------------ | --------------------------------------------------------------------------------------------------------- |
+| architecture | [Architecture overview](architecture/overview.md)                                                         |
+| decisions    | [0001 - Monorepo workspaces and the initial stack](decisions/0001-initial-stack.md)                       |
+| decisions    | [0002 - Capture method for the MVP](decisions/0002-capture-method.md)                                     |
+| decisions    | [0003 - Presentation stage and run manifest semantics](decisions/0003-presentation-stage-and-manifest.md) |
+| decisions    | [Decision records](decisions/README.md)                                                                   |
+| decisions    | [NNNN - Short decision title](decisions/template.md)                                                      |
+| engineering  | [Engineering](engineering/README.md)                                                                      |
+| engineering  | [Development workflow](engineering/development-workflow.md)                                               |
+| engineering  | [Journey Engineering Standard](engineering/engineering-standard.md)                                       |
+| engineering  | [J015 qualification - demonstration intelligence](engineering/j015-qualification.md)                      |
+| engineering  | [J016 qualification - cinematic motion and presentation](engineering/j016-qualification.md)               |
+| engineering  | [J017 qualification - media integrity](engineering/j017-qualification.md)                                 |
+| engineering  | [Development procedures](engineering/procedures.md)                                                       |
+| engineering  | [Quality and validation](engineering/quality-and-validation.md)                                           |
+| engineering  | [Release and maintenance](engineering/release-and-maintenance.md)                                         |
+| engineering  | [Flagship demonstrations (v0.2.0)](engineering/showcases.md)                                              |
+| engineering  | [Repository status](engineering/status.md)                                                                |
+| engineering  | [Templates](engineering/templates/README.md)                                                              |
+| engineering  | [<date> - <incident title>](engineering/templates/postmortem.md)                                          |
+| engineering  | [<version> requirements-to-evidence register](engineering/templates/requirements-register.md)             |
+| engineering  | [Tooling](engineering/tooling.md)                                                                         |
+| engineering  | [v0.2.0 independent final review (R23)](engineering/v0.2.0-final-review.md)                               |
+| engineering  | [v0.2.0 performance and reliability evidence (R17 / J023)](engineering/v0.2.0-performance.md)             |
+| engineering  | [v0.2.0 platform qualification (R19 / J025)](engineering/v0.2.0-platform-qualification.md)                |
+| engineering  | [v0.2.0 campaign progress](engineering/v0.2.0-progress.md)                                                |
+| engineering  | [v0.2.0 requirements-to-evidence register](engineering/v0.2.0-requirements-register.md)                   |
+| engineering  | [v0.2.0 security and supply-chain review (R18 / J024)](engineering/v0.2.0-security-review.md)             |
+| product      | [Compatibility and migration](product/compatibility.md)                                                   |
+| product      | [Journey — Definitive MVP specification](product/mvp-spec.md)                                             |
+| product      | [Privacy and data handling](product/privacy.md)                                                           |
+| product      | [Roadmap](product/roadmap.md)                                                                             |
+| release      | [GitHub presentation campaign - final report](release/github-polish-report.md)                            |
+| release      | [GitHub presentation manifest (v0.2.0)](release/github-presentation-manifest.md)                          |
+| release      | [License recommendation (draft for founder approval)](release/licensing-recommendation.md)                |
+| release      | [Provenance and ownership audit](release/provenance-audit.md)                                             |
+| release      | [Journey v0.1.0](release/v0.1.0.md)                                                                       |
+| release      | [v0.2.0 founder approval register](release/v0.2.0-approval-register.md)                                   |
+| release      | [Journey v0.2.0 final approval package](release/v0.2.0-final-report.md)                                   |
+| release      | [Journey v0.2.0-rc - release candidate notes](release/v0.2.0-rc.md)                                       |
+| release      | [Journey v0.2.0 - Intelligent Demonstrations](release/v0.2.0.md)                                          |
+| usage        | [Public API and package entry points](usage/api.md)                                                       |
+| usage        | [CLI reference](usage/cli-reference.md)                                                                   |
+| usage        | [MCP adapter](usage/mcp.md)                                                                               |
+| usage        | [Project format](usage/project-format.md)                                                                 |
+| usage        | [Quick start](usage/quick-start.md)                                                                       |
+| usage        | [Studio guide](usage/studio.md)                                                                           |
+| usage        | [Troubleshooting](usage/troubleshooting.md)                                                               |
+
+_47 documents, generated from the tree._
+<!-- docs-catalog:end -->

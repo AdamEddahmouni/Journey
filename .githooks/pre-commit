@@ -1,0 +1,27 @@
+#!/bin/sh
+# Fast local checks before a commit: formatting of staged files, then the
+# documentation set. Install once per checkout with `pnpm hooks:install`.
+# Bypass with `git commit --no-verify` only when you know why.
+set -u
+
+cd "$(git rev-parse --show-toplevel)" || exit 1
+
+list=$(mktemp)
+git diff --cached --name-only --diff-filter=ACM > "$list"
+
+failed=0
+while IFS= read -r file; do
+  case "$file" in
+    *.md|*.json|*.ts|*.tsx|*.js|*.mjs|*.yml|*.yaml|*.css)
+      pnpm exec prettier --check "$file" || failed=1
+      ;;
+  esac
+done < "$list"
+rm -f "$list"
+
+if [ "$failed" -ne 0 ]; then
+  echo "pre-commit: fix formatting first: pnpm exec prettier --write <file>"
+  exit 1
+fi
+
+node scripts/docs.mjs check || exit 1
