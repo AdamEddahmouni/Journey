@@ -144,9 +144,11 @@ Studio can plan from a URL, edit the step list and scenes, adjust presentation s
 preview, record with live progress and cancellation, play the result, re-export, and save/reopen
 projects. See the [Studio guide](studio.md).
 
-## Optional AI planning
+## Optional AI planning (experimental)
 
-Set an OpenAI-compatible provider before planning with `--planner ai` or the AI planner in Studio:
+Set an OpenAI-compatible provider before planning with `--planner ai` or the AI planner in Studio.
+The provider integration, plan validation, one repair attempt and deterministic fallback are
+qualified; successful planning with a real model is not yet qualified.
 
 ```sh
 # POSIX shell (bash/zsh, including WSL2)

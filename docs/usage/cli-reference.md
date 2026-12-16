@@ -78,7 +78,7 @@ Discovers the application, plans a sequence and writes a complete project file.
 | `-o, --out`              | `demo.journey.json`     | Output project file                                          |
 | `--name`                 | `Product demonstration` | Project name                                                 |
 | `--goal`                 | none                    | Demonstration objective, e.g. "Show the onboarding flow"     |
-| `--planner`              | `automatic`             | `automatic`, `ai` or `manual`                                |
+| `--planner`              | `automatic`             | `automatic`, `ai` (experimental) or `manual`                 |
 | `--max-steps`            | `16`                    | Maximum generated steps (manual plans keep their own length) |
 | `--steps <file>`         | none                    | Manual mode: a project file or a JSON array of steps         |
 | `--storage-state <file>` | none                    | Authorized session state for a signed-in application         |
@@ -88,9 +88,11 @@ Planning modes:
 - **automatic** - deterministic, no model. The goal narrows which page sections are toured; the
   planner demonstrates tabs, forms, selects, checkboxes and radios with synthetic values, switches
   one view, follows one related page, and paces late content. It has no minimum length.
-- **ai** - one bounded request to an OpenAI-compatible provider, validated through the same plan
-  boundary, with at most one repair request and a deterministic fallback. The CLI prints what
-  leaves the machine before planning. Requires `JOURNEY_AI_*` (see below).
+- **ai** (experimental) - one bounded request to an OpenAI-compatible provider, validated through
+  the same plan boundary, with at most one repair request and a deterministic fallback. The CLI
+  prints what leaves the machine before planning. Requires `JOURNEY_AI_*` (see below). The
+  integration, validation and fallback are qualified; producing a successful plan with a real
+  model is not yet qualified.
 - **manual** - uses the steps you supply, validates them, and needs no browser or model.
 
 `--max-steps` only applies to generated plans. `--steps` accepts a full project (only its steps are

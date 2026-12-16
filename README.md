@@ -28,8 +28,10 @@ reusable project file.
 - **Local-first.** No account, no subscription, no cloud rendering, and nothing is uploaded to
   Journey's authors. Optional AI-assisted planning sends the objective and the discovered
   application map to the provider you configure - see [Privacy](docs/product/privacy.md).
-- **AI is optional.** Deterministic planning works with no model at all; an OpenAI-compatible provider
-  can improve the story when configured.
+- **AI is optional and experimental.** Deterministic planning works with no model at all; an
+  OpenAI-compatible provider can improve the story when configured. Provider integration,
+  validation, one repair attempt and deterministic fallback are qualified; successfully planning
+  with a real model is not yet qualified.
 - **Safe by default.** A closed action protocol, approved origins for top-level navigation, and
   purchase or destructive actions blocked by default. The containment limits are documented in
   [SECURITY.md](SECURITY.md#containment-boundaries).

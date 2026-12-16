@@ -39,6 +39,10 @@ items may change or disappear.
 - Additional export targets (interactive HTML walkthrough) and audio (music, narration, captions).
 - Editor depth: timeline keyframes, per-step motion editing, and a discovered site map in Studio.
 - Integration surfaces: a CI mode, a GitHub Action, and a public SDK.
+- Real-model AI planning qualification (optional post-launch): constrain structured output, use a
+  capable local model, and qualify successful planning, grounding and execution. The provider
+  integration, validation, repair, fallback and privacy are already qualified; plan quality with
+  the small CPU models tried so far is not.
 
 The v0.1.0 MVP scope with the full post-release list is in the
 [MVP specification](mvp-spec.md). Current work is discussed in the issue tracker.
