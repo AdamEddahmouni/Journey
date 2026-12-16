@@ -580,16 +580,20 @@ export class Actor {
 
   private async describe(locator: Locator): Promise<string> {
     const first = locator.first();
-    const [text, ariaLabel] = await Promise.all([
+    const [text, ariaLabel, snapshot] = await Promise.all([
       first.innerText({ timeout: 1_500 }).catch(() => ''),
       first.getAttribute('aria-label', { timeout: 1_500 }).catch(() => null),
+      first.ariaSnapshot({ timeout: 1_500 }).catch(() => ''),
     ]);
-    const label = [ariaLabel, text]
-      .filter((part): part is string => Boolean(part?.trim()))
-      .join(' ')
-      .replace(/\s+/g, ' ')
-      .trim();
-    return label || '(unlabeled element)';
+    // The accessible name is what a role/name locator resolves and what a
+    // <label for> association produces; innerText alone misses a form field's
+    // label, which would let an innocuous CSS selector reach a sensitive field.
+    const accessibleName =
+      snapshot.match(/^\s*-\s*[^\n"]*"((?:[^"\\]|\\.)*)"/)?.[1]?.replace(/\\"/g, '"') ?? '';
+    const parts = [ariaLabel ?? '', accessibleName, text]
+      .map((part) => part.replace(/\s+/g, ' ').trim())
+      .filter((part) => part.length > 0);
+    return [...new Set(parts)].join(' ') || '(unlabeled element)';
   }
 
   private async recordPointer(

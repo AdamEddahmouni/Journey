@@ -6,19 +6,24 @@ changes, and how to move a checkout or project forward.
 
 ## Support matrix
 
-| Item                     | Supported                                                                                                                                                     |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Node.js                  | 22 or newer                                                                                                                                                   |
-| pnpm                     | 11 or newer                                                                                                                                                   |
-| Project schema           | `schemaVersion` 1                                                                                                                                             |
-| Browser engine           | Chromium via Playwright                                                                                                                                       |
-| MCP protocol revision    | `2024-11-05` (stdio, tools capability)                                                                                                                        |
-| Windows 11 (x64)         | Qualified: build, tests, CLI, Studio, recording and export (257 passed, 10 opt-in skipped)                                                                    |
-| Linux (x64, WSL2 Ubuntu) | Qualified including media export when FFmpeg is present (257 passed, 10 opt-in skipped); without FFmpeg, video export is unavailable (243 passed, 24 skipped) |
-| macOS                    | Not qualified (no environment available)                                                                                                                      |
+| Item                       | Supported                                                                                                                                                                                   |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Node.js                    | LTS lines only: 22.13+, 24 or 26 (26 recommended). 22.13 is the floor because pnpm 11.9 requires it and ESLint 10 requires it on the 22 line. Odd-numbered Current lines are not supported. |
+| pnpm                       | 11 or newer (`packageManager` pins 11.9.0)                                                                                                                                                  |
+| Project schema             | `schemaVersion` 1                                                                                                                                                                           |
+| Browser engine             | Chromium via Playwright                                                                                                                                                                     |
+| MCP protocol revision      | `2024-11-05` (stdio, tools capability)                                                                                                                                                      |
+| Windows 11 (x64)           | Qualified: build, tests, CLI, Studio, recording and export (257 passed, 10 opt-in skipped)                                                                                                  |
+| Linux (x64, WSL2 Ubuntu)   | Qualified including media export when FFmpeg is present (257 passed, 10 opt-in skipped); without FFmpeg, video export is unavailable (243 passed, 24 skipped)                               |
+| FFmpeg                     | Required for video export, with `ffprobe` from the same distribution. Qualified with FFmpeg 9.0 (Windows) and 7.0.2 (WSL2).                                                                 |
+| macOS (x64 or arm64)       | Not qualified (no environment available)                                                                                                                                                    |
+| Windows arm64, Linux arm64 | Not qualified (no environment available; the x64 build is what is tested)                                                                                                                   |
+| 32-bit x86                 | Not qualified (no 32-bit environment available)                                                                                                                                             |
 
 Do not assume broader platform support than this table states. Browser automation is
-Chromium-only.
+Chromium-only. Node.js support is the range declared in `engines`
+(`^22.13.0 || ^24.0.0 || ^26.0.0`); odd-numbered "Current" lines are not supported, and CI runs
+22.13, 24 and 26. The full suite was executed on 22.13.0, 24.24.0 and 26.15.0 for this candidate.
 
 ## What is compatible
 

@@ -54,5 +54,5 @@ Notes:
 ## Bounds
 
 The adapter exposes exactly these four operations. It cannot click in a browser, run shell
-commands, read arbitrary files, or handle authentication credentials. Path arguments are limited
-to reading a project file and to the run directory being exported.
+commands, or handle authentication credentials. Its file access is limited to reading the project
+file it is given and the run directory being exported.

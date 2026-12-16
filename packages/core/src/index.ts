@@ -21,6 +21,8 @@ export * from './capture/compositor.js';
 export * from './replay/index.js';
 export * from './presentation/index.js';
 export * from './doctor.js';
+export * from './browser.js';
 export * from './safety/index.js';
 export * from './session.js';
+export * from './storage-state.js';
 export * from './validation/index.js';

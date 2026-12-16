@@ -10,9 +10,14 @@ Do not open a public issue for a security problem. Report it privately to the ma
 - Reproduction steps or a proof of concept.
 - Impact and any suggested mitigation.
 
-Until a private reporting address is published, contact the maintainer through the GitHub profile at
-<https://github.com/AdamEddahmouni>. GitHub private vulnerability reporting will be enabled before the
-project is public.
+GitHub's private vulnerability reporting ("Report a vulnerability" on the Security tab) is only
+available on public repositories, so it cannot be enabled while this repository is private. It is
+deliberately deferred until the authorized public launch; enabling it is a mandatory
+launch-transition action tracked in the
+[approval register](docs/release/v0.2.0-approval-register.md). No security email address is
+published: ask the maintainer for a private channel through
+<https://github.com/AdamEddahmouni> before sharing details, and do not post them in an issue. If you
+already have repository access, a draft security advisory (Security tab) is private as well.
 
 You should receive an acknowledgement, and coordinated disclosure can be arranged after a fix is available.
 
@@ -35,7 +40,9 @@ You should receive an acknowledgement, and coordinated disclosure can be arrange
 ## Containment boundaries
 
 Journey records demonstrations; it is not a hardened browser sandbox, and these are the limits that are
-known today.
+known today. "Navigation containment" below means the top-level document stays on approved origins - it
+is not complete network containment. Everything a page loads or opens by itself (subresources, embedded
+frames, WebSockets) is outside the guard.
 
 - Only top-level (main-frame) navigation is contained. Redirect hops are inspected before the browser
   follows them, and a redirect leaving the approved origins is refused. Subresources, embedded frames and
@@ -54,19 +61,32 @@ known today.
   consequential or pointing at a URL that looks consequential (for example `/delete` or `/checkout`).
   Both checks are heuristics: a route that performs a destructive GET with an innocent label and path
   could still be visited.
-- AI planning sends the discovered application map - page URLs, titles, headings, landmarks and control
-  labels, roles and states - to the configured OpenAI-compatible endpoint. Typed field values, cookies
-  and screenshots are not sent. Deterministic planning sends nothing.
-- Service workers are blocked during recording and preview so that routing remains authoritative.
+- AI planning sends the demonstration objective and the discovered application map - page URLs,
+  titles, headings, landmarks, and control labels with roles, states and select options - to the
+  configured OpenAI-compatible endpoint. URL userinfo and fragments are removed and sensitive
+  query values, options and states are redacted first, but that metadata is page content and may
+  still contain sensitive information. Typed field values, cookies and screenshots are not sent.
+  Deterministic planning sends nothing.
+- Service workers are blocked during discovery, recording, preview and live presentation so that
+  routing remains authoritative.
 - Live presentation (`journey present`) installs the same navigation guard and safety policy as a
   recording, but captures no frames. It is not a sandbox either.
 - The MCP adapter (`journey mcp`) speaks stdio only and exposes four bounded tools: inspect and validate
   a project file, plan from an http(s) URL, and re-export a run directory. It has no raw browser
   control, arbitrary shell or filesystem access, or credential handling. Anyone able to spawn the
   process already has local access; the adapter adds no network listener.
-- A saved session file grants access like a password. It is validated before use (shape, size), kept
-  out of logs and projects, and is revocable by deleting it. On POSIX systems it is created with
-  owner-only permissions; on Windows it inherits the user profile's ACL.
+- A saved session file grants access like a password. It is validated before use (shape, size) and
+  kept out of logs, projects and AI payloads. Deleting the file removes Journey's copy and revokes
+  Journey's use of it; it does not sign out the target application or invalidate the credentials the
+  file contains. Revoke the application's session by signing out there, or from its active-session
+  settings. On POSIX systems the file is created owner-only (0600) through a temporary file and an
+  atomic rename; on Windows it has no POSIX mode and inherits the directory's ACL, so save it in a
+  directory whose access is restricted (the default is under your user profile).
+- Recordings of signed-in applications are sensitive output: frames, screenshots and exported videos
+  show whatever the application showed, including personal data and values typed into fields.
+  Journey does not write session state into a project or a log, but a value the application displays
+  on screen is recorded like any other content. Treat run directories and exports as confidential,
+  review them before sharing, and delete them when done.
 
 See section 9 of the [MVP specification](docs/product/mvp-spec.md) for the full risk table.
 

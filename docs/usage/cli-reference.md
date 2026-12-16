@@ -28,7 +28,7 @@ command supports `-h, --help`.
 | `studio`               | Launch Studio                                              |
 | `doctor [project]`     | Diagnose dependencies and optionally validate a project    |
 | `session save <url>`   | Sign in and save authorized browser session state          |
-| `session clear <file>` | Delete a saved session file (revokes it)                   |
+| `session clear <file>` | Delete a saved session file (does not sign out the app)    |
 
 ## `init`
 
@@ -246,7 +246,7 @@ journey doctor [project]
 
 Checks the environment and prints `PASS` or `FAIL` for each item, with a fix hint on failure:
 
-- Node.js 22 or newer.
+- Node.js 22.13 or newer (26 LTS recommended).
 - FFmpeg on `PATH`.
 - `ffprobe` on `PATH`.
 - Chromium for Playwright.
@@ -269,10 +269,15 @@ context's storage state after you press Enter. The URL must be `http` or `https`
 | ----------- | --------------------------------- | ------------ |
 | `-o, --out` | `artifacts/sessions/session.json` | Session file |
 
-`clear` deletes the file, which revokes the saved access. The file holds cookies and local storage,
-so treat it as a password: keep it local, never commit it, and delete it when done. Journey never
-reads your personal browser profile, never writes session state into a project, and never sends it
-to an AI provider. See [Demonstrating a signed-in application](quick-start.md#demonstrating-a-signed-in-application).
+The file is written atomically, owner-only (`0600`) on POSIX; on Windows it inherits its directory's
+ACL. `clear` deletes the file, which revokes Journey's use of the saved state. It does not sign out the
+application or invalidate the credentials the file contains: sign out there (or end the session in
+its account settings) to revoke it. The file holds cookies and local storage, so treat it as a
+password: keep it local, never commit it, and delete it when done. Journey never reads your personal
+browser profile, never writes session state into a project, and never sends it to an AI provider.
+Recordings made while signed in can contain personal data in their frames and exports - review
+them before sharing. See
+[Demonstrating a signed-in application](quick-start.md#demonstrating-a-signed-in-application).
 
 ## Environment variables
 
@@ -287,7 +292,9 @@ All three of `BASE_URL`, `API_KEY` and `MODEL` must be set for AI planning. Othe
 the deterministic planner and says so. A local endpoint is used the same way; the CLI reports
 whether the endpoint is local or remote. Remote endpoints must use HTTPS - plaintext HTTP is
 accepted only for loopback (`localhost`, `127.0.0.0/8`, `::1`) unless
-`JOURNEY_AI_ALLOW_INSECURE_HTTP=1` is set explicitly.
+`JOURNEY_AI_ALLOW_INSECURE_HTTP=1` is set explicitly; with that override the request and the API
+key are sent unencrypted. AI planning sends the objective and the discovered application map to
+that endpoint - see [Privacy and data handling](../product/privacy.md) for the exact contents.
 
 ## Exit codes and cancellation
 

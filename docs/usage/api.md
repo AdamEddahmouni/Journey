@@ -1,7 +1,7 @@
 # Public API and package entry points
 
 Journey is a pnpm workspace. Nothing is published to a registry yet; the packages are consumed
-from the checkout. All packages are ESM (`"type": "module"`) and require Node.js 22+.
+from the checkout. All packages are ESM (`"type": "module"`) and require Node.js 22.13+.
 
 | Package             | Entry point              | Resolves to                             |
 | ------------------- | ------------------------ | --------------------------------------- |
@@ -81,6 +81,7 @@ Grouped by module:
 | `replay`       | `recordProject`, `previewProject`, `exportRun`, `listRuns`, `CAPTURE_VIEWPORT`  |
 | `presentation` | `presentProject`, `PresentationOptions`, `PresentationOutcome`                  |
 | `session`      | `saveAuthorizedSession`, `validateStorageState`                                 |
+| `browser`      | `newJourneyContext`, `JOURNEY_CONTEXT_OPTIONS`                                  |
 | `safety`       | `createSafetyPolicy`, `isPotentiallyDestructive`, `SafetyError`                 |
 | `validation`   | `validateProject`, `assertValidProject`, `validateSteps`                        |
 

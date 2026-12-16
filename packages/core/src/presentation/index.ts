@@ -13,7 +13,7 @@ import { Actor } from '../actor/index.js';
 import { installNavigationGuard } from '../actor/containment.js';
 import { createRunClock } from '../capture/clock.js';
 import { createSafetyPolicy } from '../safety/index.js';
-import { validateStorageState } from '../session.js';
+import { newJourneyContext } from '../browser.js';
 import { APPLICATION_VIEWPORT } from '../timeline.js';
 import { assertValidProject } from '../validation/index.js';
 
@@ -84,11 +84,9 @@ export async function presentProject(
   };
 
   try {
-    context = await browser.newContext({
+    context = await newJourneyContext(browser, {
       viewport: APPLICATION_VIEWPORT,
-      acceptDownloads: false,
-      serviceWorkers: 'block',
-      ...(options.storageState ? { storageState: validateStorageState(options.storageState) } : {}),
+      storageState: options.storageState,
     });
     const policy = createSafetyPolicy(project.target.url, {
       allowConsequentialActions: options.allowConsequentialActions,

@@ -62,6 +62,9 @@ function treeBytes(rootPid, table) {
   return total;
 }
 
+// Sampling spawns a platform process table query, so a long run can use a
+// coarser interval: JOURNEY_MEMORY_INTERVAL_MS=3000.
+const intervalMs = Number(process.env.JOURNEY_MEMORY_INTERVAL_MS ?? 100);
 const child = spawn(command[0], command.slice(1), { stdio: 'inherit' });
 let peak = 0;
 let samples = 0;
@@ -73,7 +76,7 @@ const timer = setInterval(() => {
   } catch {
     // A process that exits between sampling steps is not an error.
   }
-}, 100);
+}, intervalMs);
 
 child.on('exit', (code) => {
   clearInterval(timer);
@@ -81,6 +84,7 @@ child.on('exit', (code) => {
     command: command.join(' '),
     platform: process.platform,
     samples,
+    intervalMs,
     peakTreeBytes: peak,
     peakTreeMB: Math.round((peak / (1024 * 1024)) * 10) / 10,
   };

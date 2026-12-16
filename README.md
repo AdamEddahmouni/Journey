@@ -4,7 +4,7 @@
 
 Journey turns real websites and web applications into cinematic, repeatable product demonstrations - intelligent planning, real browser interactions and automatic camera direction.
 
-[![Version](https://img.shields.io/badge/version-v0.2.0-65D6E8?labelColor=0B0F14)](CHANGELOG.md) [![Node 22+](https://img.shields.io/badge/Node-22%2B-5FA04E?logo=node.js&logoColor=white&labelColor=0B0F14)](https://nodejs.org) [![Platform](https://img.shields.io/badge/platform-Windows%2011%20%2B%20WSL2%20Linux-0078D4?labelColor=0B0F14)](docs/product/compatibility.md) [![Local-first](https://img.shields.io/badge/local--first-no%20cloud%20rendering-65D6E8?labelColor=0B0F14)](docs/product/privacy.md) [![License](https://img.shields.io/badge/license-Apache--2.0-65D6E8?labelColor=0B0F14)](LICENSE)
+[![Version](https://img.shields.io/badge/version-v0.2.0-65D6E8?labelColor=0B0F14)](CHANGELOG.md) [![Node 22.13+](https://img.shields.io/badge/Node-22.13%2B-5FA04E?logo=node.js&logoColor=white&labelColor=0B0F14)](https://nodejs.org) [![Platform](https://img.shields.io/badge/platform-Windows%2011%20%2B%20WSL2%20Linux-0078D4?labelColor=0B0F14)](docs/product/compatibility.md) [![Local-first](https://img.shields.io/badge/local--first-no%20cloud%20rendering-65D6E8?labelColor=0B0F14)](docs/product/privacy.md) [![License](https://img.shields.io/badge/license-Apache--2.0-65D6E8?labelColor=0B0F14)](LICENSE)
 
 [What it does](#what-it-does) · [Why Journey](#why-journey) · [Get started](#get-started) · [Studio](#create-with-studio) · [CLI](#automate-with-the-cli) · [How it works](#how-it-works) · [Documentation](#documentation)
 
@@ -26,8 +26,8 @@ reusable project file.
   where the camera should look and when to slow down.
 - **Real, not reconstructed.** Every frame comes from the actual browser rendering.
 - **Local-first.** No account, no subscription, no cloud rendering, and nothing is uploaded to
-  Journey's authors. Optional AI-assisted planning sends only the discovered application map to the
-  provider you configure - see [Privacy](docs/product/privacy.md).
+  Journey's authors. Optional AI-assisted planning sends the objective and the discovered
+  application map to the provider you configure - see [Privacy](docs/product/privacy.md).
 - **AI is optional.** Deterministic planning works with no model at all; an OpenAI-compatible provider
   can improve the story when configured.
 - **Safe by default.** A closed action protocol, approved origins for top-level navigation, and
@@ -50,8 +50,8 @@ JavaScript, shell or OS automation, and it demonstrates only what the closed pro
 
 ## Get started
 
-Requires **Node.js 22+**, **pnpm 11+**, **Chromium via Playwright** and **FFmpeg** (with `ffprobe`)
-on `PATH`.
+Requires **Node.js 22.13+** (**26 LTS recommended**), **pnpm 11+**, **Chromium via Playwright** and
+**FFmpeg** (with `ffprobe`) on `PATH`.
 
 ```sh
 git clone https://github.com/AdamEddahmouni/journey
@@ -109,20 +109,20 @@ Studio has no session sign-in, `journey present` or `journey mcp` equivalent.
 
 The `journey` command is the complete interface. The most useful commands:
 
-| Command                      | What it does                                                                |
-| ---------------------------- | --------------------------------------------------------------------------- |
-| `journey plan <url>`         | Discover the app and plan a demonstration to a project file                 |
-| `journey record <project>`   | Record the project in a real browser and export video                       |
-| `journey generate <url>`     | Plan and record in one shot                                                 |
-| `journey preview <project>`  | Run the steps without capturing frames                                      |
-| `journey present <project>`  | Present a validated project live, step by step, under viewer control        |
-| `journey export <run>`       | Re-export a finished run as MP4, WebM or GIF, with theme and pace overrides |
-| `journey session save/clear` | Manage a local, revocable sign-in state for authorized apps                 |
-| `journey discover <url>`     | Inspect only: pages, views, sections, transitions and prerequisites         |
-| `journey validate <project>` | Validate a project before recording                                         |
-| `journey mcp`                | Serve the optional MCP adapter over stdio                                   |
-| `journey studio`             | Launch Studio                                                               |
-| `journey doctor [project]`   | Check the environment and optionally validate a project                     |
+| Command                      | What it does                                                                 |
+| ---------------------------- | ---------------------------------------------------------------------------- |
+| `journey plan <url>`         | Discover the app and plan a demonstration to a project file                  |
+| `journey record <project>`   | Record the project in a real browser and export video                        |
+| `journey generate <url>`     | Plan and record in one shot                                                  |
+| `journey preview <project>`  | Run the steps without capturing frames                                       |
+| `journey present <project>`  | Present a validated project live, step by step, under viewer control         |
+| `journey export <run>`       | Re-export a finished run as MP4, WebM or GIF, with theme and pace overrides  |
+| `journey session save/clear` | Manage local sign-in state for authorized apps (deleting it is not sign-out) |
+| `journey discover <url>`     | Inspect only: pages, views, sections, transitions and prerequisites          |
+| `journey validate <project>` | Validate a project before recording                                          |
+| `journey mcp`                | Serve the optional MCP adapter over stdio                                    |
+| `journey studio`             | Launch Studio                                                                |
+| `journey doctor [project]`   | Check the environment and optionally validate a project                      |
 
 See the [CLI reference](docs/usage/cli-reference.md) for every command and option.
 
@@ -183,8 +183,8 @@ application it does not own.
 
 ## Compatibility and limitations
 
-Qualified: **Windows 11 (x64)**, and **Linux (x64, WSL2 Ubuntu)** when FFmpeg is available. macOS is
-not qualified. Browser automation is Chromium-only via Playwright. Journey demonstrates web
+Requires **Node.js 22.13+** (26 LTS recommended) and **pnpm 11+**. Qualified: **Windows 11 (x64)**,
+and **Linux (x64, WSL2 Ubuntu)** when FFmpeg is available. macOS and ARM64 are not qualified. Browser automation is Chromium-only via Playwright. Journey demonstrates web
 applications it can reach over HTTP(S); it is not a hardened browser sandbox, and consequential
 actions are blocked by heuristics, not guarantees. Read
 [Compatibility](docs/product/compatibility.md) and the

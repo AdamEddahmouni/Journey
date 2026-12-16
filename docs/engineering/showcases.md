@@ -86,7 +86,8 @@ The Studio tour assumes a saved project exists in `artifacts/projects/`; one exa
 
 - Human visual acceptance is still pending: these were inspected programmatically (media
   properties, frame distinctness, timeline events, opening-flash measurement) and by their author,
-  not by independent viewers.
+  not by independent viewers. The acceptance gate includes a pixel-level privacy inspection of the
+  frames - see the procedure in the [approval register](../release/v0.2.0-approval-register.md).
 - Two applications are Journey's own surfaces. Grafana is one independent third-party
   application, run in a synthetic local configuration; it does not establish compatibility with
   every web application.

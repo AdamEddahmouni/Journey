@@ -10,9 +10,20 @@
     />
     <meta name="theme-color" content="#070b10" />
     <link rel="icon" type="image/svg+xml" href="assets/mark.svg" />
+    <link rel="canonical" href="https://adameddahmouni.github.io/Journey/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://adameddahmouni.github.io/Journey/" />
     <meta property="og:title" content="Journey" />
     <meta property="og:description" content="Product demos that look directed." />
-    <meta property="og:image" content="assets/demo-frame.png" />
+    <meta
+      property="og:image"
+      content="https://adameddahmouni.github.io/Journey/assets/demo-frame.png"
+    />
+    <meta
+      property="og:image:alt"
+      content="A Journey demonstration composed on the presentation stage"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
@@ -67,9 +78,17 @@
           </ul>
 
           <figure class="shot">
-            <video autoplay muted loop playsinline poster="assets/demo-frame.png">
+            <video
+              autoplay
+              muted
+              loop
+              playsinline
+              poster="assets/demo-frame.png"
+              aria-label="Looping Journey demonstration recording"
+            >
               <source src="assets/demo.mp4" type="video/mp4" />
             </video>
+            <button class="video-toggle" type="button">Pause demo</button>
             <figcaption>
               Recorded with Journey - real Chromium interactions, composed locally.
             </figcaption>
@@ -85,8 +104,9 @@
             <span class="dot" aria-hidden="true"></span>
             <h3>Discover</h3>
             <p>
-              A bounded, read-only crawl of the running app maps pages, headings, controls and
-              navigation - never clicking anything destructive.
+              A bounded crawl of the running app maps pages, headings, controls and navigation. It
+              does not submit forms, and it skips controls and links that look destructive - a
+              heuristic, not a guarantee.
             </p>
           </article>
           <article class="card">
@@ -101,8 +121,8 @@
             <span class="dot" aria-hidden="true"></span>
             <h3>Perform</h3>
             <p>
-              Playwright drives real Chromium by accessible role, label or test id, behind an origin
-              allow-list and destructive-action policy.
+              Playwright drives real Chromium by accessible role, label or test id, behind a
+              top-level navigation allow-list and a destructive-action policy.
             </p>
           </article>
           <article class="card">
@@ -167,6 +187,10 @@
         <figure class="video">
           <img
             src="assets/studio.png"
+            width="1440"
+            height="1103"
+            loading="lazy"
+            decoding="async"
             alt="Journey Studio: a URL and objective on the left, a demonstration sequence on the right."
           />
           <figcaption>Studio - plan, edit, preview and record from one local page.</figcaption>
@@ -176,8 +200,9 @@
       <section id="install" class="section install">
         <p class="kicker">Get started</p>
         <h2>Three commands to your first demo.</h2>
-        <pre><code><span># prerequisites: Node 22+, pnpm, FFmpeg on PATH</span>
-pnpm install &amp;&amp; pnpm build
+        <pre><code><span># prerequisites: Node 22.13+ (26 LTS recommended), pnpm, FFmpeg on PATH</span>
+pnpm install
+pnpm build
 pnpm --filter @journey/core exec playwright install chromium
 pnpm journey doctor
 
@@ -221,14 +246,41 @@ pnpm journey generate http://localhost:3000</code></pre>
         <h2 id="limits-heading">What it is not.</h2>
         <ul class="checklist">
           <li>Not a cloud service: it runs locally, with no account and no telemetry.</li>
-          <li>Not an autonomous browser agent: exploration is bounded and read-only by default.</li>
+          <li>
+            Not an autonomous browser agent: exploration is bounded, and it does not submit forms.
+          </li>
+          <li>
+            Not a hardened browser sandbox: top-level navigation is contained to approved origins,
+            but subresources, embedded frames and WebSockets are not restricted, and
+            destructive-action blocking is a heuristic.
+          </li>
           <li>Not a nonlinear video editor: Studio edits steps, not a timeline of clips.</li>
-          <li>Windows 11 and WSL2 Linux (with FFmpeg) are qualified; macOS is not verified.</li>
+          <li>
+            Windows 11 and WSL2 Linux on x64 (with FFmpeg) are qualified; macOS and ARM64 are not
+            verified.
+          </li>
           <li>Human visual acceptance of the recordings is still pending.</li>
           <li>AI planning is optional and always falls back to deterministic rules.</li>
         </ul>
       </section>
     </main>
+
+    <script>
+      // WCAG 2.2.2: the looping hero video needs a pause mechanism.
+      const demo = document.querySelector('.shot video');
+      const toggle = document.querySelector('.video-toggle');
+      if (demo && toggle) {
+        toggle.addEventListener('click', () => {
+          if (demo.paused) {
+            void demo.play();
+            toggle.textContent = 'Pause demo';
+          } else {
+            demo.pause();
+            toggle.textContent = 'Play demo';
+          }
+        });
+      }
+    </script>
 
     <footer>
       <div class="footer-inner">

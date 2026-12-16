@@ -75,6 +75,8 @@ Start where you are:
 | engineering  | [v0.2.0 performance and reliability evidence (R17 / J023)](engineering/v0.2.0-performance.md)             |
 | engineering  | [v0.2.0 platform qualification (R19 / J025)](engineering/v0.2.0-platform-qualification.md)                |
 | engineering  | [v0.2.0 campaign progress](engineering/v0.2.0-progress.md)                                                |
+| engineering  | [v0.2.0 independent closeout review (R25)](engineering/v0.2.0-r25-closeout.md)                            |
+| engineering  | [v0.2.0 release-readiness register (R26-R32)](engineering/v0.2.0-release-readiness-register.md)           |
 | engineering  | [v0.2.0 requirements-to-evidence register](engineering/v0.2.0-requirements-register.md)                   |
 | engineering  | [v0.2.0 security and supply-chain review (R18 / J024)](engineering/v0.2.0-security-review.md)             |
 | product      | [Compatibility and migration](product/compatibility.md)                                                   |
@@ -88,6 +90,7 @@ Start where you are:
 | release      | [Journey v0.1.0](release/v0.1.0.md)                                                                       |
 | release      | [v0.2.0 founder approval register](release/v0.2.0-approval-register.md)                                   |
 | release      | [Journey v0.2.0 final approval package](release/v0.2.0-final-report.md)                                   |
+| release      | [v0.2.0 founder launch package](release/v0.2.0-launch-package.md)                                         |
 | release      | [Journey v0.2.0-rc - release candidate notes](release/v0.2.0-rc.md)                                       |
 | release      | [Journey v0.2.0 - Intelligent Demonstrations](release/v0.2.0.md)                                          |
 | usage        | [Public API and package entry points](usage/api.md)                                                       |
@@ -98,5 +101,5 @@ Start where you are:
 | usage        | [Studio guide](usage/studio.md)                                                                           |
 | usage        | [Troubleshooting](usage/troubleshooting.md)                                                               |
 
-_47 documents, generated from the tree._
+_50 documents, generated from the tree._
 <!-- docs-catalog:end -->

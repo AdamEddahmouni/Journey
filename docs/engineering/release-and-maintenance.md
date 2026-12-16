@@ -81,7 +81,7 @@ UI/API - none are changed by this campaign:
 | Branch protection on `main`          | Require CI to pass; require a PR for non-trivial changes | Keeps main releasable                                                           |
 | Require approvals                    | 1 approval once there is more than one maintainer        | Meaningful only with another reviewer                                           |
 | Secret scanning + push protection    | Enable before public launch                              | Prevent leaked credentials                                                      |
-| Private vulnerability reporting      | Enable                                                   | Gives reporters a private channel                                               |
+| Private vulnerability reporting      | Enable at public launch (deferred)                       | Gives reporters a private channel; GitHub offers it only on public repositories |
 | Dependabot alerts / security updates | Enable                                                   | Act with the Dependabot config                                                  |
 | CodeQL default setup                 | Enable at public launch                                  | Free, zero workflow upkeep                                                      |
 | Delete branch on merge               | Enable                                                   | Keeps the branch list short                                                     |
@@ -96,3 +96,7 @@ UI/API - none are changed by this campaign:
   contributions.
 - **Distribution** - whether npm packages, binaries or source-only.
 - **Repository visibility** - currently private; the campaign does not change it.
+- **Publication authorization** - explicit go/no-go before tag, release or deploy.
+- **Human visual acceptance** - pending; includes the pixel-level privacy inspection.
+- **Security contact** - no address is published; private vulnerability reporting is enabled at
+  public launch as a mandatory launch-transition action.

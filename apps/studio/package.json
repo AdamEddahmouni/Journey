@@ -5,6 +5,9 @@
   "description": "Journey Studio Lite: the lightweight local graphical interface.",
   "license": "Apache-2.0",
   "type": "module",
+  "engines": {
+    "node": "^22.13.0 || ^24.0.0 || ^26.0.0"
+  },
   "exports": {
     "./server": {
       "types": "./dist-server/server/app.d.ts",
