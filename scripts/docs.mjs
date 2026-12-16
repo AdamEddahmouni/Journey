@@ -24,6 +24,7 @@ import {
   read,
   readmeVersion,
   root,
+  setReadmeVersion,
   versionSources,
 } from './lib/repo.mjs';
 
@@ -172,7 +173,7 @@ function decisionsSection() {
 
 function changelogSections() {
   const headings = [];
-  const re = /^## \[([^\]]+)\](?: - (\d{4}-\d{2}-\d{2}))?/gm;
+  const re = /^## \[([^\]]+)\](?: - (.+))?/gm;
   let match;
   while ((match = re.exec(read('CHANGELOG.md'))))
     headings.push({ version: match[1], date: match[2] });
@@ -269,9 +270,13 @@ async function check() {
     );
   }
   for (const { version, date } of sections) {
-    if (version !== 'Unreleased' && !date) problem(`CHANGELOG.md: [${version}] has no date`);
-    if (version === 'Unreleased' && date)
-      problem('CHANGELOG.md: [Unreleased] must not have a date');
+    if (version === 'Unreleased') {
+      if (date) problem('CHANGELOG.md: [Unreleased] must not have a date');
+    } else if (!date) {
+      problem(`CHANGELOG.md: [${version}] has no date`);
+    } else if (date !== 'Unreleased' && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      problem(`CHANGELOG.md: [${version}] has an invalid date "${date}"`);
+    }
   }
   const types = [...read('CHANGELOG.md').matchAll(/^### (.+)$/gm)].map(
     (match) => match[1].split(' (')[0],
@@ -308,11 +313,7 @@ async function check() {
 async function sync() {
   const version = productVersion();
   if (readmeVersion() !== version) {
-    const badge = /version-v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)-([0-9A-Fa-f]{6}\?labelColor)/;
-    writeFileSync(
-      join(root, 'README.md'),
-      read('README.md').replace(badge, `version-v${version}-$2`),
-    );
+    setReadmeVersion(version);
     console.log(`README.md: version badge -> ${version}`);
   }
 

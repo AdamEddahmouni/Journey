@@ -49,19 +49,21 @@ export function productVersion() {
 
 /**
  * The shields.io version badge in README.md: `version-v<version>-<hex color>`.
- * The color is the last dash segment, so a pre-release version still parses.
+ * A dash inside a version is doubled (`v0.2.0--rc.1`), so the color stays the
+ * last dash segment and a pre-release still parses.
  */
 export const README_BADGE =
-  /version-v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)-([0-9A-Fa-f]{6}\?labelColor)/;
+  /version-v(\d+\.\d+\.\d+(?:--[0-9A-Za-z.]+)?)-([0-9A-Fa-f]{6}\?labelColor)/;
 
 export function readmeVersion() {
   const match = README_BADGE.exec(read('README.md'));
-  return match ? match[1] : null;
+  return match ? match[1].replaceAll('--', '-') : null;
 }
 
 export function setReadmeVersion(version) {
+  const encoded = version.replaceAll('-', '--');
   const text = read('README.md');
-  writeFileSync(join(root, 'README.md'), text.replace(README_BADGE, `version-v${version}-$2`));
+  writeFileSync(join(root, 'README.md'), text.replace(README_BADGE, `version-v${encoded}-$2`));
 }
 
 /** Every version source that must agree, as `{ source, version }` entries. */
