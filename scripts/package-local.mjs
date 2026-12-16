@@ -229,7 +229,7 @@ const missingLicenses = [];
 for (const [key, { manifest, directory }] of [...deployed.entries()].sort(([a], [b]) =>
   a.localeCompare(b),
 )) {
-  const fallback = licenseFallbacks[key];
+  const fallback = licenseFallbacks[manifest.name];
   const declared = licenseOf(manifest) ?? 'UNKNOWN';
   const entry = {
     name: manifest.name,
