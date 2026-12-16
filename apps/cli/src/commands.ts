@@ -728,7 +728,7 @@ function runDoctor(projectFile?: string): void {
     {
       name: `Node.js >= ${MINIMUM_NODE_VERSION} (found ${process.versions.node})`,
       ok: supportsNodeVersion(process.versions.node),
-      hint: `Install Node.js ${MINIMUM_NODE_VERSION} or newer on an LTS line (26 LTS recommended) from https://nodejs.org.`,
+      hint: `Install Node.js ${MINIMUM_NODE_VERSION}+, 24 or 26 LTS (26 recommended) from https://nodejs.org.`,
     },
     {
       name: 'FFmpeg available on PATH',

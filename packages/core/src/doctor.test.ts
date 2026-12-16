@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { MINIMUM_NODE_VERSION, supportsNodeVersion } from './doctor.js';
+import { MINIMUM_NODE_VERSION, SUPPORTED_NODE_RANGE, supportsNodeVersion } from './doctor.js';
 
 describe('Node.js support floor', () => {
-  it('declares 22.13 as the minimum', () => {
+  it('declares 22.13 as the minimum and the qualified lines', () => {
     expect(MINIMUM_NODE_VERSION).toBe('22.13');
+    expect(SUPPORTED_NODE_RANGE).toBe('^22.13.0 || ^24.0.0 || ^26.0.0');
   });
 
   it('rejects versions below the floor', () => {
@@ -13,10 +14,12 @@ describe('Node.js support floor', () => {
     expect(supportsNodeVersion('20.19.0')).toBe(false);
   });
 
-  it('rejects odd-numbered Current lines that are not LTS', () => {
+  it('rejects odd-numbered Current lines and unqualified future majors', () => {
     expect(supportsNodeVersion('23.11.1')).toBe(false);
     expect(supportsNodeVersion('25.8.2')).toBe(false);
     expect(supportsNodeVersion('27.0.0')).toBe(false);
+    // A new LTS is added to the range only after it is qualified.
+    expect(supportsNodeVersion('28.0.0')).toBe(false);
   });
 
   it('accepts the floor and every newer LTS line', () => {

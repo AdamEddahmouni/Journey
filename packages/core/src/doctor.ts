@@ -13,18 +13,23 @@ import { chromium } from 'playwright';
 export const MINIMUM_NODE_VERSION = '22.13';
 
 /**
- * True when a `process.versions.node`-style version is on a supported line:
- * at or above the floor, and an even-numbered (LTS) major. Odd majors are
- * "Current" releases that never become LTS and are not qualified.
+ * The explicitly qualified Node.js lines, identical to the `engines.node`
+ * range in every manifest. A new LTS line is added only after it is qualified.
+ */
+export const SUPPORTED_NODE_RANGE = '^22.13.0 || ^24.0.0 || ^26.0.0';
+
+/**
+ * True when a `process.versions.node`-style version is on one of the
+ * qualified lines: 22.13+, 24.x or 26.x. Odd-numbered Current lines and
+ * unqualified future majors are refused.
  */
 export function supportsNodeVersion(version: string): boolean {
   const [major = 0, minor = 0] = version
     .replace(/^v/, '')
     .split('.')
     .map((part) => Number.parseInt(part, 10) || 0);
-  if (major % 2 !== 0) return false;
-  const [minMajor = 0, minMinor = 0] = MINIMUM_NODE_VERSION.split('.').map(Number);
-  return major > minMajor || (major === minMajor && minor >= minMinor);
+  if (major === 22) return minor >= 13;
+  return major === 24 || major === 26;
 }
 
 /** Whether the Playwright-managed Chromium is actually installed. */

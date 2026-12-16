@@ -22,7 +22,7 @@ changes, and how to move a checkout or project forward.
 
 Do not assume broader platform support than this table states. Browser automation is
 Chromium-only. Node.js support is the range declared in `engines`
-(`^22.13.0 || ^24.0.0 || >=26.0.0`); odd-numbered "Current" lines are not supported, and CI runs
+(`^22.13.0 || ^24.0.0 || ^26.0.0`); odd-numbered "Current" lines are not supported, and CI runs
 22.13, 24 and 26. The full suite was executed on 22.13.0, 24.24.0 and 26.15.0 for this candidate.
 
 ## What is compatible
