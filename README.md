@@ -186,15 +186,16 @@ application it does not own.
 ## Compatibility and limitations
 
 Requires **Node.js 22.13+** (26 LTS recommended) and **pnpm 11+**. Qualified: **Windows 11 (x64)**,
-and **Linux (x64, WSL2 Ubuntu)** when FFmpeg is available. macOS and ARM64 are not qualified. Browser automation is Chromium-only via Playwright. Journey demonstrates web
-applications it can reach over HTTP(S); it is not a hardened browser sandbox, and consequential
-actions are blocked by heuristics, not guarantees. Read
+and **Linux (x64, WSL2 Ubuntu)** when FFmpeg is available. macOS and ARM64 are not qualified.
+Browser automation is Chromium-only via Playwright. Journey demonstrates web applications it can
+reach over HTTP(S); it is not a hardened browser sandbox, and consequential actions are blocked by
+heuristics, not guarantees. Read
 [Compatibility](docs/product/compatibility.md) and the
 [containment boundaries](SECURITY.md#containment-boundaries) before demonstrating against an
 application that writes state.
 
-This is **v0.2.0**. It has not been published: no package, tag or
-GitHub release exists yet, and publication requires founder approval.
+This is **v0.2.0**. It has not been published: no package or GitHub release exists, `v0.2.0` is
+not tagged, and publication requires founder approval.
 
 ## Contributing
 
