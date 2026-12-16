@@ -90,6 +90,7 @@ Start where you are:
 | release      | [Journey v0.1.0](release/v0.1.0.md)                                                                       |
 | release      | [v0.2.0 founder approval register](release/v0.2.0-approval-register.md)                                   |
 | release      | [Journey v0.2.0 final approval package](release/v0.2.0-final-report.md)                                   |
+| release      | [v0.2.0 founder launch package](release/v0.2.0-launch-package.md)                                         |
 | release      | [Journey v0.2.0-rc - release candidate notes](release/v0.2.0-rc.md)                                       |
 | release      | [Journey v0.2.0 - Intelligent Demonstrations](release/v0.2.0.md)                                          |
 | usage        | [Public API and package entry points](usage/api.md)                                                       |
@@ -100,5 +101,5 @@ Start where you are:
 | usage        | [Studio guide](usage/studio.md)                                                                           |
 | usage        | [Troubleshooting](usage/troubleshooting.md)                                                               |
 
-_49 documents, generated from the tree._
+_50 documents, generated from the tree._
 <!-- docs-catalog:end -->
