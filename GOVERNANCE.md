@@ -39,9 +39,8 @@ issue tracker. It changes by maintainer decision, not by unilateral PR.
 
 ## Licensing
 
-The final public distribution license has not been selected and is a founder decision. Until it is, the
-repository stays private and **external code contributions are not accepted**; see
-[CONTRIBUTING.md](CONTRIBUTING.md#licensing).
+Journey is licensed under the Apache License 2.0 - see [LICENSE](LICENSE) and [NOTICE](NOTICE). No CLA
+or DCO is required for contributions; see [CONTRIBUTING.md](CONTRIBUTING.md#licensing).
 
 ## Changing this document
 

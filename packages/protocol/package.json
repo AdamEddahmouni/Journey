@@ -3,6 +3,7 @@
   "version": "0.2.0-rc.1",
   "private": true,
   "description": "Versioned action and project schema shared by every Journey interface.",
+  "license": "Apache-2.0",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

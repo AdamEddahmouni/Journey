@@ -3,6 +3,7 @@
   "version": "0.2.0-rc.1",
   "private": true,
   "description": "An intelligent, local-first presentation engine that transforms real websites and web applications into cinematic, repeatable product demonstrations.",
+  "license": "Apache-2.0",
   "type": "module",
   "packageManager": "pnpm@11.9.0",
   "engines": {

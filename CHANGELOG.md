@@ -5,7 +5,7 @@ All notable changes to this project are documented here. The format is based on 
 ## [0.2.0-rc.1] - Unreleased
 
 Release candidate for Journey v0.2.0 "Intelligent Demonstrations". It is not
-published: the final license and publication need founder approval. See
+published: publication needs founder approval. See
 [docs/release/v0.2.0-rc.md](docs/release/v0.2.0-rc.md) for the technical candidate note and
 [docs/release/v0.2.0.md](docs/release/v0.2.0.md) for the prepared release notes.
 
@@ -37,6 +37,7 @@ published: the final license and publication need founder approval. See
 
 ### Changed
 
+- Licensed under Apache-2.0: `LICENSE` and `NOTICE` added and every package declares the license.
 - The click ripple and target highlight mark the browser's measured input
   dispatch time instead of the earlier timeline record.
 - Run manifests report stored frame bytes, and capture stops with a clear error

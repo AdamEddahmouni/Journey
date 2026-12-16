@@ -3,6 +3,7 @@
   "version": "0.2.0-rc.1",
   "private": true,
   "description": "The Journey command-line interface.",
+  "license": "Apache-2.0",
   "type": "module",
   "bin": {
     "journey": "./dist/bin.js"

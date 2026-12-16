@@ -1,7 +1,7 @@
 # License recommendation (draft for founder approval)
 
-Status: **no license is selected.** The repository stays private until the founder
-decides. This document prepares the decision; it does not make it.
+Status: **decided 2026-12-15 - Apache-2.0.** Copyright holder: Adam Eddahmouni. No CLA or DCO.
+The repository remains private until the remaining founder gates are approved.
 
 ## Candidates
 
@@ -26,15 +26,20 @@ MIT is a reasonable choice if the priority is maximum adoption with the least
 reading. Neither license restricts commercial use; choosing one does not prevent
 a separate commercial product.
 
-## What the founder must decide
+## Decision (2026-12-15)
 
-1. Apache-2.0 or MIT.
-2. The copyright holder line (`<copyright holder>` in the candidate texts).
-3. Whether a CLA or DCO applies to future contributions (currently no external
-   contributions are invited; CONTRIBUTING.md says so).
+1. **Apache-2.0** - the recommended candidate.
+2. Copyright holder: **Adam Eddahmouni**.
+3. No CLA or DCO; contributions are accepted under Apache-2.0 section 5.
 
-## Until then
+## Applied
 
-- Do not add a `LICENSE` file that implies a decision.
-- Do not publish, push to a public remote, or ship a package tarball publicly.
-- The private packaging candidates are marked private for this reason.
+- `LICENSE` (Apache-2.0 text) and `NOTICE` (copyright and third-party attribution) exist at the root.
+- Every workspace package declares `"license": "Apache-2.0"`.
+- README, CONTRIBUTING, GOVERNANCE and the release docs state the license.
+- The private packaging script ships `LICENSE` and `NOTICE` with the CLI.
+
+## Still open (not license-related)
+
+- Repository visibility (private until the remaining founder gates are approved).
+- Publication, tagging, deployment and announcement.

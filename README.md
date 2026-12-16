@@ -4,7 +4,7 @@
 
 Journey turns real websites and web applications into cinematic, repeatable product demonstrations - intelligent planning, real browser interactions and automatic camera direction.
 
-[![Version](https://img.shields.io/badge/version-v0.2.0--rc.1-65D6E8?labelColor=0B0F14)](CHANGELOG.md) [![Node 22+](https://img.shields.io/badge/Node-22%2B-5FA04E?logo=node.js&logoColor=white&labelColor=0B0F14)](https://nodejs.org) [![Platform](https://img.shields.io/badge/platform-Windows%2011%20%2B%20WSL2%20Linux-0078D4?labelColor=0B0F14)](docs/product/compatibility.md) [![Local-first](https://img.shields.io/badge/local--first-no%20cloud%20rendering-65D6E8?labelColor=0B0F14)](docs/product/privacy.md)
+[![Version](https://img.shields.io/badge/version-v0.2.0--rc.1-65D6E8?labelColor=0B0F14)](CHANGELOG.md) [![Node 22+](https://img.shields.io/badge/Node-22%2B-5FA04E?logo=node.js&logoColor=white&labelColor=0B0F14)](https://nodejs.org) [![Platform](https://img.shields.io/badge/platform-Windows%2011%20%2B%20WSL2%20Linux-0078D4?labelColor=0B0F14)](docs/product/compatibility.md) [![Local-first](https://img.shields.io/badge/local--first-no%20cloud%20rendering-65D6E8?labelColor=0B0F14)](docs/product/privacy.md) [![License](https://img.shields.io/badge/license-Apache--2.0-65D6E8?labelColor=0B0F14)](LICENSE)
 
 [What it does](#what-it-does) · [Why Journey](#why-journey) · [Get started](#get-started) · [Studio](#create-with-studio) · [CLI](#automate-with-the-cli) · [How it works](#how-it-works) · [Documentation](#documentation)
 
@@ -192,12 +192,12 @@ actions are blocked by heuristics, not guarantees. Read
 application that writes state.
 
 This is a **v0.2.0 release candidate** (`0.2.0-rc.1`). It has not been published: no package, tag or
-GitHub release exists yet, and the final license and publication require founder approval.
+GitHub release exists yet, and publication requires founder approval.
 
 ## Contributing
 
-Ideas, bug reports, documentation improvements and discussion are welcome. External **code**
-contributions are not accepted yet: no public license has been selected. See
+Ideas, bug reports, documentation improvements and discussion are welcome. Code contributions
+are accepted under the Apache-2.0 license; no CLA or DCO is required. See
 [CONTRIBUTING.md](CONTRIBUTING.md), [GOVERNANCE.md](GOVERNANCE.md) and the
 [engineering standard](docs/engineering/README.md).
 
@@ -208,8 +208,9 @@ vulnerabilities privately - never in a public issue - following [SECURITY.md](SE
 
 ## License
 
-No public distribution license has been selected yet; the repository is private during initial
-development. Third-party licensing notes are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Journey is © 2026 Adam Eddahmouni and licensed under the
+[Apache License 2.0](LICENSE). Attribution notices are in [NOTICE](NOTICE); third-party licensing
+notes are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 <div align="center">
 <br />

@@ -111,14 +111,9 @@ You never have to reveal private agent conversations or use a particular agent t
 
 ## Licensing
 
-No public distribution license has been selected yet, so **the project does not currently accept
-external code contributions** - code cannot be accepted under an unspecified future license. This is a
-founder decision and a public-launch blocker, tracked in
-[docs/engineering/release-and-maintenance.md](docs/engineering/release-and-maintenance.md#open-blockers-require-founder-decisions).
-
-What is welcome in the meantime: bug reports, feature proposals, documentation suggestions, and discussion.
-When a license and the contribution terms (DCO or CLA) are published, this section will state exactly how
-code contributions are accepted.
+Journey is licensed under the [Apache License 2.0](LICENSE), with attribution notices in
+[NOTICE](NOTICE). No CLA or DCO is required: by submitting a contribution you agree it is provided
+under the license (Apache-2.0 section 5), the same terms as the project itself.
 
 ## Getting stuck
 
