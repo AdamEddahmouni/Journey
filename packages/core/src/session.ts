@@ -5,46 +5,12 @@
  * an application the user is authorized to demonstrate. Treat it as a secret:
  * it is read locally, handed to the browser context, never logged, never
  * written into a Journey project and never sent to an AI provider. Deleting
- * the file revokes the session.
+ * the file revokes Journey's local use of it, not the application's session:
+ * sign out of the application (or end the session there) to invalidate the
+ * credentials the file contains.
  */
-import { chmodSync, mkdirSync, readFileSync, statSync } from 'node:fs';
-import { dirname } from 'node:path';
 import { chromium } from 'playwright';
-
-/** A session file is small JSON; a larger file is not a storage state. */
-export const MAX_STORAGE_STATE_BYTES = 1024 * 1024;
-
-/**
- * Validate a storage-state file before Playwright reads it, so a wrong path or
- * an unrelated JSON file fails with a clear message instead of a browser error.
- * Returns the path unchanged for `browser.newContext({ storageState })`.
- */
-export function validateStorageState(path: string): string {
-  let stats;
-  try {
-    stats = statSync(path);
-  } catch {
-    throw new Error(`Session file "${path}" does not exist.`);
-  }
-  if (!stats.isFile()) throw new Error(`Session path "${path}" is not a file.`);
-  if (stats.size > MAX_STORAGE_STATE_BYTES) {
-    throw new Error(`Session file "${path}" is too large to be a storage state.`);
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(readFileSync(path, 'utf8'));
-  } catch {
-    throw new Error(`Session file "${path}" is not valid JSON.`);
-  }
-  const shape = parsed as { cookies?: unknown; origins?: unknown } | null;
-  if (!shape || !Array.isArray(shape.cookies) || !Array.isArray(shape.origins)) {
-    // Never echo the contents: they may include a token.
-    throw new Error(
-      `Session file "${path}" is not a Playwright storage state (expected cookies and origins arrays).`,
-    );
-  }
-  return path;
-}
+import { writeStorageState } from './storage-state.js';
 
 export interface SaveSessionOptions {
   /** Show the browser; interactive sign-in requires it. */
@@ -58,8 +24,9 @@ export interface SaveSessionOptions {
 /**
  * Open the application, let the user sign in themselves, and save the browser
  * context's storage state. Journey never reads credentials from the user's
- * browser or system: the user types them into this dedicated context, and the
- * saved file can be deleted to revoke access.
+ * browser or system: the user types them into this dedicated context. The
+ * saved file can be deleted to remove Journey's access; the application's own
+ * session is revoked by signing out there.
  */
 export async function saveAuthorizedSession(
   url: string,
@@ -73,11 +40,9 @@ export async function saveAuthorizedSession(
     await page.goto(url, { waitUntil: 'domcontentloaded' });
     options.onOpened?.(page.url());
     await options.waitForUser();
-    mkdirSync(dirname(path), { recursive: true });
-    await context.storageState({ path });
-    // The file grants access like a password: on POSIX keep it owner-only.
-    // Windows inherits the user profile's ACL, which is already user-scoped.
-    if (process.platform !== 'win32') chmodSync(path, 0o600);
+    // Atomic replacement and owner-only creation live in one place; see
+    // storage-state.ts for the platform-specific permission behaviour.
+    writeStorageState(path, await context.storageState());
     return path;
   } finally {
     await browser.close();

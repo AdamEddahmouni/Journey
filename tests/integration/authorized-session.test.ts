@@ -117,7 +117,7 @@ describe('authorized sessions', () => {
     expect(second.events.length).toBeGreaterThan(0);
   }, 120_000);
 
-  it('expires with its cookie and is revoked by deleting the file', async () => {
+  it("expires with its cookie, and deleting the file removes Journey's copy", async () => {
     const expired = join(directory, 'expired.json');
     writeFileSync(
       expired,

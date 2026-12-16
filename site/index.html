@@ -85,8 +85,9 @@
             <span class="dot" aria-hidden="true"></span>
             <h3>Discover</h3>
             <p>
-              A bounded, read-only crawl of the running app maps pages, headings, controls and
-              navigation - never clicking anything destructive.
+              A bounded crawl of the running app maps pages, headings, controls and navigation. It
+              does not submit forms, and it skips controls and links that look destructive - a
+              heuristic, not a guarantee.
             </p>
           </article>
           <article class="card">
@@ -101,8 +102,8 @@
             <span class="dot" aria-hidden="true"></span>
             <h3>Perform</h3>
             <p>
-              Playwright drives real Chromium by accessible role, label or test id, behind an origin
-              allow-list and destructive-action policy.
+              Playwright drives real Chromium by accessible role, label or test id, behind a
+              top-level navigation allow-list and a destructive-action policy.
             </p>
           </article>
           <article class="card">
@@ -176,8 +177,9 @@
       <section id="install" class="section install">
         <p class="kicker">Get started</p>
         <h2>Three commands to your first demo.</h2>
-        <pre><code><span># prerequisites: Node 22+, pnpm, FFmpeg on PATH</span>
-pnpm install &amp;&amp; pnpm build
+        <pre><code><span># prerequisites: Node 22.13+ (26 LTS recommended), pnpm, FFmpeg on PATH</span>
+pnpm install
+pnpm build
 pnpm --filter @journey/core exec playwright install chromium
 pnpm journey doctor
 
@@ -221,9 +223,19 @@ pnpm journey generate http://localhost:3000</code></pre>
         <h2 id="limits-heading">What it is not.</h2>
         <ul class="checklist">
           <li>Not a cloud service: it runs locally, with no account and no telemetry.</li>
-          <li>Not an autonomous browser agent: exploration is bounded and read-only by default.</li>
+          <li>
+            Not an autonomous browser agent: exploration is bounded, and it does not submit forms.
+          </li>
+          <li>
+            Not a hardened browser sandbox: top-level navigation is contained to approved origins,
+            but subresources, embedded frames and WebSockets are not restricted, and
+            destructive-action blocking is a heuristic.
+          </li>
           <li>Not a nonlinear video editor: Studio edits steps, not a timeline of clips.</li>
-          <li>Windows 11 and WSL2 Linux (with FFmpeg) are qualified; macOS is not verified.</li>
+          <li>
+            Windows 11 and WSL2 Linux on x64 (with FFmpeg) are qualified; macOS and ARM64 are not
+            verified.
+          </li>
           <li>Human visual acceptance of the recordings is still pending.</li>
           <li>AI planning is optional and always falls back to deterministic rules.</li>
         </ul>

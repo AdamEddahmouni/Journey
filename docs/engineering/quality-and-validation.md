@@ -94,16 +94,16 @@ inspection, and the CI recording job uploads the same directory as a short-lived
 
 ## 6. Studio and contributor experience
 
-| Area                   | Check                                                                                                                              |
-| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| Usability              | Plan → edit → preview → record → play → export works without a hidden step.                                                        |
-| Accessibility          | Full keyboard path, visible focus, labeled controls, contrast, reduced-motion respect.                                             |
-| Responsiveness         | Usable at 1280px wide and on the default 1080p layout; no clipped panels.                                                          |
-| Error handling         | Invalid URL, unreachable target, failed record and canceled job each show an actionable message.                                   |
-| Installation           | A clean checkout follows the README without undocumented steps.                                                                    |
-| Documentation accuracy | Every documented command exists and does what it says.                                                                             |
-| Developer setup        | `pnpm install && pnpm build`, the Playwright install from CONTRIBUTING.md, then `pnpm test`, works from scratch on a supported OS. |
-| First contribution     | A newcomer can complete a trivial change using only CONTRIBUTING.md.                                                               |
+| Area                   | Check                                                                                                                                   |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Usability              | Plan → edit → preview → record → play → export works without a hidden step.                                                             |
+| Accessibility          | Full keyboard path, visible focus, labeled controls, contrast, reduced-motion respect.                                                  |
+| Responsiveness         | Usable at 1280px wide and on the default 1080p layout; no clipped panels.                                                               |
+| Error handling         | Invalid URL, unreachable target, failed record and canceled job each show an actionable message.                                        |
+| Installation           | A clean checkout follows the README without undocumented steps.                                                                         |
+| Documentation accuracy | Every documented command exists and does what it says.                                                                                  |
+| Developer setup        | `pnpm install`, then `pnpm build`, the Playwright install from CONTRIBUTING.md, then `pnpm test`, works from scratch on a supported OS. |
+| First contribution     | A newcomer can complete a trivial change using only CONTRIBUTING.md.                                                                    |
 
 ## 7. Branding and art direction
 

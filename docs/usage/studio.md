@@ -19,8 +19,19 @@ pnpm studio            # Vite UI on http://localhost:5173, proxying /api
 ```
 
 Studio is single-user and local. It has no accounts, teams or cloud storage. The server binds to
-loopback, checks Host and Origin headers, and requires a per-process session token for mutating
-requests; reloading the page refreshes the token.
+loopback and requires a per-process session token for mutating requests; reloading the page
+refreshes the token.
+
+Host and Origin checks are precise:
+
+- The `Host` header must name a loopback host (`localhost`, `127.0.0.1` or `[::1]`) with the port
+  Studio listens on; anything else, including `localhost.example`, is refused.
+- A mutating request with an `Origin` header must come from an `http`/`https` loopback origin. Any
+  port is accepted because the Vite dev server runs on a different one. An empty, `null`,
+  malformed or non-loopback Origin is refused.
+- A mutating request with **no** Origin is accepted if it carries the token: non-browser clients
+  do not send one, and the token - not the Origin check - is the CSRF barrier. Read-only requests
+  need neither token nor Origin.
 
 ## Workflow
 

@@ -146,6 +146,73 @@ describe('Studio API', () => {
     expect(response.statusCode).toBe(201);
   });
 
+  it('refuses traversal in a project id', async () => {
+    const session = await app.inject({ method: 'GET', url: '/api/session', headers: host });
+    const { token } = session.json() as { token: string };
+    const headers = { ...host, 'x-journey-token': token };
+    // Encoded separators must never reach the filesystem outside the store.
+    const read = await app.inject({
+      method: 'GET',
+      url: '/api/projects/..%2F..%2Fpackage',
+      headers: host,
+    });
+    expect(read.statusCode).toBe(404);
+    const removed = await app.inject({
+      method: 'DELETE',
+      url: '/api/projects/..%2F..%2Fpackage',
+      headers,
+    });
+    expect(removed.statusCode).toBe(404);
+  });
+
+  it('rejects a schema-invalid project before starting a run', async () => {
+    const session = await app.inject({ method: 'GET', url: '/api/session', headers: host });
+    const { token } = session.json() as { token: string };
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/runs',
+      headers: { ...host, 'x-journey-token': token },
+      payload: {
+        kind: 'preview',
+        project: {
+          ...exampleProject,
+          steps: [{ id: 'step-001', action: 'eval', script: 'process.exit()' }],
+        },
+      },
+    });
+    expect(response.statusCode).toBe(400);
+    const jobs = await app.inject({ method: 'GET', url: '/api/jobs', headers: host });
+    expect((jobs.json() as { jobs: unknown[] }).jobs).toHaveLength(0);
+  });
+
+  it('rejects a semantically invalid project before starting a run', async () => {
+    const session = await app.inject({ method: 'GET', url: '/api/session', headers: host });
+    const { token } = session.json() as { token: string };
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/runs',
+      headers: { ...host, 'x-journey-token': token },
+      payload: {
+        kind: 'preview',
+        // Schema-valid, but the first interaction has no navigation before it.
+        project: {
+          ...exampleProject,
+          steps: [
+            {
+              id: 'step-001',
+              action: 'click',
+              target: { strategy: 'role', role: 'button', name: 'Go' },
+            },
+          ],
+        },
+      },
+    });
+    expect(response.statusCode).toBe(400);
+    expect((response.json() as { error: string }).error).toMatch(/navigate/i);
+    const jobs = await app.inject({ method: 'GET', url: '/api/jobs', headers: host });
+    expect((jobs.json() as { jobs: unknown[] }).jobs).toHaveLength(0);
+  });
+
   it('normalizes thrown errors to the { error } envelope', async () => {
     const session = await app.inject({ method: 'GET', url: '/api/session', headers: host });
     const { token } = session.json() as { token: string };
@@ -189,6 +256,76 @@ describe('Studio server lifecycle', () => {
         uiDir: join(tmpdir(), 'journey-lifecycle-missing-ui'),
       }),
     ).rejects.toThrow(/loopback/);
+  });
+});
+
+describe('Studio Origin enforcement', () => {
+  let app: FastifyInstance;
+  let directory: string;
+  let token: string;
+
+  beforeAll(async () => {
+    directory = mkdtempSync(join(tmpdir(), 'journey-origin-'));
+    app = await createStudioServer({
+      port: 4317,
+      runsDir: join(directory, 'runs'),
+      projectsDir: join(directory, 'projects'),
+      uiDir: join(directory, 'missing-ui'),
+    });
+    const session = await app.inject({ method: 'GET', url: '/api/session', headers: host });
+    token = (session.json() as { token: string }).token;
+  });
+
+  afterAll(async () => {
+    await app.close();
+    rmSync(directory, { recursive: true, force: true });
+  });
+
+  const mutate = (origin?: string) =>
+    app.inject({
+      method: 'POST',
+      url: '/api/projects',
+      headers: {
+        ...host,
+        'x-journey-token': token,
+        ...(origin === undefined ? {} : { origin }),
+      },
+      payload: { project: exampleProject },
+    });
+
+  it('allows a missing Origin: non-browser clients have none, and the token is the barrier', async () => {
+    expect((await mutate()).statusCode).toBe(201);
+  });
+
+  it.each([
+    'http://127.0.0.1:5173',
+    'http://localhost:4317',
+    'http://[::1]:4317',
+    'https://127.0.0.1:4443',
+  ])('allows the loopback Origin %s', async (origin) => {
+    expect((await mutate(origin)).statusCode).toBe(201);
+  });
+
+  it.each([
+    'http://evil.example',
+    'http://localhost.evil.example:4317',
+    'null',
+    'not-a-url',
+    '',
+    'http://127.0.0.1:4317, http://evil.example',
+    'ftp://127.0.0.1:4317',
+  ])('refuses the Origin %j', async (origin) => {
+    expect((await mutate(origin)).statusCode).toBe(403);
+  });
+
+  it('refuses a loopback Origin without the session token', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/projects',
+      headers: { ...host, origin: 'http://127.0.0.1:4317' },
+      payload: { project: exampleProject },
+    });
+    expect(response.statusCode).toBe(403);
   });
 });
 

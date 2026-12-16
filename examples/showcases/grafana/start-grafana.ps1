@@ -29,6 +29,7 @@ $env:GF_PATHS_PLUGINS = $plugins
 $env:GF_PATHS_PROVISIONING = $provisioning
 $env:GF_AUTH_ANONYMOUS_ENABLED = 'true'
 $env:GF_AUTH_ANONYMOUS_ORG_ROLE = 'Viewer'
+# Throwaway credential for this local demo instance only - never reuse it.
 $env:GF_SECURITY_ADMIN_PASSWORD = 'journey-demo'
 $env:GF_SERVER_HTTP_PORT = "$Port"
 $env:GF_ANALYTICS_REPORTING_ENABLED = 'false'

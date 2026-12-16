@@ -5,6 +5,9 @@
   "description": "The Journey engine: discovery, planning, execution, motion, capture and replay.",
   "license": "Apache-2.0",
   "type": "module",
+  "engines": {
+    "node": "^22.13.0 || ^24.0.0 || >=26.0.0"
+  },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {

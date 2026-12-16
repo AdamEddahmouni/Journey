@@ -30,7 +30,7 @@ import {
 import { assertSupportedStage, REFERENCE_STAGE } from '../capture/layout.js';
 import { motionProfileForMode, type Pace } from '../motion/index.js';
 import { createSafetyPolicy } from '../safety/index.js';
-import { validateStorageState } from '../session.js';
+import { newJourneyContext } from '../browser.js';
 import { APPLICATION_VIEWPORT, type Timeline, type TimelineEvent } from '../timeline.js';
 import { assertValidProject } from '../validation/index.js';
 
@@ -157,15 +157,10 @@ export async function recordProject(
   });
 
   try {
-    const context = await browser.newContext({
+    const context = await newJourneyContext(browser, {
       viewport: CAPTURE_VIEWPORT,
       deviceScaleFactor: 2,
-      acceptDownloads: false,
-      // A service worker can serve requests that routing never sees; demos do
-      // not need one, and blocking it keeps the navigation guard airtight.
-      serviceWorkers: 'block',
-      // Authorized session state is local browser state, never project data.
-      ...(options.storageState ? { storageState: validateStorageState(options.storageState) } : {}),
+      storageState: options.storageState,
     });
     const presentationTheme = options.theme ?? project.presentation.theme;
     // The browser paints a white default canvas before the application's own
@@ -383,11 +378,9 @@ export async function previewProject(
   const browser = await chromium.launch({ headless: options.headed !== true });
 
   try {
-    const context = await browser.newContext({
+    const context = await newJourneyContext(browser, {
       viewport: CAPTURE_VIEWPORT,
-      acceptDownloads: false,
-      serviceWorkers: 'block',
-      ...(options.storageState ? { storageState: validateStorageState(options.storageState) } : {}),
+      storageState: options.storageState,
     });
     const page = await context.newPage();
     const policy = createSafetyPolicy(project.target.url, {

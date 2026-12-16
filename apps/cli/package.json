@@ -5,6 +5,9 @@
   "description": "The Journey command-line interface.",
   "license": "Apache-2.0",
   "type": "module",
+  "engines": {
+    "node": "^22.13.0 || ^24.0.0 || >=26.0.0"
+  },
   "bin": {
     "journey": "./dist/bin.js"
   },
