@@ -16,15 +16,14 @@ The repository remains private until the remaining founder gates are approved.
 
 Reasons:
 
-1. Journey is intended to have a separate commercial product. Apache-2.0's
-   explicit patent grant protects both users and the founder in a way MIT does not.
+1. Apache-2.0's explicit patent grant protects both users and the founder in a
+   way MIT does not.
 2. The trademark section keeps the Journey name and mark out of derivative
    branding without needing a separate policy.
 3. The NOTICE mechanism is already anticipated by `THIRD_PARTY_NOTICES.md`.
 
 MIT is a reasonable choice if the priority is maximum adoption with the least
-reading. Neither license restricts commercial use; choosing one does not prevent
-a separate commercial product.
+reading.
 
 ## Decision (2026-12-15)
 
