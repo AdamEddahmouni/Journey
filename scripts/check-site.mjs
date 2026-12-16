@@ -47,6 +47,118 @@ try {
         const style = getComputedStyle(el);
         return { color: style.color, background: style.backgroundColor, size: style.fontSize };
       });
+
+      // --- Metadata -----------------------------------------------------
+      const content = (selector) =>
+        document.querySelector(selector)?.getAttribute('content') ?? null;
+      const metadata = {
+        lang: document.documentElement.lang,
+        title: document.title,
+        description: content('meta[name="description"]'),
+        viewport: content('meta[name="viewport"]'),
+        ogType: content('meta[property="og:type"]'),
+        ogUrl: content('meta[property="og:url"]'),
+        ogImage: content('meta[property="og:image"]'),
+        twitterCard: content('meta[name="twitter:card"]'),
+        canonical: document.querySelector('link[rel="canonical"]')?.getAttribute('href') ?? null,
+      };
+
+      // --- Colour contrast (approximate: solid backgrounds only) ---------
+      const parse = (color) => {
+        const match = color.match(/rgba?\(([^)]+)\)/);
+        if (!match) return null;
+        const [r, g, b, a = 1] = match[1].split(',').map(Number);
+        return { r, g, b, a };
+      };
+      const luminance = ({ r, g, b }) => {
+        const channel = (value) => {
+          const c = value / 255;
+          return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+        };
+        return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+      };
+      const ratio = (first, second) => {
+        const a = luminance(first);
+        const b = luminance(second);
+        return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      };
+      // Translucent layers are composited over what is behind them instead of
+      // being treated as opaque, so a 3%-white overlay is not read as white.
+      const backgroundOf = (element) => {
+        const layers = [];
+        let node = element;
+        while (node) {
+          const color = parse(getComputedStyle(node).backgroundColor);
+          if (color && color.a > 0) layers.push(color);
+          if (color && color.a === 1) break;
+          node = node.parentElement;
+        }
+        let result = { r: 255, g: 255, b: 255 };
+        for (const layer of layers.reverse()) {
+          result = {
+            r: layer.r * layer.a + result.r * (1 - layer.a),
+            g: layer.g * layer.a + result.g * (1 - layer.a),
+            b: layer.b * layer.a + result.b * (1 - layer.a),
+          };
+        }
+        return result;
+      };
+      const contrastFailures = [];
+      const seenText = new Set();
+      for (const element of document.querySelectorAll(
+        'p, li, a, h1, h2, h3, h4, span, code, figcaption, td, th, label',
+      )) {
+        const text = (element.textContent ?? '').trim().slice(0, 40);
+        if (!text || element.children.length > 0 || seenText.has(text)) continue;
+        const style = getComputedStyle(element);
+        if (style.display === 'none' || style.visibility === 'hidden') continue;
+        const foreground = parse(style.color);
+        if (!foreground || foreground.a === 0) continue;
+        const size = Number.parseFloat(style.fontSize);
+        const bold = Number(style.fontWeight) >= 700;
+        const large = size >= 24 || (size >= 18.66 && bold);
+        const contrast = ratio(foreground, backgroundOf(element));
+        if (contrast < (large ? 3 : 4.5)) {
+          seenText.add(text);
+          contrastFailures.push({
+            text,
+            ratio: Math.round(contrast * 100) / 100,
+            color: style.color,
+            size,
+          });
+        }
+      }
+
+      // --- Tap targets (WCAG 2.2 minimum is 24x24) -----------------------
+      const smallTargets = [
+        ...document.querySelectorAll('a, button, input, select, [role="button"]'),
+      ]
+        .filter((element) => {
+          const style = getComputedStyle(element);
+          return style.display !== 'none' && style.visibility !== 'hidden';
+        })
+        .map((element) => {
+          const rect = element.getBoundingClientRect();
+          return {
+            text: (element.textContent || element.getAttribute('aria-label') || '')
+              .trim()
+              .slice(0, 30),
+            width: Math.round(rect.width),
+            height: Math.round(rect.height),
+          };
+        })
+        .filter((target) => target.height > 0 && (target.height < 24 || target.width < 24));
+
+      // --- Media that cannot reserve its space (layout shift) -------------
+      const mediaWithoutDimensions = [...document.querySelectorAll('img, video')]
+        .filter(
+          (element) =>
+            !element.hasAttribute('width') &&
+            !element.hasAttribute('height') &&
+            getComputedStyle(element).aspectRatio === 'auto',
+        )
+        .map((element) => `${element.tagName} ${element.getAttribute('src') ?? ''}`);
+
       return {
         horizontalOverflow: document.documentElement.scrollWidth > window.innerWidth,
         imagesWithoutAlt: images.length,
@@ -55,6 +167,10 @@ try {
         headingJumps,
         h1Count: headings.filter((level) => level === 1).length,
         textSamples: colors.length,
+        metadata,
+        contrastFailures,
+        smallTargets,
+        mediaWithoutDimensions,
       };
     });
 
@@ -68,6 +184,34 @@ try {
     if (metrics.headingJumps > 0)
       problems.push(`${name}: ${metrics.headingJumps} heading level jump(s)`);
     if (metrics.h1Count !== 1) problems.push(`${name}: ${metrics.h1Count} h1 element(s)`);
+    if (!metrics.metadata.lang) problems.push(`${name}: html lang is missing`);
+    if (!metrics.metadata.viewport) problems.push(`${name}: viewport meta is missing`);
+    if (!metrics.metadata.title) problems.push(`${name}: title is missing`);
+    if (!metrics.metadata.description) problems.push(`${name}: meta description is missing`);
+    if (metrics.metadata.ogImage && !/^https?:/i.test(metrics.metadata.ogImage)) {
+      problems.push(`${name}: og:image is not an absolute URL`);
+    }
+    if (metrics.contrastFailures.length > 0) {
+      problems.push(
+        `${name}: ${metrics.contrastFailures.length} contrast failure(s): ${metrics.contrastFailures
+          .slice(0, 8)
+          .map((failure) => `"${failure.text}" ${failure.ratio}:1`)
+          .join(', ')}`,
+      );
+    }
+    if (metrics.smallTargets.length > 0) {
+      problems.push(
+        `${name}: ${metrics.smallTargets.length} tap target(s) below 24px: ${metrics.smallTargets
+          .slice(0, 8)
+          .map((target) => `"${target.text}" ${target.width}x${target.height}`)
+          .join(', ')}`,
+      );
+    }
+    if (metrics.mediaWithoutDimensions.length > 0) {
+      problems.push(
+        `${name}: media without reserved dimensions: ${metrics.mediaWithoutDimensions.join(', ')}`,
+      );
+    }
 
     // Local links must resolve; external links are not fetched here.
     const links = await page.evaluate(() =>

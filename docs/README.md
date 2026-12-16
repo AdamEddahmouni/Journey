@@ -76,6 +76,7 @@ Start where you are:
 | engineering  | [v0.2.0 platform qualification (R19 / J025)](engineering/v0.2.0-platform-qualification.md)                |
 | engineering  | [v0.2.0 campaign progress](engineering/v0.2.0-progress.md)                                                |
 | engineering  | [v0.2.0 independent closeout review (R25)](engineering/v0.2.0-r25-closeout.md)                            |
+| engineering  | [v0.2.0 release-readiness register (R26-R31)](engineering/v0.2.0-release-readiness-register.md)           |
 | engineering  | [v0.2.0 requirements-to-evidence register](engineering/v0.2.0-requirements-register.md)                   |
 | engineering  | [v0.2.0 security and supply-chain review (R18 / J024)](engineering/v0.2.0-security-review.md)             |
 | product      | [Compatibility and migration](product/compatibility.md)                                                   |
@@ -99,5 +100,5 @@ Start where you are:
 | usage        | [Studio guide](usage/studio.md)                                                                           |
 | usage        | [Troubleshooting](usage/troubleshooting.md)                                                               |
 
-_48 documents, generated from the tree._
+_49 documents, generated from the tree._
 <!-- docs-catalog:end -->

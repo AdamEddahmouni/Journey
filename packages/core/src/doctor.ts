@@ -34,7 +34,8 @@ export function supportsNodeVersion(version: string): boolean {
 
 /** Whether the Playwright-managed Chromium is actually installed. */
 export function checkChromium(): { ok: boolean; detail: string; hint: string } {
-  const hint = 'Run: pnpm --filter @journey/core exec playwright install chromium';
+  const hint =
+    'Run: npx playwright install chromium (in this checkout: pnpm --filter @journey/core exec playwright install chromium)';
   try {
     const path = chromium.executablePath();
     return { ok: existsSync(path), detail: path, hint };

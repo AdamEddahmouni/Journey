@@ -5,7 +5,7 @@
   --line-strong: rgba(255, 255, 255, 0.14);
   --paper: #f3f5f7;
   --fog: #8a95a3;
-  --fog-dim: #5e6874;
+  --fog-dim: #7f8a97;
   --signal: #65d6e8;
   --signal-deep: #2b7f92;
   --font: 'Segoe UI', ui-sans-serif, system-ui, -apple-system, sans-serif;
@@ -33,6 +33,13 @@ body {
 img,
 video {
   max-width: 100%;
+}
+
+/* Keep the default focus ring visible and legible on the dark stage. */
+:focus-visible {
+  outline: 2px solid var(--signal);
+  outline-offset: 3px;
+  border-radius: 4px;
 }
 
 .skip {
@@ -246,6 +253,9 @@ h1 span {
   display: block;
   width: 100%;
   height: auto;
+  /* The source is 1920x1080: reserve the box before the first frame paints. */
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
   border: 1px solid var(--line);
   border-radius: 16px;
   box-shadow:
@@ -346,6 +356,8 @@ code {
 }
 
 .text-link {
+  display: inline-block;
+  min-height: 24px;
   color: var(--signal);
   font-weight: 500;
   text-decoration: none;
@@ -456,6 +468,9 @@ footer {
 }
 
 .footer-inner nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
   color: var(--fog);
   font-size: 0.85rem;
   text-decoration: none;
