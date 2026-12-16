@@ -97,9 +97,9 @@ the break.
 ### E10. Documentation maintenance
 
 **When** behavior, commands, structure or policy changes.
-**Steps** Update the authoritative document, not a copy; check every command you touch; fix links; keep the
-README short and link outward.
-**Evidence** `pnpm format:check` and the diff.
+**Steps** Update the authoritative document, not a copy; check every command you touch; fix links; run
+`pnpm docs:sync` after adding, moving or renaming a document; keep the README short and link outward.
+**Evidence** `pnpm format:check`, `pnpm check:docs` and the diff.
 **Done** No document contradicts the code.
 
 ---
@@ -250,7 +250,7 @@ Follow [release-and-maintenance.md](release-and-maintenance.md#incident-response
 ### S11. License and provenance review
 
 **When** adding a dependency, asset, font, image, dataset or copied code.
-**Steps** Identify the source and license; check compatibility with Journey's (still undecided) final license;
+**Steps** Identify the source and license; check compatibility with Journey's license (Apache-2.0);
 record attribution in `THIRD_PARTY_NOTICES.md` or the asset's source note; never import code of unknown
 origin. Licensing decisions belong to the founder - raise them, do not invent them.
 **Evidence** Source, license and attribution for each added third-party item.

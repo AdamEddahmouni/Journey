@@ -1,0 +1,4 @@
+#!/bin/sh
+# Validate the commit message against Conventional Commits.
+# Install the hooks once per checkout with `pnpm hooks:install`.
+pnpm exec commitlint --edit "$1"

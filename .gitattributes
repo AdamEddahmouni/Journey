@@ -1,0 +1,18 @@
+# Normalize text files to LF in the history and in the working tree, so the
+# format check is identical on Windows, Linux and macOS.
+* text=auto eol=lf
+
+# Binary media and archives: never normalize, never diff.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.mp4 binary
+*.webm binary
+*.woff binary
+*.woff2 binary
+*.zip binary
+*.gz binary
+*.tgz binary

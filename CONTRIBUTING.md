@@ -41,6 +41,8 @@ pnpm --filter @journey/core exec playwright install chromium
 pnpm journey doctor
 ```
 
+Optional: `pnpm hooks:install` runs the formatting and documentation checks before each commit.
+
 ## Commands
 
 | Command                | What it does                                                       |
@@ -52,8 +54,12 @@ pnpm journey doctor
 | `pnpm test`            | Vitest: unit, integration, Studio API                              |
 | `pnpm record:e2e`      | Opt-in full recording pipeline (Chromium + FFmpeg, about a minute) |
 | `pnpm record:e2e:keep` | Same, keeping the video and frames under `artifacts/e2e/`          |
-| `pnpm verify`          | Everything CI runs: build, lint, format, links, typecheck, tests   |
+| `pnpm verify`          | Everything CI runs: build, lint, format, docs, typecheck, tests    |
 | `pnpm check:links`     | Verify every local Markdown link resolves                          |
+| `pnpm check:docs`      | Validate docs, versions, changelog and links together              |
+| `pnpm docs:sync`       | Regenerate the generated documentation sections                    |
+| `pnpm release:check`   | Verify every version source agrees                                 |
+| `pnpm hooks:install`   | Use the repository git hooks for this checkout                     |
 | `pnpm journey ...`     | Run the CLI from the repo root (`doctor`, `plan`, `record`, ...)   |
 | `pnpm studio`          | Studio UI with hot reload; needs `pnpm journey studio` for the API |
 
@@ -77,19 +83,25 @@ procedures.
 
 ## Commit messages
 
-Conventional prefixes are recommended, matching the history:
+[Conventional Commits](https://www.conventionalcommits.org) are required. The `commit-msg` hook checks them with commitlint once `pnpm hooks:install` has run:
 
 ```
-fix(capture): keep the final frame when the page is static
+feat(capture): keep the final frame when the page is static
 docs: explain the recording qualification command
+fix(protocol)!: rename the step timeout field
 ```
 
-Subject in the imperative, lowercase, no trailing period. Put the reason in the body, reference issues
-(`Fixes #12`).
+- Types: `feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `chore`, `ci`, `build`, `style`, `revert`.
+- The scope is optional: `fix(capture): ...`.
+- Subject in the imperative, lowercase, no trailing period. Put the reason in the body, reference issues
+  (`Fixes #12`).
+- A breaking change is marked with `!` after the type or scope and explained in a `BREAKING CHANGE:` footer.
+- Merge and revert commits are exempt.
 
 ## Pull request expectations
 
 - CI must be green; a red PR is not ready for review.
+- The PR title follows the commit convention - it becomes the squash commit message.
 - Explain how you tested it - real command output, not a description of intent.
 - New protocol actions or fields start in `packages/protocol` with validation and tests.
 - Update docs when behavior or commands change.

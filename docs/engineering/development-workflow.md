@@ -49,10 +49,12 @@ project file or client is critical.
 
 ## 4. Commits
 
-- Conventional prefixes are recommended, matching the repository history:
-  `feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `perf:`, `chore:`, `ci:`, `build:`.
+- [Conventional Commits](https://www.conventionalcommits.org) are required, matching the repository
+  history: `feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `perf:`, `chore:`, `ci:`, `build:`, `style:`,
+  `revert:`. The `commit-msg` hook enforces them with commitlint (`pnpm hooks:install`).
 - The scope is optional: `fix(capture): keep the last frame on static pages`.
 - Subject: imperative, lowercase, no trailing period. Body: why, not what the diff already shows.
+- A breaking change is marked with `!` after the type or scope and explained in a `BREAKING CHANGE:` footer.
 - Keep commits coherent. A commit that formats unrelated files or contains a half-finished idea makes
   review and revert harder.
 - Reference issues in the body (`Refs #12`, `Fixes #12`). Do not close an issue from a commit that does not

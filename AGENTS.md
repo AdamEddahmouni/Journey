@@ -46,9 +46,13 @@ Read [docs/architecture/overview.md](docs/architecture/overview.md) before chang
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm verify        # build, lint, format check, typecheck, tests
+pnpm verify        # build, lint, format check, docs check, typecheck, tests
 pnpm record:e2e    # real Chromium + FFmpeg recording, when capture/motion/encoding is touched
 ```
+
+`pnpm check:docs` validates documentation consistency (version lockstep, changelog shape, document
+reachability, local links) and runs inside `pnpm verify`. After adding, moving or renaming a document,
+run `pnpm docs:sync`.
 
 Never claim a check passed unless it actually ran in this session. Report skipped, unavailable or failing
 checks honestly, with the reason. Do not fabricate test results, compatibility or repository state.
