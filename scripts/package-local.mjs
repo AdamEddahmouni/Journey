@@ -255,7 +255,9 @@ for (const [key, { manifest, directory }] of [...deployed.entries()].sort(([a], 
     copy('NOTICE', readFileSync(join(root, 'NOTICE')));
     entry.source = 'journey-repository';
   } else if (fallback?.fromPackage) {
-    const parent = deployed.get(fallback.fromPackage);
+    const parent = [...deployed.values()].find(
+      ({ manifest: candidate }) => candidate.name === fallback.fromPackage,
+    );
     const parentFiles = parent
       ? readdirSync(parent.directory).filter(
           (name) => LICENSE_FILE.test(name) && statSync(join(parent.directory, name)).isFile(),
