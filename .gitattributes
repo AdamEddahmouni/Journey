@@ -1,6 +1,6 @@
-# Normalize text files in the repository. The working tree keeps the platform
-# default (CRLF on Windows); the history stays LF.
-* text=auto
+# Normalize text files to LF in the history and in the working tree, so the
+# format check is identical on Windows, Linux and macOS.
+* text=auto eol=lf
 
 # Binary media and archives: never normalize, never diff.
 *.png binary
