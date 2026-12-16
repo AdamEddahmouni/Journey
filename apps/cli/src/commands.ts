@@ -428,7 +428,7 @@ interface RecordOptions {
 function addPlanOptions(command: Command): Command {
   return command
     .option('--goal <goal>', 'demonstration objective')
-    .option('--planner <mode>', 'automatic | ai | manual', 'automatic')
+    .option('--planner <mode>', 'automatic | ai (experimental) | manual', 'automatic')
     .option(
       '--max-steps <count>',
       'maximum generated steps (manual plans keep their own length)',

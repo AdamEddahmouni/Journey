@@ -28,8 +28,10 @@ reusable project file.
 - **Local-first.** No account, no subscription, no cloud rendering, and nothing is uploaded to
   Journey's authors. Optional AI-assisted planning sends the objective and the discovered
   application map to the provider you configure - see [Privacy](docs/product/privacy.md).
-- **AI is optional.** Deterministic planning works with no model at all; an OpenAI-compatible provider
-  can improve the story when configured.
+- **AI is optional and experimental.** Deterministic planning works with no model at all; an
+  OpenAI-compatible provider can improve the story when configured. Provider integration,
+  validation, one repair attempt and deterministic fallback are qualified; successfully planning
+  with a real model is not yet qualified.
 - **Safe by default.** A closed action protocol, approved origins for top-level navigation, and
   purchase or destructive actions blocked by default. The containment limits are documented in
   [SECURITY.md](SECURITY.md#containment-boundaries).
@@ -184,15 +186,16 @@ application it does not own.
 ## Compatibility and limitations
 
 Requires **Node.js 22.13+** (26 LTS recommended) and **pnpm 11+**. Qualified: **Windows 11 (x64)**,
-and **Linux (x64, WSL2 Ubuntu)** when FFmpeg is available. macOS and ARM64 are not qualified. Browser automation is Chromium-only via Playwright. Journey demonstrates web
-applications it can reach over HTTP(S); it is not a hardened browser sandbox, and consequential
-actions are blocked by heuristics, not guarantees. Read
+and **Linux (x64, WSL2 Ubuntu)** when FFmpeg is available. macOS and ARM64 are not qualified.
+Browser automation is Chromium-only via Playwright. Journey demonstrates web applications it can
+reach over HTTP(S); it is not a hardened browser sandbox, and consequential actions are blocked by
+heuristics, not guarantees. Read
 [Compatibility](docs/product/compatibility.md) and the
 [containment boundaries](SECURITY.md#containment-boundaries) before demonstrating against an
 application that writes state.
 
-This is **v0.2.0**. It has not been published: no package, tag or
-GitHub release exists yet, and publication requires founder approval.
+This is **v0.2.0**. It has not been published: no package or GitHub release exists, `v0.2.0` is
+not tagged, and publication requires founder approval.
 
 ## Contributing
 

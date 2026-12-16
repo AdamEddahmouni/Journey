@@ -36,8 +36,9 @@ Host and Origin checks are precise:
 ## Workflow
 
 1. **Source.** Enter the application URL and an optional objective, choose the planner
-   (`Automatic` or `AI-assisted`), theme and pace, then plan. The AI-assisted mode discloses the
-   configured endpoint before anything is sent.
+   (`Automatic` or `AI-assisted`, which is experimental), theme and pace, then plan. The
+   AI-assisted mode discloses the configured endpoint before anything is sent; its validation and
+   fallback are qualified, but successful real-model planning is not yet qualified.
 2. **Edit.** Adjust the step list and presentation settings.
 3. **Preview or record.** Both run as background jobs with live progress over server-sent events
    and a cancel button.

@@ -113,8 +113,8 @@
             <span class="dot" aria-hidden="true"></span>
             <h3>Direct</h3>
             <p>
-              Deterministic rules, an optional OpenAI-compatible planner, or your own step list -
-              all validated against one closed action protocol.
+              Deterministic rules, an optional (experimental) OpenAI-compatible planner, or your own
+              step list - all validated against one closed action protocol.
             </p>
           </article>
           <article class="card">
@@ -260,7 +260,10 @@ pnpm journey generate http://localhost:3000</code></pre>
             verified.
           </li>
           <li>Human visual acceptance of the recordings is still pending.</li>
-          <li>AI planning is optional and always falls back to deterministic rules.</li>
+          <li>
+            AI planning is optional, experimental and always falls back to deterministic rules;
+            real-model planning quality is not yet qualified.
+          </li>
         </ul>
       </section>
     </main>

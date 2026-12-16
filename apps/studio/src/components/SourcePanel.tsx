@@ -72,7 +72,7 @@ export function SourcePanel({
             onChange={(event) => onChange({ mode: event.target.value as 'automatic' | 'ai' })}
           >
             <option value="automatic">Automatic (no AI)</option>
-            <option value="ai">AI-assisted</option>
+            <option value="ai">AI-assisted (experimental)</option>
           </select>
         </label>
         <label className="grid min-w-0 gap-1 text-xs text-neutral-400">
@@ -103,9 +103,9 @@ export function SourcePanel({
       </div>
       {options.mode === 'ai' && (
         <p className="text-xs leading-relaxed text-neutral-400">
-          AI-assisted planning sends the discovered application map (page URLs, titles, headings,
-          landmarks and control labels, roles and states - never typed values, cookies or
-          screenshots) to{' '}
+          AI-assisted planning is experimental: it sends the objective and the discovered
+          application map (page URLs, titles, headings, landmarks, control labels with roles, states
+          and select options - never typed values, cookies or screenshots) to{' '}
           {aiInfo?.endpoint ? (
             <>
               <code className="text-neutral-300">{aiInfo.endpoint}</code> (

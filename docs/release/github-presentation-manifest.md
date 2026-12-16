@@ -187,7 +187,7 @@ Order matters; each step assumes the previous one succeeded.
 1. **Approve the local branch.** Review this branch's diff and the founder package.
 2. **Resolve F-01..F-04** (Actions access, license, visual acceptance, platform claims) - see the [approval register](v0.2.0-approval-register.md).
 3. **Disarm Pages before any merge to `main`.** The `Pages` workflow runs on every push to `main` that touches `site/**`, and this branch edits `site/index.html`; merging without a guard would deploy the site. Either disable the workflow (Settings → Actions → Workflows → Pages → Disable) or require approval on the `github-pages` environment. Verify with `gh api repos/AdamEddahmouni/Journey/actions/workflows` before pushing. Website deployment is a separate founder decision: re-enable or dispatch only after it is approved.
-4. **Push the release chain** and merge PR #41 / the release branch to `main` (F-05).
+4. **Push the release chain** and merge the release branch to `main` (F-05).
 5. **Re-run validation at the merged commit:** `pnpm verify`, then the opt-in recording suite.
 6. **Regenerate packaging** (`node scripts/package-local.mjs`) from the merged commit; verify `SHA256SUMS`.
 7. **Apply M1-M6** (metadata, labels, milestone rename).
