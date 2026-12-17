@@ -109,6 +109,40 @@
         font-weight: 500;
         color: #65d6e8;
       }
+
+      /* Light variant: ?theme=light */
+      body.light {
+        background: #f3f5f7;
+        color: #070b10;
+      }
+      body.light .glow {
+        background:
+          radial-gradient(46% 60% at 78% 8%, rgba(43, 127, 146, 0.12), transparent 70%),
+          radial-gradient(40% 55% at 12% 100%, rgba(101, 214, 232, 0.18), transparent 70%);
+      }
+      body.light .grid {
+        background-image: radial-gradient(rgba(7, 11, 16, 0.1) 1px, transparent 1px);
+      }
+      body.light .tagline {
+        color: #1c2530;
+      }
+      body.light .meta {
+        color: #5b6673;
+      }
+      body.light .accent {
+        color: #2b7f92;
+      }
+      body.light .shot {
+        border-color: rgba(7, 11, 16, 0.16);
+        box-shadow: 0 30px 80px rgba(7, 11, 16, 0.18);
+      }
+      body.light .shot figcaption {
+        color: #5b6673;
+        border-color: rgba(7, 11, 16, 0.1);
+      }
+      body.light .shot figcaption b {
+        color: #2b7f92;
+      }
     </style>
   </head>
   <body>
@@ -125,8 +159,13 @@
     </figure>
     <script>
       // 1080x1080 square by default; ?format=portrait renders 1080x1350.
-      if (new URLSearchParams(location.search).get('format') === 'portrait') {
+      const params = new URLSearchParams(location.search);
+      if (params.get('format') === 'portrait') {
         document.body.classList.add('portrait');
+      }
+      // ?theme=light renders the light-background variant.
+      if (params.get('theme') === 'light') {
+        document.body.classList.add('light');
       }
     </script>
   </body>

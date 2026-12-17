@@ -184,6 +184,23 @@
           fadeUp(word, t, 1150, 550);
           fadeUp(sub, t, 1650, 500);
         };
+      } else if (scene === 'section') {
+        // A 1.5 s label card used between clips of the product overview.
+        const params = new URLSearchParams(location.search);
+        const label = params.get('label') ?? 'Journey';
+        const note = params.get('note') ?? '';
+        window.DURATION_MS = 1500;
+        document.getElementById('mark').style.display = 'none';
+        word.style.fontSize = '96px';
+        word.textContent = label;
+        sub.textContent = note;
+        sub.style.display = note ? 'block' : 'none';
+        tagline.style.display = 'none';
+        meta.style.display = 'none';
+        window.renderAt = (t) => {
+          fadeUp(word, t, 0, 450);
+          fadeUp(sub, t, 250, 450);
+        };
       } else {
         window.DURATION_MS = 2500;
         sub.style.display = 'none';
