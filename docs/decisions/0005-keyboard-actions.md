@@ -119,7 +119,30 @@ The prototype (once accepted) needs, at minimum:
 - Revisit with a focus-order proposal (Tab) if keyboard accessibility demonstrations become a
   goal; that needs an assertion primitive first.
 
+## Prototype outcome (v0.3.0 continuation)
+
+A bounded prototype now exists in `packages/protocol/src/experimental/keyboard.ts` with its tests.
+It is deliberately **not** exported from the protocol index, and `press` is not in `ACTION_NAMES`
+or the step union: no project can contain one and no reader can execute one. The prototype covers
+the two questions that are cheap to settle in code:
+
+- the closed key contract (seven keys, no modifiers, no Tab/Delete/Backspace, mandatory grounded
+  target) as a standalone schema, and
+- the safety rules as a pure decision: sensitive fields refused, Enter blocked by a consequential
+  submitter unless explicitly allowed, arrows/Space restricted by role, Escape dismiss-only.
+
+The compatibility evaluation is recorded in the module: a `press` writer needs
+`schemaVersion: 2`, v1 projects stay readable and unchanged, and a v1 reader must reject a v2
+project with a clear message rather than drop the step. `supportsKeyboardPress(version)` is the
+smallest useful capability check; a full negotiation mechanism is not justified by one action.
+
+What was not prototyped, and why: the Actor-side focus verification, trusted key dispatch and
+timeline event need an accepted ADR first, and a real browser qualification (TodoMVC) would run
+model-free but is another protocol version. The measured cost is small; the compatibility risk
+is the reason to wait.
+
 ## Disposition
 
-Research documented; no protocol change, no prototype integrated. The finding stays recorded
-as a known limitation of the current protocol.
+Research documented; the safety contract is prototyped in isolation, with no protocol change and
+nothing integrated into the Actor. Promote it only when the schema-version decision is made; the
+finding stays recorded as a known limitation of the current protocol.
