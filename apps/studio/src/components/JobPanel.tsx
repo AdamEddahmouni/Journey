@@ -3,6 +3,13 @@ import type { JobSummary } from '@shared/types';
 const secondaryButton =
   'rounded-md border border-neutral-700 px-3 py-1.5 text-sm font-medium text-neutral-200 hover:border-neutral-500 disabled:cursor-not-allowed disabled:opacity-40';
 
+const kindLabel: Record<JobSummary['kind'], string> = {
+  plan: 'Planning',
+  preview: 'Preview',
+  record: 'Recording',
+  export: 'Export',
+};
+
 /**
  * Progress and log for the active job, with the progress bar exposed as a
  * real progressbar and the log as a polite live region.
@@ -17,8 +24,8 @@ export function JobPanel({
   onCancel: () => void;
 }) {
   const percent = Math.round(job.progress * 100);
-  // A preview reports log lines, not a measurable fraction: no fake bar.
-  const showProgress = job.kind !== 'preview' || job.progress > 0;
+  // A preview or a plan reports log lines, not a measurable fraction: no fake bar.
+  const showProgress = job.progress > 0;
   return (
     <section
       aria-labelledby="job-heading"
@@ -29,7 +36,7 @@ export function JobPanel({
           id="job-heading"
           className="text-sm font-semibold uppercase tracking-wide text-neutral-400"
         >
-          {job.kind} run · {job.status}
+          {kindLabel[job.kind]} · {job.status}
         </h2>
         <div className="flex items-center gap-2">
           <span className="font-mono text-xs text-neutral-400">{percent}%</span>

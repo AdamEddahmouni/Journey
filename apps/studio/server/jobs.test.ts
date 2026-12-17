@@ -1,0 +1,64 @@
+import { describe, expect, it } from 'vitest';
+import { JobManager } from './jobs.js';
+
+/**
+ * Graceful shutdown: every running job is aborted and its own cleanup is
+ * awaited, but a job that ignores the signal cannot hang the process.
+ */
+describe('job shutdown', () => {
+  it('aborts every running job and waits for its cleanup', async () => {
+    const jobs = new JobManager();
+    const first = jobs.create('plan');
+    const second = jobs.create('record');
+    const cleaned: string[] = [];
+    jobs.track(
+      first,
+      new Promise<void>((resolve) => {
+        first.controller.signal.addEventListener('abort', () => {
+          cleaned.push('plan');
+          resolve();
+        });
+      }),
+    );
+    jobs.track(
+      second,
+      new Promise<void>((resolve) => {
+        second.controller.signal.addEventListener('abort', () => {
+          cleaned.push('record');
+          resolve();
+        });
+      }),
+    );
+
+    await jobs.shutdown();
+
+    expect(first.controller.signal.aborted).toBe(true);
+    expect(second.controller.signal.aborted).toBe(true);
+    expect(cleaned.sort()).toEqual(['plan', 'record']);
+  });
+
+  it('reports the aborted job as cancelled, not failed', () => {
+    const jobs = new JobManager();
+    const job = jobs.create('plan');
+    jobs.cancel(job.id);
+    jobs.fail(job, new Error('Planning cancelled.'));
+    expect(job.status).toBe('cancelled');
+  });
+
+  it('does not wait forever for a job that ignores the signal', async () => {
+    const jobs = new JobManager();
+    const stuck = jobs.create('record');
+    jobs.track(stuck, new Promise<void>(() => {}));
+    const started = Date.now();
+    await jobs.shutdown(50);
+    expect(Date.now() - started).toBeLessThan(2_000);
+  });
+
+  it('leaves finished jobs untouched', async () => {
+    const jobs = new JobManager();
+    const done = jobs.create('export');
+    jobs.complete(done, {});
+    await jobs.shutdown(50);
+    expect(done.status).toBe('completed');
+  });
+});

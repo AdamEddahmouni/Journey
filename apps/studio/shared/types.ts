@@ -13,7 +13,7 @@ export interface SessionResponse {
   token: string;
 }
 
-export type JobKind = 'preview' | 'record' | 'export';
+export type JobKind = 'plan' | 'preview' | 'record' | 'export';
 export type JobStatus = 'running' | 'completed' | 'failed' | 'cancelled';
 export type Pace = 'fast' | 'normal' | 'slow';
 
@@ -35,6 +35,8 @@ export interface JobResult {
   frames?: number | undefined;
   /** Encoded output properties, when the job produced a video. */
   output?: { width: number; height: number; fps: number; frames: number } | undefined;
+  /** A completed planning job's result, ready to load into the editor. */
+  plan?: PlanResponse | undefined;
 }
 
 export interface JobSummary {
@@ -74,6 +76,11 @@ export interface PlanResponse {
   project: JourneyProject;
   planner: string;
   notes: string[];
+}
+
+/** Accepted planning request: follow the job, then read its `plan` result. */
+export interface PlanJobResponse {
+  jobId: string;
 }
 
 export interface DiscoverRequest {

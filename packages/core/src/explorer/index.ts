@@ -36,6 +36,8 @@ export interface ExplorerOptions {
   settleMaxMs?: number | undefined;
   /** Authorized session state file for applications behind a login. */
   storageState?: string | undefined;
+  /** Cancels discovery between pages and after the current page settles. */
+  signal?: AbortSignal | undefined;
   /**
    * Opt-in bounded state probing: activate at most this many safe view
    * controls per page (tabs, disclosures) to observe what they reveal.
@@ -51,6 +53,14 @@ export const DEFAULT_EXPLORER_OPTIONS: ExplorerOptions = {
   headless: true,
   settleMaxMs: 2_500,
 };
+
+/**
+ * Stable identity of a control: its role and accessible name. One definition
+ * keeps reference keys comparable across the Explorer and the Director.
+ */
+export function elementKey(element: { role: string; name: string }): string {
+  return `${element.role}\u0000${element.name}`;
+}
 
 /** Element state observed without interacting with it. */
 export interface ElementState {
@@ -262,6 +272,7 @@ export async function discover(
   const startUrl = new URL(url).toString();
   const origin = new URL(startUrl).origin;
   const deadline = Date.now() + options.timeoutMs;
+  options.signal?.throwIfAborted();
   const browser = await chromium.launch({ headless: options.headless });
 
   try {
@@ -278,6 +289,7 @@ export async function discover(
     const pages: DiscoveredPage[] = [];
 
     while (queue.length > 0 && pages.length < options.maxPages && Date.now() < deadline) {
+      options.signal?.throwIfAborted();
       const next = queue.shift();
       if (!next || seen.has(next.url)) continue;
       seen.add(next.url);
@@ -809,7 +821,6 @@ async function extractStateModel(
     { selector: CANDIDATE_SELECTOR, cap: MAX_CANDIDATES },
   );
 
-  const keyOf = (element: DiscoveredElement): string => `${element.role}::${element.name}`;
   const views: DiscoveredView[] = raw.views.map((view) => {
     const control = view.controlIndex >= 0 ? elements[view.controlIndex] : undefined;
     return {
@@ -821,7 +832,7 @@ async function extractStateModel(
       elements: view.elementIndexes
         .map((index) => elements[index])
         .filter((element): element is DiscoveredElement => Boolean(element))
-        .map(keyOf),
+        .map(elementKey),
     };
   });
 
@@ -855,7 +866,7 @@ async function extractStateModel(
     elements: landmark.elementIndexes
       .map((index) => elements[index])
       .filter((element): element is DiscoveredElement => Boolean(element))
-      .map(keyOf),
+      .map(elementKey),
   }));
 
   return { sections, views, transitions };

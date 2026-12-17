@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
@@ -225,6 +226,96 @@ describe('Studio API', () => {
     expect(response.statusCode).toBe(400);
     expect((response.json() as { error?: string }).error).toBeTypeOf('string');
   });
+});
+
+describe('Studio planning jobs', () => {
+  let app: FastifyInstance;
+  let directory: string;
+  let token: string;
+  let server: Server;
+  let origin: string;
+
+  beforeAll(async () => {
+    directory = mkdtempSync(join(tmpdir(), 'journey-plan-'));
+    app = await createStudioServer({
+      port: 4317,
+      runsDir: join(directory, 'runs'),
+      projectsDir: join(directory, 'projects'),
+      uiDir: join(directory, 'missing-ui'),
+    });
+    const session = await app.inject({ method: 'GET', url: '/api/session', headers: host });
+    token = (session.json() as { token: string }).token;
+    server = createServer((request, response) => {
+      if (request.url === '/slow') {
+        setTimeout(() => {
+          response.writeHead(200, { 'content-type': 'text/html' });
+          response.end('<html><body><h1>Slow</h1></body></html>');
+        }, 4_000);
+        return;
+      }
+      response.writeHead(200, { 'content-type': 'text/html' });
+      response.end('<html><body><h1>Plan target</h1><button>Continue</button></body></html>');
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const address = server.address();
+    origin = `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}`;
+  });
+
+  afterAll(async () => {
+    await app.close();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    rmSync(directory, { recursive: true, force: true });
+  });
+
+  interface JobBody {
+    status: string;
+    error?: string;
+    result?: { plan?: { project: { steps: unknown[] } } };
+  }
+
+  const waitForJob = async (id: string): Promise<JobBody> => {
+    const deadline = Date.now() + 60_000;
+    for (;;) {
+      const response = await app.inject({ method: 'GET', url: `/api/jobs/${id}`, headers: host });
+      const job = response.json() as JobBody;
+      if (['completed', 'failed', 'cancelled'].includes(job.status)) return job;
+      if (Date.now() > deadline) throw new Error(`job ${id} did not finish: ${job.status}`);
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+  };
+
+  it('plans through a cancellable job and returns the project', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/plan',
+      headers: { ...host, 'x-journey-token': token },
+      payload: { url: `${origin}/` },
+    });
+    expect(response.statusCode).toBe(202);
+    const { jobId } = response.json() as { jobId: string };
+    const job = await waitForJob(jobId);
+    expect(job.status).toBe('completed');
+    expect(job.result?.plan?.project.steps.length).toBeGreaterThan(0);
+  }, 120_000);
+
+  it('cancels a running plan and reports it as cancelled', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/plan',
+      headers: { ...host, 'x-journey-token': token },
+      payload: { url: `${origin}/slow` },
+    });
+    expect(response.statusCode).toBe(202);
+    const { jobId } = response.json() as { jobId: string };
+    const cancel = await app.inject({
+      method: 'POST',
+      url: `/api/jobs/${jobId}/cancel`,
+      headers: { ...host, 'x-journey-token': token },
+    });
+    expect(cancel.statusCode).toBe(200);
+    const job = await waitForJob(jobId);
+    expect(job.status).toBe('cancelled');
+  }, 120_000);
 });
 
 describe('Studio server lifecycle', () => {
