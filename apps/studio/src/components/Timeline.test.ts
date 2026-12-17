@@ -52,6 +52,13 @@ describe('Timeline component', () => {
     expect(markup).toContain('Keyframe 1 time');
   });
 
+  it('renders each keyframe as its own draggable control and offers zoom', () => {
+    const markup = render(1);
+    expect(markup).toContain('Keyframe 1 of step 2 at 300 ms');
+    expect(markup).toContain('aria-label="Zoom timeline in"');
+    expect(markup).toContain('aria-label="Zoom timeline out"');
+  });
+
   it('renders an empty-state hint instead of blocks', () => {
     const markup = renderToStaticMarkup(
       createElement(Timeline, {

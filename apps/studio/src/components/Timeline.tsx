@@ -5,13 +5,17 @@ import {
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
 } from 'react';
 import {
   activeStepIndex,
   formatTime,
-  keyframeLeftPercent,
+  keyframeMsFromDrag,
+  keyframeTrackPercent,
+  nextZoom,
   sceneColor,
   seekMs,
+  snapTimelineMs,
   stepDuration,
   stepDurations,
   stepStarts,
@@ -43,8 +47,16 @@ export function Timeline({
 
   const [playheadMs, setPlayheadMs] = useState(0);
   const [playing, setPlaying] = useState(false);
+  const [zoom, setZoom] = useState(1);
   const lastTick = useRef<number | null>(null);
   const trackRef = useRef<HTMLDivElement | null>(null);
+  /** An in-flight keyframe drag: the original time anchors the delta. */
+  const drag = useRef<{
+    stepIndex: number;
+    keyframeIndex: number;
+    startAtMs: number;
+    startX: number;
+  } | null>(null);
 
   // Bounded transport: it stops at the end and never runs without a mounted
   // editor. A new project clamps the playhead instead of seeking past it.
@@ -118,6 +130,97 @@ export function Timeline({
     );
   };
 
+  /** Move one keyframe inside its step span, keeping stored times ordered. */
+  const updateKeyframe = (stepIndex: number, keyframeIndex: number, atMs: number) => {
+    const step = steps[stepIndex];
+    const keyframes = step?.motion?.keyframes;
+    if (!step || !keyframes || !keyframes[keyframeIndex]) return;
+    const span = step.motion?.durationMs ?? stepDuration(step);
+    const next = keyframes.map((keyframe, index) =>
+      index === keyframeIndex ? { ...keyframe, atMs: snapTimelineMs(atMs, span) } : keyframe,
+    );
+    // The protocol requires non-decreasing times; sorting may move the
+    // dragged keyframe, so the drag follows it by identity.
+    const dragged = next[keyframeIndex];
+    next.sort((a, b) => a.atMs - b.atMs);
+    if (drag.current && dragged) {
+      drag.current.keyframeIndex = next.indexOf(dragged);
+    }
+    updateMotion(stepIndex, { ...step.motion, keyframes: next });
+  };
+
+  const beginKeyframeDrag = (
+    event: ReactPointerEvent<HTMLButtonElement>,
+    stepIndex: number,
+    keyframeIndex: number,
+  ) => {
+    const keyframe = steps[stepIndex]?.motion?.keyframes?.[keyframeIndex];
+    if (!keyframe) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    drag.current = { stepIndex, keyframeIndex, startAtMs: keyframe.atMs, startX: event.clientX };
+    onSelect(stepIndex);
+  };
+
+  const moveKeyframeDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    const state = drag.current;
+    const track = trackRef.current;
+    const step = state ? steps[state.stepIndex] : undefined;
+    if (!state || !track || !step) return;
+    const span = step.motion?.durationMs ?? stepDuration(step);
+    updateKeyframe(
+      state.stepIndex,
+      state.keyframeIndex,
+      keyframeMsFromDrag(
+        state.startAtMs,
+        event.clientX - state.startX,
+        track.getBoundingClientRect().width,
+        totalMs,
+        span,
+      ),
+    );
+  };
+
+  const endKeyframeDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    drag.current = null;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+  };
+
+  const onKeyframeKey = (
+    event: ReactKeyboardEvent<HTMLButtonElement>,
+    stepIndex: number,
+    keyframeIndex: number,
+  ) => {
+    const step = steps[stepIndex];
+    const keyframe = step?.motion?.keyframes?.[keyframeIndex];
+    if (!step || !keyframe) return;
+    const span = step.motion?.durationMs ?? stepDuration(step);
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      event.preventDefault();
+      event.stopPropagation();
+      updateKeyframe(
+        stepIndex,
+        keyframeIndex,
+        keyframe.atMs + (event.key === 'ArrowLeft' ? -50 : 50),
+      );
+    } else if (event.key === 'Home' || event.key === 'End') {
+      event.preventDefault();
+      event.stopPropagation();
+      updateKeyframe(stepIndex, keyframeIndex, event.key === 'Home' ? 0 : span);
+    } else if (event.key === 'Delete' || event.key === 'Backspace') {
+      event.preventDefault();
+      event.stopPropagation();
+      const keyframes = step.motion?.keyframes?.filter((_, index) => index !== keyframeIndex) ?? [];
+      updateMotion(stepIndex, {
+        ...step.motion,
+        ...(keyframes.length === 0 ? { keyframes: undefined } : { keyframes }),
+      });
+    }
+  };
+
   const seekFromClientX = (clientX: number) => {
     const track = trackRef.current;
     if (!track) return;
@@ -177,66 +280,105 @@ export function Timeline({
         <span className="w-24 text-right font-mono text-xs text-neutral-400">
           {formatTime(playheadMs)} / {formatTime(totalMs)}
         </span>
+        <div className="flex items-center gap-1" aria-label="Timeline zoom">
+          <button
+            type="button"
+            aria-label="Zoom timeline out"
+            className="inline-flex min-h-8 min-w-8 items-center justify-center rounded border border-neutral-700 px-2 text-sm text-neutral-200 hover:border-neutral-500 disabled:opacity-40"
+            onClick={() => setZoom((value) => nextZoom(value, -1))}
+            disabled={zoom <= 1}
+          >
+            −
+          </button>
+          <span className="w-8 text-center font-mono text-xs text-neutral-400">{zoom}×</span>
+          <button
+            type="button"
+            aria-label="Zoom timeline in"
+            className="inline-flex min-h-8 min-w-8 items-center justify-center rounded border border-neutral-700 px-2 text-sm text-neutral-200 hover:border-neutral-500 disabled:opacity-40"
+            onClick={() => setZoom((value) => nextZoom(value, 1))}
+            disabled={zoom >= 4}
+          >
+            +
+          </button>
+        </div>
       </div>
 
-      <div
-        ref={trackRef}
-        role="group"
-        aria-label="Step timeline. Arrow keys select, Space plays, plus and minus adjust the hold."
-        tabIndex={0}
-        onKeyDown={onKeyDown}
-        onClick={(event) => seekFromClientX(event.clientX)}
-        className="relative flex h-14 w-full overflow-hidden rounded bg-neutral-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-neutral-500"
-      >
-        {steps.length === 0 && (
-          <span className="m-auto text-xs text-neutral-500">
-            Plan or add a step to see the timeline.
-          </span>
-        )}
-        {steps.map((step, index) => {
-          const width = `${(durations[index]! / totalMs) * 100}%`;
-          const isSelected = selectedIndex === index;
-          const keyframes = step.motion?.keyframes ?? [];
-          return (
-            <button
-              key={`${step.id}-${index}`}
-              type="button"
-              aria-label={`Step ${index + 1}: ${step.action}${step.scene ? ` in ${step.scene}` : ''}`}
-              aria-pressed={isSelected}
-              title={`${step.id} - ${step.action}${step.scene ? ` - ${step.scene}` : ''}`}
-              onClick={(event) => {
-                event.stopPropagation();
-                onSelect(isSelected ? null : index);
-              }}
-              className={`relative h-full min-w-0 border-r border-neutral-950 text-left transition-opacity ${
-                activeIndex === index ? 'opacity-100' : 'opacity-70 hover:opacity-90'
-              } ${isSelected ? 'ring-2 ring-inset ring-neutral-100' : ''}`}
-              style={{ width, backgroundColor: sceneColor(step.scene) }}
-            >
-              <span className="block truncate px-1 pt-1 text-[10px] font-medium uppercase tracking-wide text-white/90">
-                {index + 1} {step.action}
-              </span>
-              {step.scene && (
-                <span className="block truncate px-1 text-[10px] text-white/60">{step.scene}</span>
-              )}
-              {keyframes.map((keyframe, keyframeIndex) => (
-                <span
-                  key={keyframeIndex}
-                  aria-hidden
-                  className="absolute bottom-1 h-2 w-2 -translate-x-1/2 rotate-45 rounded-sm bg-white shadow"
-                  style={{ left: `${keyframeLeftPercent(keyframe.atMs, durations[index]!)}%` }}
-                />
-              ))}
-            </button>
-          );
-        })}
-        {steps.length > 0 && (
-          <span
-            aria-hidden
-            className="pointer-events-none absolute top-0 h-full w-0.5 bg-white shadow-[0_0_8px_rgba(255,255,255,0.8)]"
-            style={{ left: `${(playheadMs / totalMs) * 100}%` }}
-          />
-        )}
+      <div className="overflow-x-auto">
+        <div
+          ref={trackRef}
+          role="group"
+          aria-label="Step timeline. Arrow keys select, Space plays, plus and minus adjust the hold. Keyframes can be dragged or nudged."
+          tabIndex={0}
+          onKeyDown={onKeyDown}
+          onClick={(event) => seekFromClientX(event.clientX)}
+          style={{ width: `${zoom * 100}%` }}
+          className="relative flex h-14 min-w-full overflow-hidden rounded bg-neutral-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-neutral-500"
+        >
+          {steps.length === 0 && (
+            <span className="m-auto text-xs text-neutral-500">
+              Plan or add a step to see the timeline.
+            </span>
+          )}
+          {steps.map((step, index) => {
+            const width = `${(durations[index]! / totalMs) * 100}%`;
+            const isSelected = selectedIndex === index;
+            return (
+              <button
+                key={`${step.id}-${index}`}
+                type="button"
+                aria-label={`Step ${index + 1}: ${step.action}${step.scene ? ` in ${step.scene}` : ''}`}
+                aria-pressed={isSelected}
+                title={`${step.id} - ${step.action}${step.scene ? ` - ${step.scene}` : ''}`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onSelect(isSelected ? null : index);
+                }}
+                className={`relative h-full min-w-0 border-r border-neutral-950 text-left transition-opacity ${
+                  activeIndex === index ? 'opacity-100' : 'opacity-70 hover:opacity-90'
+                } ${isSelected ? 'ring-2 ring-inset ring-neutral-100' : ''}`}
+                style={{ width, backgroundColor: sceneColor(step.scene) }}
+              >
+                <span className="block truncate px-1 pt-1 text-[10px] font-medium uppercase tracking-wide text-white/90">
+                  {index + 1} {step.action}
+                </span>
+                {step.scene && (
+                  <span className="block truncate px-1 text-[10px] text-white/60">
+                    {step.scene}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+          {/* Keyframes live above the blocks so each is its own control: a
+            nested button inside a step button would be invalid and unreachable. */}
+          {steps.flatMap((step, index) =>
+            (step.motion?.keyframes ?? []).map((keyframe, keyframeIndex) => (
+              <button
+                key={`${step.id}-keyframe-${keyframeIndex}`}
+                type="button"
+                aria-label={`Keyframe ${keyframeIndex + 1} of step ${index + 1} at ${keyframe.atMs} ms`}
+                title="Drag to move, arrow keys to nudge, Delete to remove"
+                className="absolute bottom-0.5 z-10 h-3 w-3 -translate-x-1/2 cursor-ew-resize rounded-sm border border-neutral-900 bg-white shadow hover:bg-amber-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+                style={{
+                  left: `${keyframeTrackPercent(starts, index, keyframe.atMs, totalMs)}%`,
+                }}
+                onClick={(event) => event.stopPropagation()}
+                onPointerDown={(event) => beginKeyframeDrag(event, index, keyframeIndex)}
+                onPointerMove={moveKeyframeDrag}
+                onPointerUp={endKeyframeDrag}
+                onPointerCancel={endKeyframeDrag}
+                onKeyDown={(event) => onKeyframeKey(event, index, keyframeIndex)}
+              />
+            )),
+          )}
+          {steps.length > 0 && (
+            <span
+              aria-hidden
+              className="pointer-events-none absolute top-0 h-full w-0.5 bg-white shadow-[0_0_8px_rgba(255,255,255,0.8)]"
+              style={{ left: `${(playheadMs / totalMs) * 100}%` }}
+            />
+          )}
+        </div>
       </div>
 
       <div aria-live="polite" className="text-xs text-neutral-400">

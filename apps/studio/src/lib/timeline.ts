@@ -58,6 +58,55 @@ export function keyframeLeftPercent(atMs: number, spanMs: number): number {
   return Math.min(100, (atMs / Math.max(1, spanMs)) * 100);
 }
 
+/** Where a keyframe marker sits on the whole track, as a percentage. */
+export function keyframeTrackPercent(
+  starts: number[],
+  stepIndex: number,
+  atMs: number,
+  totalMs: number,
+): number {
+  const start = starts[stepIndex] ?? 0;
+  return Math.min(100, Math.max(0, ((start + atMs) / Math.max(1, totalMs)) * 100));
+}
+
+/**
+ * Snap a time to the nearest grid line inside a step span. The edges are
+ * exact: a drag can reach the start or the end of the span but not pass it.
+ */
+export function snapTimelineMs(value: number, spanMs: number, gridMs = 50): number {
+  const bounded = Math.min(spanMs, Math.max(0, value));
+  const snapped = Math.round(bounded / gridMs) * gridMs;
+  if (snapped <= 0) return 0;
+  if (snapped >= spanMs) return spanMs;
+  return snapped;
+}
+
+/**
+ * The new keyframe time for a horizontal drag: pixels become milliseconds
+ * against the same track the pointer is on, then snap inside the span.
+ */
+export function keyframeMsFromDrag(
+  startMs: number,
+  deltaPx: number,
+  trackWidthPx: number,
+  totalMs: number,
+  spanMs: number,
+  gridMs = 50,
+): number {
+  const deltaMs = (deltaPx / Math.max(1, trackWidthPx)) * totalMs;
+  return snapTimelineMs(startMs + deltaMs, spanMs, gridMs);
+}
+
+/** Zoom levels the timeline cycles through; 1 shows the whole track. */
+export const TIMELINE_ZOOM_LEVELS = [1, 1.5, 2, 3, 4] as const;
+
+/** The next zoom level in a direction, bounded at both ends. */
+export function nextZoom(current: number, direction: 1 | -1): number {
+  const index = TIMELINE_ZOOM_LEVELS.findIndex((level) => level >= current - 0.001);
+  const next = (index === -1 ? TIMELINE_ZOOM_LEVELS.length - 1 : index) + direction;
+  return TIMELINE_ZOOM_LEVELS[Math.min(TIMELINE_ZOOM_LEVELS.length - 1, Math.max(0, next))]!;
+}
+
 /** What a timeline key press asks the editor to do. */
 export type TimelineCommand =
   | { type: 'select'; index: number }

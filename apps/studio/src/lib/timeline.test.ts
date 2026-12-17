@@ -4,8 +4,12 @@ import {
   activeStepIndex,
   formatTime,
   keyframeLeftPercent,
+  keyframeMsFromDrag,
+  keyframeTrackPercent,
+  nextZoom,
   sceneColor,
   seekMs,
+  snapTimelineMs,
   stepDurations,
   stepStarts,
   timelineKeyCommands,
@@ -61,6 +65,30 @@ describe('timeline layout', () => {
     expect(sceneColor('opening')).toBe(sceneColor('opening'));
     expect(sceneColor('opening')).not.toBe(sceneColor('conclusion'));
     expect(sceneColor(undefined)).toContain('timeline-neutral');
+  });
+
+  it('places a keyframe on the whole track, not just its block', () => {
+    const starts = [0, 800, 1_800];
+    expect(keyframeTrackPercent(starts, 1, 400, 2_100)).toBeCloseTo((1_200 / 2_100) * 100);
+    expect(keyframeTrackPercent(starts, 2, 10_000, 2_100)).toBe(100);
+  });
+
+  it('snaps a dragged keyframe to the grid inside its span', () => {
+    expect(snapTimelineMs(-40, 800)).toBe(0);
+    expect(snapTimelineMs(404, 800)).toBe(400);
+    expect(snapTimelineMs(424, 800)).toBe(400);
+    expect(snapTimelineMs(426, 800)).toBe(450);
+    expect(snapTimelineMs(790, 800)).toBe(800);
+    expect(snapTimelineMs(900, 800)).toBe(800);
+    // 100 px of a 500 px track over 2 000 ms is 400 ms.
+    expect(keyframeMsFromDrag(100, 100, 500, 2_000, 800)).toBe(500);
+  });
+
+  it('cycles zoom levels within their bounds', () => {
+    expect(nextZoom(1, 1)).toBe(1.5);
+    expect(nextZoom(1, -1)).toBe(1);
+    expect(nextZoom(4, 1)).toBe(4);
+    expect(nextZoom(2, -1)).toBe(1.5);
   });
 });
 

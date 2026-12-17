@@ -56,6 +56,17 @@ export function StepList({
     setEditingIndex(null);
   };
 
+  /** Copy every step of a scene, with fresh ids, right after the scene. */
+  const duplicateScene = (scene: string) => {
+    const members = steps.filter((step) => step.scene === scene);
+    if (members.length === 0) return;
+    const last = steps.findLastIndex((step) => step.scene === scene);
+    const copies = members.map((step) => ({ ...step, id: newStepId() }) as JourneyStep);
+    const next = [...steps];
+    next.splice(last + 1, 0, ...copies);
+    onChange(next);
+  };
+
   /** Rename (or clear) a scene across every step that belongs to it. */
   const renameScene = (from: string, to: string) => {
     const trimmed = to.trim();
@@ -135,6 +146,15 @@ export function StepList({
                     {step.scene}
                   </button>
                 )}
+                <button
+                  type="button"
+                  aria-label={`Duplicate scene ${step.scene}`}
+                  className="rounded px-1 hover:text-neutral-300"
+                  title="Copy the scene's steps"
+                  onClick={() => duplicateScene(step.scene as string)}
+                >
+                  ⧉
+                </button>
                 <button
                   type="button"
                   aria-label={`Clear scene ${step.scene}`}
