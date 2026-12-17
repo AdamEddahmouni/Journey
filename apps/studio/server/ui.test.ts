@@ -110,8 +110,9 @@ describe.skipIf(!hasUi)('Studio UI', () => {
       .poll(() => page.getByRole('button', { name: 'localhost:3000' }).count())
       .toBeGreaterThan(0);
 
-    // Rename the scene everywhere it appears.
-    await page.getByRole('button', { name: 'localhost:3000' }).first().click();
+    // Rename the scene everywhere it appears. Exact matching keeps this
+    // selector on the scene header, not the timeline block that also names it.
+    await page.getByRole('button', { name: 'localhost:3000', exact: true }).first().click();
     await page.getByLabel('Rename scene localhost:3000').fill('Introduction');
     await page.getByLabel('Rename scene localhost:3000').press('Enter');
     await expect

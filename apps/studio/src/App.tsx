@@ -17,6 +17,7 @@ import { PresentationControls } from '@/components/PresentationControls';
 import { RunsPanel } from '@/components/RunsPanel';
 import { SourcePanel, type SourceOptions } from '@/components/SourcePanel';
 import { StepList } from '@/components/StepList';
+import { Timeline } from '@/components/Timeline';
 import { VideoPanel } from '@/components/VideoPanel';
 import { useJobStream } from '@/hooks/useJobStream';
 import { api, postJson } from '@/lib/api';
@@ -67,6 +68,7 @@ export default function App() {
   const [aiInfo, setAiInfo] = useState<HealthResponse['ai'] | null>(null);
   const [undoStack, setUndoStack] = useState<JourneyProject[]>([]);
   const [redoStack, setRedoStack] = useState<JourneyProject[]>([]);
+  const [selectedStep, setSelectedStep] = useState<number | null>(null);
   const importInput = useRef<HTMLInputElement | null>(null);
   const sequenceHeading = useRef<HTMLHeadingElement | null>(null);
 
@@ -454,6 +456,12 @@ export default function App() {
                 <PresentationControls
                   presentation={project.presentation}
                   onChange={updatePresentation}
+                />
+                <Timeline
+                  steps={project.steps}
+                  onChange={(steps) => updateProject({ steps })}
+                  selectedIndex={selectedStep}
+                  onSelect={setSelectedStep}
                 />
                 <StepList steps={project.steps} onChange={(steps) => updateProject({ steps })} />
                 <div className="flex flex-wrap gap-2">

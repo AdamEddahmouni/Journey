@@ -51,6 +51,9 @@ Host and Origin checks are precise:
 
 - Edit a step in place: action fields, target, text or value, `scene`, and the per-step motion,
   assertion and scroll fields. Values are validated by the protocol before they are accepted.
+- Motion keyframes: the step form has a bounded keyframe editor (time, zoom, cursor position,
+  easing), and the timeline inspector edits the selected step's hold, zoom cap and keyframes.
+  Every edit goes through the same project state, so undo/redo covers it.
 - Duplicate, move up or down, or remove a step.
 - Presentation controls: a preset selector (1080p landscape, 720p landscape, square, portrait
   9:16, portrait 4:5), width, height, fps and motion. The output theme is a run option in the
@@ -59,6 +62,19 @@ Host and Origin checks are precise:
   fields, where the browser's native undo applies.
 - Import and export project JSON. Import validates the file and reports the error instead of
   replacing the current project.
+
+## Timeline
+
+The timeline above the step list is a working editing surface, not a mockup:
+
+- Every step is a proportional block (estimated from its action, text length or `durationMs`),
+  coloured by scene, with its keyframes marked as diamonds.
+- Play, pause and scrub with the transport or the range input; the playhead highlights the step
+  it is over.
+- Click a block to select it; the inspector shows its start, hold, zoom cap and keyframes and
+  edits them in place. Arrow keys move the selection, Home/End jump, Space plays or pauses, and
+  `+` / `-` adjust the selected step's hold by 100 ms.
+- Edits are ordinary project edits: they mark the project dirty and are undoable.
 
 ## Scenes
 
