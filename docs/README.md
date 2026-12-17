@@ -89,6 +89,7 @@ Start where you are:
 | product      | [Roadmap](product/roadmap.md)                                                                             |
 | release      | [GitHub presentation campaign - final report](release/github-polish-report.md)                            |
 | release      | [GitHub presentation manifest (v0.2.0)](release/github-presentation-manifest.md)                          |
+| release      | [Launch materials (drafts)](release/launch-materials.md)                                                  |
 | release      | [License recommendation (draft for founder approval)](release/licensing-recommendation.md)                |
 | release      | [Provenance and ownership audit](release/provenance-audit.md)                                             |
 | release      | [Journey v0.1.0](release/v0.1.0.md)                                                                       |
@@ -105,5 +106,5 @@ Start where you are:
 | usage        | [Studio guide](usage/studio.md)                                                                           |
 | usage        | [Troubleshooting](usage/troubleshooting.md)                                                               |
 
-_54 documents, generated from the tree._
+_55 documents, generated from the tree._
 <!-- docs-catalog:end -->
