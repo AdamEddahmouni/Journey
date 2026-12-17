@@ -61,6 +61,11 @@ executions, coverage, objective fulfillment and reference success; lower is bett
 ungrounded targets, ordering violations, repeated targets, sensitive targets, step-budget
 violations and latency.
 
+A metric is compared only when both reports measured it: a field an older baseline never
+recorded is printed as `unmeasured`, never as a zero score, so a measurement change cannot look
+like a product improvement. Latency is averaged over the fixtures both runs share, because the
+fixture set itself changes between checkpoints; the report notes when the sets differ.
+
 ## Running the AI benchmark
 
 A configured OpenAI-compatible endpoint is required (for example a local llama.cpp server). No

@@ -6,6 +6,11 @@
  * Higher is better: executions, coverage, objective fulfillment, references.
  * Lower is better: ungrounded targets, ordering violations, repeated targets,
  * sensitive targets, step-budget violations, latency.
+ *
+ * A metric is only compared when both reports actually measured it: a metric
+ * that did not exist in an older baseline is reported as unmeasured, never as
+ * zero. Latency is compared per fixture on the fixtures both runs share,
+ * because the fixture set itself changes between checkpoints.
  */
 import { readFileSync } from 'node:fs';
 
@@ -42,77 +47,100 @@ function pick(source, path) {
   return path.split('.').reduce((value, key) => (value == null ? value : value[key]), source);
 }
 
-const rows = [];
-for (const [path, name] of higherIsBetter) {
-  const before = pick(baseline.summary ?? {}, path) ?? 0;
-  const after = pick(candidate.summary ?? {}, path) ?? 0;
-  rows.push({
-    metric: name,
-    baseline: before,
-    candidate: after,
-    delta: after - before,
-    better: after >= before,
-  });
-}
-for (const [path, name] of lowerIsBetter) {
-  const before = pick(baseline.summary ?? {}, path) ?? 0;
-  const after = pick(candidate.summary ?? {}, path) ?? 0;
-  rows.push({
-    metric: name,
-    baseline: before,
-    candidate: after,
-    delta: after - before,
-    better: after <= before,
-  });
+/**
+ * One comparison row. `comparable` is false when either report has no number:
+ * the metric is shown as unmeasured and can be neither an improvement nor a
+ * regression.
+ */
+function row(metric, before, after, direction) {
+  const comparable = typeof before === 'number' && typeof after === 'number';
+  return {
+    metric,
+    baseline: comparable ? before : (before ?? null),
+    candidate: comparable ? after : (after ?? null),
+    delta: comparable ? after - before : null,
+    comparable,
+    better: comparable ? (direction === 'higher' ? after >= before : after <= before) : null,
+  };
 }
 
-// Planning latency lives per fixture, not in the summary.
-const averagePlanMs = (report) => {
-  const fixtures = report.fixtures ?? [];
-  return fixtures.length === 0
-    ? 0
-    : Math.round(fixtures.reduce((sum, entry) => sum + (entry.plan?.ms ?? 0), 0) / fixtures.length);
-};
+const rows = [];
+for (const [path, name] of higherIsBetter) {
+  rows.push(
+    row(name, pick(baseline.summary ?? {}, path), pick(candidate.summary ?? {}, path), 'higher'),
+  );
+}
+for (const [path, name] of lowerIsBetter) {
+  rows.push(
+    row(name, pick(baseline.summary ?? {}, path), pick(candidate.summary ?? {}, path), 'lower'),
+  );
+}
+
+const baselineFixtures = baseline.fixtures ?? [];
+const candidateFixtures = candidate.fixtures ?? [];
+const candidateByPath = new Map(candidateFixtures.map((entry) => [entry.path, entry]));
+const commonPaths = baselineFixtures
+  .map((entry) => entry.path)
+  .filter((path) => candidateByPath.has(path));
+
+// Latency is only meaningful on identical fixtures on a comparably loaded
+// machine; it is reported separately from the quality metrics.
 {
-  const before = averagePlanMs(baseline);
-  const after = averagePlanMs(candidate);
-  rows.push({
-    metric: 'average plan latency (ms)',
-    baseline: before,
-    candidate: after,
-    delta: after - before,
-    better: after <= before,
-  });
+  const baseByPath = new Map(baselineFixtures.map((entry) => [entry.path, entry]));
+  const beforeMs =
+    commonPaths.length === 0
+      ? undefined
+      : Math.round(
+          commonPaths.reduce((sum, path) => sum + (baseByPath.get(path)?.plan?.ms ?? 0), 0) /
+            commonPaths.length,
+        );
+  const afterMs =
+    commonPaths.length === 0
+      ? undefined
+      : Math.round(
+          commonPaths.reduce((sum, path) => sum + (candidateByPath.get(path)?.plan?.ms ?? 0), 0) /
+            commonPaths.length,
+        );
+  rows.push(
+    row(
+      `average plan latency (ms, ${commonPaths.length} shared fixtures)`,
+      beforeMs,
+      afterMs,
+      'lower',
+    ),
+  );
 }
 
 const perFixture = [];
-const fixtures = new Map((candidate.fixtures ?? []).map((entry) => [entry.path, entry]));
-for (const before of baseline.fixtures ?? []) {
-  const after = fixtures.get(before.path);
+for (const before of baselineFixtures) {
+  const after = candidateByPath.get(before.path);
   if (!after) {
     perFixture.push({ path: before.path, status: 'missing in candidate' });
     continue;
   }
   perFixture.push({
     path: before.path,
-    steps: { baseline: before.plan?.steps ?? 0, candidate: after.plan?.steps ?? 0 },
-    coverage: {
-      baseline: before.coverage?.ratio ?? 0,
-      candidate: after.coverage?.ratio ?? 0,
-    },
+    steps: { baseline: before.plan?.steps, candidate: after.plan?.steps },
+    coverage: { baseline: before.coverage?.ratio, candidate: after.coverage?.ratio },
     objective: {
-      baseline: before.objectiveFulfillment?.ratio ?? 0,
-      candidate: after.objectiveFulfillment?.ratio ?? 0,
+      baseline: before.objectiveFulfillment?.ratio,
+      candidate: after.objectiveFulfillment?.ratio,
     },
-    execution: {
-      baseline: before.execution?.ok ?? false,
-      candidate: after.execution?.ok ?? false,
-    },
-    planMs: { baseline: before.plan?.ms ?? 0, candidate: after.plan?.ms ?? 0 },
+    execution: { baseline: before.execution?.ok, candidate: after.execution?.ok },
+    planMs: { baseline: before.plan?.ms, candidate: after.plan?.ms },
   });
 }
+for (const after of candidateFixtures) {
+  if (!baselineFixtures.some((entry) => entry.path === after.path)) {
+    perFixture.push({ path: after.path, status: 'added in candidate' });
+  }
+}
 
-const regressions = rows.filter((row) => !row.better);
+const regressions = rows.filter((entry) => entry.comparable && entry.better === false);
+const unmeasured = rows.filter((entry) => !entry.comparable);
+const fixtureSetsDiffer =
+  baselineFixtures.length !== candidateFixtures.length ||
+  commonPaths.length !== baselineFixtures.length;
 
 if (json) {
   console.log(
@@ -122,7 +150,10 @@ if (json) {
         candidate: files[1],
         summary: rows,
         fixtures: perFixture,
-        regressions: regressions.map((row) => row.metric),
+        sharedFixtures: commonPaths.length,
+        fixtureSetsDiffer,
+        regressions: regressions.map((entry) => entry.metric),
+        unmeasured: unmeasured.map((entry) => entry.metric),
       },
       null,
       2,
@@ -132,10 +163,21 @@ if (json) {
   console.log(`baseline:  ${files[0]}`);
   console.log(`candidate: ${files[1]}\n`);
   console.log('summary');
-  for (const row of rows) {
-    const marker = row.better ? '  ' : ' !';
+  for (const entry of rows) {
+    if (!entry.comparable) {
+      console.log(
+        `  ? ${entry.metric.padEnd(48)} not measured in both reports (baseline ${entry.baseline ?? '-'}, candidate ${entry.candidate ?? '-'})`,
+      );
+      continue;
+    }
+    const marker = entry.better ? '  ' : ' !';
     console.log(
-      `${marker} ${row.metric.padEnd(38)} ${String(row.baseline).padStart(8)} -> ${String(row.candidate).padStart(8)}  (${row.delta >= 0 ? '+' : ''}${row.delta})`,
+      `${marker} ${entry.metric.padEnd(48)} ${String(entry.baseline).padStart(8)} -> ${String(entry.candidate).padStart(8)}  (${entry.delta >= 0 ? '+' : ''}${entry.delta})`,
+    );
+  }
+  if (fixtureSetsDiffer) {
+    console.log(
+      `\nnote: the fixture sets differ (baseline ${baselineFixtures.length}, candidate ${candidateFixtures.length}, shared ${commonPaths.length}); only shared fixtures are compared for latency.`,
     );
   }
   console.log('\nper fixture');
@@ -144,15 +186,19 @@ if (json) {
       console.log(`  ${entry.path.padEnd(22)} ${entry.status}`);
       continue;
     }
-    const short = (pair) => `${pair.baseline}->${pair.candidate}`;
+    // A missing measurement prints as `-`, never as a zero score.
+    const short = (pair) => `${pair.baseline ?? '-'}->${pair.candidate ?? '-'}`;
     console.log(
       `  ${entry.path.padEnd(22)} steps ${short(entry.steps).padEnd(7)} coverage ${short(entry.coverage).padEnd(9)} objective ${short(entry.objective).padEnd(9)} exec ${entry.execution.baseline}/${entry.execution.candidate} plan ${short(entry.planMs)}ms`,
     );
   }
+  if (unmeasured.length > 0) {
+    console.log(`\nunmeasured (not zero): ${unmeasured.map((entry) => entry.metric).join(', ')}`);
+  }
   if (regressions.length > 0) {
-    console.log(`\nregressions: ${regressions.map((row) => row.metric).join(', ')}`);
+    console.log(`\nregressions: ${regressions.map((entry) => entry.metric).join(', ')}`);
   } else {
-    console.log('\nno regressions on the tracked metrics');
+    console.log('\nno regressions on the comparable metrics');
   }
 }
 
