@@ -10,14 +10,11 @@ Do not open a public issue for a security problem. Report it privately to the ma
 - Reproduction steps or a proof of concept.
 - Impact and any suggested mitigation.
 
-GitHub's private vulnerability reporting ("Report a vulnerability" on the Security tab) is only
-available on public repositories, so it cannot be enabled while this repository is private. It is
-deliberately deferred until the authorized public launch; enabling it is a mandatory
-launch-transition action tracked in the
-[approval register](docs/release/v0.2.0-approval-register.md). No security email address is
-published: ask the maintainer for a private channel through
-<https://github.com/AdamEddahmouni> before sharing details, and do not post them in an issue. If you
-already have repository access, a draft security advisory (Security tab) is private as well.
+GitHub's private vulnerability reporting is enabled for this public repository: use the
+**"Report a vulnerability"** button on the Security tab, or a draft security advisory if you
+already have repository access. No security email address is published; if the button is
+unavailable, ask the maintainer for a private channel through
+<https://github.com/AdamEddahmouni> before sharing details, and never post them in an issue.
 
 You should receive an acknowledgement, and coordinated disclosure can be arranged after a fix is available.
 
