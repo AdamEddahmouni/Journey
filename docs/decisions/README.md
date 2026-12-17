@@ -11,11 +11,12 @@ supersedes the old one.
 
 <!-- decisions-index:begin -->
 
-| ADR                                             | Title                                                   | Status                                                              | Date       |
-| ----------------------------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------- | ---------- |
-| [0001](0001-initial-stack.md)                   | Monorepo workspaces and the initial stack               | accepted                                                            | 2026-12-08 |
-| [0002](0002-capture-method.md)                  | Capture method for the MVP                              | accepted                                                            | 2026-12-09 |
-| [0003](0003-presentation-stage-and-manifest.md) | Presentation stage and run manifest semantics           | accepted                                                            | 2026-12-11 |
-| [0004](0004-motion-keyframes.md)                | Motion keyframes as an additive, bounded protocol field | proposed (not yet accepted; no protocol change is made until it is) | 2026-12-17 |
+| ADR                                             | Title                                                      | Status                                                                                                | Date       |
+| ----------------------------------------------- | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ---------- |
+| [0001](0001-initial-stack.md)                   | Monorepo workspaces and the initial stack                  | accepted                                                                                              | 2026-12-08 |
+| [0002](0002-capture-method.md)                  | Capture method for the MVP                                 | accepted                                                                                              | 2026-12-09 |
+| [0003](0003-presentation-stage-and-manifest.md) | Presentation stage and run manifest semantics              | accepted                                                                                              | 2026-12-11 |
+| [0004](0004-motion-keyframes.md)                | Motion keyframes as an additive, bounded protocol field    | accepted in principle (2026-12-17); the vertical slice is implemented and awaiting independent review | 2026-12-17 |
+| [0005](0005-keyboard-actions.md)                | Semantic keyboard actions for common application workflows | proposed (research only; no protocol change is made until it is accepted)                             | 2026-12-17 |
 
 <!-- decisions-index:end -->

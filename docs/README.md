@@ -55,6 +55,7 @@ Start where you are:
 | decisions    | [0002 - Capture method for the MVP](decisions/0002-capture-method.md)                                     |
 | decisions    | [0003 - Presentation stage and run manifest semantics](decisions/0003-presentation-stage-and-manifest.md) |
 | decisions    | [0004 - Motion keyframes as an additive, bounded protocol field](decisions/0004-motion-keyframes.md)      |
+| decisions    | [0005 - Semantic keyboard actions for common application workflows](decisions/0005-keyboard-actions.md)   |
 | decisions    | [Decision records](decisions/README.md)                                                                   |
 | decisions    | [NNNN - Short decision title](decisions/template.md)                                                      |
 | engineering  | [Engineering](engineering/README.md)                                                                      |
@@ -62,6 +63,7 @@ Start where you are:
 | engineering  | [Independent application qualification - TodoMVC (U04)](engineering/application-qualification.md)         |
 | engineering  | [Development workflow](engineering/development-workflow.md)                                               |
 | engineering  | [Journey Engineering Standard](engineering/engineering-standard.md)                                       |
+| engineering  | [Planning-quality benchmark](engineering/intelligence-benchmark.md)                                       |
 | engineering  | [J015 qualification - demonstration intelligence](engineering/j015-qualification.md)                      |
 | engineering  | [J016 qualification - cinematic motion and presentation](engineering/j016-qualification.md)               |
 | engineering  | [J017 qualification - media integrity](engineering/j017-qualification.md)                                 |
@@ -83,6 +85,7 @@ Start where you are:
 | engineering  | [v0.2.0 release-readiness register (R26-R32)](engineering/v0.2.0-release-readiness-register.md)           |
 | engineering  | [v0.2.0 requirements-to-evidence register](engineering/v0.2.0-requirements-register.md)                   |
 | engineering  | [v0.2.0 security and supply-chain review (R18 / J024)](engineering/v0.2.0-security-review.md)             |
+| engineering  | [v0.3.0 encoder qualification (issue #48)](engineering/v0.3.0-encoder-qualification.md)                   |
 | engineering  | [v0.3.0 technical master plan](engineering/v0.3.0-master-plan.md)                                         |
 | engineering  | [v0.3.0 Track C - qualification baseline](engineering/v0.3.0-track-c-baseline.md)                         |
 | product      | [Compatibility and migration](product/compatibility.md)                                                   |
@@ -109,5 +112,5 @@ Start where you are:
 | usage        | [Studio guide](usage/studio.md)                                                                           |
 | usage        | [Troubleshooting](usage/troubleshooting.md)                                                               |
 
-_58 documents, generated from the tree._
+_61 documents, generated from the tree._
 <!-- docs-catalog:end -->

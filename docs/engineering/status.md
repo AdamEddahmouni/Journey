@@ -7,7 +7,7 @@
 | Version          | `0.2.0`                                                             |
 | License          | Apache-2.0 ([LICENSE](../../LICENSE), [NOTICE](../../NOTICE))       |
 | Latest changelog | `Unreleased` ([CHANGELOG.md](../../CHANGELOG.md))                   |
-| Documentation    | 59 markdown files under `docs/`                                     |
-| Decision records | 4 ADRs in [docs/decisions](../decisions/README.md)                  |
+| Documentation    | 62 markdown files under `docs/`                                     |
+| Decision records | 5 ADRs in [docs/decisions](../decisions/README.md)                  |
 | Platform support | See [compatibility](../product/compatibility.md)                    |
 | Release gates    | See the [approval register](../release/v0.2.0-approval-register.md) |
