@@ -130,6 +130,32 @@ export function registerCommands(program: Command): void {
             const observed = page.transitions.filter((entry) => entry.observed).length;
             console.log(`    transitions: ${page.transitions.length} (${observed} observed)`);
           }
+          if (page.featureGroups?.length) {
+            console.log(`    feature groups: ${page.featureGroups.length}`);
+          }
+        }
+        const diagnostics = result.diagnostics;
+        if (diagnostics) {
+          console.log(
+            `\nDiscovery: ${diagnostics.pagesVisited} page(s), ${diagnostics.pagesSkipped} skipped, ${(diagnostics.elapsedMs / 1_000).toFixed(1)}s, stopped: ${diagnostics.stopReason}`,
+          );
+          if (diagnostics.probes) {
+            const probes = diagnostics.probes;
+            console.log(
+              `  probes: ${probes.attempted} attempted, ${probes.observed} observed, ${probes.restored} restored${probes.failedRestore > 0 ? `, ${probes.failedRestore} NOT restored` : ''}`,
+            );
+          }
+          if (
+            diagnostics.inaccessible.viewsWithoutControl > 0 ||
+            diagnostics.inaccessible.hiddenElementsWithoutPrerequisite > 0
+          ) {
+            console.log(
+              `  inaccessible: ${diagnostics.inaccessible.viewsWithoutControl} view(s) without a control, ${diagnostics.inaccessible.hiddenElementsWithoutPrerequisite} hidden control(s) without a prerequisite`,
+            );
+          }
+          for (const message of diagnostics.unsupportedInteractions.slice(0, 8)) {
+            console.log(`  unsupported: ${message}`);
+          }
         }
       },
     );
