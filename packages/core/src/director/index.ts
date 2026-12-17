@@ -948,6 +948,27 @@ function aiUserPrompt(
   ].join('\n\n');
 }
 
+/** Provider responses are bounded while streaming, before any JSON parsing. */
+const MAX_AI_RESPONSE_BYTES = 1_000_000;
+
+async function readBoundedBody(response: Response, limit: number): Promise<string> {
+  if (!response.body) return '';
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > limit) {
+      await reader.cancel();
+      throw new Error(`AI provider response exceeded ${limit} bytes`);
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
 /** The single provider request. No retries, no agent loop. */
 async function requestAiCompletion(
   ai: AiProviderConfig,
@@ -971,9 +992,13 @@ async function requestAiCompletion(
 
   if (!response.ok) throw new Error(`AI provider responded ${response.status}`);
 
-  const payload = (await response.json()) as {
-    choices?: Array<{ message?: { content?: string } }>;
-  };
+  let payload: { choices?: Array<{ message?: { content?: string } }> };
+  try {
+    payload = JSON.parse(await readBoundedBody(response, MAX_AI_RESPONSE_BYTES)) as typeof payload;
+  } catch (cause) {
+    if (cause instanceof Error && /exceeded/.test(cause.message)) throw cause;
+    throw new Error('AI provider returned invalid JSON', { cause });
+  }
   const content = payload.choices?.[0]?.message?.content;
   if (!content) throw new Error('AI provider returned an empty response');
   if (content.length > 100_000) throw new Error('AI provider returned an oversized response');

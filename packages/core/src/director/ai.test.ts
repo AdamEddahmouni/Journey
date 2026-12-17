@@ -55,6 +55,8 @@ const discovery: DiscoveryResult = {
 interface StubReply {
   status?: number;
   content?: string;
+  /** Raw response body sent verbatim (for oversized or malformed bodies). */
+  raw?: string;
 }
 
 const servers: Server[] = [];
@@ -76,6 +78,10 @@ async function startStub(replies: StubReply[]): Promise<{
       const reply = replies[Math.min(requests.length - 1, replies.length - 1)] ?? {};
       if (reply.status && reply.status >= 400) {
         response.writeHead(reply.status).end('provider error');
+        return;
+      }
+      if (reply.raw !== undefined) {
+        response.writeHead(200, { 'content-type': 'application/json' }).end(reply.raw);
         return;
       }
       response.writeHead(200, { 'content-type': 'application/json' }).end(
@@ -443,6 +449,20 @@ describe('AI payload disclosure', () => {
     const result = await plan({ url: discovery.startUrl, mode: 'ai', discovery });
     expect(result.planner).toBe('automatic');
     expect(result.notes.join(' ')).toMatch(/without a configured provider/i);
+  });
+
+  it('bounds the provider response while reading it, before parsing', async () => {
+    const stub = await startStub([
+      { raw: `{"choices":[{"message":{"content":"${'x'.repeat(1_000_001)}"}}]}` },
+    ]);
+    const result = await plan({
+      url: discovery.startUrl,
+      mode: 'ai',
+      discovery,
+      ai: { baseUrl: stub.baseUrl, apiKey: 'test', model: 'stub' },
+    });
+    expect(result.planner).toBe('automatic');
+    expect(result.notes.join(' ')).toMatch(/exceeded 1000000 bytes/i);
   });
 });
 
