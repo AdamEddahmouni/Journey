@@ -155,3 +155,32 @@ validated before a real browser executes them.
 - Screenshots and social graphics: the existing artwork is in `.github/assets/`
   and `brand/`; a launch-specific set is not prepared.
 - Community list and dates: the schedule above is a proposal, not committed.
+
+## Post-publication smoke test
+
+Run in this order after the repository becomes public and the release is live:
+
+- [ ] The release page loads and every attached asset downloads; checksums match the release record.
+- [ ] On a clean machine: install from source as the release notes say, `journey doctor`, record the fixture demo, export MP4.
+- [ ] The CLI archive extracts, `--version` and `doctor` pass, and a project validates.
+- [ ] The website loads over HTTPS, the demo video plays, and the docs and release links resolve.
+- [ ] Private vulnerability reporting is enabled and the SECURITY.md entry point resolves.
+- [ ] Repository metadata (description, topics, homepage, social preview) matches the presentation manifest.
+- [ ] `git ls-remote --tags` shows exactly the intended tags and nothing else.
+
+## Issue triage at launch
+
+Bug and compatibility reports first; security reports go to the private advisory,
+never an issue; usage questions go to Discussions. The v0.2.0 milestone is
+closed at release, and a v0.2.1 milestone is opened for confirmed defects.
+
+## First patch release (v0.2.1) procedure
+
+1. Branch from `release/v0.2.0` (or `main` after promotion) at `8197f85`.
+2. Review and cherry-pick only the items the integration review recommends - never
+   the whole development branch.
+3. `pnpm release:set 0.2.1`, update the changelog and release notes, close the
+   v0.2.1 milestone.
+4. `pnpm verify`, and `pnpm record:e2e` if capture, motion, compositor or encoding changed.
+5. Regenerate packaging at the new SHA and verify `SHA256SUMS`.
+6. Tag and publish only with founder approval, then deploy the site if it changed.
