@@ -84,6 +84,7 @@ Start where you are:
 | engineering  | [v0.2.0 security and supply-chain review (R18 / J024)](engineering/v0.2.0-security-review.md)             |
 | product      | [Compatibility and migration](product/compatibility.md)                                                   |
 | product      | [Journey — Definitive MVP specification](product/mvp-spec.md)                                             |
+| product      | [Positioning](product/positioning.md)                                                                     |
 | product      | [Privacy and data handling](product/privacy.md)                                                           |
 | product      | [Roadmap](product/roadmap.md)                                                                             |
 | release      | [GitHub presentation campaign - final report](release/github-polish-report.md)                            |
@@ -104,5 +105,5 @@ Start where you are:
 | usage        | [Studio guide](usage/studio.md)                                                                           |
 | usage        | [Troubleshooting](usage/troubleshooting.md)                                                               |
 
-_53 documents, generated from the tree._
+_54 documents, generated from the tree._
 <!-- docs-catalog:end -->
