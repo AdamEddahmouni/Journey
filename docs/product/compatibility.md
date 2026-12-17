@@ -36,6 +36,21 @@ and a lower older count is not a failure.
   `frames.json`, `timeline.json` and the frames exist.
 - **The closed action protocol.** No action was added or changed in v0.2.0.
 
+## Applications
+
+Journey demonstrates web applications it can reach over HTTP(S) in Chromium. Third-party
+applications are qualified case by case - the list below is evidence, not a support guarantee.
+
+| Application                                              | What was exercised                                                                                                                                                                                                       | Limit                                                                                                          |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| **Grafana OSS 13.4.0** (independent, AGPL-3.0)           | A manually authored 10-step project against a local anonymous-Viewer dashboard with TestData; re-recorded at the R32 candidate (12.33 s MP4). Setup in [`examples/showcases/grafana`](../../examples/showcases/grafana). | One dashboard, synthetic data, no account.                                                                     |
+| **TodoMVC - jQuery example** (`tastejs/todomvc`, static) | Discovery, deterministic planning, AI-assisted planning, recording, and WebM/GIF re-export. Recorded in [application-qualification.md](../engineering/application-qualification.md).                                     | Adding a todo needs Enter, which the closed protocol does not expose, so item state could not be demonstrated. |
+
+What this does not establish: broad compatibility with arbitrary applications. Canvas-heavy
+editors, shadow-DOM component libraries, iframed content, multi-tab flows and authenticated
+production systems have not been qualified beyond the authorized-session support. If an
+application behaves unexpectedly, report it with the compatibility template.
+
 ## What may change
 
 - CLI options may be extended between minor versions; commands are extended rather than removed

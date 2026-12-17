@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Journey video titles</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        width: 1920px;
+        height: 1080px;
+        overflow: hidden;
+      }
+      body {
+        background: #070b10;
+        color: #f3f5f7;
+        font-family: 'Segoe UI', ui-sans-serif, system-ui, sans-serif;
+      }
+      .stage {
+        position: absolute;
+        inset: 0;
+        display: grid;
+        place-items: center;
+      }
+      .glow {
+        position: absolute;
+        inset: -30% -20%;
+        background: radial-gradient(46% 60% at 50% 42%, rgba(101, 214, 232, 0.09), transparent 70%);
+      }
+      .grid {
+        position: absolute;
+        inset: 0;
+        background-image: radial-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px);
+        background-size: 26px 26px;
+        mask-image: radial-gradient(70% 70% at 50% 45%, #000 30%, transparent 100%);
+      }
+      .content {
+        position: relative;
+        display: grid;
+        justify-items: center;
+        gap: 28px;
+      }
+      .lockup {
+        display: flex;
+        align-items: center;
+        gap: 34px;
+      }
+      .word {
+        font-size: 118px;
+        font-weight: 600;
+        letter-spacing: -5px;
+        line-height: 1;
+      }
+      .sub {
+        font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
+        font-size: 26px;
+        letter-spacing: 0.32em;
+        text-transform: uppercase;
+        color: #7c8794;
+      }
+      .tagline {
+        font-size: 64px;
+        font-weight: 500;
+        letter-spacing: -0.02em;
+        margin: 0;
+      }
+      .meta {
+        font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
+        font-size: 24px;
+        letter-spacing: 0.18em;
+        text-transform: uppercase;
+        color: #7c8794;
+      }
+      .meta b {
+        color: #65d6e8;
+        font-weight: 500;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="stage">
+      <div class="glow"></div>
+      <div class="grid"></div>
+      <div class="content">
+        <div class="lockup">
+          <svg
+            id="mark"
+            width="220"
+            height="220"
+            viewBox="0 0 512 512"
+            role="img"
+            aria-label="Journey"
+          >
+            <defs>
+              <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#121B25" />
+                <stop offset="1" stop-color="#070B10" />
+              </linearGradient>
+              <linearGradient id="trail" x1="0" y1="1" x2="1" y2="0">
+                <stop offset="0" stop-color="#2B7F92" />
+                <stop offset="1" stop-color="#65D6E8" />
+              </linearGradient>
+              <clipPath id="reveal">
+                <rect id="revealRect" x="86" y="230" width="0" height="180" />
+              </clipPath>
+            </defs>
+            <g id="tile">
+              <rect width="512" height="512" rx="116" fill="url(#bg)" />
+              <rect
+                x="1"
+                y="1"
+                width="510"
+                height="510"
+                rx="115"
+                fill="none"
+                stroke="#FFFFFF"
+                stroke-opacity=".08"
+                stroke-width="2"
+              />
+            </g>
+            <path
+              d="M104 384 C 200 400, 236 252, 352 248"
+              fill="none"
+              stroke="url(#trail)"
+              stroke-width="14"
+              stroke-linecap="round"
+              stroke-dasharray="2 30"
+              clip-path="url(#reveal)"
+            />
+            <circle id="startDot" cx="104" cy="384" r="11" fill="#65D6E8" opacity="0" />
+            <g id="cursor">
+              <path
+                d="M352 176 L352 261 L375 243 L391 278 L408 270 L392 236 L420 236 Z"
+                fill="#F3F5F7"
+                stroke="#070B10"
+                stroke-width="6"
+                stroke-linejoin="round"
+              />
+            </g>
+          </svg>
+          <div id="word" class="word">Journey</div>
+        </div>
+        <p id="sub" class="sub">local-first product demonstrations</p>
+        <p id="tagline" class="tagline">Product demos that look directed.</p>
+        <p id="meta" class="meta"><b>Apache-2.0</b> · github.com/AdamEddahmouni/journey</p>
+      </div>
+    </div>
+    <script>
+      // Deterministic title cards. renderAt(t) computes every style from the clock.
+      const scene = new URLSearchParams(location.search).get('scene') ?? 'intro';
+      const ease = (p) => (p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2);
+      const clamp01 = (value) => Math.min(1, Math.max(0, value));
+      const fadeUp = (element, t, start, duration) => {
+        const p = ease(clamp01((t - start) / duration));
+        element.style.opacity = String(p);
+        element.style.transform = `translateY(${((1 - p) * 10).toFixed(2)}px)`;
+      };
+      const tile = document.getElementById('tile');
+      const reveal = document.getElementById('revealRect');
+      const cursor = document.getElementById('cursor');
+      const dot = document.getElementById('startDot');
+      const word = document.getElementById('word');
+      const sub = document.getElementById('sub');
+      const tagline = document.getElementById('tagline');
+      const meta = document.getElementById('meta');
+
+      if (scene === 'intro') {
+        window.DURATION_MS = 3500;
+        sub.style.opacity = '0';
+        tagline.style.display = 'none';
+        meta.style.display = 'none';
+        window.renderAt = (t) => {
+          tile.style.opacity = String(ease(clamp01(t / 300)));
+          const e = ease(clamp01((t - 250) / 1200));
+          reveal.setAttribute('width', String(20 + 320 * e));
+          cursor.setAttribute(
+            'transform',
+            `translate(${(-248 * (1 - e)).toFixed(2)} ${(208 * (1 - e)).toFixed(2)})`,
+          );
+          dot.style.opacity = t >= 250 ? '1' : '0';
+          fadeUp(word, t, 1150, 550);
+          fadeUp(sub, t, 1650, 500);
+        };
+      } else if (scene === 'section') {
+        // A 1.5 s label card used between clips of the product overview.
+        const params = new URLSearchParams(location.search);
+        const label = params.get('label') ?? 'Journey';
+        const note = params.get('note') ?? '';
+        window.DURATION_MS = 1500;
+        document.getElementById('mark').style.display = 'none';
+        word.style.fontSize = '96px';
+        word.textContent = label;
+        sub.textContent = note;
+        sub.style.display = note ? 'block' : 'none';
+        tagline.style.display = 'none';
+        meta.style.display = 'none';
+        window.renderAt = (t) => {
+          fadeUp(word, t, 0, 450);
+          fadeUp(sub, t, 250, 450);
+        };
+      } else {
+        window.DURATION_MS = 2500;
+        sub.style.display = 'none';
+        tile.style.opacity = '1';
+        reveal.setAttribute('width', '340');
+        dot.style.opacity = '1';
+        window.renderAt = (t) => {
+          fadeUp(tagline, t, 0, 700);
+          fadeUp(meta, t, 700, 600);
+        };
+      }
+      window.renderAt(0);
+    </script>
+  </body>
+</html>

@@ -135,6 +135,19 @@ describe('MCP adapter', () => {
       params: { name: 'journey_inspect_project', arguments: {} },
     });
     expect(missingPath.result?.isError).toBe(true);
+    const extraArgument = await call(mcp, {
+      jsonrpc: '2.0',
+      id: 70,
+      method: 'tools/call',
+      params: {
+        name: 'journey_inspect_project',
+        arguments: { path: projectFile(), unexpected: true },
+      },
+    });
+    expect(extraArgument.result?.isError).toBe(true);
+    expect((extraArgument.result?.content as Array<{ text: string }>)[0]!.text).toMatch(
+      /Unexpected argument\(s\).*unexpected/,
+    );
     const unknown = await call(mcp, {
       jsonrpc: '2.0',
       id: 8,
