@@ -195,11 +195,19 @@ export async function recordProject(
     // paints are not part of the application state being demonstrated.
     const startsWithNavigate = project.steps[0]?.action === 'navigate';
     let captureReady = !startsWithNavigate;
+    // Run-clock time before which frames belong to the blank or pre-application
+    // stage. Gating on the frame's own presentation time (not on the URL at
+    // delivery) matters: Chromium can deliver a queued blank frame after the
+    // navigation has already changed the URL.
+    let captureFloorMs: number | null = startsWithNavigate ? null : 0;
     const capture = await startFrameCapture(page, framesDir, clock, {
       ...DEFAULT_CAPTURE_SETTINGS,
       // Do not store the pre-navigation blank document either: the composed
       // opening uses the stage backdrop until the first real application frame.
-      shouldStoreFrame: () => captureReady && page.url() !== 'about:blank',
+      shouldStoreFrame: (presentedAtMs) =>
+        captureReady &&
+        page.url() !== 'about:blank' &&
+        (captureFloorMs === null || presentedAtMs === undefined || presentedAtMs >= captureFloorMs),
     });
     // Let the first frame arrive before interactions start so the timeline
     // and footage share an origin.
@@ -211,7 +219,12 @@ export async function recordProject(
       signal: options.signal,
       onProgress: (message) => options.onProgress?.(`Executing: ${message}`),
       onStepComplete: (step) => {
-        if (step.action === 'navigate') captureReady = true;
+        if (step.action === 'navigate') {
+          captureReady = true;
+          // Only the opening is floored: later navigations are real content
+          // changes that must stay in the recording.
+          captureFloorMs ??= Math.round(now());
+        }
       },
     });
 
