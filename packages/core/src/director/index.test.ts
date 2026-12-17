@@ -472,3 +472,200 @@ describe('synthetic demonstration values', () => {
     expect(syntheticValueFor(element({ role: 'checkbox', name: 'Card number' }))).toBeNull();
   });
 });
+
+describe('narrative intelligence', () => {
+  it('decomposes a multi-part objective into ordered sub-objectives', () => {
+    const app = page({
+      url: 'http://localhost:3000/app',
+      elements: [
+        element({ role: 'button', name: 'Create report', top: 120 }),
+        element({ role: 'button', name: 'Export report', top: 220 }),
+      ],
+    });
+    const intent = interpretGoal('create report and export report', {
+      startUrl: app.url,
+      pages: [app],
+    });
+    expect(intent.objectives).toEqual(['create report', 'export report']);
+    expect(intent.category).toBe('workflow');
+    expect(intent.controls).toEqual(
+      expect.arrayContaining(['button\u0000Create report', 'button\u0000Export report']),
+    );
+  });
+
+  it('does not repeat a control already demonstrated on an earlier page', () => {
+    const home = page({
+      url: 'http://localhost:3000/',
+      headings: ['Home'],
+      headingDetails: [{ text: 'Home', level: 1, top: 50 }],
+      elements: [
+        element({ role: 'textbox', name: 'Email', tag: 'input', top: 120 }),
+        element({
+          role: 'link',
+          name: 'Details',
+          href: 'http://localhost:3000/more',
+          top: 200,
+        }),
+      ],
+      links: ['http://localhost:3000/more'],
+    });
+    const more = page({
+      url: 'http://localhost:3000/more',
+      parentUrl: home.url,
+      depth: 1,
+      headings: ['More'],
+      headingDetails: [{ text: 'More', level: 1, top: 50 }],
+      elements: [
+        element({ role: 'textbox', name: 'Email', tag: 'input', top: 120 }),
+        element({ role: 'textbox', name: 'Name', tag: 'input', top: 180 }),
+      ],
+    });
+    const steps = planDeterministic({ startUrl: home.url, pages: [home, more] }, 16);
+    const typed = steps
+      .filter((step) => step.action === 'type')
+      .map((step) => (step.target.strategy === 'role' ? step.target.name : ''));
+    expect(typed.filter((name) => name === 'Email')).toHaveLength(1);
+    expect(typed).toContain('Name');
+  });
+
+  it('opens a disclosure view before touring what it reveals', () => {
+    const viewId = 'http://localhost:3000/#view-0';
+    const app = page({
+      url: 'http://localhost:3000/',
+      elements: [
+        element({ role: 'button', name: 'Advanced', state: { expanded: false }, top: 100 }),
+        element({
+          role: 'textbox',
+          name: 'Nickname',
+          tag: 'input',
+          hidden: true,
+          requires: { role: 'button', name: 'Advanced' },
+          view: viewId,
+          top: 200,
+        }),
+      ],
+      views: [
+        {
+          id: viewId,
+          name: 'Advanced',
+          kind: 'disclosure',
+          control: { role: 'button', name: 'Advanced' },
+          active: false,
+          elements: ['textbox\u0000Nickname'],
+        },
+      ],
+    });
+    const steps = planDeterministic({ startUrl: app.url, pages: [app] }, 16);
+    const open = steps.findIndex(
+      (step) => step.action === 'click' && step.target.name === 'Advanced',
+    );
+    const field = steps.findIndex(
+      (step) => step.action === 'type' && step.target.name === 'Nickname',
+    );
+    expect(open).toBeGreaterThanOrEqual(0);
+    expect(field).toBeGreaterThan(open);
+  });
+
+  it('unlocks a nested prerequisite chain in order before demonstrating the target', () => {
+    const outerId = 'http://localhost:3000/#view-0';
+    const innerId = 'http://localhost:3000/#view-1';
+    const app = page({
+      url: 'http://localhost:3000/',
+      elements: [
+        element({ role: 'button', name: 'Outer', state: { expanded: false }, top: 100 }),
+        element({
+          role: 'button',
+          name: 'Inner',
+          state: { expanded: false },
+          hidden: true,
+          requires: { role: 'button', name: 'Outer' },
+          view: outerId,
+          top: 150,
+        }),
+        element({
+          role: 'textbox',
+          name: 'Deep value',
+          tag: 'input',
+          hidden: true,
+          requires: { role: 'button', name: 'Inner' },
+          requiresChain: [
+            { role: 'button', name: 'Outer' },
+            { role: 'button', name: 'Inner' },
+          ],
+          view: innerId,
+          top: 300,
+        }),
+      ],
+      views: [
+        {
+          id: outerId,
+          name: 'Outer',
+          kind: 'disclosure',
+          control: { role: 'button', name: 'Outer' },
+          active: false,
+          elements: ['button\u0000Inner'],
+        },
+        {
+          id: innerId,
+          name: 'Inner',
+          kind: 'disclosure',
+          control: { role: 'button', name: 'Inner' },
+          controlRequires: [{ role: 'button', name: 'Outer' }],
+          active: false,
+          elements: ['textbox\u0000Deep value'],
+        },
+      ],
+    });
+    const steps = planDeterministic({ startUrl: app.url, pages: [app] }, 16);
+    const position = (name: string): number =>
+      steps.findIndex(
+        (step) => 'target' in step && step.target.strategy === 'role' && step.target.name === name,
+      );
+    const outer = position('Outer');
+    const inner = position('Inner');
+    const deep = position('Deep value');
+    expect(outer).toBeGreaterThanOrEqual(0);
+    expect(inner).toBeGreaterThan(outer);
+    expect(deep).toBeGreaterThan(inner);
+  });
+
+  it('stops adding steps once the requested duration is estimated', () => {
+    const many = page({
+      url: 'http://localhost:3000/',
+      elements: Array.from({ length: 8 }, (_, index) =>
+        element({
+          role: 'textbox',
+          name: `Note ${index + 1}`,
+          tag: 'input',
+          top: 100 + index * 100,
+        }),
+      ),
+    });
+    const short = planNarrativeDeterministic({ startUrl: many.url, pages: [many] }, 40, undefined, {
+      targetDurationMs: 1_000,
+    });
+    // navigate (500) plus one field already crosses one second.
+    expect(short.steps.length).toBeLessThanOrEqual(3);
+  });
+
+  it('reports planning confidence with its reasons instead of a bare score', () => {
+    const app = page({
+      url: 'http://localhost:3000/app',
+      elements: [
+        element({ role: 'button', name: 'Export report', top: 120 }),
+        element({ role: 'textbox', name: 'Filter rows', tag: 'input', top: 180 }),
+      ],
+    });
+    const appDiscovery: DiscoveryResult = { startUrl: app.url, pages: [app] };
+    const matched = planNarrativeDeterministic(appDiscovery, 20, 'filter rows');
+    expect(matched.diagnostics.confidence.level).toBe('high');
+    expect(matched.diagnostics.confidence.reasons).toContain(
+      'the objective matched exposed controls',
+    );
+    const unmatched = planNarrativeDeterministic(appDiscovery, 20, 'quantum teleportation');
+    expect(unmatched.diagnostics.confidence.level).toBe('low');
+    expect(unmatched.diagnostics.confidence.reasons).toContain(
+      'the objective matched nothing in the application',
+    );
+  });
+});

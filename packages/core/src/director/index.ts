@@ -56,6 +56,8 @@ export interface GoalIntent {
   sections: string[];
   /** Element keys (`elementKey`: role and name) that match the goal. */
   controls: string[];
+  /** The clauses the objective was decomposed into, in order. */
+  objectives?: string[];
 }
 
 /** Words that do not make a goal more specific than "show me the product". */
@@ -79,7 +81,7 @@ const GENERIC_GOAL_WORDS = new Set([
  * named nothing the application exposes - the overview is shown instead).
  * This is bounded interpretation, not natural-language understanding.
  */
-export function interpretGoal(goal: string | undefined, discovery: DiscoveryResult): GoalIntent {
+function interpretClause(goal: string | undefined, discovery: DiscoveryResult): GoalIntent {
   const trimmed = (goal ?? '').trim();
   const overview = (explanation: string): GoalIntent => ({
     category: 'overview',
@@ -176,6 +178,76 @@ export function interpretGoal(goal: string | undefined, discovery: DiscoveryResu
     pages: [],
     sections: [],
     controls: [],
+  };
+}
+
+/** Split an objective into clauses: "manage members and billing" names two. */
+function goalClauses(goal: string | undefined): string[] {
+  if (!goal) return [];
+  return goal
+    .split(/\s*(?:[,;]|\band\b|\bthen\b|&)\s*/i)
+    .map((clause) => clause.trim())
+    .filter(
+      (clause) =>
+        clause.length > 0 && [...words(clause)].some((word) => !GENERIC_GOAL_WORDS.has(word)),
+    );
+}
+
+/**
+ * Interpret a free-text objective against the discovered application.
+ *
+ * The objective is first decomposed into clauses (its "objectives"), each
+ * interpreted by the same bounded clause matcher; the results are merged in
+ * order. Decomposition changes nothing for a single-clause goal, and never
+ * claims natural-language understanding: the categories stay coarse and the
+ * explanation names what was actually matched.
+ */
+export function interpretGoal(goal: string | undefined, discovery: DiscoveryResult): GoalIntent {
+  const clauses = goalClauses(goal);
+  if (clauses.length <= 1) {
+    const intent = interpretClause(clauses[0] ?? goal, discovery);
+    return clauses.length === 0 ? intent : { ...intent, objectives: clauses };
+  }
+
+  const intents = clauses.map((clause) => interpretClause(clause, discovery));
+  const pageScores = new Map<string, { score: number; order: number }>();
+  intents.forEach((intent, order) => {
+    intent.pages.forEach((url, rank) => {
+      const entry = pageScores.get(url) ?? { score: 0, order };
+      entry.score += Math.max(1, 20 - rank * 5);
+      entry.order = Math.min(entry.order, order);
+      pageScores.set(url, entry);
+    });
+  });
+  const pages = [...pageScores.entries()]
+    .sort((a, b) => b[1].score - a[1].score || a[1].order - b[1].order || a[0].localeCompare(b[0]))
+    .map(([url]) => url);
+  const sections = [...new Set(intents.flatMap((intent) => intent.sections))];
+  const controls = [...new Set(intents.flatMap((intent) => intent.controls))];
+
+  const controlsPerPage = new Map<string, number>();
+  for (const key of controls) {
+    const page = discovery.pages.find((candidate) =>
+      candidate.elements.some((element) => elementKey(element) === key),
+    );
+    if (page) controlsPerPage.set(page.url, (controlsPerPage.get(page.url) ?? 0) + 1);
+  }
+  const category: GoalCategory = [...controlsPerPage.values()].some((count) => count >= 2)
+    ? 'workflow'
+    : controls.length > 0
+      ? 'feature'
+      : sections.length > 0 || pages.length > 0
+        ? 'section'
+        : intents.every((intent) => intent.category === 'unsupported')
+          ? 'unsupported'
+          : 'overview';
+  return {
+    category,
+    explanation: `The objective names ${clauses.length} parts (${clauses.join('; ')}); matching them in order.`,
+    pages,
+    sections,
+    controls,
+    objectives: clauses,
   };
 }
 
@@ -441,6 +513,10 @@ interface PlanContext {
   intent: GoalIntent;
   discovery: DiscoveryResult;
   visited: Set<string>;
+  /** Element keys already demonstrated anywhere in this narrative. */
+  shown: Set<string>;
+  /** Planning estimate of the duration so far, in milliseconds. */
+  estimatedMs: number;
   /** Pages in the order the demonstration reached them. */
   sceneMarks: SceneMark[];
   /** Why each page transition was chosen, with the alternatives it beat. */
@@ -491,6 +567,8 @@ export interface NarrativeDiagnostics {
   pagesVisited: string[];
   decisions: NarrativeDecision[];
   stoppedBecause: 'budget' | 'page-limit' | 'no-more-pages' | 'complete';
+  /** How much the planner trusts its own narrative, and why. */
+  confidence: { level: 'low' | 'medium' | 'high'; score: number; reasons: string[] };
 }
 
 /**
@@ -537,6 +615,8 @@ export function planNarrativeDeterministic(
     intent: interpretGoal(goal, discovery),
     discovery,
     visited: new Set(),
+    shown: new Set(),
+    estimatedMs: 0,
     sceneMarks: [],
     decisions: [],
   };
@@ -552,6 +632,9 @@ export function planNarrativeDeterministic(
     if (!parsed.success) return false;
     counter += 1;
     context.steps.push(parsed.data);
+    context.estimatedMs += estimateStepDurationMs(parsed.data);
+    const target = 'target' in parsed.data ? parsed.data.target : undefined;
+    if (target?.strategy === 'role') context.shown.add(`${target.role}\u0000${target.name}`);
     return true;
   };
 
@@ -572,6 +655,11 @@ export function planNarrativeDeterministic(
         pagesVisited: [],
         decisions: [],
         stoppedBecause: 'no-more-pages',
+        confidence: {
+          level: 'low',
+          score: 0.1,
+          reasons: ['nothing was discovered'],
+        },
       },
     };
   }
@@ -602,6 +690,7 @@ export function planNarrativeDeterministic(
     allowNavigation: true,
     sectionBudget: Math.max(1, Math.round(4 * durationScale)),
     fieldBudget: Math.max(1, Math.round(6 * durationScale)),
+    targetDurationMs: options.targetDurationMs,
   });
 
   // Turn the page marks into scenes: a scene owns the steps from its own start
@@ -643,6 +732,45 @@ export function planNarrativeDeterministic(
   } else if (stoppedBecause === 'page-limit') {
     notes.push(`The page limit (${MULTI_PAGE_LIMIT}) ended the demonstration.`);
   }
+
+  // Confidence is a documented heuristic over what the planner actually knew,
+  // not a probability: a matching objective, more than one page and a natural
+  // end raise it; an unmatched objective, a binding budget or an empty tour
+  // lower it.
+  const confidenceReasons: string[] = [];
+  let confidenceScore = 0.5;
+  if (context.intent.category === 'unsupported') {
+    confidenceScore -= 0.3;
+    confidenceReasons.push('the objective matched nothing in the application');
+  } else if (context.intent.category === 'feature' || context.intent.category === 'workflow') {
+    confidenceScore += 0.2;
+    confidenceReasons.push('the objective matched exposed controls');
+  } else if (context.intent.category === 'section') {
+    confidenceScore += 0.1;
+    confidenceReasons.push('the objective matched a section or page');
+  }
+  if (context.visited.size > 1) {
+    confidenceScore += 0.1;
+    confidenceReasons.push(`${context.visited.size} pages visited`);
+  }
+  if (stoppedBecause === 'complete') {
+    confidenceScore += 0.1;
+    confidenceReasons.push('the narrative ended naturally');
+  } else if (stoppedBecause === 'budget') {
+    confidenceScore -= 0.15;
+    confidenceReasons.push('the step budget bound the narrative');
+  }
+  if (context.steps.length <= 1) {
+    confidenceScore -= 0.2;
+    confidenceReasons.push('only the opening could be planned');
+  }
+  confidenceScore = Math.round(Math.min(1, Math.max(0, confidenceScore)) * 100) / 100;
+  const confidenceLevel: 'low' | 'medium' | 'high' =
+    confidenceScore < 0.4 ? 'low' : confidenceScore < 0.7 ? 'medium' : 'high';
+  notes.push(
+    `Confidence: ${confidenceLevel} (${confidenceScore}) - ${confidenceReasons.join('; ')}`,
+  );
+
   return {
     steps: context.steps,
     scenes,
@@ -661,6 +789,11 @@ export function planNarrativeDeterministic(
       pagesVisited: [...context.visited],
       decisions: context.decisions,
       stoppedBecause,
+      confidence: {
+        level: confidenceLevel,
+        score: confidenceScore,
+        reasons: confidenceReasons,
+      },
     },
   };
 }
@@ -689,6 +822,8 @@ interface TourOptions {
   allowNavigation: boolean;
   sectionBudget: number;
   fieldBudget: number;
+  /** Rough requested length; the tour stops adding steps once it is reached. */
+  targetDurationMs?: number | undefined;
   /** Why this page follows the previous one; empty for the opening. */
   entryReason?: string;
 }
@@ -714,7 +849,7 @@ function tourPage(
     startIndex: context.steps.length,
   });
 
-  let targets = uniqueTargets(page);
+  let targets = uniqueTargets(page, new Set(), context.shown);
   const activated = new Set<string>();
   const sections = meaningfulSections(page);
   // A stated objective narrows the tour to the sections that match it. With
@@ -734,15 +869,20 @@ function tourPage(
   const usedTargetKeys = new Set<string>();
   const usedSectionNames = new Set<string>();
 
-  // 1. One view switch first: an unselected tab or segmented control changes
-  //    what the rest of the page shows. The highest-value one wins, with
-  //    document order breaking ties.
+  // 1. One view switch first: an unselected tab, a collapsed disclosure or a
+  //    segmented control changes what the rest of the page shows. The
+  //    highest-value one wins, with document order breaking ties.
+  const revealsView = (element: DiscoveredElement): boolean =>
+    (page.views ?? []).some(
+      (view) =>
+        !view.active && view.control?.role === element.role && view.control.name === element.name,
+    );
   const viewSwitch = bestByScore(
     targets.filter(
       (element) =>
-        isViewSwitch(element) &&
-        element.state.selected !== true &&
-        !usedTargetKeys.has(keyOf(element)),
+        !usedTargetKeys.has(keyOf(element)) &&
+        ((isViewSwitch(element) && element.state.selected !== true) ||
+          (revealsView(element) && element.state.expanded !== true)),
     ),
     context.intent.controls,
   );
@@ -753,7 +893,7 @@ function tourPage(
     lastTop = viewSwitch.top;
     // The switch may reveal a view whose controls were previously excluded.
     activated.add(prerequisiteKey({ role: viewSwitch.role, name: viewSwitch.name }));
-    targets = uniqueTargets(page, activated);
+    targets = uniqueTargets(page, activated, context.shown);
   }
 
   // When the goal names specific controls, show those instead of every field.
@@ -803,8 +943,12 @@ function tourPage(
 
   let fieldsUsed = 0;
   let sectionsUsed = 0;
+  // A requested duration is a stop condition as well as a budget scale: once
+  // the estimated plan reaches it, more steps would pad the demonstration.
+  const reachedTarget = (): boolean =>
+    options.targetDurationMs !== undefined && context.estimatedMs >= options.targetDurationMs;
   for (const moment of moments) {
-    if (remaining() <= 0) return;
+    if (remaining() <= 0 || reachedTarget()) return;
     if (moment.kind === 'section') {
       const heading = moment.heading;
       if (!heading || usedSectionNames.has(heading)) continue;
@@ -824,7 +968,50 @@ function tourPage(
     }
   }
 
-  // 3. A disclosure/toggle as the finale: it may open a menu or dialog, so
+  // 3. Unlock one target behind a chain of collapsed prerequisites: activate
+  //    each missing control in order, then demonstrate what it hid. Bounded by
+  //    the remaining budget and only for safe, targetable controls.
+  const blocked = page.elements.filter((element) => {
+    if (!element.targetable || element.sensitive) return false;
+    if (usedTargetKeys.has(keyOf(element)) || context.shown.has(keyOf(element))) return false;
+    const chain = element.requiresChain ?? [];
+    return (
+      chain.length > 1 &&
+      chain.some((control) => !activated.has(prerequisiteKey(control))) &&
+      (isDemonstrableField(element) || isToggle(element))
+    );
+  });
+  const unlocked = bestByScore(blocked, context.intent.controls);
+  if (unlocked && unlocked.requiresChain) {
+    const missing = unlocked.requiresChain.filter(
+      (control) => !activated.has(prerequisiteKey(control)),
+    );
+    if (missing.length > 0 && remaining() > missing.length + 1) {
+      let opened = true;
+      for (const control of missing) {
+        const mapped = page.elements.find(
+          (element) =>
+            element.role === control.role &&
+            element.name === control.name &&
+            element.targetable &&
+            !element.sensitive,
+        );
+        if (!mapped || !push({ action: 'click', target: targetFor(mapped) })) {
+          opened = false;
+          break;
+        }
+        activated.add(prerequisiteKey(control));
+        usedTargetKeys.add(keyOf(mapped));
+      }
+      if (opened) {
+        usedTargetKeys.add(keyOf(unlocked));
+        if (isToggle(unlocked)) push({ action: 'click', target: targetFor(unlocked) });
+        else addFieldStep(push, unlocked);
+      }
+    }
+  }
+
+  // 4. A disclosure/toggle as the finale: it may open a menu or dialog, so
   //    nothing is planned after it on this page.
   const toggle = bestByScore(
     targets.filter(
@@ -839,7 +1026,7 @@ function tourPage(
     return;
   }
 
-  // 4. Move to one related page and show its best feature briefly.
+  // 5. Move to one related page and show its best feature briefly.
   if (options.allowNavigation && remaining() > 1) {
     const next = chooseNextPage(context, page, activated, lastTop);
     context.decisions.push({
@@ -869,6 +1056,7 @@ function tourPage(
         allowNavigation: context.visited.size < MULTI_PAGE_LIMIT,
         sectionBudget: 1,
         fieldBudget: 1,
+        targetDurationMs: options.targetDurationMs,
         entryReason: next.reason,
       });
       return;
@@ -949,6 +1137,7 @@ function keyOf(element: DiscoveredElement): string {
 function uniqueTargets(
   page: DiscoveredPage,
   activated: ReadonlySet<string> = new Set(),
+  shown: ReadonlySet<string> = new Set(),
 ): DiscoveredElement[] {
   const seen = new Set<string>();
   const result: DiscoveredElement[] = [];
@@ -959,7 +1148,16 @@ function uniqueTargets(
     // would produce a step the viewer cannot see and replay cannot find.
     if (element.requires && !activated.has(prerequisiteKey(element.requires))) continue;
     const key = keyOf(element);
-    if (seen.has(key)) continue;
+    // Every prerequisite of a nested disclosure must be open, not just the
+    // nearest: the chain is ordered outermost first.
+    if (
+      element.requiresChain
+        ?.slice(0, -1)
+        .some((control) => !activated.has(prerequisiteKey(control)))
+    ) {
+      continue;
+    }
+    if (seen.has(key) || shown.has(key)) continue;
     seen.add(key);
     result.push(element);
   }
@@ -1129,6 +1327,12 @@ function meaningfulSections(
   return chosen;
 }
 
+/** Feature groups with at least one control the viewer has not seen yet. */
+function freshFeatureGroups(page: DiscoveredPage, shown: ReadonlySet<string>): number {
+  return (page.featureGroups ?? []).filter((group) => group.elements.some((key) => !shown.has(key)))
+    .length;
+}
+
 /**
  * Pick one related discovered page. The score balances where the link lives
  * (main content over navigation and footer), how well the page matches the
@@ -1201,12 +1405,34 @@ function chooseNextPage(
       (candidate) =>
         candidate.targetable && !candidate.sensitive && !shown.has(elementKey(candidate)),
     ).length;
-    if (fresh > 0) {
-      score += Math.min(12, fresh * 2);
-      reasons.push(`${fresh} new control${fresh === 1 ? '' : 's'}`);
+    // Feature groups say what the page is *about*: two new controls in one
+    // form are one feature, two controls in two sections are two.
+    const freshGroups = freshFeatureGroups(targetPage, shown);
+    if (freshGroups > 0 || fresh > 0) {
+      score += Math.min(12, freshGroups * 4 + Math.min(4, Math.ceil(fresh / 3)));
+      reasons.push(
+        freshGroups > 0
+          ? `${freshGroups} new feature group${freshGroups === 1 ? '' : 's'}`
+          : `${fresh} new controls`,
+      );
     } else {
       score -= 10;
       reasons.push('nothing new');
+    }
+    // One bounded step of lookahead: a page that opens onto more new content
+    // is worth more than one that dead-ends. This is a tie-breaker, not a
+    // search - each candidate's links are read once.
+    let lookahead = 0;
+    for (const onward of targetPage.elements) {
+      if (!onward.targetable || onward.sensitive || !onward.href) continue;
+      const beyond = byUrl.get(urlKey(onward.href));
+      if (!beyond || context.visited.has(beyond.url)) continue;
+      if (urlKey(beyond.url) === urlKey(targetPage.url)) continue;
+      lookahead = Math.max(lookahead, freshFeatureGroups(beyond, shown));
+    }
+    if (lookahead > 0) {
+      score += Math.min(6, lookahead * 2);
+      reasons.push(`${lookahead} group${lookahead === 1 ? '' : 's'} beyond`);
     }
     // Travel cost: a link far from where the tour ended costs a scroll (and
     // an upward trip is more jarring than continuing down the page).

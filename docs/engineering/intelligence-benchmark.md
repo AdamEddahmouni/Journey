@@ -64,7 +64,11 @@ violations and latency.
 A metric is compared only when both reports measured it: a field an older baseline never
 recorded is printed as `unmeasured`, never as a zero score, so a measurement change cannot look
 like a product improvement. Latency is averaged over the fixtures both runs share, because the
-fixture set itself changes between checkpoints; the report notes when the sets differ.
+fixture set itself changes between checkpoints; the report notes when the sets differ. Planning
+time is the best of two identical runs (planning is deterministic, so this only removes scheduler
+noise), and latency is advisory: it is printed with `~` and does not fail
+`--fail-on-regression` unless `--strict-latency` is passed. Timing on a shared machine is
+evidence, not a quality score.
 
 ## Running the AI benchmark
 

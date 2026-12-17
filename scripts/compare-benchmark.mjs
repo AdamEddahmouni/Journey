@@ -17,6 +17,7 @@ import { readFileSync } from 'node:fs';
 const args = process.argv.slice(2);
 const json = args.includes('--json');
 const failOnRegression = args.includes('--fail-on-regression');
+const strictLatency = args.includes('--strict-latency');
 const files = args.filter((arg) => !arg.startsWith('--'));
 if (files.length !== 2) {
   console.error(
@@ -101,14 +102,17 @@ const commonPaths = baselineFixtures
           commonPaths.reduce((sum, path) => sum + (candidateByPath.get(path)?.plan?.ms ?? 0), 0) /
             commonPaths.length,
         );
-  rows.push(
-    row(
+  rows.push({
+    ...row(
       `average plan latency (ms, ${commonPaths.length} shared fixtures)`,
       beforeMs,
       afterMs,
       'lower',
     ),
-  );
+    // Wall time on a shared machine is not a quality metric: it is shown and
+    // compared, but it only gates with --strict-latency.
+    advisory: true,
+  });
 }
 
 const perFixture = [];
@@ -136,7 +140,10 @@ for (const after of candidateFixtures) {
   }
 }
 
-const regressions = rows.filter((entry) => entry.comparable && entry.better === false);
+const regressions = rows.filter(
+  (entry) =>
+    entry.comparable && entry.better === false && (strictLatency || entry.advisory !== true),
+);
 const unmeasured = rows.filter((entry) => !entry.comparable);
 const fixtureSetsDiffer =
   baselineFixtures.length !== candidateFixtures.length ||
@@ -170,7 +177,7 @@ if (json) {
       );
       continue;
     }
-    const marker = entry.better ? '  ' : ' !';
+    const marker = entry.advisory ? ' ~' : entry.better ? '  ' : ' !';
     console.log(
       `${marker} ${entry.metric.padEnd(48)} ${String(entry.baseline).padStart(8)} -> ${String(entry.candidate).padStart(8)}  (${entry.delta >= 0 ? '+' : ''}${entry.delta})`,
     );
@@ -195,10 +202,11 @@ if (json) {
   if (unmeasured.length > 0) {
     console.log(`\nunmeasured (not zero): ${unmeasured.map((entry) => entry.metric).join(', ')}`);
   }
+  console.log('\n(~ latency is advisory: compared but not gated without --strict-latency)');
   if (regressions.length > 0) {
-    console.log(`\nregressions: ${regressions.map((entry) => entry.metric).join(', ')}`);
+    console.log(`regressions: ${regressions.map((entry) => entry.metric).join(', ')}`);
   } else {
-    console.log('\nno regressions on the comparable metrics');
+    console.log('no regressions on the comparable metrics');
   }
 }
 
