@@ -21,8 +21,8 @@ never a public issue.
 
 For anything larger than a small fix, **open an issue first**. It saves you from building something the
 project will not merge. The v0.1.0 MVP scope is complete; current work and open items are tracked in
-[docs/engineering/v0.2.0-progress.md](docs/engineering/v0.2.0-progress.md), the
-[roadmap](docs/product/roadmap.md) and the release notes.
+the [roadmap](docs/product/roadmap.md), the issue tracker and the
+[launch package](docs/release/v0.2.0-launch-package.md).
 
 ## Set up
 

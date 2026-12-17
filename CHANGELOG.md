@@ -4,21 +4,36 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
-Post-candidate R25 closeout corrections; the v0.2.0 notes below still describe the candidate.
-
-### Changed
-
-- The AI planning prompt shows each action as an explicit JSON shape with one complete valid example, so local models stop returning shorthand steps that fail protocol validation. Qualified locally with Qwen2.5 7B (see [ai-qualification.md](docs/engineering/ai-qualification.md)).
+Post-candidate development improvements integrated in Phase 1; the v0.2.0 notes below still describe
+the candidate.
 
 ### Added
 
+- `JOURNEY_AI_TIMEOUT_MS` and `JOURNEY_AI_MAX_TOKENS` configure the AI request timeout and token cap
+  (the 30 s / 2000-token defaults are unchanged when unset or invalid).
+- The website has an FAQ, a copy button for install commands and a documentation entry point.
+- An examples cookbook index and an MCP usage skill for coding agents.
+- A Linux x64 CLI archive was built and exercised under WSL2 Ubuntu (version, doctor, validation,
+  recording, WebM/GIF export); see [linux-cli-qualification.md](docs/engineering/linux-cli-qualification.md).
 - Behavioral regression tests for the shared browser context: service workers never install or intercept, downloads never reach disk, contexts share no storage, a session file is the only storage input, and closing releases the context.
 - Studio Origin enforcement tests for missing, empty, `null`, malformed, non-HTTP, duplicated and unapproved origins.
 - Unit tests for the Node.js support floor and for atomic, owner-only session-file writes.
 
+### Changed
+
+- The AI planning prompt shows each action as an explicit JSON shape with one complete valid example, so local models stop returning shorthand steps that fail protocol validation. Qualified locally with Qwen2.5 7B (see [ai-qualification.md](docs/engineering/ai-qualification.md)).
+- TodoMVC (jQuery example) is qualified as a second independent application; see
+  [application-qualification.md](docs/engineering/application-qualification.md).
+
 ### Fixed
 
-- Node.js requirement corrected from `>=22` to the real floor: `^22.13.0 || ^24.0.0 || >=26.0.0` (LTS lines only). Doctor rejects odd-numbered Current lines; CI runs 22.13, 24 and 26.
+- AI provider responses are streamed through a 1 MB bound and cancelled past it instead of being
+  buffered whole before the size check.
+- Studio stored projects are read with a 5 MB limit and saved atomically (temporary file plus
+  rename), so a crash cannot truncate a saved project.
+- The MCP adapter rejects arguments that its published tool schemas do not document.
+- The Studio recent-runs list shrinks at narrow widths instead of forcing the page to 343 px.
+- Node.js requirement corrected from `>=22` to the real floor: `^22.13.0 || ^24.0.0 || ^26.0.0` (LTS lines only). Doctor rejects odd-numbered Current lines; CI runs 22.13, 24 and 26.
 - AI payload redaction now covers encoded, duplicated, mixed-case and nested URL parameters, select options and string control states; an AI navigation that cannot be grounded to a discovered page is dropped instead of executed.
 - Runtime action safety resolves the browser's accessible name, so an `<label for>` field can no longer be typed into through an innocuous CSS selector.
 - Studio refuses a present but invalid `Origin` header (empty, `null`, malformed, non-HTTP) instead of treating it as absent.
