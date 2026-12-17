@@ -174,6 +174,17 @@ export interface AiProviderConfig {
   baseUrl: string;
   apiKey: string;
   model: string;
+  /** Request timeout in milliseconds. Defaults to 30 s. */
+  timeoutMs?: number;
+  /** Maximum generated tokens. Defaults to 2000. */
+  maxTokens?: number;
+}
+
+/** Positive integer from an environment value, or undefined. */
+function positiveInt(value: string | undefined): number | undefined {
+  if (!value) return undefined;
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : undefined;
 }
 
 /**
@@ -187,7 +198,15 @@ export function aiProviderFromEnv(
   const apiKey = env.JOURNEY_AI_API_KEY;
   const model = env.JOURNEY_AI_MODEL;
   if (!baseUrl || !apiKey || !model) return undefined;
-  return { baseUrl, apiKey, model };
+  const timeoutMs = positiveInt(env.JOURNEY_AI_TIMEOUT_MS);
+  const maxTokens = positiveInt(env.JOURNEY_AI_MAX_TOKENS);
+  return {
+    baseUrl,
+    apiKey,
+    model,
+    ...(timeoutMs === undefined ? {} : { timeoutMs }),
+    ...(maxTokens === undefined ? {} : { maxTokens }),
+  };
 }
 
 /**
@@ -862,9 +881,16 @@ function aiSystemPrompt(maxSteps: number): string {
   return [
     'You are the Journey Director. You choose a short, watchable product-demo sequence for a web application.',
     `Return at most ${maxSteps} steps as JSON: {"steps": [...]}.`,
-    'Allowed actions and shapes:',
-    'navigate {url}, click/hover/focus {target}, scroll {target, offsetY?}, type {target, text}, select {target, value}, wait {durationMs}, assert {target, state?, text?}.',
+    'Each step is an object with an "action" field. Allowed actions and shapes:',
+    '{"action":"navigate","url":"http://..."}',
+    '{"action":"click","target":{"strategy":"role","role":"link","name":"Pricing"}}  (click, hover and focus take a target)',
+    '{"action":"scroll","target":{"strategy":"heading","name":"Features"},"offsetY":0}',
+    '{"action":"type","target":{"strategy":"label","name":"Email"},"text":"synthetic value"}',
+    '{"action":"select","target":{"strategy":"label","name":"Plan"},"value":"Team"}',
+    '{"action":"wait","durationMs":800}',
+    '{"action":"assert","target":{"strategy":"heading","name":"Pricing"},"state":"visible"}',
     'target is one of: {strategy:"role", role, name} | {strategy:"label", name} | {strategy:"heading", name} | {strategy:"text", text}.',
+    'A complete valid answer looks like: {"steps":[{"action":"navigate","url":"http://127.0.0.1:3000/"},{"action":"click","target":{"strategy":"role","role":"link","name":"Pricing"}},{"action":"wait","durationMs":600}]}',
     'Start with navigate to the application. Then show what the application actually does: prefer meaningful state changes (tabs, form fields with synthetic values, selects, disclosures) over repeated scrolling or hovering. Group steps that belong to one page, and move to another page only when it adds something new.',
     'Only use elements that appear in the APPLICATION MAP, and only with the role and name given there. Never invent a selector.',
     'Sensitive URL parameters and values are replaced with [redacted]; use URLs exactly as shown.',
@@ -922,6 +948,27 @@ function aiUserPrompt(
   ].join('\n\n');
 }
 
+/** Provider responses are bounded while streaming, before any JSON parsing. */
+const MAX_AI_RESPONSE_BYTES = 1_000_000;
+
+async function readBoundedBody(response: Response, limit: number): Promise<string> {
+  if (!response.body) return '';
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > limit) {
+      await reader.cancel();
+      throw new Error(`AI provider response exceeded ${limit} bytes`);
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
 /** The single provider request. No retries, no agent loop. */
 async function requestAiCompletion(
   ai: AiProviderConfig,
@@ -936,18 +983,22 @@ async function requestAiCompletion(
     body: JSON.stringify({
       model: ai.model,
       temperature: 0.2,
-      max_tokens: 2_000,
+      max_tokens: ai.maxTokens ?? 2_000,
       response_format: { type: 'json_object' },
       messages,
     }),
-    signal: AbortSignal.timeout(30_000),
+    signal: AbortSignal.timeout(ai.timeoutMs ?? 30_000),
   });
 
   if (!response.ok) throw new Error(`AI provider responded ${response.status}`);
 
-  const payload = (await response.json()) as {
-    choices?: Array<{ message?: { content?: string } }>;
-  };
+  let payload: { choices?: Array<{ message?: { content?: string } }> };
+  try {
+    payload = JSON.parse(await readBoundedBody(response, MAX_AI_RESPONSE_BYTES)) as typeof payload;
+  } catch (cause) {
+    if (cause instanceof Error && /exceeded/.test(cause.message)) throw cause;
+    throw new Error('AI provider returned invalid JSON', { cause });
+  }
   const content = payload.choices?.[0]?.message?.content;
   if (!content) throw new Error('AI provider returned an empty response');
   if (content.length > 100_000) throw new Error('AI provider returned an oversized response');

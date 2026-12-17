@@ -57,11 +57,14 @@ Start where you are:
 | decisions    | [Decision records](decisions/README.md)                                                                   |
 | decisions    | [NNNN - Short decision title](decisions/template.md)                                                      |
 | engineering  | [Engineering](engineering/README.md)                                                                      |
+| engineering  | [Local AI planning qualification (U03)](engineering/ai-qualification.md)                                  |
+| engineering  | [Independent application qualification - TodoMVC (U04)](engineering/application-qualification.md)         |
 | engineering  | [Development workflow](engineering/development-workflow.md)                                               |
 | engineering  | [Journey Engineering Standard](engineering/engineering-standard.md)                                       |
 | engineering  | [J015 qualification - demonstration intelligence](engineering/j015-qualification.md)                      |
 | engineering  | [J016 qualification - cinematic motion and presentation](engineering/j016-qualification.md)               |
 | engineering  | [J017 qualification - media integrity](engineering/j017-qualification.md)                                 |
+| engineering  | [Linux x64 CLI archive qualification (U07)](engineering/linux-cli-qualification.md)                       |
 | engineering  | [Development procedures](engineering/procedures.md)                                                       |
 | engineering  | [Quality and validation](engineering/quality-and-validation.md)                                           |
 | engineering  | [Release and maintenance](engineering/release-and-maintenance.md)                                         |
@@ -81,10 +84,12 @@ Start where you are:
 | engineering  | [v0.2.0 security and supply-chain review (R18 / J024)](engineering/v0.2.0-security-review.md)             |
 | product      | [Compatibility and migration](product/compatibility.md)                                                   |
 | product      | [Journey — Definitive MVP specification](product/mvp-spec.md)                                             |
+| product      | [Positioning](product/positioning.md)                                                                     |
 | product      | [Privacy and data handling](product/privacy.md)                                                           |
 | product      | [Roadmap](product/roadmap.md)                                                                             |
 | release      | [GitHub presentation campaign - final report](release/github-polish-report.md)                            |
 | release      | [GitHub presentation manifest (v0.2.0)](release/github-presentation-manifest.md)                          |
+| release      | [Launch materials (drafts)](release/launch-materials.md)                                                  |
 | release      | [License recommendation (draft for founder approval)](release/licensing-recommendation.md)                |
 | release      | [Provenance and ownership audit](release/provenance-audit.md)                                             |
 | release      | [Journey v0.1.0](release/v0.1.0.md)                                                                       |
@@ -101,5 +106,5 @@ Start where you are:
 | usage        | [Studio guide](usage/studio.md)                                                                           |
 | usage        | [Troubleshooting](usage/troubleshooting.md)                                                               |
 
-_50 documents, generated from the tree._
+_55 documents, generated from the tree._
 <!-- docs-catalog:end -->

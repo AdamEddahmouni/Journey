@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DiscoveredElement, DiscoveryResult } from '../explorer/index.js';
-import { aiEndpointIssue, plan } from './index.js';
+import { aiEndpointIssue, aiProviderFromEnv, plan } from './index.js';
 
 /**
  * AI planning is tested against a controlled local OpenAI-compatible endpoint.
@@ -55,6 +55,8 @@ const discovery: DiscoveryResult = {
 interface StubReply {
   status?: number;
   content?: string;
+  /** Raw response body sent verbatim (for oversized or malformed bodies). */
+  raw?: string;
 }
 
 const servers: Server[] = [];
@@ -76,6 +78,10 @@ async function startStub(replies: StubReply[]): Promise<{
       const reply = replies[Math.min(requests.length - 1, replies.length - 1)] ?? {};
       if (reply.status && reply.status >= 400) {
         response.writeHead(reply.status).end('provider error');
+        return;
+      }
+      if (reply.raw !== undefined) {
+        response.writeHead(200, { 'content-type': 'application/json' }).end(reply.raw);
         return;
       }
       response.writeHead(200, { 'content-type': 'application/json' }).end(
@@ -443,5 +449,54 @@ describe('AI payload disclosure', () => {
     const result = await plan({ url: discovery.startUrl, mode: 'ai', discovery });
     expect(result.planner).toBe('automatic');
     expect(result.notes.join(' ')).toMatch(/without a configured provider/i);
+  });
+
+  it('bounds the provider response while reading it, before parsing', async () => {
+    const stub = await startStub([
+      { raw: `{"choices":[{"message":{"content":"${'x'.repeat(1_000_001)}"}}]}` },
+    ]);
+    const result = await plan({
+      url: discovery.startUrl,
+      mode: 'ai',
+      discovery,
+      ai: { baseUrl: stub.baseUrl, apiKey: 'test', model: 'stub' },
+    });
+    expect(result.planner).toBe('automatic');
+    expect(result.notes.join(' ')).toMatch(/exceeded 1000000 bytes/i);
+  });
+});
+
+describe('AI provider configuration', () => {
+  const base = {
+    JOURNEY_AI_BASE_URL: 'http://127.0.0.1:8080/v1',
+    JOURNEY_AI_API_KEY: 'local',
+    JOURNEY_AI_MODEL: 'local',
+  };
+
+  it('keeps the historical defaults when no limits are configured', () => {
+    expect(aiProviderFromEnv(base)).toEqual({
+      baseUrl: base.JOURNEY_AI_BASE_URL,
+      apiKey: 'local',
+      model: 'local',
+    });
+    expect(aiProviderFromEnv({})).toBeUndefined();
+  });
+
+  it('reads optional timeout and token limits, ignoring invalid values', () => {
+    expect(
+      aiProviderFromEnv({
+        ...base,
+        JOURNEY_AI_TIMEOUT_MS: '120000',
+        JOURNEY_AI_MAX_TOKENS: '512',
+      }),
+    ).toMatchObject({ timeoutMs: 120000, maxTokens: 512 });
+
+    const invalid = aiProviderFromEnv({
+      ...base,
+      JOURNEY_AI_TIMEOUT_MS: 'nope',
+      JOURNEY_AI_MAX_TOKENS: '-5',
+    });
+    expect(invalid).not.toHaveProperty('timeoutMs');
+    expect(invalid).not.toHaveProperty('maxTokens');
   });
 });

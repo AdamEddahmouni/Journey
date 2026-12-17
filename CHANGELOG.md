@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format is based on 
 
 Post-candidate R25 closeout corrections; the v0.2.0 notes below still describe the candidate.
 
+### Changed
+
+- The AI planning prompt shows each action as an explicit JSON shape with one complete valid example, so local models stop returning shorthand steps that fail protocol validation. Qualified locally with Qwen2.5 7B (see [ai-qualification.md](docs/engineering/ai-qualification.md)).
+
 ### Added
 
 - Behavioral regression tests for the shared browser context: service workers never install or intercept, downloads never reach disk, contexts share no storage, a session file is the only storage input, and closing releases the context.

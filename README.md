@@ -194,8 +194,8 @@ heuristics, not guarantees. Read
 [containment boundaries](SECURITY.md#containment-boundaries) before demonstrating against an
 application that writes state.
 
-This is **v0.2.0**. It has not been published: no package or GitHub release exists, `v0.2.0` is
-not tagged, and publication requires founder approval.
+This is **v0.2.0**. No package or GitHub release has been published and `v0.2.0` is not tagged;
+the official release still requires founder approval.
 
 ## Contributing
 

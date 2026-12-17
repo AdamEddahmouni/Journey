@@ -289,6 +289,8 @@ them before sharing. See
 | `JOURNEY_AI_API_KEY`             | Provider API key                                              |
 | `JOURNEY_AI_MODEL`               | Model name, e.g. `gpt-4o-mini`                                |
 | `JOURNEY_AI_ALLOW_INSECURE_HTTP` | Set to `1` to allow plaintext HTTP to a non-loopback endpoint |
+| `JOURNEY_AI_TIMEOUT_MS`          | Request timeout in milliseconds (default `30000`)             |
+| `JOURNEY_AI_MAX_TOKENS`          | Maximum generated tokens (default `2000`)                     |
 
 All three of `BASE_URL`, `API_KEY` and `MODEL` must be set for AI planning. Otherwise Journey uses
 the deterministic planner and says so. A local endpoint is used the same way; the CLI reports

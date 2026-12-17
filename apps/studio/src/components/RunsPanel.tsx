@@ -61,11 +61,11 @@ export function RunsPanel({
           No runs recorded yet. Record a demonstration and it appears here.
         </p>
       ) : (
-        <ul className="grid gap-2">
+        <ul className="grid min-w-0 grid-cols-1 gap-2">
           {runs.map((run) => (
             <li
               key={run.id}
-              className="flex flex-wrap items-center gap-2 rounded-md border border-neutral-800 px-3 py-2 text-sm"
+              className="flex min-w-0 flex-wrap items-center gap-2 rounded-md border border-neutral-800 px-3 py-2 text-sm"
             >
               <span className="min-w-0 flex-1 truncate font-mono text-xs text-neutral-400">
                 {run.id}

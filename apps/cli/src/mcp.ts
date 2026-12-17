@@ -117,6 +117,14 @@ export function createMcpHandler(options: McpServerOptions = {}) {
   };
 
   const callTool = async (name: string, args: Record<string, unknown>): Promise<McpToolResult> => {
+    // The published input schemas are closed objects; enforce that here so an
+    // argument the tool does not document is refused instead of ignored.
+    const tool = MCP_TOOLS.find((candidate) => candidate.name === name);
+    const allowed = new Set(Object.keys(tool?.inputSchema.properties ?? {}));
+    const unexpected = Object.keys(args).filter((key) => !allowed.has(key));
+    if (unexpected.length > 0) {
+      throw new Error(`Unexpected argument(s) for ${name}: ${unexpected.join(', ')}.`);
+    }
     switch (name) {
       case 'journey_inspect_project': {
         const project = readProjectFile(args.path);
