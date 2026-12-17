@@ -45,7 +45,7 @@ export interface GoalIntent {
   pages: string[];
   /** Section heading texts that match the goal. */
   sections: string[];
-  /** Element keys (`role::name`) that match the goal. */
+  /** Element keys (`elementKey`: role and name) that match the goal. */
   controls: string[];
 }
 

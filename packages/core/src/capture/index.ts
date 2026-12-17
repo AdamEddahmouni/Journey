@@ -72,13 +72,10 @@ export interface CaptureSettings {
   fps: number;
   /**
    * Store only frames for which this returns true. Used to skip the initial
-   * about:blank stage before the application has been navigated to. It
-   * receives the frame's own presentation time on the run clock (undefined
-   * when the browser timestamp cannot be mapped), so a frame captured before
-   * the application was ready is dropped even if it is delivered later.
-   * Defaults to storing every frame.
+   * about:blank stage before the application has been navigated to. Defaults
+   * to storing every frame.
    */
-  shouldStoreFrame?: ((presentedAtMs: number | undefined) => boolean) | undefined;
+  shouldStoreFrame?: (() => boolean) | undefined;
 }
 
 export const DEFAULT_CAPTURE_SETTINGS: CaptureSettings = {
@@ -120,11 +117,7 @@ export async function startFrameCapture(
       // acknowledged and cannot stall.
       if (captureError) return;
       try {
-        // Floor, never round up: a stored time must not be later than the
-        // browser's own timestamp.
-        const presentedAtMs = Math.floor(clock.fromBrowserWallTime(frame.timestamp));
-        const presented = Number.isFinite(presentedAtMs) ? presentedAtMs : undefined;
-        if (settings.shouldStoreFrame && !settings.shouldStoreFrame(presented)) return;
+        if (settings.shouldStoreFrame && !settings.shouldStoreFrame()) return;
         index += 1;
         // Check the volume periodically rather than on every frame: a full
         // disk must become a clear run failure, not a cryptic write error or
@@ -136,10 +129,13 @@ export async function startFrameCapture(
         const file = `${String(index).padStart(5, '0')}.jpg`;
         writeFileSync(join(framesDir, file), frame.data);
         bytesWritten += frame.data.length;
+        // Floor, never round up: a stored time must not be later than the
+        // browser's own timestamp.
+        const presentedAtMs = Math.floor(clock.fromBrowserWallTime(frame.timestamp));
         frames.push({
           file,
           tMs: Math.round(clock.now()),
-          ...(presented === undefined ? {} : { presentedAtMs: presented }),
+          ...(Number.isFinite(presentedAtMs) ? { presentedAtMs } : {}),
           width: frame.viewportWidth,
           height: frame.viewportHeight,
         });

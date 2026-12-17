@@ -45,12 +45,35 @@ describe('job shutdown', () => {
     expect(job.status).toBe('cancelled');
   });
 
+  it('aborts a job that is tracked after shutdown started', async () => {
+    const jobs = new JobManager();
+    const first = jobs.create('record');
+    jobs.track(
+      first,
+      new Promise<void>((resolve) => {
+        first.controller.signal.addEventListener('abort', () => resolve());
+      }),
+    );
+    const shutdown = jobs.shutdown(100);
+    const late = jobs.create('plan');
+    jobs.track(
+      late,
+      new Promise<void>((resolve) => {
+        late.controller.signal.addEventListener('abort', () => resolve());
+      }),
+    );
+    await shutdown;
+    // Nothing may escape the drain by being created while it runs.
+    expect(late.controller.signal.aborted).toBe(true);
+  });
+
   it('does not wait forever for a job that ignores the signal', async () => {
     const jobs = new JobManager();
     const stuck = jobs.create('record');
     jobs.track(stuck, new Promise<void>(() => {}));
     const started = Date.now();
-    await jobs.shutdown(50);
+    const drained = await jobs.shutdown(50);
+    expect(drained).toBe(false);
     expect(Date.now() - started).toBeLessThan(2_000);
   });
 

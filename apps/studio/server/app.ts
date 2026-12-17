@@ -100,10 +100,14 @@ export async function createStudioServer(
 
   const app = Fastify({ logger: options.logger ?? false });
   const jobs = new JobManager();
-  // Closing the server aborts running jobs and waits for their cleanup, so a
-  // Ctrl+C cannot leave a browser or a half-written run behind.
-  app.addHook('onClose', async () => {
-    await jobs.shutdown();
+  // preClose runs before Fastify drains connections. onClose would run only
+  // after the sockets close - and an open SSE stream stays open for exactly as
+  // long as its job runs, which is the case shutdown must interrupt.
+  app.addHook('preClose', async () => {
+    const drained = await jobs.shutdown();
+    // A job that ignored its abort signal must not keep the process alive
+    // forever: after the bounded drain, drop the remaining connections.
+    if (!drained) app.server.closeAllConnections();
   });
   const projects = new ProjectStore(projectsDir);
   const sessionToken = randomUUID();
@@ -161,6 +165,7 @@ export async function createStudioServer(
     // Planning is a job like preview and record: the UI can cancel the browser
     // work instead of waiting for it, and shutdown aborts it.
     const job = jobs.create('plan');
+    jobs.emit(job, { type: 'log', message: `Planning ${new URL(body.url).hostname}` });
     jobs.track(
       job,
       (async () => {

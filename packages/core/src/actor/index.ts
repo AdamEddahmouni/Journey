@@ -633,13 +633,25 @@ export class Actor {
         const state = window as unknown as {
           __journeyDispatchAt?: number | null;
           __journeyDispatchPoint?: { x: number; y: number } | null;
+          __journeyDispatchBox?: { x: number; y: number; width: number; height: number } | null;
         };
         state.__journeyDispatchAt = null;
         state.__journeyDispatchPoint = null;
+        state.__journeyDispatchBox = null;
         const handler = (event: MouseEvent): void => {
           if (!event.isTrusted) return;
           state.__journeyDispatchAt = Date.now();
           state.__journeyDispatchPoint = { x: event.clientX, y: event.clientY };
+          const target = event.target instanceof Element ? event.target : null;
+          const rect = target?.getBoundingClientRect();
+          if (rect) {
+            state.__journeyDispatchBox = {
+              x: rect.x,
+              y: rect.y,
+              width: rect.width,
+              height: rect.height,
+            };
+          }
           document.removeEventListener('click', handler, true);
         };
         document.addEventListener('click', handler, true);
@@ -653,10 +665,12 @@ export class Actor {
         const state = window as unknown as {
           __journeyDispatchAt?: number | null;
           __journeyDispatchPoint?: { x: number; y: number } | null;
+          __journeyDispatchBox?: { x: number; y: number; width: number; height: number } | null;
         };
         return {
           at: state.__journeyDispatchAt ?? null,
           point: state.__journeyDispatchPoint ?? null,
+          box: state.__journeyDispatchBox ?? null,
         };
       })
       .catch(() => null);
@@ -667,11 +681,13 @@ export class Actor {
     const atMs = this.now() - elapsed;
     if (Number.isFinite(atMs) && atMs >= event.tMs) event.dispatchedAtMs = Math.round(atMs);
     // The click landed where the browser delivered it, which can differ from
-    // the centre read before the actionability wait.
+    // the centre read before the actionability wait. The box moves with it so
+    // the highlight and the camera frame the same control as the ripple.
     if (probe.point && Number.isFinite(probe.point.x) && Number.isFinite(probe.point.y)) {
       event.x = probe.point.x;
       event.y = probe.point.y;
     }
+    if (probe.box && probe.box.width > 0 && probe.box.height > 0) event.box = probe.box;
   }
 
   private record(event: TimelineEvent): void {

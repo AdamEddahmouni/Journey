@@ -124,7 +124,7 @@ export interface DiscoveredView {
   control: { role: string; name: string } | null;
   /** Visible in the page's default state. */
   active: boolean;
-  /** Element keys (`role::name`) that live in this view. */
+  /** Element keys (`elementKey`: role and name) that live in this view. */
   elements: string[];
 }
 
@@ -367,6 +367,9 @@ export async function discover(
         }
       } catch {
         // Unreachable or timed-out page: skip it and keep the discovery bounded.
+        // A cancellation is not a page failure: it must propagate instead of
+        // returning a partial map that planning would happily use.
+        options.signal?.throwIfAborted();
       }
     }
 

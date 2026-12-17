@@ -237,6 +237,11 @@ describe('Studio planning jobs', () => {
 
   beforeAll(async () => {
     directory = mkdtempSync(join(tmpdir(), 'journey-plan-'));
+    // No ambient AI provider may leak into these tests: planning would send the
+    // local app map to whatever endpoint the developer has exported.
+    vi.stubEnv('JOURNEY_AI_BASE_URL', '');
+    vi.stubEnv('JOURNEY_AI_API_KEY', '');
+    vi.stubEnv('JOURNEY_AI_MODEL', '');
     app = await createStudioServer({
       port: 4317,
       runsDir: join(directory, 'runs'),
@@ -265,6 +270,7 @@ describe('Studio planning jobs', () => {
     await app.close();
     await new Promise<void>((resolve) => server.close(() => resolve()));
     rmSync(directory, { recursive: true, force: true });
+    vi.unstubAllEnvs();
   });
 
   interface JobBody {
@@ -307,6 +313,9 @@ describe('Studio planning jobs', () => {
     });
     expect(response.statusCode).toBe(202);
     const { jobId } = response.json() as { jobId: string };
+    // The slow page answers after 4 s: cancelling a second later lands while
+    // discovery is actually navigating, not before the job starts.
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
     const cancel = await app.inject({
       method: 'POST',
       url: `/api/jobs/${jobId}/cancel`,
@@ -316,6 +325,43 @@ describe('Studio planning jobs', () => {
     const job = await waitForJob(jobId);
     expect(job.status).toBe('cancelled');
   }, 120_000);
+
+  it('aborts a running job on shutdown even with an open event stream', async () => {
+    const handle = await startStudioServer({
+      port: 0,
+      openBrowser: false,
+      runsDir: join(directory, 'shutdown-runs'),
+      projectsDir: join(directory, 'shutdown-projects'),
+      uiDir: join(directory, 'missing-ui'),
+    });
+    const session = await handle.app.inject({ method: 'GET', url: '/api/session', headers: host });
+    const { token: shutdownToken } = session.json() as { token: string };
+    const planned = await handle.app.inject({
+      method: 'POST',
+      url: '/api/plan',
+      headers: { ...host, 'x-journey-token': shutdownToken },
+      payload: { url: `${origin}/slow` },
+    });
+    const { jobId } = planned.json() as { jobId: string };
+    const port = new URL(handle.url).port;
+    // Hold the event stream open, exactly as the Studio UI does while a job runs.
+    const stream = await fetch(`http://127.0.0.1:${port}/api/jobs/${jobId}/events`);
+    expect(stream.status).toBe(200);
+    const reader = stream.body!.getReader();
+    const started = Date.now();
+    await handle.close();
+    // The open stream must not defeat the abort: shutdown ends well inside the
+    // 15 s drain bound instead of waiting for the 4 s page plus a stuck socket.
+    expect(Date.now() - started).toBeLessThan(12_000);
+    let text = '';
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      text += new TextDecoder().decode(value);
+    }
+    expect(text).toContain('"type":"done"');
+    expect(text).toContain('cancelled');
+  }, 60_000);
 });
 
 describe('Studio server lifecycle', () => {
