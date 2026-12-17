@@ -408,4 +408,23 @@ describe('fixture suite', () => {
     expect(click.dispatchedAtMs).toBeTypeOf('number');
     expect(click.dispatchedAtMs!).toBeGreaterThanOrEqual(click.tMs);
   }, 120_000);
+
+  it('marks a click where the browser dispatched it, not where the box was read', async () => {
+    const project = projectFor('/drifting/', [
+      navigate('/drifting/'),
+      {
+        id: 'step-drift',
+        action: 'click',
+        target: { strategy: 'css', selector: '#drift' },
+      },
+    ]);
+    const { events } = await previewProject(project, { headed: false });
+    const click = events.find((event) => event.type === 'click');
+    if (click?.type !== 'click') throw new Error('expected one click event');
+    // The box was read before the hover moved the button...
+    expect(click.box?.x ?? 0).toBeLessThan(10);
+    // ...but the recorded point is where the browser delivered the click.
+    expect(Math.abs(click.x - 260), JSON.stringify(click)).toBeLessThan(2);
+    expect(click.y).toBeCloseTo(220, 0);
+  }, 120_000);
 });

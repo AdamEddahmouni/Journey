@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { CapturedFrame } from './index.js';
-import { framePresentationMs, orderFramesForComposition, sourceFrameAt } from './frames.js';
+import {
+  applicationFrames,
+  framePresentationMs,
+  orderFramesForComposition,
+  sourceFrameAt,
+} from './frames.js';
 
 const frame = (file: string, tMs: number, presentedAtMs?: number): CapturedFrame => ({
   file,
@@ -42,6 +47,32 @@ describe('frame ordering', () => {
   it('drops frames without a usable timestamp from composition only', () => {
     const frames = [frame('bad.jpg', Number.NaN), frame('good.jpg', 5)];
     expect(orderFramesForComposition(frames).map((entry) => entry.file)).toEqual(['good.jpg']);
+  });
+});
+
+describe('application frame filtering', () => {
+  const timeline = {
+    events: [
+      { type: 'navigate', tMs: 400 },
+      { type: 'click', tMs: 900 },
+    ],
+  };
+
+  it('drops a blank opening frame stored before the first navigation', () => {
+    const frames = [frame('blank.jpg', 60), frame('app.jpg', 450), frame('later.jpg', 950)];
+    expect(
+      applicationFrames(orderFramesForComposition(frames), timeline).map((f) => f.file),
+    ).toEqual(['app.jpg', 'later.jpg']);
+  });
+
+  it('keeps every frame when there is no navigation to compare with', () => {
+    const frames = [frame('a.jpg', 0), frame('b.jpg', 100)];
+    expect(applicationFrames(frames, { events: [] })).toHaveLength(2);
+  });
+
+  it('keeps every frame rather than dropping all of them', () => {
+    const frames = [frame('only.jpg', 10)];
+    expect(applicationFrames(frames, timeline).map((f) => f.file)).toEqual(['only.jpg']);
   });
 });
 
