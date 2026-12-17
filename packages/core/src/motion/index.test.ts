@@ -391,7 +391,7 @@ describe('per-step motion keyframes (ADR 0004)', () => {
   it('returns the planned motion untouched when there are no keyframes', () => {
     const camera = planCamera(events, viewport);
     const cursor = planCursor(events, viewport);
-    const result = applyKeyframeMotion(events, camera, cursor);
+    const result = applyKeyframeMotion(events, camera, cursor, viewport);
     expect(result.camera).toBe(camera);
     expect(result.cursor).toBe(cursor);
   });
@@ -404,7 +404,7 @@ describe('per-step motion keyframes (ADR 0004)', () => {
     ]);
     const camera = planCamera(keyframed, viewport);
     const cursor = planCursor(keyframed, viewport);
-    const result = applyKeyframeMotion(keyframed, camera, cursor);
+    const result = applyKeyframeMotion(keyframed, camera, cursor, viewport);
     expect(cameraAt(result.camera, 1_400).zoom).toBeCloseTo(1.4, 5);
     expect(cameraAt(result.camera, 1_800).zoom).toBeCloseTo(1.1, 5);
     // Between keyframes the easing interpolates rather than jumping.
@@ -424,7 +424,7 @@ describe('per-step motion keyframes (ADR 0004)', () => {
       },
     ];
     const camera = planCamera(large, viewport);
-    const result = applyKeyframeMotion(large, camera, planCursor(large, viewport));
+    const result = applyKeyframeMotion(large, camera, planCursor(large, viewport), viewport);
     const before = cameraAt(camera, 1_200);
     const after = cameraAt(result.camera, 1_200);
     expect(after.cx).toBeCloseTo(before.cx, 5);
@@ -442,6 +442,7 @@ describe('per-step motion keyframes (ADR 0004)', () => {
       keyframed,
       planCamera(keyframed, viewport),
       planCursor(keyframed, viewport),
+      viewport,
     );
     const at = cursorAt(result.cursor, 1_200);
     // Linear midpoint between (400,300) and (800,600).
@@ -455,7 +456,12 @@ describe('per-step motion keyframes (ADR 0004)', () => {
   it('clamps keyframe times to the step span', () => {
     const keyframed = withKeyframes([{ atMs: 5_000, zoom: 1.5 }], 300);
     const camera = planCamera(keyframed, viewport);
-    const result = applyKeyframeMotion(keyframed, camera, planCursor(keyframed, viewport));
+    const result = applyKeyframeMotion(
+      keyframed,
+      camera,
+      planCursor(keyframed, viewport),
+      viewport,
+    );
     expect(cameraAt(result.camera, 1_300).zoom).toBeCloseTo(1.5, 5);
   });
 
@@ -469,7 +475,74 @@ describe('per-step motion keyframes (ADR 0004)', () => {
       },
     ];
     const camera = planCamera(atZero, viewport);
-    const result = applyKeyframeMotion(atZero, camera, planCursor(atZero, viewport));
+    const result = applyKeyframeMotion(atZero, camera, planCursor(atZero, viewport), viewport);
     expect(cameraAt(result.camera, 0).zoom).toBeCloseTo(1.45, 5);
+  });
+
+  it('respects the reduced-motion profile', () => {
+    const keyframed = withKeyframes([{ atMs: 200, zoom: 1.4, cursorX: 10, cursorY: 10 }]);
+    const reduced = {
+      ...DEFAULT_MOTION_PROFILE,
+      cameraEnabled: false,
+      cursorAnimated: false,
+    };
+    const camera = planCamera(keyframed, viewport, reduced);
+    const cursor = planCursor(keyframed, viewport, reduced);
+    const result = applyKeyframeMotion(keyframed, camera, cursor, viewport, reduced);
+    expect(result.camera).toBe(camera);
+    expect(result.cursor).toBe(cursor);
+  });
+
+  it('re-clamps the framing centre when a keyframe lowers the zoom', () => {
+    // A target at the left edge frames with cx near the left clamp; lowering
+    // the zoom must widen the clamp, not keep the old centre.
+    const edge: TimelineEvent[] = [
+      { type: 'navigate', tMs: 0, url: 'http://localhost:3000' },
+      {
+        ...pointer('click', 1_000, box(0, 400, 140, 40), { durationMs: 800 }),
+        motion: { durationMs: 800, keyframes: [{ atMs: 400, zoom: 1.0 }] },
+      },
+    ];
+    const result = applyKeyframeMotion(
+      edge,
+      planCamera(edge, viewport),
+      planCursor(edge, viewport),
+      viewport,
+    );
+    const camera = cameraAt(result.camera, 1_400);
+    expect(camera.zoom).toBe(1);
+    // At zoom 1 the whole viewport is visible, so the centre is the middle.
+    expect(camera.cx).toBe(viewport.width / 2);
+    expect(camera.cy).toBe(viewport.height / 2);
+  });
+
+  it('never lets a cursor keyframe overlap the next planned move', () => {
+    const twoClicks: TimelineEvent[] = [
+      { type: 'navigate', tMs: 0, url: 'http://localhost:3000' },
+      {
+        ...pointer('click', 1_000, box(200, 200, 100, 40), { durationMs: 800 }),
+        motion: {
+          durationMs: 800,
+          keyframes: [{ atMs: 800, cursorX: 50, cursorY: 50 }],
+        },
+      },
+      pointer('click', 1_900, box(1_200, 700, 120, 40)),
+    ];
+    const result = applyKeyframeMotion(
+      twoClicks,
+      planCamera(twoClicks, viewport),
+      planCursor(twoClicks, viewport),
+      viewport,
+    );
+    // The second click's arrival point wins over the stale keyframe.
+    const atSecond = cursorAt(result.cursor, 1_900);
+    expect(atSecond.x).toBeCloseTo(1_260, 0);
+    expect(atSecond.y).toBeCloseTo(720, 0);
+    // Moves stay ordered and non-overlapping, which cursorAt relies on.
+    for (let index = 1; index < result.cursor.moves.length; index += 1) {
+      expect(result.cursor.moves[index]!.atMs).toBeGreaterThanOrEqual(
+        result.cursor.moves[index - 1]!.atMs,
+      );
+    }
   });
 });

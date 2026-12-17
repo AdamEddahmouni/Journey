@@ -334,12 +334,32 @@ export async function plan(request: PlanRequest): Promise<PlanResult> {
   const checkedDeterministic = keepValidSteps(deterministic, request.url);
   const safeDeterministic =
     checkedDeterministic.steps.length > 0 ? checkedDeterministic.steps : deterministic.slice(0, 1);
+  // The returned steps may have been pruned; the narrative must not name a
+  // step that is no longer in the plan.
+  const keptIds = new Set(checkedDeterministic.steps.map((step) => step.id));
+  const narrativeForResult: NarrativePlan =
+    keptIds.size === deterministic.length
+      ? narrative
+      : {
+          ...narrative,
+          scenes: narrative.scenes
+            .map((scene) => ({
+              ...scene,
+              stepIds: scene.stepIds.filter((id) => keptIds.has(id)),
+            }))
+            .filter((scene) => scene.stepIds.length > 0),
+        };
   const intent = interpretGoal(request.goal, discovery);
   const goalNotes = request.goal ? [`Goal: ${intent.explanation}`] : [];
   const fallbackNotes = [...goalNotes, ...narrative.notes, ...checkedDeterministic.notes];
 
   if (request.mode === 'automatic') {
-    return { steps: safeDeterministic, planner: 'automatic', notes: fallbackNotes, narrative };
+    return {
+      steps: safeDeterministic,
+      planner: 'automatic',
+      notes: fallbackNotes,
+      narrative: narrativeForResult,
+    };
   }
 
   if (!request.ai) {
@@ -350,7 +370,7 @@ export async function plan(request: PlanRequest): Promise<PlanResult> {
         'AI planning requested without a configured provider; used deterministic planning.',
         ...fallbackNotes,
       ],
-      narrative,
+      narrative: narrativeForResult,
     };
   }
 
@@ -378,7 +398,7 @@ export async function plan(request: PlanRequest): Promise<PlanResult> {
           ...outcome.notes,
           ...accepted.notes,
         ],
-        narrative,
+        narrative: narrativeForResult,
       };
     }
     return {
@@ -396,7 +416,7 @@ export async function plan(request: PlanRequest): Promise<PlanResult> {
         `AI planning failed (${error instanceof Error ? error.message : String(error)}); used deterministic planning.`,
         ...fallbackNotes,
       ],
-      narrative,
+      narrative: narrativeForResult,
     };
   }
 }
@@ -672,7 +692,11 @@ function hasUnvisitedLink(context: PlanContext): boolean {
     (page) =>
       context.visited.has(page.url) &&
       page.elements.some((element) =>
-        element.href !== null && byUrl.has(urlKey(element.href))
+        element.targetable &&
+        !element.sensitive &&
+        element.requires === undefined &&
+        element.href !== null &&
+        byUrl.has(urlKey(element.href))
           ? !context.visited.has(byUrl.get(urlKey(element.href))!.url)
           : false,
       ),

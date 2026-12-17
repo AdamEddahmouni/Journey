@@ -39,6 +39,11 @@ function run(command, commandArgs, { onExit } = {}) {
   child.stdout.on('data', (chunk) => (stdout += chunk));
   child.stderr.on('data', (chunk) => (stderr += chunk));
   const done = new Promise((resolve) => {
+    // A missing binary emits 'error' and never 'close': resolve so the
+    // benchmark records the failure instead of hanging or leaking the sampler.
+    child.on('error', (error) =>
+      resolve({ code: -1, stdout, stderr: `${stderr}${error.message}` }),
+    );
     child.on('close', (code) => resolve({ code, stdout, stderr }));
   });
   if (onExit) onExit(child);

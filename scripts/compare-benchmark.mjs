@@ -66,6 +66,25 @@ for (const [path, name] of lowerIsBetter) {
   });
 }
 
+// Planning latency lives per fixture, not in the summary.
+const averagePlanMs = (report) => {
+  const fixtures = report.fixtures ?? [];
+  return fixtures.length === 0
+    ? 0
+    : Math.round(fixtures.reduce((sum, entry) => sum + (entry.plan?.ms ?? 0), 0) / fixtures.length);
+};
+{
+  const before = averagePlanMs(baseline);
+  const after = averagePlanMs(candidate);
+  rows.push({
+    metric: 'average plan latency (ms)',
+    baseline: before,
+    candidate: after,
+    delta: after - before,
+    better: after <= before,
+  });
+}
+
 const perFixture = [];
 const fixtures = new Map((candidate.fixtures ?? []).map((entry) => [entry.path, entry]));
 for (const before of baseline.fixtures ?? []) {

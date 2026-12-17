@@ -261,7 +261,7 @@ describe('compositor rendering', () => {
     const profile = DEFAULT_MOTION_PROFILE;
     const baseCamera = planCamera(events, viewport, profile);
     const cursor = planCursor(events, viewport, profile);
-    const keyedCamera = applyKeyframeMotion(events, baseCamera, cursor, profile).camera;
+    const keyedCamera = applyKeyframeMotion(events, baseCamera, cursor, viewport, profile).camera;
 
     const render = async (cameraKeyframes: typeof baseCamera) => {
       const layout = stageLayout({ width: 1_920, height: 1_080 }, viewport);

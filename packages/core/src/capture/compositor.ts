@@ -249,6 +249,7 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
     timeline.events,
     planCamera(timeline.events, viewport, profile),
     planCursor(timeline.events, viewport, profile),
+    viewport,
     profile,
   );
   const cameraKeyframes = planned.camera;

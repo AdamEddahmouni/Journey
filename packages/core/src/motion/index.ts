@@ -621,14 +621,18 @@ export function planCursor(
  *
  * Keyframe times are relative to the step's interaction and clamped to the
  * step's span (`motion.durationMs`, or the profile's hold). Zoom keyframes set
- * the camera scale while keeping the planned framing centre; cursor keyframes
- * become eased cursor segments. A step without keyframes contributes nothing,
- * so the existing plans are returned unchanged (ADR 0004 compatibility).
+ * the camera scale while keeping the planned framing centre inside the
+ * viewport at that scale; cursor keyframes become eased cursor segments,
+ * trimmed so they never overlap the next planned move. The reduced-motion
+ * profile is respected: with the camera disabled or the cursor snapped, the
+ * corresponding keyframes are ignored. A step without keyframes contributes
+ * nothing, so the existing plans are returned unchanged (ADR 0004).
  */
 export function applyKeyframeMotion(
   events: TimelineEvent[],
   camera: CameraKeyframe[],
   cursor: CursorPlan,
+  viewport: ViewportSize,
   profile: MotionProfile = DEFAULT_MOTION_PROFILE,
 ): { camera: CameraKeyframe[]; cursor: CursorPlan } {
   const extraCamera: CameraKeyframe[] = [];
@@ -643,18 +647,25 @@ export function applyKeyframeMotion(
     const at = (keyframe: MotionKeyframe): number => start + Math.min(keyframe.atMs, span);
 
     for (const keyframe of keyframes) {
-      if (keyframe.zoom === undefined) continue;
+      if (keyframe.zoom === undefined || !profile.cameraEnabled) continue;
       const atMs = at(keyframe);
       const base = cameraAt(camera, atMs);
+      const zoom = clamp(keyframe.zoom, profile.zoomMin, profile.zoomMax);
+      // Changing the zoom changes how much of the viewport is visible: the
+      // inherited centre must be clamped again or the page edge would show a
+      // blank band inside the window.
+      const halfWidth = viewport.width / (2 * zoom);
+      const halfHeight = viewport.height / (2 * zoom);
       extraCamera.push({
         atMs,
-        zoom: clamp(keyframe.zoom, profile.zoomMin, profile.zoomMax),
-        cx: base.cx,
-        cy: base.cy,
+        zoom,
+        cx: clamp(base.cx, halfWidth, viewport.width - halfWidth),
+        cy: clamp(base.cy, halfHeight, viewport.height - halfHeight),
         ...(keyframe.easing ? { easing: keyframe.easing } : {}),
       });
     }
 
+    if (!profile.cursorAnimated) continue;
     const positioned = keyframes.filter(
       (keyframe): keyframe is MotionKeyframe & { cursorX: number; cursorY: number } =>
         keyframe.cursorX !== undefined && keyframe.cursorY !== undefined,
@@ -683,13 +694,25 @@ export function applyKeyframeMotion(
 
   if (extraCamera.length === 0 && extraMoves.length === 0) return { camera, cursor };
 
+  // A keyframe segment must not run into the next planned cursor move: the
+  // cursor plan is ordered and non-overlapping, and cursorAt relies on that.
+  const boundedMoves = extraMoves.flatMap((move) => {
+    const nextBase = cursor.moves.find(
+      (base) => base.startAtMs > move.startAtMs && base.startAtMs < move.atMs,
+    );
+    if (!nextBase) return [move];
+    const end = nextBase.startAtMs;
+    if (end <= move.startAtMs) return [];
+    return [{ ...move, atMs: end, travelMs: end - move.startAtMs }];
+  });
+
   // Stable sorts: at an equal time the base keyframe stays first and the
   // explicit keyframe wins, because the sampler keeps the last one.
   const mergedCamera = [...camera, ...extraCamera]
     .map((keyframe, index) => ({ keyframe, index }))
     .sort((a, b) => a.keyframe.atMs - b.keyframe.atMs || a.index - b.index)
     .map((entry) => entry.keyframe);
-  const mergedMoves = [...cursor.moves, ...extraMoves]
+  const mergedMoves = [...cursor.moves, ...boundedMoves]
     .map((move, index) => ({ move, index }))
     .sort((a, b) => a.move.atMs - b.move.atMs || a.index - b.index)
     .map((entry) => entry.move);
