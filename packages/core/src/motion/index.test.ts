@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Box, TimelineEvent } from '../timeline.js';
 import {
+  applyKeyframeMotion,
   cameraAt,
   cameraForBox,
   clickRipples,
@@ -366,5 +367,109 @@ describe('motion math', () => {
     expect(cursor.x).toBeCloseTo(ripple.x, 5);
     expect(cursor.y).toBeCloseTo(ripple.y, 5);
     expect(cursor.opacity).toBe(1);
+  });
+});
+
+describe('per-step motion keyframes (ADR 0004)', () => {
+  const withKeyframes = (
+    keyframes: Array<{
+      atMs: number;
+      zoom?: number;
+      cursorX?: number;
+      cursorY?: number;
+      easing?: 'linear' | 'cubic' | 'minimum-jerk';
+    }>,
+    durationMs = 800,
+  ): TimelineEvent[] => [
+    { type: 'navigate', tMs: 0, url: 'http://localhost:3000' },
+    {
+      ...pointer('click', 1_000, box(300, 250, 200, 100), { durationMs }),
+      motion: { durationMs, keyframes },
+    },
+  ];
+
+  it('returns the planned motion untouched when there are no keyframes', () => {
+    const camera = planCamera(events, viewport);
+    const cursor = planCursor(events, viewport);
+    const result = applyKeyframeMotion(events, camera, cursor);
+    expect(result.camera).toBe(camera);
+    expect(result.cursor).toBe(cursor);
+  });
+
+  it('drives the camera zoom at the keyframe time', () => {
+    const keyframed = withKeyframes([
+      { atMs: 0, zoom: 1.0 },
+      { atMs: 400, zoom: 1.4, easing: 'cubic' },
+      { atMs: 800, zoom: 1.1 },
+    ]);
+    const camera = planCamera(keyframed, viewport);
+    const cursor = planCursor(keyframed, viewport);
+    const result = applyKeyframeMotion(keyframed, camera, cursor);
+    expect(cameraAt(result.camera, 1_400).zoom).toBeCloseTo(1.4, 5);
+    expect(cameraAt(result.camera, 1_800).zoom).toBeCloseTo(1.1, 5);
+    // Between keyframes the easing interpolates rather than jumping.
+    const middle = cameraAt(result.camera, 1_200).zoom;
+    expect(middle).toBeGreaterThan(1.0);
+    expect(middle).toBeLessThan(1.4);
+  });
+
+  it('keeps the planned framing centre when only zoom is keyframed', () => {
+    // A large target gets a modest planned zoom, leaving room for the
+    // keyframe to raise it.
+    const large: TimelineEvent[] = [
+      { type: 'navigate', tMs: 0, url: 'http://localhost:3000' },
+      {
+        ...pointer('click', 1_000, box(100, 100, 1_200, 700), { durationMs: 800 }),
+        motion: { durationMs: 800, keyframes: [{ atMs: 200, zoom: 1.4 }] },
+      },
+    ];
+    const camera = planCamera(large, viewport);
+    const result = applyKeyframeMotion(large, camera, planCursor(large, viewport));
+    const before = cameraAt(camera, 1_200);
+    const after = cameraAt(result.camera, 1_200);
+    expect(after.cx).toBeCloseTo(before.cx, 5);
+    expect(after.cy).toBeCloseTo(before.cy, 5);
+    expect(after.zoom).toBeCloseTo(1.4, 5);
+    expect(after.zoom).toBeGreaterThan(before.zoom);
+  });
+
+  it('moves the cursor through positioned keyframes with their easing', () => {
+    const keyframed = withKeyframes([
+      { atMs: 0, cursorX: 400, cursorY: 300 },
+      { atMs: 400, cursorX: 800, cursorY: 600, easing: 'linear' },
+    ]);
+    const result = applyKeyframeMotion(
+      keyframed,
+      planCamera(keyframed, viewport),
+      planCursor(keyframed, viewport),
+    );
+    const at = cursorAt(result.cursor, 1_200);
+    // Linear midpoint between (400,300) and (800,600).
+    expect(at.x).toBeCloseTo(600, 0);
+    expect(at.y).toBeCloseTo(450, 0);
+    const end = cursorAt(result.cursor, 1_400);
+    expect(end.x).toBeCloseTo(800, 5);
+    expect(end.y).toBeCloseTo(600, 5);
+  });
+
+  it('clamps keyframe times to the step span', () => {
+    const keyframed = withKeyframes([{ atMs: 5_000, zoom: 1.5 }], 300);
+    const camera = planCamera(keyframed, viewport);
+    const result = applyKeyframeMotion(keyframed, camera, planCursor(keyframed, viewport));
+    expect(cameraAt(result.camera, 1_300).zoom).toBeCloseTo(1.5, 5);
+  });
+
+  it('resolves an equal-time conflict in favour of the explicit keyframe', () => {
+    // The planned camera always has an overview keyframe at t=0; a keyframe at
+    // the same time must win instead of being sorted away.
+    const atZero: TimelineEvent[] = [
+      {
+        ...pointer('click', 0, box(300, 250, 200, 100), { durationMs: 800 }),
+        motion: { durationMs: 800, keyframes: [{ atMs: 0, zoom: 1.45 }] },
+      },
+    ];
+    const camera = planCamera(atZero, viewport);
+    const result = applyKeyframeMotion(atZero, camera, planCursor(atZero, viewport));
+    expect(cameraAt(result.camera, 0).zoom).toBeCloseTo(1.45, 5);
   });
 });

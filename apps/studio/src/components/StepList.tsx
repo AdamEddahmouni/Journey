@@ -1,9 +1,11 @@
 import {
   ACTION_NAMES,
+  EASING_NAMES,
   stepSchema,
   type ActionName,
   type ElementTarget,
   type JourneyStep,
+  type MotionKeyframe,
 } from '@journey/protocol';
 import { Fragment, useEffect, useRef, useState, type FormEvent } from 'react';
 import { describeStep, newStepId } from '@/lib/steps';
@@ -287,6 +289,7 @@ function StepForm({
   const [motionDuration, setMotionDuration] = useState(
     initial?.motion?.durationMs === undefined ? '' : String(initial.motion.durationMs),
   );
+  const [keyframes, setKeyframes] = useState<MotionKeyframe[]>(initial?.motion?.keyframes ?? []);
   const [assertState, setAssertState] = useState(
     initial?.action === 'assert' ? (initial.state ?? '') : '',
   );
@@ -334,10 +337,15 @@ function StepForm({
       const motion = (() => {
         const parsedZoom = zoom.trim() === '' ? undefined : Number(zoom);
         const parsedDuration = motionDuration.trim() === '' ? undefined : Number(motionDuration);
-        if (parsedZoom === undefined && parsedDuration === undefined) return undefined;
+        // A keyframe is stored sorted by time; the protocol validates the rest.
+        const ordered = [...keyframes].sort((a, b) => a.atMs - b.atMs);
+        if (parsedZoom === undefined && parsedDuration === undefined && ordered.length === 0) {
+          return undefined;
+        }
         return {
           ...(parsedZoom === undefined ? {} : { zoom: parsedZoom }),
           ...(parsedDuration === undefined ? {} : { durationMs: parsedDuration }),
+          ...(ordered.length === 0 ? {} : { keyframes: ordered }),
         };
       })();
       const withMeta = {
@@ -567,6 +575,8 @@ function StepForm({
           onChange={(event) => setMotionDuration(event.target.value)}
         />
 
+        <KeyframeEditor keyframes={keyframes} onChange={setKeyframes} />
+
         <button
           type="submit"
           className="rounded-md border border-neutral-600 px-3 py-1.5 text-sm font-medium text-neutral-200 hover:border-neutral-400"
@@ -580,5 +590,127 @@ function StepForm({
         </p>
       )}
     </form>
+  );
+}
+
+/**
+ * Bounded per-step keyframe editor (ADR 0004). Each row sets a time relative
+ * to the step and any of zoom, cursor position or easing; the protocol schema
+ * is the only validator, so the form cannot drift from the contract.
+ */
+export function KeyframeEditor({
+  keyframes,
+  onChange,
+}: {
+  keyframes: MotionKeyframe[];
+  onChange: (next: MotionKeyframe[]) => void;
+}) {
+  const update = (index: number, patch: Partial<MotionKeyframe>) => {
+    onChange(
+      keyframes.map((entry, position) => (position === index ? { ...entry, ...patch } : entry)),
+    );
+  };
+  const show = (value: number | undefined) => (value === undefined ? '' : String(value));
+  const parse = (raw: string): number | undefined => (raw.trim() === '' ? undefined : Number(raw));
+
+  return (
+    <details
+      className="w-full rounded-md border border-neutral-800 px-3 py-2"
+      open={keyframes.length > 0}
+    >
+      <summary className="cursor-pointer text-xs font-medium uppercase tracking-wide text-neutral-400">
+        Motion keyframes ({keyframes.length})
+      </summary>
+      <div className="mt-2 grid gap-2">
+        {keyframes.map((keyframe, index) => (
+          <div key={index} className="flex flex-wrap items-center gap-2">
+            <input
+              aria-label={`Keyframe ${index + 1} time`}
+              type="number"
+              min={0}
+              max={30_000}
+              className={`${fieldClass} w-24`}
+              placeholder="at ms"
+              value={keyframe.atMs}
+              onChange={(event) => update(index, { atMs: Number(event.target.value) })}
+            />
+            <input
+              aria-label={`Keyframe ${index + 1} zoom`}
+              type="number"
+              step="0.05"
+              min={1}
+              max={1.5}
+              className={`${fieldClass} w-24`}
+              placeholder="zoom"
+              value={show(keyframe.zoom)}
+              onChange={(event) => update(index, { zoom: parse(event.target.value) })}
+            />
+            <input
+              aria-label={`Keyframe ${index + 1} cursor X`}
+              type="number"
+              min={0}
+              className={`${fieldClass} w-24`}
+              placeholder="cursorX"
+              value={show(keyframe.cursorX)}
+              onChange={(event) => update(index, { cursorX: parse(event.target.value) })}
+            />
+            <input
+              aria-label={`Keyframe ${index + 1} cursor Y`}
+              type="number"
+              min={0}
+              className={`${fieldClass} w-24`}
+              placeholder="cursorY"
+              value={show(keyframe.cursorY)}
+              onChange={(event) => update(index, { cursorY: parse(event.target.value) })}
+            />
+            <select
+              aria-label={`Keyframe ${index + 1} easing`}
+              className={fieldClass}
+              value={keyframe.easing ?? ''}
+              onChange={(event) =>
+                update(index, {
+                  easing:
+                    event.target.value === ''
+                      ? undefined
+                      : (event.target.value as MotionKeyframe['easing']),
+                })
+              }
+            >
+              <option value="">default easing</option>
+              {EASING_NAMES.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              aria-label={`Remove keyframe ${index + 1}`}
+              className={smallButtonClass}
+              onClick={() => onChange(keyframes.filter((_, position) => position !== index))}
+            >
+              ✕
+            </button>
+          </div>
+        ))}
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            className={smallButtonClass}
+            onClick={() =>
+              onChange([
+                ...keyframes,
+                { atMs: keyframes[keyframes.length - 1]?.atMs ?? 0, zoom: 1.2 },
+              ])
+            }
+          >
+            + Keyframe
+          </button>
+          <span className="text-xs text-neutral-500">
+            Times are relative to the step; a keyframe sets zoom, a cursor position, or both.
+          </span>
+        </div>
+      </div>
+    </details>
   );
 }

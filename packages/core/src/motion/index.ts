@@ -12,6 +12,7 @@
  * compositor owns the viewport-to-stage transform.
  */
 
+import type { EasingName, MotionKeyframe } from '@journey/protocol';
 import type { Box, PointerActionEvent, TimelineEvent, ViewportSize } from '../timeline.js';
 
 export interface MotionProfile {
@@ -112,6 +113,22 @@ export function minimumJerk(progress: number): number {
   return t * t * t * (10 + t * (-15 + 6 * t));
 }
 
+/**
+ * Apply a named easing. The default (no name) is minimum-jerk, so a project
+ * without easing fields keeps exactly the current feel.
+ */
+export function applyEasing(easing: EasingName | undefined, progress: number): number {
+  switch (easing) {
+    case 'linear':
+      return clamp(progress, 0, 1);
+    case 'cubic':
+      return easeInOutCubic(progress);
+    case 'minimum-jerk':
+    case undefined:
+      return minimumJerk(progress);
+  }
+}
+
 export interface Point {
   x: number;
   y: number;
@@ -125,6 +142,8 @@ export interface CameraState {
 
 export interface CameraKeyframe extends CameraState {
   atMs: number;
+  /** How this state is approached from the previous keyframe (ADR 0004). */
+  easing?: EasingName;
 }
 
 export interface CursorMove {
@@ -139,6 +158,8 @@ export interface CursorMove {
   control: Point;
   /** The cursor fades in at `startAtMs` (first move, or after a page change). */
   fadeIn: boolean;
+  /** Easing for this segment; the default keeps the minimum-jerk feel. */
+  easing?: EasingName;
 }
 
 export interface CursorPlan {
@@ -465,7 +486,7 @@ export function cameraAt(keyframes: CameraKeyframe[], tMs: number): CameraState 
       // The quintic profile (minimum jerk) has zero velocity and zero
       // acceleration at both ends: a pan that starts and stops without a
       // visible kick, with a lower peak speed than a cubic ease.
-      const progress = span <= 0 ? 1 : minimumJerk((tMs - previous.atMs) / span);
+      const progress = span <= 0 ? 1 : applyEasing(next.easing, (tMs - previous.atMs) / span);
       return {
         zoom: lerp(previous.zoom, next.zoom, progress),
         cx: lerp(previous.cx, next.cx, progress),
@@ -595,6 +616,86 @@ export function planCursor(
   return { moves, hidden: mergeIntervals(hidden) };
 }
 
+/**
+ * Fold per-step motion keyframes into the planned camera and cursor.
+ *
+ * Keyframe times are relative to the step's interaction and clamped to the
+ * step's span (`motion.durationMs`, or the profile's hold). Zoom keyframes set
+ * the camera scale while keeping the planned framing centre; cursor keyframes
+ * become eased cursor segments. A step without keyframes contributes nothing,
+ * so the existing plans are returned unchanged (ADR 0004 compatibility).
+ */
+export function applyKeyframeMotion(
+  events: TimelineEvent[],
+  camera: CameraKeyframe[],
+  cursor: CursorPlan,
+  profile: MotionProfile = DEFAULT_MOTION_PROFILE,
+): { camera: CameraKeyframe[]; cursor: CursorPlan } {
+  const extraCamera: CameraKeyframe[] = [];
+  const extraMoves: CursorMove[] = [];
+
+  for (const event of events) {
+    if (!hasPoint(event)) continue;
+    const keyframes = event.motion?.keyframes ?? [];
+    if (keyframes.length === 0) continue;
+    const span = event.motion?.durationMs ?? profile.postInteractionHoldMs;
+    const start = event.tMs;
+    const at = (keyframe: MotionKeyframe): number => start + Math.min(keyframe.atMs, span);
+
+    for (const keyframe of keyframes) {
+      if (keyframe.zoom === undefined) continue;
+      const atMs = at(keyframe);
+      const base = cameraAt(camera, atMs);
+      extraCamera.push({
+        atMs,
+        zoom: clamp(keyframe.zoom, profile.zoomMin, profile.zoomMax),
+        cx: base.cx,
+        cy: base.cy,
+        ...(keyframe.easing ? { easing: keyframe.easing } : {}),
+      });
+    }
+
+    const positioned = keyframes.filter(
+      (keyframe): keyframe is MotionKeyframe & { cursorX: number; cursorY: number } =>
+        keyframe.cursorX !== undefined && keyframe.cursorY !== undefined,
+    );
+    let from = { x: event.x, y: event.y };
+    let fromAt = start;
+    for (const keyframe of positioned) {
+      const atMs = Math.max(fromAt, at(keyframe));
+      const to = { x: keyframe.cursorX, y: keyframe.cursorY };
+      if (atMs > fromAt) {
+        extraMoves.push({
+          atMs,
+          startAtMs: fromAt,
+          travelMs: atMs - fromAt,
+          from,
+          to,
+          control: { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 },
+          fadeIn: false,
+          ...(keyframe.easing ? { easing: keyframe.easing } : {}),
+        });
+      }
+      from = to;
+      fromAt = atMs;
+    }
+  }
+
+  if (extraCamera.length === 0 && extraMoves.length === 0) return { camera, cursor };
+
+  // Stable sorts: at an equal time the base keyframe stays first and the
+  // explicit keyframe wins, because the sampler keeps the last one.
+  const mergedCamera = [...camera, ...extraCamera]
+    .map((keyframe, index) => ({ keyframe, index }))
+    .sort((a, b) => a.keyframe.atMs - b.keyframe.atMs || a.index - b.index)
+    .map((entry) => entry.keyframe);
+  const mergedMoves = [...cursor.moves, ...extraMoves]
+    .map((move, index) => ({ move, index }))
+    .sort((a, b) => a.move.atMs - b.move.atMs || a.index - b.index)
+    .map((entry) => entry.move);
+  return { camera: mergedCamera, cursor: { ...cursor, moves: mergedMoves } };
+}
+
 function mergeIntervals(
   intervals: Array<{ fromMs: number; toMs: number }>,
 ): Array<{ fromMs: number; toMs: number }> {
@@ -643,7 +744,7 @@ export function cursorAt(
       if (move.travelMs <= 0) {
         return { x: move.from.x, y: move.from.y, opacity: opacityFor(move, tMs, profile) };
       }
-      const progress = minimumJerk((tMs - move.startAtMs) / move.travelMs);
+      const progress = applyEasing(move.easing, (tMs - move.startAtMs) / move.travelMs);
       const inverse = 1 - progress;
       return {
         x:

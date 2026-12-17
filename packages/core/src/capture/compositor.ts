@@ -13,6 +13,7 @@ import { existsSync, readFileSync, renameSync, statSync, unlinkSync } from 'node
 import { join } from 'node:path';
 import { createCanvas, loadImage, type SKRSContext2D } from '@napi-rs/canvas';
 import {
+  applyKeyframeMotion,
   cameraAt,
   clamp,
   clickRipples,
@@ -242,8 +243,16 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
   const canvas = createCanvas(stage.width, stage.height);
   const context = canvas.getContext('2d');
   const profile = options.profile ?? DEFAULT_MOTION_PROFILE;
-  const cameraKeyframes = planCamera(timeline.events, viewport, profile);
-  const cursorPlan = planCursor(timeline.events, viewport, profile);
+  // Per-step keyframes refine the planned motion; without any, both plans are
+  // returned unchanged (ADR 0004).
+  const planned = applyKeyframeMotion(
+    timeline.events,
+    planCamera(timeline.events, viewport, profile),
+    planCursor(timeline.events, viewport, profile),
+    profile,
+  );
+  const cameraKeyframes = planned.camera;
+  const cursorPlan = planned.cursor;
   const ripples = clickRipples(timeline.events);
   const caption = new URL(timelineCaptionUrl(timeline)).host;
   // FFmpeg writes a partial file that only replaces the real output after a

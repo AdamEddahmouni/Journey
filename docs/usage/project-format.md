@@ -110,7 +110,15 @@ A target says how to find an element. Prefer accessible semantics or a stable te
   "id": "step-004",
   "action": "click",
   "target": { "strategy": "role", "role": "button", "name": "Add to cart" },
-  "motion": { "zoom": 1.25, "durationMs": 800 }
+  "motion": {
+    "zoom": 1.25,
+    "durationMs": 800,
+    "keyframes": [
+      { "atMs": 0, "zoom": 1.0, "easing": "cubic" },
+      { "atMs": 400, "zoom": 1.35, "cursorX": 640, "cursorY": 360 },
+      { "atMs": 800, "zoom": 1.1, "easing": "minimum-jerk" }
+    ]
+  }
 }
 ```
 
@@ -118,8 +126,28 @@ A target says how to find an element. Prefer accessible semantics or a stable te
 | ------------ | ------ | ----------------- | ----------------------------------------------- |
 | `zoom`       | number | 1 to 1.5          | Caps camera framing for the step (1 = overview) |
 | `durationMs` | number | integer 0 to 5000 | Overrides the hold on the step's result         |
+| `keyframes`  | array  | at most 20        | Per-step motion refinement (see below)          |
 
 The camera never crops the target to honour `zoom`; the value is a cap, not a crop instruction.
+
+### Keyframes
+
+Each keyframe sets the camera zoom, the cursor position (both `cursorX` and `cursorY`, in
+application viewport CSS pixels), or both, at `atMs` milliseconds after the step's interaction:
+
+| Field     | Type   | Rules                              |
+| --------- | ------ | ---------------------------------- |
+| `atMs`    | number | integer 0 to 30000, non-decreasing |
+| `zoom`    | number | 1 to 1.5                           |
+| `cursorX` | number | 0 to 7680, together with `cursorY` |
+| `cursorY` | number | 0 to 4320, together with `cursorX` |
+| `easing`  | string | `linear`, `cubic`, `minimum-jerk`  |
+
+A keyframe must set at least one property. Times are clamped to the step's span (`durationMs`, or
+the pace's default hold), so a keyframe beyond a declared `durationMs` is a validation error. The
+default easing is minimum-jerk, which is today's feel: a step without keyframes behaves exactly as
+before. Keyframes only affect pointer interactions (`click`, `hover`, `type`, `select`, `focus`).
+The field is additive and optional, so no schema-version change is needed (ADR 0004).
 
 ## Scenes
 

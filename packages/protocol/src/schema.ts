@@ -166,10 +166,62 @@ export type ElementTarget = z.infer<typeof targetSchema>;
  * Per-step cinematic overrides. `zoom` caps the camera framing for the step
  * (1 = overview; the engine never crops the target to honour it) and
  * `durationMs` overrides the hold on the step's result.
+ *
+ * `keyframes` is an optional, additive refinement (ADR 0004): each entry sets
+ * the camera zoom and/or the cursor position at a time relative to the step's
+ * interaction. A step without keyframes behaves exactly as before, so old
+ * projects remain valid and no schema-version migration is needed.
  */
+export const EASING_NAMES = ['linear', 'cubic', 'minimum-jerk'] as const;
+
+export type EasingName = (typeof EASING_NAMES)[number];
+
+/** At most this many keyframes per step: a bounded refinement, not a timeline. */
+export const MAX_KEYFRAMES_PER_STEP = 20;
+
+export const motionKeyframeSchema = z
+  .object({
+    /** Milliseconds from the step's interaction. Times are non-decreasing. */
+    atMs: z.number().int().min(0).max(30_000),
+    zoom: z.number().min(1).max(1.5).optional(),
+    /** Cursor position in application viewport CSS pixels; both or neither. */
+    cursorX: z.number().min(0).max(7_680).optional(),
+    cursorY: z.number().min(0).max(4_320).optional(),
+    /** How the value is approached from the previous keyframe. */
+    easing: z.enum(EASING_NAMES).optional(),
+  })
+  .superRefine((keyframe, context) => {
+    const hasZoom = keyframe.zoom !== undefined;
+    const hasCursor = keyframe.cursorX !== undefined || keyframe.cursorY !== undefined;
+    if (!hasZoom && !hasCursor) {
+      context.addIssue({
+        code: 'custom',
+        message: 'A keyframe must set zoom, a cursor position, or both.',
+      });
+    }
+    if ((keyframe.cursorX === undefined) !== (keyframe.cursorY === undefined)) {
+      context.addIssue({
+        code: 'custom',
+        message: 'A cursor keyframe needs both cursorX and cursorY.',
+      });
+    }
+  });
+
+export type MotionKeyframe = z.infer<typeof motionKeyframeSchema>;
+
+const keyframesSchema = z
+  .array(motionKeyframeSchema)
+  .max(MAX_KEYFRAMES_PER_STEP)
+  .refine(
+    (frames) =>
+      frames.every((frame, index) => index === 0 || frame.atMs >= frames[index - 1]!.atMs),
+    { message: 'Keyframe times must be non-decreasing.' },
+  );
+
 export const motionSchema = z.object({
   zoom: z.number().min(1).max(1.5).optional(),
   durationMs: z.number().int().min(0).max(5_000).optional(),
+  keyframes: keyframesSchema.optional(),
 });
 
 export type StepMotion = z.infer<typeof motionSchema>;

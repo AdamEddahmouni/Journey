@@ -1,5 +1,7 @@
 /** Shared runtime types for a recorded Journey run. */
 
+import type { MotionKeyframe } from '@journey/protocol';
+
 export interface Box {
   x: number;
   y: number;
@@ -23,6 +25,8 @@ export const APPLICATION_VIEWPORT: ViewportSize = { width: 1_920, height: 1_080 
 export interface PointerMotion {
   zoom?: number | undefined;
   durationMs?: number | undefined;
+  /** Optional per-step motion keyframes (ADR 0004). */
+  keyframes?: MotionKeyframe[] | undefined;
 }
 
 export interface PointerActionEvent {

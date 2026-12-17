@@ -95,3 +95,76 @@ describe('project schema', () => {
     expect(safeParseProject(exampleProject).success).toBe(true);
   });
 });
+
+describe('motion keyframes (ADR 0004)', () => {
+  const stepWithMotion = (motion: unknown) => ({
+    ...exampleProject,
+    steps: [
+      {
+        id: 'step-001',
+        action: 'click',
+        target: { strategy: 'role', role: 'button', name: 'Get started' },
+        motion,
+      },
+    ],
+  });
+
+  it('accepts bounded, ordered keyframes and round-trips them', () => {
+    const project = parseProject(
+      stepWithMotion({
+        zoom: 1.2,
+        durationMs: 800,
+        keyframes: [
+          { atMs: 0, zoom: 1.0, easing: 'cubic' },
+          { atMs: 400, zoom: 1.35, cursorX: 640, cursorY: 360 },
+          { atMs: 800, zoom: 1.1, easing: 'minimum-jerk' },
+        ],
+      }),
+    );
+    const step = project.steps[0]!;
+    expect(step.motion?.keyframes).toHaveLength(3);
+    // Serialization and deserialization are lossless for the new field.
+    const roundTripped = parseProject(JSON.parse(JSON.stringify(project)) as unknown);
+    expect(roundTripped).toEqual(project);
+    // A project without keyframes is unchanged.
+    expect(parseProject(stepWithMotion({ zoom: 1.2 })).steps[0]?.motion?.keyframes).toBeUndefined();
+  });
+
+  it('rejects more keyframes than the bound', () => {
+    const frames = Array.from({ length: 21 }, (_, index) => ({ atMs: index * 10, zoom: 1.1 }));
+    const result = safeParseProject(stepWithMotion({ keyframes: frames }));
+    expect(result.success).toBe(false);
+  });
+
+  it('rejects decreasing times', () => {
+    const result = safeParseProject(
+      stepWithMotion({
+        keyframes: [
+          { atMs: 200, zoom: 1.2 },
+          { atMs: 100, zoom: 1.1 },
+        ],
+      }),
+    );
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.issues.some((issue) => /non-decreasing/.test(issue.message))).toBe(true);
+    }
+  });
+
+  it('rejects a keyframe that sets nothing or half a cursor', () => {
+    expect(safeParseProject(stepWithMotion({ keyframes: [{ atMs: 0 }] })).success).toBe(false);
+    expect(
+      safeParseProject(stepWithMotion({ keyframes: [{ atMs: 0, cursorX: 100 }] })).success,
+    ).toBe(false);
+  });
+
+  it('rejects out-of-range values and unknown easings', () => {
+    expect(safeParseProject(stepWithMotion({ keyframes: [{ atMs: 0, zoom: 2 }] })).success).toBe(
+      false,
+    );
+    expect(
+      safeParseProject(stepWithMotion({ keyframes: [{ atMs: 0, zoom: 1, easing: 'bounce' }] }))
+        .success,
+    ).toBe(false);
+  });
+});

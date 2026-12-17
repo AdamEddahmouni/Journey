@@ -1,6 +1,12 @@
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_MOTION_PROFILE, planCamera, planCursor } from '../motion/index.js';
+import {
+  applyKeyframeMotion,
+  DEFAULT_MOTION_PROFILE,
+  planCamera,
+  planCursor,
+} from '../motion/index.js';
+import type { TimelineEvent } from '../timeline.js';
 import { drawStage, stagePoint, stageTransform, THEMES, type DrawState } from './compositor.js';
 import { stageLayout } from './layout.js';
 
@@ -235,5 +241,54 @@ describe('compositor rendering', () => {
     // rasterization error (anti-aliasing makes the edge threshold asymmetric).
     expect(Math.abs((minX + maxX) / 2 - point.x)).toBeLessThanOrEqual(1.5);
     expect(Math.abs((minY + maxY) / 2 - point.y)).toBeLessThanOrEqual(1.5);
+  });
+
+  it('rasterizes per-step keyframe zoom into the frame', async () => {
+    // A keyframe that only exists in the plan is not evidence: render the same
+    // instant with and without it and require the pixels to differ.
+    const events: TimelineEvent[] = [
+      { type: 'navigate', tMs: 0, url: 'http://example.test/' },
+      {
+        type: 'click',
+        tMs: 1_000,
+        x: 700,
+        y: 450,
+        box: { x: 100, y: 100, width: 1_200, height: 700 },
+        label: 'Open',
+        motion: { durationMs: 800, keyframes: [{ atMs: 400, zoom: 1.5 }] },
+      },
+    ];
+    const profile = DEFAULT_MOTION_PROFILE;
+    const baseCamera = planCamera(events, viewport, profile);
+    const cursor = planCursor(events, viewport, profile);
+    const keyedCamera = applyKeyframeMotion(events, baseCamera, cursor, profile).camera;
+
+    const render = async (cameraKeyframes: typeof baseCamera) => {
+      const layout = stageLayout({ width: 1_920, height: 1_080 }, viewport);
+      const canvas = createCanvas(1_920, 1_080);
+      const context = canvas.getContext('2d');
+      drawStage(context, {
+        image: await quadrantImage(),
+        layout,
+        viewport,
+        tMs: 1_400,
+        theme: THEMES.dark,
+        caption: 'example.test',
+        profile,
+        cameraKeyframes,
+        cursorPlan: cursor,
+        ripples: [],
+      });
+      return context.getImageData(0, 0, 1_920, 1_080).data;
+    };
+
+    const before = await render(baseCamera);
+    const after = await render(keyedCamera);
+    let changed = 0;
+    for (let index = 0; index < before.length; index += 4) {
+      if (Math.abs(before[index]! - after[index]!) > 12) changed += 1;
+    }
+    // The zoom magnifies the page, so a large part of it moves.
+    expect(changed).toBeGreaterThan(10_000);
   });
 });
