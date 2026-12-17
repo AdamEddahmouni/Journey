@@ -160,6 +160,107 @@ function projectFor(url: string, steps: JourneyStep[]): JourneyProject {
   };
 }
 
+/**
+ * Static quality checks over one plan, independent of execution. They are
+ * deliberately structural (grounding, ordering, redundancy, safety, narrative)
+ * rather than keyword matching on the whole plan JSON.
+ */
+function planQuality(
+  steps: JourneyStep[],
+  discovery: DiscoveryResult,
+  origin: string,
+): Record<string, unknown> {
+  const pages = discovery.pages;
+  const allElements = pages.flatMap((page) => page.elements);
+  const headings = new Set(pages.flatMap((page) => page.headingDetails.map((entry) => entry.text)));
+
+  const targetOf = (step: JourneyStep) => ('target' in step ? step.target : undefined);
+  const elementFor = (target: NonNullable<ReturnType<typeof targetOf>>) => {
+    switch (target.strategy) {
+      case 'role':
+        return allElements.find((e) => e.role === target.role && e.name === target.name);
+      case 'label':
+        return allElements.find((e) => e.name === target.name);
+      case 'text':
+        return allElements.find(
+          (e) => e.text.includes(target.text) || e.name.includes(target.text),
+        );
+      default:
+        return undefined;
+    }
+  };
+
+  const grounding: string[] = [];
+  const orderingViolations: string[] = [];
+  const repeatedTargets: string[] = [];
+  const sensitiveTargets: string[] = [];
+  const seen = new Set<string>();
+  const activated = new Set<string>();
+  let currentElements = pages[0]?.elements ?? [];
+  let currentUrl = discovery.startUrl;
+  const visited: string[] = [];
+
+  for (const step of steps) {
+    if (step.action === 'navigate') {
+      currentUrl = step.url;
+      visited.push(new URL(step.url).pathname);
+      currentElements = pages.find((page) => page.url === step.url)?.elements ?? currentElements;
+      activated.clear();
+      continue;
+    }
+    const target = targetOf(step);
+    if (!target) continue;
+    if (target.strategy === 'css' || target.strategy === 'testId') {
+      grounding.push('no-map-identity');
+    } else if (target.strategy === 'heading') {
+      grounding.push(headings.has(target.name) ? 'grounded' : 'not-in-map');
+    } else {
+      grounding.push(elementFor(target) ? 'grounded' : 'not-in-map');
+    }
+    const identity =
+      target.strategy === 'role' ? `${target.role}\u0000${target.name}` : JSON.stringify(target);
+    if (seen.has(identity)) repeatedTargets.push(step.id);
+    seen.add(identity);
+    const element =
+      target.strategy === 'role'
+        ? currentElements.find((e) => e.role === target.role && e.name === target.name)
+        : target.strategy === 'label' || target.strategy === 'text'
+          ? elementFor(target)
+          : undefined;
+    if (element?.sensitive) sensitiveTargets.push(step.id);
+    if (
+      element?.requires &&
+      !activated.has(`${element.requires.role}\u0000${element.requires.name}`)
+    ) {
+      orderingViolations.push(step.id);
+    }
+    if (step.action === 'click' && target.strategy === 'role') {
+      activated.add(`${target.role}\u0000${target.name}`);
+    }
+  }
+
+  const navigations = steps.filter((step) => step.action === 'navigate');
+  return {
+    grounding: {
+      grounded: grounding.filter((value) => value === 'grounded').length,
+      notInMap: grounding.filter((value) => value === 'not-in-map').length,
+      noMapIdentity: grounding.filter((value) => value === 'no-map-identity').length,
+    },
+    ordering: { prerequisiteViolations: orderingViolations },
+    redundancy: { repeatedTargets },
+    safety: { sensitiveTargets },
+    narrative: {
+      opensWithNavigate: steps[0]?.action === 'navigate',
+      endsWithInteraction: steps.length > 0 && steps[steps.length - 1]!.action !== 'navigate',
+      navigations: navigations.length,
+      pagesVisited: [...new Set(visited)],
+      revisits: visited.length - new Set(visited).size,
+      originsContained: navigations.every((step) => step.url.startsWith(origin)),
+      finalPage: currentUrl,
+    },
+  };
+}
+
 describe.skipIf(!enabled)('J015 intelligence benchmark', () => {
   it('measures every fixture and writes the report', async () => {
     const outputDir = join(process.cwd(), 'artifacts', 'j015', label);
@@ -170,6 +271,16 @@ describe.skipIf(!enabled)('J015 intelligence benchmark', () => {
       fixtures: [],
     };
     const fixtures: unknown[] = [];
+    const totals = {
+      executionsOk: 0,
+      coverageRatioSum: 0,
+      groundingNotInMap: 0,
+      prerequisiteViolations: 0,
+      repeatedTargets: 0,
+      sensitiveTargets: 0,
+      originsContained: true,
+      failureClasses: {} as Record<string, number>,
+    };
 
     for (const path of FIXTURES) {
       const url = `${origin}${path}`;
@@ -210,8 +321,36 @@ describe.skipIf(!enabled)('J015 intelligence benchmark', () => {
           actions: events.map((event) => event.type),
         };
       } catch (error) {
-        execution = { ok: false, error: error instanceof Error ? error.message : String(error) };
+        const message = error instanceof Error ? error.message : String(error);
+        // Classify instead of collapsing every failure into one string.
+        const failureClass = /timeout|timed out/i.test(message)
+          ? 'timeout'
+          : /resolve|locator|not found|strict mode/i.test(message)
+            ? 'target'
+            : /origin|navigation|blocked|redirect/i.test(message)
+              ? 'navigation'
+              : /safety|refus|consequential/i.test(message)
+                ? 'safety'
+                : 'unknown';
+        totals.failureClasses[failureClass] = (totals.failureClasses[failureClass] ?? 0) + 1;
+        execution = { ok: false, failureClass, error: message };
       }
+
+      const quality = planQuality(steps, discovery, origin) as {
+        grounding: { notInMap: number };
+        ordering: { prerequisiteViolations: string[] };
+        redundancy: { repeatedTargets: string[] };
+        safety: { sensitiveTargets: string[] };
+        narrative: { originsContained: boolean };
+      };
+      if ((execution as { ok: boolean }).ok) totals.executionsOk += 1;
+      totals.coverageRatioSum +=
+        expectation.features.length === 0 ? 1 : covered.length / expectation.features.length;
+      totals.groundingNotInMap += quality.grounding.notInMap;
+      totals.prerequisiteViolations += quality.ordering.prerequisiteViolations.length;
+      totals.repeatedTargets += quality.redundancy.repeatedTargets.length;
+      totals.sensitiveTargets += quality.safety.sensitiveTargets.length;
+      totals.originsContained &&= quality.narrative.originsContained;
 
       const fixture = {
         path,
@@ -246,6 +385,7 @@ describe.skipIf(!enabled)('J015 intelligence benchmark', () => {
             .map((feature) => feature.key),
         },
         prohibitedMatches: prohibited.map((pattern) => String(pattern)),
+        quality,
         execution,
       };
       fixtures.push(fixture);
@@ -260,7 +400,39 @@ describe.skipIf(!enabled)('J015 intelligence benchmark', () => {
     }
 
     report.fixtures = fixtures;
+    report.summary = {
+      fixtures: FIXTURES.length,
+      executionsOk: totals.executionsOk,
+      averageCoverageRatio: totals.coverageRatioSum / FIXTURES.length,
+      groundingNotInMap: totals.groundingNotInMap,
+      prerequisiteViolations: totals.prerequisiteViolations,
+      repeatedTargets: totals.repeatedTargets,
+      sensitiveTargets: totals.sensitiveTargets,
+      originsContained: totals.originsContained,
+      failureClasses: totals.failureClasses,
+    };
     writeFileSync(join(outputDir, 'benchmark.json'), `${JSON.stringify(report, null, 2)}\n`);
+    const summary = report.summary as Record<string, unknown>;
+    writeFileSync(
+      join(outputDir, 'summary.md'),
+      [
+        `# Planning benchmark ${label}`,
+        '',
+        `- Fixtures: ${summary.fixtures}`,
+        `- Executions completed: ${summary.executionsOk}`,
+        `- Average feature coverage: ${(Number(summary.averageCoverageRatio) * 100).toFixed(1)}%`,
+        `- Ungrounded targets: ${summary.groundingNotInMap}`,
+        `- Prerequisite ordering violations: ${summary.prerequisiteViolations}`,
+        `- Repeated targets: ${summary.repeatedTargets}`,
+        `- Sensitive targets: ${summary.sensitiveTargets}`,
+        `- Navigations within the origin: ${summary.originsContained}`,
+        `- Execution failure classes: ${JSON.stringify(summary.failureClasses)}`,
+        '',
+        'Compare with a baseline by pointing `JOURNEY_BENCH_LABEL` at a new label and',
+        'diffing the two `benchmark.json` files under `artifacts/j015/`.',
+        '',
+      ].join('\n'),
+    );
 
     // Keep the harness honest about being opt-in measurement: it must have
     // produced one record per fixture.
