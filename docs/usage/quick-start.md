@@ -165,7 +165,9 @@ $env:JOURNEY_AI_MODEL = 'gpt-4o-mini'
 ```
 
 A remote endpoint must use HTTPS; plaintext HTTP is allowed only for a loopback endpoint (or with
-the explicit `JOURNEY_AI_ALLOW_INSECURE_HTTP=1` override).
+the explicit `JOURNEY_AI_ALLOW_INSECURE_HTTP=1` override). Two optional variables tune slow local
+models: `JOURNEY_AI_TIMEOUT_MS` (request timeout, default 30000) and `JOURNEY_AI_MAX_TOKENS`
+(maximum generated tokens, default 2000).
 
 Without these variables, Journey uses the deterministic planner and says so. AI proposals go
 through the same schema validation as everything else - the model never touches the browser.

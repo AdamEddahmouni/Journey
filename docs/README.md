@@ -58,6 +58,7 @@ Start where you are:
 | decisions    | [NNNN - Short decision title](decisions/template.md)                                                      |
 | engineering  | [Engineering](engineering/README.md)                                                                      |
 | engineering  | [Local AI planning qualification (U03)](engineering/ai-qualification.md)                                  |
+| engineering  | [Independent application qualification - TodoMVC (U04)](engineering/application-qualification.md)         |
 | engineering  | [Development workflow](engineering/development-workflow.md)                                               |
 | engineering  | [Journey Engineering Standard](engineering/engineering-standard.md)                                       |
 | engineering  | [J015 qualification - demonstration intelligence](engineering/j015-qualification.md)                      |
@@ -102,5 +103,5 @@ Start where you are:
 | usage        | [Studio guide](usage/studio.md)                                                                           |
 | usage        | [Troubleshooting](usage/troubleshooting.md)                                                               |
 
-_51 documents, generated from the tree._
+_52 documents, generated from the tree._
 <!-- docs-catalog:end -->

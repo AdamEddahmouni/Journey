@@ -104,7 +104,8 @@ node artifacts/u03/ai-qualify.mjs --model <gguf> --ai-port 8081
 - Ambiguous-control, invalid-target and consequential-action rejection are
   covered by the AI unit tests (`packages/core/src/director/ai.test.ts`), not by
   this benchmark.
-- The 30 s timeout and 2000-token cap are hard-coded; both are candidates for
-  configuration.
+- The 30 s timeout and 2000-token cap were hard-coded; both are now configurable
+  (`JOURNEY_AI_TIMEOUT_MS`, `JOURNEY_AI_MAX_TOKENS`) with the old values as defaults,
+  because a TodoMVC run aborted at 30 s and completed in 22 s with a 120 s timeout.
 - Qwen2.5 7B has not been tried against a second application or with JSON-schema
   constrained output through Journey itself.

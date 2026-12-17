@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DiscoveredElement, DiscoveryResult } from '../explorer/index.js';
-import { aiEndpointIssue, plan } from './index.js';
+import { aiEndpointIssue, aiProviderFromEnv, plan } from './index.js';
 
 /**
  * AI planning is tested against a controlled local OpenAI-compatible endpoint.
@@ -443,5 +443,40 @@ describe('AI payload disclosure', () => {
     const result = await plan({ url: discovery.startUrl, mode: 'ai', discovery });
     expect(result.planner).toBe('automatic');
     expect(result.notes.join(' ')).toMatch(/without a configured provider/i);
+  });
+});
+
+describe('AI provider configuration', () => {
+  const base = {
+    JOURNEY_AI_BASE_URL: 'http://127.0.0.1:8080/v1',
+    JOURNEY_AI_API_KEY: 'local',
+    JOURNEY_AI_MODEL: 'local',
+  };
+
+  it('keeps the historical defaults when no limits are configured', () => {
+    expect(aiProviderFromEnv(base)).toEqual({
+      baseUrl: base.JOURNEY_AI_BASE_URL,
+      apiKey: 'local',
+      model: 'local',
+    });
+    expect(aiProviderFromEnv({})).toBeUndefined();
+  });
+
+  it('reads optional timeout and token limits, ignoring invalid values', () => {
+    expect(
+      aiProviderFromEnv({
+        ...base,
+        JOURNEY_AI_TIMEOUT_MS: '120000',
+        JOURNEY_AI_MAX_TOKENS: '512',
+      }),
+    ).toMatchObject({ timeoutMs: 120000, maxTokens: 512 });
+
+    const invalid = aiProviderFromEnv({
+      ...base,
+      JOURNEY_AI_TIMEOUT_MS: 'nope',
+      JOURNEY_AI_MAX_TOKENS: '-5',
+    });
+    expect(invalid).not.toHaveProperty('timeoutMs');
+    expect(invalid).not.toHaveProperty('maxTokens');
   });
 });

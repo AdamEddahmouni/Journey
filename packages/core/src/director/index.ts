@@ -174,6 +174,17 @@ export interface AiProviderConfig {
   baseUrl: string;
   apiKey: string;
   model: string;
+  /** Request timeout in milliseconds. Defaults to 30 s. */
+  timeoutMs?: number;
+  /** Maximum generated tokens. Defaults to 2000. */
+  maxTokens?: number;
+}
+
+/** Positive integer from an environment value, or undefined. */
+function positiveInt(value: string | undefined): number | undefined {
+  if (!value) return undefined;
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : undefined;
 }
 
 /**
@@ -187,7 +198,15 @@ export function aiProviderFromEnv(
   const apiKey = env.JOURNEY_AI_API_KEY;
   const model = env.JOURNEY_AI_MODEL;
   if (!baseUrl || !apiKey || !model) return undefined;
-  return { baseUrl, apiKey, model };
+  const timeoutMs = positiveInt(env.JOURNEY_AI_TIMEOUT_MS);
+  const maxTokens = positiveInt(env.JOURNEY_AI_MAX_TOKENS);
+  return {
+    baseUrl,
+    apiKey,
+    model,
+    ...(timeoutMs === undefined ? {} : { timeoutMs }),
+    ...(maxTokens === undefined ? {} : { maxTokens }),
+  };
 }
 
 /**
@@ -943,11 +962,11 @@ async function requestAiCompletion(
     body: JSON.stringify({
       model: ai.model,
       temperature: 0.2,
-      max_tokens: 2_000,
+      max_tokens: ai.maxTokens ?? 2_000,
       response_format: { type: 'json_object' },
       messages,
     }),
-    signal: AbortSignal.timeout(30_000),
+    signal: AbortSignal.timeout(ai.timeoutMs ?? 30_000),
   });
 
   if (!response.ok) throw new Error(`AI provider responded ${response.status}`);
