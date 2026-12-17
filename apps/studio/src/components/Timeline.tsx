@@ -1,4 +1,4 @@
-import type { JourneyStep } from '@journey/protocol';
+import { clampKeyframesToSpan, type JourneyStep } from '@journey/protocol';
 import {
   useEffect,
   useMemo,
@@ -6,44 +6,19 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react';
+import {
+  activeStepIndex,
+  formatTime,
+  keyframeLeftPercent,
+  sceneColor,
+  seekMs,
+  stepDuration,
+  stepDurations,
+  stepStarts,
+  timelineKeyCommands,
+  timelineTotalMs,
+} from '@/lib/timeline';
 import { KeyframeEditor } from './StepList';
-
-const TAIL_MS = 300;
-
-/** Estimated hold per action when the step does not override it. Kept in sync with the engine's pace, coarsely. */
-const DEFAULT_HOLD_MS: Record<JourneyStep['action'], number> = {
-  navigate: 500,
-  click: 800,
-  hover: 600,
-  scroll: 900,
-  type: 900,
-  select: 800,
-  wait: 0,
-  focus: 500,
-  assert: 500,
-};
-
-/** One step's estimated place on the timeline, in milliseconds. */
-export function stepDuration(step: JourneyStep): number {
-  if (step.motion?.durationMs !== undefined) return Math.max(1, step.motion.durationMs);
-  if (step.action === 'wait') return Math.max(1, step.durationMs);
-  if (step.action === 'type') return 500 + Math.min(2_000, step.text.length * 45);
-  return DEFAULT_HOLD_MS[step.action];
-}
-
-function formatTime(ms: number): string {
-  const seconds = ms / 1_000;
-  const minutes = Math.floor(seconds / 60);
-  return `${minutes}:${(seconds - minutes * 60).toFixed(1).padStart(4, '0')}`;
-}
-
-/** A stable colour per scene name, so the same scene keeps its identity between renders. */
-function sceneColor(scene: string | undefined): string {
-  if (!scene) return 'var(--journey-timeline-neutral, #525252)';
-  let hash = 0;
-  for (const character of scene) hash = (hash * 31 + character.charCodeAt(0)) % 360;
-  return `hsl(${hash} 55% 45%)`;
-}
 
 /**
  * Timeline foundation: every step as a proportional block, scenes as colour,
@@ -62,17 +37,9 @@ export function Timeline({
   selectedIndex: number | null;
   onSelect: (index: number | null) => void;
 }) {
-  const durations = useMemo(() => steps.map(stepDuration), [steps]);
-  const starts = useMemo(() => {
-    const result: number[] = [];
-    let at = 0;
-    for (const duration of durations) {
-      result.push(at);
-      at += duration;
-    }
-    return result;
-  }, [durations]);
-  const totalMs = Math.max(1, durations.reduce((sum, value) => sum + value, 0) + TAIL_MS);
+  const durations = useMemo(() => stepDurations(steps), [steps]);
+  const starts = useMemo(() => stepStarts(durations), [durations]);
+  const totalMs = timelineTotalMs(durations);
 
   const [playheadMs, setPlayheadMs] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -106,11 +73,10 @@ export function Timeline({
     setPlayheadMs((current) => Math.min(current, totalMs));
   }, [totalMs]);
 
-  const activeIndex = useMemo(() => {
-    if (steps.length === 0) return null;
-    const index = starts.findLastIndex((start) => start <= playheadMs);
-    return index === -1 ? 0 : index;
-  }, [starts, playheadMs, steps.length]);
+  const activeIndex = useMemo(
+    () => activeStepIndex(starts, playheadMs, steps.length),
+    [starts, playheadMs, steps.length],
+  );
 
   const selected = selectedIndex !== null ? steps[selectedIndex] : undefined;
 
@@ -125,13 +91,25 @@ export function Timeline({
   const updateMotion = (index: number, motion: JourneyStep['motion']) => {
     const step = steps[index];
     if (!step) return;
+    let next = motion;
+    if (next && next.keyframes !== undefined && next.keyframes.length > 0) {
+      // Keyframe times are relative to the step's span. Make that span
+      // explicit when the first keyframe is added (the engine otherwise uses
+      // its own hold) and keep every keyframe inside it when the hold shrinks.
+      const span = next.durationMs ?? stepDuration(step);
+      next = {
+        ...next,
+        durationMs: span,
+        keyframes: clampKeyframesToSpan(next.keyframes, span),
+      };
+    }
     // An empty motion object (every field cleared) is removed, not stored.
     const meaningful =
-      motion &&
-      (motion.zoom !== undefined ||
-        motion.durationMs !== undefined ||
-        (motion.keyframes !== undefined && motion.keyframes.length > 0))
-        ? motion
+      next &&
+      (next.zoom !== undefined ||
+        next.durationMs !== undefined ||
+        (next.keyframes !== undefined && next.keyframes.length > 0))
+        ? next
         : undefined;
     const { motion: _previous, ...rest } = step;
     updateStep(
@@ -144,42 +122,28 @@ export function Timeline({
     const track = trackRef.current;
     if (!track) return;
     const rect = track.getBoundingClientRect();
-    const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / Math.max(1, rect.width)));
-    setPlayheadMs(ratio * totalMs);
+    setPlayheadMs(seekMs(clientX, { left: rect.left, width: rect.width }, totalMs));
   };
 
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (event.target !== event.currentTarget) return;
-    const current = selectedIndex ?? activeIndex ?? 0;
-    if (event.key === 'ArrowRight') {
-      event.preventDefault();
-      onSelect(Math.min(steps.length - 1, current + 1));
-    } else if (event.key === 'ArrowLeft') {
-      event.preventDefault();
-      onSelect(Math.max(0, current - 1));
-    } else if (event.key === 'Home') {
-      event.preventDefault();
-      onSelect(0);
-      setPlayheadMs(0);
-    } else if (event.key === 'End') {
-      event.preventDefault();
-      onSelect(steps.length - 1);
-      setPlayheadMs(totalMs);
-    } else if (event.key === ' ') {
-      event.preventDefault();
-      setPlaying((value) => !value);
-    } else if (event.key === '+' || event.key === '=') {
-      event.preventDefault();
-      if (selected)
-        updateMotion(current, {
-          ...selected.motion,
-          durationMs: Math.min(5_000, stepDuration(selected) + 100),
-        });
-    } else if (event.key === '-') {
-      event.preventDefault();
-      if (selected) {
-        const next = Math.max(0, stepDuration(selected) - 100);
-        updateMotion(current, { ...selected.motion, durationMs: next });
+    const commands = timelineKeyCommands(event.key, {
+      stepCount: steps.length,
+      selectedIndex,
+      activeIndex,
+      totalMs,
+    });
+    if (commands.length === 0) return;
+    event.preventDefault();
+    for (const command of commands) {
+      if (command.type === 'select') onSelect(command.index);
+      else if (command.type === 'seek') setPlayheadMs(command.ms);
+      else if (command.type === 'toggle-play') setPlaying((value) => !value);
+      else {
+        const step = steps[command.index];
+        if (!step) continue;
+        const duration = Math.max(0, Math.min(5_000, stepDuration(step) + command.deltaMs));
+        updateMotion(command.index, { ...step.motion, durationMs: duration });
       }
     }
   };
@@ -260,9 +224,7 @@ export function Timeline({
                   key={keyframeIndex}
                   aria-hidden
                   className="absolute bottom-1 h-2 w-2 -translate-x-1/2 rotate-45 rounded-sm bg-white shadow"
-                  style={{
-                    left: `${Math.min(100, (keyframe.atMs / Math.max(1, durations[index]!)) * 100)}%`,
-                  }}
+                  style={{ left: `${keyframeLeftPercent(keyframe.atMs, durations[index]!)}%` }}
                 />
               ))}
             </button>
@@ -342,6 +304,7 @@ export function Timeline({
           </div>
           <KeyframeEditor
             keyframes={selected.motion?.keyframes ?? []}
+            maxMs={selected.motion?.durationMs ?? stepDuration(selected)}
             onChange={(keyframes) =>
               updateMotion(selectedIndex, {
                 ...selected.motion,

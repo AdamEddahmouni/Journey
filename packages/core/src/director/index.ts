@@ -8,7 +8,16 @@
  * browser directly.
  */
 
-import { stepSchema, type ElementTarget, type JourneyStep } from '@journey/protocol';
+import {
+  estimateStepDurationMs,
+  stepSchema,
+  type ElementTarget,
+  type JourneyStep,
+} from '@journey/protocol';
+
+// Re-exported for the engine's public surface; the definition is shared with
+// Studio so both agree on a step's span (see @journey/protocol duration.ts).
+export { estimateStepDurationMs };
 import {
   discover,
   DEFAULT_EXPLORER_OPTIONS,
@@ -508,33 +517,6 @@ export interface NarrativePlanOptions {
    * defaults; the step budget still binds. Omit for the default tour.
    */
   targetDurationMs?: number | undefined;
-}
-
-/**
- * A coarse duration estimate for one step, used to report and budget a
- * demonstration. It is a planning heuristic, not the recorded duration.
- */
-export function estimateStepDurationMs(step: JourneyStep): number {
-  switch (step.action) {
-    case 'navigate':
-      return 500;
-    case 'wait':
-      return step.durationMs;
-    case 'scroll':
-      return 900;
-    case 'type':
-      return 500 + Math.min(2_000, step.text.length * 45);
-    case 'assert':
-      return 500;
-    case 'hover':
-      return 600;
-    case 'focus':
-      return 500;
-    case 'select':
-      return 800;
-    case 'click':
-      return 800;
-  }
 }
 
 /**

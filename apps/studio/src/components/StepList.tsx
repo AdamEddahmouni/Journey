@@ -601,10 +601,14 @@ function StepForm({
 export function KeyframeEditor({
   keyframes,
   onChange,
+  maxMs = 30_000,
 }: {
   keyframes: MotionKeyframe[];
   onChange: (next: MotionKeyframe[]) => void;
+  /** The step span: a keyframe time is relative to it and cannot exceed it. */
+  maxMs?: number;
 }) {
+  const [expanded, setExpanded] = useState(keyframes.length > 0);
   const update = (index: number, patch: Partial<MotionKeyframe>) => {
     onChange(
       keyframes.map((entry, position) => (position === index ? { ...entry, ...patch } : entry)),
@@ -616,7 +620,8 @@ export function KeyframeEditor({
   return (
     <details
       className="w-full rounded-md border border-neutral-800 px-3 py-2"
-      open={keyframes.length > 0}
+      open={expanded}
+      onToggle={(event) => setExpanded(event.currentTarget.open)}
     >
       <summary className="cursor-pointer text-xs font-medium uppercase tracking-wide text-neutral-400">
         Motion keyframes ({keyframes.length})
@@ -628,11 +633,15 @@ export function KeyframeEditor({
               aria-label={`Keyframe ${index + 1} time`}
               type="number"
               min={0}
-              max={30_000}
+              max={maxMs}
               className={`${fieldClass} w-24`}
               placeholder="at ms"
               value={keyframe.atMs}
-              onChange={(event) => update(index, { atMs: Number(event.target.value) })}
+              onChange={(event) =>
+                update(index, {
+                  atMs: Math.max(0, Math.min(maxMs, Number(event.target.value))),
+                })
+              }
             />
             <input
               aria-label={`Keyframe ${index + 1} zoom`}
@@ -700,7 +709,10 @@ export function KeyframeEditor({
             onClick={() =>
               onChange([
                 ...keyframes,
-                { atMs: keyframes[keyframes.length - 1]?.atMs ?? 0, zoom: 1.2 },
+                {
+                  atMs: Math.min(maxMs, (keyframes[keyframes.length - 1]?.atMs ?? 0) + 200),
+                  zoom: 1.2,
+                },
               ])
             }
           >
