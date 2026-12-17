@@ -36,7 +36,7 @@ history. This document records exactly what exists, how it was made and how to p
 
 ## 3. Grafana Analytics walkthrough - independent third-party application
 
-- Video: `artifacts/showcases/runs/2026-12-13T03-25-03-969-grafana-analytics-walkthrough/demo.mp4`
+- Video: `artifacts/showcases/runs/2026-12-16T11-14-51-702-grafana-analytics-walkthrough/demo.mp4`
 - Project: `examples/showcases/grafana/grafana.journey.json`
 - Source application: **Grafana OSS 13.4.0** (AGPL-3.0), independently developed by Grafana Labs,
   run locally from the official Windows build with anonymous Viewer access on loopback. Setup,
@@ -45,9 +45,8 @@ history. This document records exactly what exists, how it was made and how to p
   production system.
 - Classification: **manually authored steps**. The 10-step sequence opens the dashboard, changes
   the time range to 30 minutes, zooms out, refreshes and scrolls to the error-budget panel.
-- Programmatic inspection: H.264 1920x1080 at 30 fps, 18.13 s, 544 encoded frames from 633
-  captured frames, 1.68 MB, one conservative recovery (a delayed time picker resolved by its
-  stable test id). Opening-flash measurement: zero bright frames.
+- Programmatic inspection: H.264 1920x1080 at 30 fps, 12.33 s, 370 encoded frames from 84
+  captured frames, 1.84 MB, no recoveries. Opening-flash measurement: zero bright frames.
 
 ## How to play them
 
@@ -55,7 +54,7 @@ history. This document records exactly what exists, how it was made and how to p
 # Windows
 start "" "artifacts/showcases/runs/2026-12-13T03-20-17-119-journey-studio-tour/demo.mp4"
 start "" "artifacts/showcases/runs/2026-12-13T03-21-01-150-journey-website-overview/demo.mp4"
-start "" "artifacts/showcases/runs/2026-12-13T03-25-03-969-grafana-analytics-walkthrough/demo.mp4"
+start "" "artifacts/showcases/runs/2026-12-16T11-14-51-702-grafana-analytics-walkthrough/demo.mp4"
 
 # any platform with FFplay
 ffplay "artifacts/showcases/runs/<run>/demo.mp4"
@@ -86,7 +85,8 @@ The Studio tour assumes a saved project exists in `artifacts/projects/`; one exa
 
 - Human visual acceptance is still pending: these were inspected programmatically (media
   properties, frame distinctness, timeline events, opening-flash measurement) and by their author,
-  not by independent viewers.
+  not by independent viewers. The acceptance gate includes a pixel-level privacy inspection of the
+  frames - see the procedure in the [approval register](../release/v0.2.0-approval-register.md).
 - Two applications are Journey's own surfaces. Grafana is one independent third-party
   application, run in a synthetic local configuration; it does not establish compatibility with
   every web application.

@@ -1,0 +1,30 @@
+# Journey examples
+
+Small, runnable projects and recorded output. Every project is a plain
+`demo.journey.json` - read one to learn the format, or record it as is.
+
+## Cookbook
+
+| Example                                                  | What it shows                                                                                       | How to run it                                                                                                            |
+| -------------------------------------------------------- | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| [`fixture-demo`](fixture-demo/demo.journey.json)         | A 6-step walkthrough of the landing fixture: scroll, hover, click, wait.                            | `node scripts/serve-fixtures.mjs tests/fixtures 4173` then `pnpm journey record examples/fixture-demo/demo.journey.json` |
+| [`landing-page`](landing-page/demo.journey.json)         | A 5-step marketing-page tour with motion and assertions.                                            | Point `target.url` at your running app, or serve one on `http://localhost:3000`.                                         |
+| [`form-walkthrough`](form-walkthrough/demo.journey.json) | An 8-step form tour: fields, selects, assertions.                                                   | Same as above - it targets `http://localhost:3000`.                                                                      |
+| [`showcases/grafana`](showcases/grafana)                 | An independent third-party application: dashboard, data source and launch script, plus the project. | See its [README](showcases/grafana/README.md).                                                                           |
+| [`videos`](videos)                                       | Recorded MP4 output of the landing page in dark and light themes.                                   | Play the files; see its [README](videos/README.md).                                                                      |
+
+## Making your own
+
+```sh
+# Plan from a URL, then edit the generated project
+pnpm journey plan http://localhost:3000 --goal "Show the onboarding flow" -o my.journey.json
+
+# Validate before recording
+pnpm journey validate my.journey.json
+
+# Record and export
+pnpm journey record my.journey.json
+```
+
+Project files are documented in [the project format](../docs/usage/project-format.md).
+The showcases under `artifacts/` are local only: generated media is never committed.

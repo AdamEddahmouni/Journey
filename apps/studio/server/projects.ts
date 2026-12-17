@@ -1,7 +1,18 @@
-import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { projectSchema, type JourneyProject } from '@journey/protocol';
 import type { StoredProjectSummary } from '../shared/types.js';
+
+/** A stored project is small; anything larger is not one of ours. */
+const MAX_STORED_PROJECT_BYTES = 5 * 1024 * 1024;
 
 interface StoredFile {
   savedAt: string;
@@ -48,10 +59,11 @@ export class ProjectStore {
     const project = projectSchema.parse(projectInput);
     const projectId = id ? assertId(id) : `${slug(project.name)}-${Date.now().toString(36)}`;
     const stored: StoredFile = { savedAt: new Date().toISOString(), project };
-    writeFileSync(
-      join(this.directory, `${projectId}.journey.json`),
-      `${JSON.stringify(stored, null, 2)}\n`,
-    );
+    const target = join(this.directory, `${projectId}.journey.json`);
+    // Atomic replace: a crash mid-write must not truncate a saved project.
+    const temporary = `${target}.${process.pid}.tmp`;
+    writeFileSync(temporary, `${JSON.stringify(stored, null, 2)}\n`);
+    renameSync(temporary, target);
     return { id: projectId, name: project.name, savedAt: stored.savedAt };
   }
 
@@ -65,7 +77,12 @@ export class ProjectStore {
   }
 
   private readFile(name: string): StoredFile {
-    const parsed = JSON.parse(readFileSync(join(this.directory, name), 'utf8')) as StoredFile;
+    const path = join(this.directory, name);
+    const size = statSync(path).size;
+    if (size > MAX_STORED_PROJECT_BYTES) {
+      throw new Error(`Stored project ${name} is too large (${size} bytes).`);
+    }
+    const parsed = JSON.parse(readFileSync(path, 'utf8')) as StoredFile;
     return { savedAt: parsed.savedAt, project: projectSchema.parse(parsed.project) };
   }
 }

@@ -2,13 +2,13 @@
 
 ## Requirements
 
-- Node.js 22 or newer
+- Node.js 22.13 or newer (26 LTS recommended)
 - pnpm 11 or newer
-- FFmpeg on `PATH` (needed for video export; `journey doctor` checks it)
+- FFmpeg with `ffprobe` on `PATH` (needed for video export; `journey doctor` checks both)
 - Chromium for Playwright: `pnpm --filter @journey/core exec playwright install chromium`
 
-Windows 11 is qualified. Linux (WSL2 Ubuntu) is qualified when FFmpeg is available; without it,
-video export cannot run. macOS is not qualified. See
+Windows 11 (x64) is qualified. Linux (x64, WSL2 Ubuntu) is qualified when FFmpeg is available;
+without it, video export cannot run. macOS and ARM64 are not qualified. See
 [Compatibility and migration](../product/compatibility.md).
 
 ## Install and build
@@ -90,13 +90,19 @@ pnpm journey session save http://localhost:3000 -o artifacts/sessions/app.json
 pnpm journey plan http://localhost:3000 --storage-state artifacts/sessions/app.json -o demo.journey.json
 pnpm journey record demo.journey.json --storage-state artifacts/sessions/app.json
 
-# Revoke the session by deleting its file.
+# Remove Journey's local copy. This does not sign out the application.
 pnpm journey session clear artifacts/sessions/app.json
 ```
 
-The session file holds cookies and local storage, so it is a secret: keep it local and never
-commit it. Journey never reads your personal browser profile, never writes session state into a
-project file, and never sends it to an AI provider. See
+The session file holds cookies and local storage, so it is a secret: keep it local, never commit
+it, and delete it when done. Deleting it (or `session clear`) only removes Journey's copy; the
+application's session remains valid until you sign out there or it expires. To revoke access, sign
+out of the application - or end the session in its account settings - and then delete the file.
+Journey never reads your personal browser profile, never writes session state into a project file,
+and never sends it to an AI provider.
+
+A recording made while signed in shows whatever the application showed. Its frames, screenshots
+and exported video can contain personal data, so review them before sharing. See
 [Privacy and data handling](../product/privacy.md).
 
 ## Manual planning
@@ -138,22 +144,35 @@ Studio can plan from a URL, edit the step list and scenes, adjust presentation s
 preview, record with live progress and cancellation, play the result, re-export, and save/reopen
 projects. See the [Studio guide](studio.md).
 
-## Optional AI planning
+## Optional AI planning (experimental)
 
-Set an OpenAI-compatible provider before planning with `--planner ai` or the AI planner in Studio:
+Set an OpenAI-compatible provider before planning with `--planner ai` or the AI planner in Studio.
+The provider integration, plan validation, one repair attempt and deterministic fallback are
+qualified; successful planning with a real model is not yet qualified.
 
 ```sh
-JOURNEY_AI_BASE_URL=https://api.openai.com/v1
-JOURNEY_AI_API_KEY=...
-JOURNEY_AI_MODEL=gpt-4o-mini
+# POSIX shell (bash/zsh, including WSL2)
+export JOURNEY_AI_BASE_URL=https://api.openai.com/v1
+export JOURNEY_AI_API_KEY=...
+export JOURNEY_AI_MODEL=gpt-4o-mini
+```
+
+```powershell
+# Windows PowerShell
+$env:JOURNEY_AI_BASE_URL = 'https://api.openai.com/v1'
+$env:JOURNEY_AI_API_KEY = '...'
+$env:JOURNEY_AI_MODEL = 'gpt-4o-mini'
 ```
 
 A remote endpoint must use HTTPS; plaintext HTTP is allowed only for a loopback endpoint (or with
-the explicit `JOURNEY_AI_ALLOW_INSECURE_HTTP=1` override).
+the explicit `JOURNEY_AI_ALLOW_INSECURE_HTTP=1` override). Two optional variables tune slow local
+models: `JOURNEY_AI_TIMEOUT_MS` (request timeout, default 30000) and `JOURNEY_AI_MAX_TOKENS`
+(maximum generated tokens, default 2000).
 
 Without these variables, Journey uses the deterministic planner and says so. AI proposals go
 through the same schema validation as everything else - the model never touches the browser.
-Only the discovered application map is sent; see [Privacy and data handling](../product/privacy.md).
+The objective and the discovered application map are sent; see
+[Privacy and data handling](../product/privacy.md) for the exact contents and who receives them.
 
 ## MCP adapter
 

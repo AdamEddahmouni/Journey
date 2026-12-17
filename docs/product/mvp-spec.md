@@ -611,7 +611,7 @@ Select one production capture method based on benchmark results. Do not maintain
 
 Remotion should also be evaluated as a rendering alternative, but I would not make it an initial dependency. Its licensing has commercial-use conditions that require consideration, and Journey's initial motion requirements are much narrower than a full video composition framework.
 
-FFmpeg licensing also depends on the selected build and codecs. For the private beta, use an explicitly installed external FFmpeg executable. Audit redistribution and codec licensing before bundling binaries commercially.
+FFmpeg licensing also depends on the selected build and codecs. For the private beta, use an explicitly installed external FFmpeg executable. Audit redistribution and codec licensing before bundling binaries.
 
 ---
 
@@ -694,8 +694,6 @@ Cloud rendering
 User accounts
 
 Team workspaces
-
-Subscription billing
 
 Hosted demonstration libraries
 
@@ -831,9 +829,9 @@ Target mandatory recurring infrastructure cost
 
 # $0/month
 
-Excludes hardware, electricity, optional AI usage and any future commercial licensing expenses.
+Excludes hardware, electricity and optional AI usage.
 
-There is no reason to introduce paid hosting or an operational cloud bill before Journey proves that people want to use it.
+There is no reason to introduce hosted infrastructure or an operational cloud bill before Journey proves that people want to use it.
 
 ---
 
@@ -851,15 +849,10 @@ Recommended GitHub topics:
 
 `browser-automation` `product-demo` `screen-recording` `playwright` `developer-tools` `ai-agents` `typescript` `video-generation` `local-first`
 
-### Initial licensing policy
+### Licensing policy
 
-Do not prematurely select an MIT, Apache, GPL or other public distribution license.
-
-Keep Journey's original code private, maintain third-party notices and evaluate dependency licensing as part of implementation.
-
-Potential future distribution models include proprietary software, permissive open source, open core and dual licensing.
-
-The decision should be made before distributing Journey outside authorized private testing—not after publishing the repository.
+Journey is licensed under Apache-2.0; see `LICENSE` and `NOTICE`. Third-party notices are maintained in
+`THIRD_PARTY_NOTICES.md`, and dependency licensing is reviewed before distribution.
 
 ## Release sequence
 
@@ -942,10 +935,9 @@ The following should be treated as Journey's initial project charter.
 | Development order        | Defined                                  |
 | Release criteria         | Defined                                  |
 | Private repository       | Recommended                              |
-| Public license           | Pending founder decision                 |
-| Paid infrastructure      | Not authorized                           |
+| Public license           | Apache-2.0                               |
+| Hosted infrastructure    | Not authorized                           |
 | Public publishing        | Not authorized                           |
-| Commercial commitments   | Not authorized                           |
 | Scope expansion          | Requires justification and approval      |
 | Repository creation      | Not yet performed                        |
 

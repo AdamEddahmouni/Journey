@@ -28,7 +28,7 @@ command supports `-h, --help`.
 | `studio`               | Launch Studio                                              |
 | `doctor [project]`     | Diagnose dependencies and optionally validate a project    |
 | `session save <url>`   | Sign in and save authorized browser session state          |
-| `session clear <file>` | Delete a saved session file (revokes it)                   |
+| `session clear <file>` | Delete a saved session file (does not sign out the app)    |
 
 ## `init`
 
@@ -78,7 +78,7 @@ Discovers the application, plans a sequence and writes a complete project file.
 | `-o, --out`              | `demo.journey.json`     | Output project file                                          |
 | `--name`                 | `Product demonstration` | Project name                                                 |
 | `--goal`                 | none                    | Demonstration objective, e.g. "Show the onboarding flow"     |
-| `--planner`              | `automatic`             | `automatic`, `ai` or `manual`                                |
+| `--planner`              | `automatic`             | `automatic`, `ai` (experimental) or `manual`                 |
 | `--max-steps`            | `16`                    | Maximum generated steps (manual plans keep their own length) |
 | `--steps <file>`         | none                    | Manual mode: a project file or a JSON array of steps         |
 | `--storage-state <file>` | none                    | Authorized session state for a signed-in application         |
@@ -88,9 +88,11 @@ Planning modes:
 - **automatic** - deterministic, no model. The goal narrows which page sections are toured; the
   planner demonstrates tabs, forms, selects, checkboxes and radios with synthetic values, switches
   one view, follows one related page, and paces late content. It has no minimum length.
-- **ai** - one bounded request to an OpenAI-compatible provider, validated through the same plan
-  boundary, with at most one repair request and a deterministic fallback. The CLI prints what
-  leaves the machine before planning. Requires `JOURNEY_AI_*` (see below).
+- **ai** (experimental) - one bounded request to an OpenAI-compatible provider, validated through
+  the same plan boundary, with at most one repair request and a deterministic fallback. The CLI
+  prints what leaves the machine before planning. Requires `JOURNEY_AI_*` (see below). The
+  integration, validation and fallback are qualified; producing a successful plan with a real
+  model is not yet qualified.
 - **manual** - uses the steps you supply, validates them, and needs no browser or model.
 
 `--max-steps` only applies to generated plans. `--steps` accepts a full project (only its steps are
@@ -246,7 +248,7 @@ journey doctor [project]
 
 Checks the environment and prints `PASS` or `FAIL` for each item, with a fix hint on failure:
 
-- Node.js 22 or newer.
+- Node.js 22.13 or newer (26 LTS recommended).
 - FFmpeg on `PATH`.
 - `ffprobe` on `PATH`.
 - Chromium for Playwright.
@@ -269,10 +271,15 @@ context's storage state after you press Enter. The URL must be `http` or `https`
 | ----------- | --------------------------------- | ------------ |
 | `-o, --out` | `artifacts/sessions/session.json` | Session file |
 
-`clear` deletes the file, which revokes the saved access. The file holds cookies and local storage,
-so treat it as a password: keep it local, never commit it, and delete it when done. Journey never
-reads your personal browser profile, never writes session state into a project, and never sends it
-to an AI provider. See [Demonstrating a signed-in application](quick-start.md#demonstrating-a-signed-in-application).
+The file is written atomically, owner-only (`0600`) on POSIX; on Windows it inherits its directory's
+ACL. `clear` deletes the file, which revokes Journey's use of the saved state. It does not sign out the
+application or invalidate the credentials the file contains: sign out there (or end the session in
+its account settings) to revoke it. The file holds cookies and local storage, so treat it as a
+password: keep it local, never commit it, and delete it when done. Journey never reads your personal
+browser profile, never writes session state into a project, and never sends it to an AI provider.
+Recordings made while signed in can contain personal data in their frames and exports - review
+them before sharing. See
+[Demonstrating a signed-in application](quick-start.md#demonstrating-a-signed-in-application).
 
 ## Environment variables
 
@@ -282,12 +289,16 @@ to an AI provider. See [Demonstrating a signed-in application](quick-start.md#de
 | `JOURNEY_AI_API_KEY`             | Provider API key                                              |
 | `JOURNEY_AI_MODEL`               | Model name, e.g. `gpt-4o-mini`                                |
 | `JOURNEY_AI_ALLOW_INSECURE_HTTP` | Set to `1` to allow plaintext HTTP to a non-loopback endpoint |
+| `JOURNEY_AI_TIMEOUT_MS`          | Request timeout in milliseconds (default `30000`)             |
+| `JOURNEY_AI_MAX_TOKENS`          | Maximum generated tokens (default `2000`)                     |
 
 All three of `BASE_URL`, `API_KEY` and `MODEL` must be set for AI planning. Otherwise Journey uses
 the deterministic planner and says so. A local endpoint is used the same way; the CLI reports
 whether the endpoint is local or remote. Remote endpoints must use HTTPS - plaintext HTTP is
 accepted only for loopback (`localhost`, `127.0.0.0/8`, `::1`) unless
-`JOURNEY_AI_ALLOW_INSECURE_HTTP=1` is set explicitly.
+`JOURNEY_AI_ALLOW_INSECURE_HTTP=1` is set explicitly; with that override the request and the API
+key are sent unencrypted. AI planning sends the objective and the discovered application map to
+that endpoint - see [Privacy and data handling](../product/privacy.md) for the exact contents.
 
 ## Exit codes and cancellation
 

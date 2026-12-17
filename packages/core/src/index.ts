@@ -5,7 +5,7 @@
  * action protocol. See docs/architecture/overview.md.
  */
 
-export const CORE_VERSION = '0.2.0-rc.1';
+export const CORE_VERSION = '0.2.0';
 
 export * from './timeline.js';
 export * from './explorer/index.js';
@@ -21,6 +21,8 @@ export * from './capture/compositor.js';
 export * from './replay/index.js';
 export * from './presentation/index.js';
 export * from './doctor.js';
+export * from './browser.js';
 export * from './safety/index.js';
 export * from './session.js';
+export * from './storage-state.js';
 export * from './validation/index.js';

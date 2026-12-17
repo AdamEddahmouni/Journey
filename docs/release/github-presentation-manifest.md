@@ -1,8 +1,15 @@
 # GitHub presentation manifest (v0.2.0)
 
-Every proposed change to the remote repository, in one place. **Nothing here has been
-executed.** The local documentation and assets in this branch are prepared; the remote mutations
-require founder approval (see the [approval register](v0.2.0-approval-register.md)).
+Every proposed change to the remote repository, in one place. The founder authorized the
+non-public items on 2026-12-15, so **a subset has been executed** (below); the rest stays pending.
+The local documentation and assets in this branch are prepared; any remaining remote mutation
+requires founder approval (see the [approval register](v0.2.0-approval-register.md)).
+
+Applied on 2026-12-15: M1 (description), M2 (topics), M5 (labels), M6 (milestone rename), M7 (four
+issues closed), M8 (four scope comments), #26 (rescoped to native Linux), #31 (license comment), and
+the free security toggles (Dependabot alerts and security updates). M4 (social preview) and M9
+(Discussions categories) are UI-only; M11 (branch protection) remains blocked while the repository
+is private; M12 (release) was not executed. The repository is still private.
 
 Remote state was inspected read-only with `gh` on 2026-12-12. Commands are written for
 `gh` where GitHub supports them; UI-only actions say so.
@@ -180,7 +187,7 @@ Order matters; each step assumes the previous one succeeded.
 1. **Approve the local branch.** Review this branch's diff and the founder package.
 2. **Resolve F-01..F-04** (Actions access, license, visual acceptance, platform claims) - see the [approval register](v0.2.0-approval-register.md).
 3. **Disarm Pages before any merge to `main`.** The `Pages` workflow runs on every push to `main` that touches `site/**`, and this branch edits `site/index.html`; merging without a guard would deploy the site. Either disable the workflow (Settings → Actions → Workflows → Pages → Disable) or require approval on the `github-pages` environment. Verify with `gh api repos/AdamEddahmouni/Journey/actions/workflows` before pushing. Website deployment is a separate founder decision: re-enable or dispatch only after it is approved.
-4. **Push the release chain** and merge PR #41 / the release branch to `main` (F-05).
+4. **Push the release chain** and merge the release branch to `main` (F-05).
 5. **Re-run validation at the merged commit:** `pnpm verify`, then the opt-in recording suite.
 6. **Regenerate packaging** (`node scripts/package-local.mjs`) from the merged commit; verify `SHA256SUMS`.
 7. **Apply M1-M6** (metadata, labels, milestone rename).

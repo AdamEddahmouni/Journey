@@ -5,16 +5,16 @@ under which license family, and what must be audited before any redistribution.
 
 ## Distribution policy
 
-- Journey's own code has no selected public license yet; the repository is private
-  during development. See `docs/release/licensing-recommendation.md`.
+- Journey's own code is licensed under Apache-2.0 (see `LICENSE` and `NOTICE`).
+  The repository is private until publication is authorized.
 - FFmpeg and Chromium are **external executables the user installs**. Journey does
   not bundle them. FFmpeg builds can be LGPL or GPL depending on configuration and
   codecs, and Playwright's Chromium has its own notices; both must be audited
   before any binary is redistributed.
-- A machine-readable inventory is in the SBOM and the security review
-  (`docs/engineering/v0.2.0-security-review.md`).
+- A machine-readable inventory is in the SBOM, regenerated from the frozen release
+  revision (see `scripts/package-local.mjs`).
 
-## License inventory (production tree, 2026-12-12)
+## License inventory (production tree, 2026-12-16)
 
 | License family | Packages | Assessment                                    |
 | -------------- | -------- | --------------------------------------------- |

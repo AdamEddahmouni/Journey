@@ -10,9 +10,20 @@
     />
     <meta name="theme-color" content="#070b10" />
     <link rel="icon" type="image/svg+xml" href="assets/mark.svg" />
+    <link rel="canonical" href="https://adameddahmouni.github.io/Journey/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://adameddahmouni.github.io/Journey/" />
     <meta property="og:title" content="Journey" />
     <meta property="og:description" content="Product demos that look directed." />
-    <meta property="og:image" content="assets/demo-frame.png" />
+    <meta
+      property="og:image"
+      content="https://adameddahmouni.github.io/Journey/assets/demo-frame.png"
+    />
+    <meta
+      property="og:image:alt"
+      content="A Journey demonstration composed on the presentation stage"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
@@ -27,6 +38,7 @@
         <a href="#features">Features</a>
         <a href="#demo">Demo</a>
         <a href="#install">Install</a>
+        <a href="https://github.com/AdamEddahmouni/journey/blob/main/docs/README.md">Docs</a>
         <a class="github" href="https://github.com/AdamEddahmouni/journey">
           GitHub
           <svg viewBox="0 0 16 16" aria-hidden="true" width="12" height="12">
@@ -67,9 +79,17 @@
           </ul>
 
           <figure class="shot">
-            <video autoplay muted loop playsinline poster="assets/demo-frame.png">
+            <video
+              autoplay
+              muted
+              loop
+              playsinline
+              poster="assets/demo-frame.png"
+              aria-label="Looping Journey demonstration recording"
+            >
               <source src="assets/demo.mp4" type="video/mp4" />
             </video>
+            <button class="video-toggle" type="button">Pause demo</button>
             <figcaption>
               Recorded with Journey - real Chromium interactions, composed locally.
             </figcaption>
@@ -85,24 +105,25 @@
             <span class="dot" aria-hidden="true"></span>
             <h3>Discover</h3>
             <p>
-              A bounded, read-only crawl of the running app maps pages, headings, controls and
-              navigation - never clicking anything destructive.
+              A bounded crawl of the running app maps pages, headings, controls and navigation. It
+              does not submit forms, and it skips controls and links that look destructive - a
+              heuristic, not a guarantee.
             </p>
           </article>
           <article class="card">
             <span class="dot" aria-hidden="true"></span>
             <h3>Direct</h3>
             <p>
-              Deterministic rules, an optional OpenAI-compatible planner, or your own step list -
-              all validated against one closed action protocol.
+              Deterministic rules, an optional (experimental) OpenAI-compatible planner, or your own
+              step list - all validated against one closed action protocol.
             </p>
           </article>
           <article class="card">
             <span class="dot" aria-hidden="true"></span>
             <h3>Perform</h3>
             <p>
-              Playwright drives real Chromium by accessible role, label or test id, behind an origin
-              allow-list and destructive-action policy.
+              Playwright drives real Chromium by accessible role, label or test id, behind a
+              top-level navigation allow-list and a destructive-action policy.
             </p>
           </article>
           <article class="card">
@@ -167,6 +188,10 @@
         <figure class="video">
           <img
             src="assets/studio.png"
+            width="1440"
+            height="1103"
+            loading="lazy"
+            decoding="async"
             alt="Journey Studio: a URL and objective on the left, a demonstration sequence on the right."
           />
           <figcaption>Studio - plan, edit, preview and record from one local page.</figcaption>
@@ -176,17 +201,85 @@
       <section id="install" class="section install">
         <p class="kicker">Get started</p>
         <h2>Three commands to your first demo.</h2>
-        <pre><code><span># prerequisites: Node 22+, pnpm, FFmpeg on PATH</span>
-pnpm install &amp;&amp; pnpm build
+        <div class="code-block">
+          <pre><code><span># prerequisites: Node 22.13+ (26 LTS recommended), pnpm, FFmpeg on PATH</span>
+pnpm install
+pnpm build
 pnpm --filter @journey/core exec playwright install chromium
 pnpm journey doctor
 
 <span># record a demonstration of anything running locally</span>
 pnpm journey generate http://localhost:3000</code></pre>
+          <button class="copy" type="button">Copy commands</button>
+          <span class="visually-hidden" role="status" id="copy-status"></span>
+        </div>
         <p class="fine">
           Prefer a UI? <code>pnpm journey studio</code> serves Studio at
           <code>http://127.0.0.1:4317</code>.
         </p>
+        <p class="fine">
+          No prebuilt downloads are published yet - install from source with the commands above.
+          Every guide is in the
+          <a
+            class="text-link"
+            href="https://github.com/AdamEddahmouni/journey/blob/main/docs/README.md"
+            >documentation index →</a
+          >
+        </p>
+      </section>
+
+      <section class="section faq" aria-labelledby="faq-heading">
+        <p class="kicker">Questions</p>
+        <h2 id="faq-heading">Before you install.</h2>
+        <details>
+          <summary>What do I need to run Journey?</summary>
+          <p>
+            Node.js 22.13+ (26 LTS recommended), pnpm 11+, Chromium via Playwright and FFmpeg with
+            ffprobe on PATH. <code>journey doctor</code> checks all of them before you record.
+          </p>
+        </details>
+        <details>
+          <summary>Does Journey send my data anywhere?</summary>
+          <p>
+            No by default: no account, no telemetry and no cloud rendering. The optional AI planner
+            sends the objective and the discovered application map to the provider you configure -
+            never typed values, cookies or screenshots. See the
+            <a href="https://github.com/AdamEddahmouni/journey/blob/main/docs/product/privacy.md"
+              >privacy guide</a
+            >.
+          </p>
+        </details>
+        <details>
+          <summary>Can I demonstrate a signed-in application?</summary>
+          <p>
+            Yes: save a local session with <code>journey session save</code> and pass
+            <code>--storage-state</code>. The state stays on your machine and is never written into
+            a project or sent to an AI provider. Recordings of signed-in apps can contain personal
+            data - review them before sharing.
+          </p>
+        </details>
+        <details>
+          <summary>What does it produce?</summary>
+          <p>
+            An H.264 MP4 (or WebM/GIF), landscape, square or portrait, plus the reusable
+            <code>demo.journey.json</code> project and the run manifest, timeline and frames.
+          </p>
+        </details>
+        <details>
+          <summary>Is AI planning required?</summary>
+          <p>
+            No. Deterministic planning needs no model at all. AI-assisted planning is optional and
+            experimental: the integration, validation, one repair attempt and fallback are
+            qualified, but successful planning with a real model is not yet qualified.
+          </p>
+        </details>
+        <details>
+          <summary>Which platforms are supported?</summary>
+          <p>
+            Windows 11 (x64) and Linux x64 under WSL2 Ubuntu, both qualified. macOS, ARM64 and
+            native Linux are not qualified.
+          </p>
+        </details>
       </section>
 
       <section class="section how">
@@ -221,14 +314,65 @@ pnpm journey generate http://localhost:3000</code></pre>
         <h2 id="limits-heading">What it is not.</h2>
         <ul class="checklist">
           <li>Not a cloud service: it runs locally, with no account and no telemetry.</li>
-          <li>Not an autonomous browser agent: exploration is bounded and read-only by default.</li>
+          <li>
+            Not an autonomous browser agent: exploration is bounded, and it does not submit forms.
+          </li>
+          <li>
+            Not a hardened browser sandbox: top-level navigation is contained to approved origins,
+            but subresources, embedded frames and WebSockets are not restricted, and
+            destructive-action blocking is a heuristic.
+          </li>
           <li>Not a nonlinear video editor: Studio edits steps, not a timeline of clips.</li>
-          <li>Windows 11 and WSL2 Linux (with FFmpeg) are qualified; macOS is not verified.</li>
+          <li>
+            Windows 11 and WSL2 Linux on x64 (with FFmpeg) are qualified; macOS and ARM64 are not
+            verified.
+          </li>
           <li>Human visual acceptance of the recordings is still pending.</li>
-          <li>AI planning is optional and always falls back to deterministic rules.</li>
+          <li>
+            AI planning is optional, experimental and always falls back to deterministic rules;
+            real-model planning quality is not yet qualified.
+          </li>
         </ul>
       </section>
     </main>
+
+    <script>
+      // WCAG 2.2.2: the looping hero video needs a pause mechanism.
+      const demo = document.querySelector('.shot video');
+      const toggle = document.querySelector('.video-toggle');
+      if (demo && toggle) {
+        toggle.addEventListener('click', () => {
+          if (demo.paused) {
+            void demo.play();
+            toggle.textContent = 'Pause demo';
+          } else {
+            demo.pause();
+            toggle.textContent = 'Play demo';
+          }
+        });
+      }
+
+      // Copy the install commands; the button is hidden when the clipboard is unavailable.
+      const copyButton = document.querySelector('.copy');
+      const commandBlock = document.querySelector('.code-block pre');
+      const copyStatus = document.querySelector('#copy-status');
+      if (copyButton && commandBlock) {
+        if (!navigator.clipboard) {
+          copyButton.hidden = true;
+        } else {
+          copyButton.addEventListener('click', async () => {
+            try {
+              await navigator.clipboard.writeText(commandBlock.innerText);
+              copyButton.textContent = 'Copied';
+              if (copyStatus) copyStatus.textContent = 'Commands copied to the clipboard.';
+              setTimeout(() => (copyButton.textContent = 'Copy commands'), 2000);
+            } catch {
+              if (copyStatus) copyStatus.textContent = 'Copy failed; select the commands manually.';
+            }
+          });
+        }
+      }
+    </script>
 
     <footer>
       <div class="footer-inner">

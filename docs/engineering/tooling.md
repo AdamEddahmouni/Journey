@@ -11,20 +11,20 @@ tool already does this).
 
 ## 1. Baseline toolchain
 
-| Tool                  | Version seen at baseline | Classification | Purpose                                                     |
-| --------------------- | ------------------------ | -------------- | ----------------------------------------------------------- |
-| Git                   | 2.55                     | Required       | Version control                                             |
-| Node.js               | 22 (engines `>=22`)      | Required       | Runtime for every package and script                        |
-| pnpm                  | 11.9 (`packageManager`)  | Required       | Workspace install, scripts, lockfile                        |
-| TypeScript            | 6.x                      | Required       | Language and type checking                                  |
-| ESLint                | 10.x                     | Required       | Static analysis                                             |
-| Prettier              | 3.x                      | Required       | Formatting (`pnpm format:check` in CI)                      |
-| commitlint            | 21.x                     | Required       | Conventional Commits in the `commit-msg` hook               |
-| Vitest                | 5.x                      | Required       | Unit, integration and E2E tests                             |
-| Playwright + Chromium | 1.65                     | Required       | Real-browser automation, capture and tests                  |
-| FFmpeg / ffprobe      | 9.0                      | Required       | Encoding and media qualification                            |
-| GitHub Actions        | n/a                      | Required       | CI                                                          |
-| GitHub CLI (`gh`)     | 2.92                     | Recommended    | Maintainer operations: issues, PRs, labels, settings checks |
+| Tool                  | Version seen at baseline                                        | Classification | Purpose                                                     |
+| --------------------- | --------------------------------------------------------------- | -------------- | ----------------------------------------------------------- |
+| Git                   | 2.55                                                            | Required       | Version control                                             |
+| Node.js               | 22.13+ LTS (26 recommended; engines `^22.13 \|\| ^24 \|\| ^26`) | Required       | Runtime for every package and script                        |
+| pnpm                  | 11.9 (`packageManager`)                                         | Required       | Workspace install, scripts, lockfile                        |
+| TypeScript            | 6.x                                                             | Required       | Language and type checking                                  |
+| ESLint                | 10.x                                                            | Required       | Static analysis                                             |
+| Prettier              | 3.x                                                             | Required       | Formatting (`pnpm format:check` in CI)                      |
+| commitlint            | 21.x                                                            | Required       | Conventional Commits in the `commit-msg` hook               |
+| Vitest                | 5.x                                                             | Required       | Unit, integration and E2E tests                             |
+| Playwright + Chromium | 1.65                                                            | Required       | Real-browser automation, capture and tests                  |
+| FFmpeg / ffprobe      | 9.0                                                             | Required       | Encoding and media qualification                            |
+| GitHub Actions        | n/a                                                             | Required       | CI                                                          |
+| GitHub CLI (`gh`)     | 2.92                                                            | Recommended    | Maintainer operations: issues, PRs, labels, settings checks |
 
 FFmpeg is a system dependency, not an npm package. `journey doctor` reports whether it is on `PATH`.
 Versions in this table are what the baseline machine observed; only `engines` in `package.json` and the

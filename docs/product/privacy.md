@@ -20,17 +20,74 @@ recording of a signed-in app can contain personal data in its frames.
 
 ## What can leave the machine
 
-| Path                   | What is sent                                                                                                                                       |
-| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| AI-assisted planning   | The discovered application map: page URLs, titles, headings, landmarks, control labels, roles and states. No typed values, cookies or screenshots. |
-| The target application | Ordinary browser requests to the app you chose to demonstrate (and its subresources).                                                              |
+| Path                   | What is sent                                                                                                      |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| AI-assisted planning   | The demonstration objective and the discovered application map (details below).                                   |
+| The target application | Ordinary browser requests to the app you chose to demonstrate and its subresources, as a browser would make them. |
+| Studio                 | Nothing: the UI and API are served on loopback only.                                                              |
+| MCP adapter            | Nothing: it speaks stdio only and opens no network listener.                                                      |
+
+### What AI-assisted planning sends
+
+AI planning is opt-in (`JOURNEY_AI_*` plus `--planner ai`, or the Studio AI mode). It sends one
+request to the OpenAI-compatible endpoint you configure, containing:
+
+- the demonstration objective, as you typed it (up to 500 characters), with URLs inside it
+  redacted like the map below;
+- the start URL;
+- for up to 8 discovered pages: the page URL, page title, landmarks, and heading text with level;
+- for up to 30 targetable controls per page: role, accessible name, section context, control state
+  (for example checked, expanded or the selected value) and select options (up to 8).
+
+Before sending, Journey redacts what it can identify:
+
+- URL usernames, passwords and fragments are removed;
+- query parameters whose name or value looks sensitive - credentials, tokens, session ids, emails,
+  phone or account numbers, search terms, card-like or token-like values - are replaced with
+  `[redacted]`, as are token-like path segments;
+- select options and string control states that look like credentials, contacts or identifiers are
+  replaced with `[redacted]`;
+- controls whose accessible name itself looks like an email, card number or token are omitted
+  entirely, as are controls already flagged sensitive (password, payment and identity fields).
+
+Redaction is best-effort, not a guarantee. Page titles, headings, landmark names and section
+context lose only high-confidence substrings (emails, JWTs, card-like numbers, hex tokens);
+everything else is sent as the page presents it. Ordinary control names are sent as-is once the
+whole-value filter passes. A page can put personal names, account identifiers or internal URLs in
+any of those fields, and no pattern recognizes all of them. The objective is sent exactly as
+typed except for URL redaction, so do not paste credentials or private data into it. Treat the
+endpoint you configure with the same care as the application being demonstrated.
+
+Typed field values, cookies, local storage, session files, screenshots and recorded frames are not
+sent. If the first plan is rejected, the single repair request repeats the model's own output plus
+Journey's validation messages; it adds no new application data.
+
+### Who receives it
+
+Journey has no AI service of its own. The endpoint is whichever provider you configure:
+
+- **Local inference** - a loopback endpoint (`localhost`, `127.0.0.0/8`, `::1`), such as a local
+  model server: the request is sent only to a service on your machine. What that service does with
+  it (for example forwarding it to a cloud model) is outside Journey's control. The CLI reports
+  "local model endpoint".
+- **External inference** - any other host: the request leaves your machine over HTTPS. The CLI
+  reports "remote AI provider". That provider processes the request under its own terms and may
+  log or retain it; Journey can neither inspect nor delete what the provider keeps.
+
+The API key is sent only in the `Authorization` header of that request. It is not written to logs,
+project files, run artifacts or Studio health output.
+
+Remote endpoints must use HTTPS. Plaintext HTTP is accepted only for loopback endpoints, or when
+`JOURNEY_AI_ALLOW_INSECURE_HTTP=1` is set explicitly - then the objective, the application map
+**and the API key** travel unencrypted, and the CLI prints a warning.
 
 Deterministic planning, manual planning, recording, presentation, export, Studio and the MCP
-adapter send nothing to an AI provider. AI planning is opt-in through `JOURNEY_AI_*` and is
-disclosed in the CLI and Studio before it runs. What the AI provider does with the request is
-governed by that provider's terms; a local endpoint keeps it on your machine.
+adapter make no AI-provider request at all. AI is optional: without a configured provider,
+`--planner ai` falls back to deterministic planning and says so.
 
-Discovery of a deployed site contacts that site. Nothing is uploaded to Journey's authors.
+Discovery of a deployed site contacts that site, and recording or previewing an application makes
+ordinary browser requests to it - including its analytics and third-party subresources. That is
+the application's traffic, not Journey telemetry. Nothing is uploaded to Journey's authors.
 
 ## Sessions
 
@@ -39,9 +96,45 @@ authorized to demonstrate. Journey never reads your personal browser profile and
 session state into a project file. Treat the file as a password:
 
 - keep it local and out of version control;
-- delete it with `journey session clear <file>` to revoke access;
-- on POSIX systems `journey session save` sets owner-only permissions (`0600`); on Windows the file
-  inherits your user profile's ACL.
+- delete it with `journey session clear <file>` to remove Journey's copy. This does not sign out
+  the application or invalidate its cookies: sign out there, or end the session in its account
+  settings, to revoke the credentials the file contains;
+- on POSIX systems `journey session save` creates the file owner-only (`0600`) via a temporary file
+  and an atomic rename; on Windows there is no per-file POSIX mode, so it inherits the ACL of its
+  directory - the default `artifacts/sessions/` sits under your user profile, but a shared directory
+  would grant its users access.
+
+### Privacy posture for authenticated applications
+
+Using a session file means Journey sees the application as a signed-in user. The posture is:
+
+- **Credentials stay in the browser.** Cookies and local storage go only to the Playwright
+  context: never to a project, a frame, a log or an AI request.
+- **The map is more sensitive than in a logged-out run.** AI planning receives the redacted map
+  of pages behind the login, and their titles, headings and control names can identify the account
+  or the person. Use deterministic planning or a local AI endpoint when the application shows
+  personal data.
+- **Use a demonstration account.** Prefer a dedicated account with the least privilege the
+  demonstration needs over a personal one.
+- **Review before recording and sharing.** Read the generated plan and watch the video before it
+  leaves your machine.
+- **Clean up.** Sign out in the application to revoke its session, delete the session file, and
+  delete run artifacts you no longer need.
+
+## Authenticated recordings
+
+A recording made with a session file shows whatever the signed-in application showed: names,
+email addresses, account details, order or health data, and anything else on screen - including
+text typed into fields. Screenshots and exported videos can therefore contain sensitive
+information. Journey does not write session state into a project or a log, but if the application
+itself displays a cookie, token or account value on screen, it appears in the recording like any
+other content. The project file is sensitive too when a `type` step contains private text.
+
+- Keep run directories, screenshots and exports local (`artifacts/` is gitignored) and delete them
+  when done.
+- Review the video before sharing it, and re-record or crop rather than publish a frame with
+  private data.
+- Never commit a run directory, a screenshot or a project containing typed secrets.
 
 ## Network and containment
 
@@ -52,6 +145,23 @@ approved origins; subresources and embedded frames are not restricted. See
 
 ## Deleting your data
 
-Journey writes only to the working directory (and to session or output paths you pass). To remove
-everything, delete `artifacts/` and any saved session files, or delete the checkout. There is no
-service to uninstall and no remote copy to request.
+Journey writes only to the working directory (and to session or output paths you pass). Everything it stores is an ordinary file:
+
+- run directories (`artifacts/runs/<id>/`): captured frames, timeline, manifest, the executed
+  project and the exported video;
+- saved projects (`artifacts/projects/` or paths you choose) and re-exports;
+- session files (`artifacts/sessions/` by default);
+- Studio jobs and progress, which live in the Studio process and vanish when it exits.
+
+Delete those files, or the whole `artifacts/` directory, to remove them. There is no service to
+uninstall and no remote copy that Journey can request - but deleting locally is not the whole story:
+
+- Videos, screenshots or project files you already shared, uploaded or copied elsewhere are not
+  recalled by deleting the originals.
+- An external AI provider may retain the requests it received under its own policy; ask that
+  provider to delete them. Journey cannot.
+- The demonstrated application keeps its own logs, analytics and session data. Deleting a session
+  file does not sign you out there; sign out in the application.
+- If a file was committed to a Git repository, a later deletion leaves it in the history until the
+  history is rewritten.
+- Filesystem snapshots, backups and cloud-sync copies may keep a copy after the original is gone.

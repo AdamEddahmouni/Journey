@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Journey architecture</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        width: 1600px;
+        height: 900px;
+        overflow: hidden;
+      }
+      body {
+        display: grid;
+        align-content: center;
+        gap: 54px;
+        padding: 80px 96px;
+        background: #070b10;
+        color: #f3f5f7;
+        font-family: 'Segoe UI', ui-sans-serif, system-ui, sans-serif;
+        position: relative;
+      }
+      .glow {
+        position: absolute;
+        inset: -20% -10%;
+        background: radial-gradient(40% 55% at 70% 10%, rgba(101, 214, 232, 0.12), transparent 70%);
+      }
+      .head {
+        position: relative;
+      }
+      .kicker {
+        margin: 0 0 10px;
+        font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
+        font-size: 16px;
+        letter-spacing: 0.24em;
+        text-transform: uppercase;
+        color: #65d6e8;
+      }
+      h1 {
+        margin: 0;
+        font-size: 56px;
+        letter-spacing: -0.03em;
+        font-weight: 600;
+      }
+      .pipeline {
+        position: relative;
+        display: flex;
+        align-items: stretch;
+        gap: 0;
+      }
+      .node {
+        flex: 1;
+        display: grid;
+        gap: 8px;
+        align-content: start;
+        min-height: 150px;
+        padding: 20px 18px;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        background: #121b25;
+      }
+      .node:first-child {
+        border-radius: 14px 0 0 14px;
+      }
+      .node:last-child {
+        border-radius: 0 14px 14px 0;
+      }
+      .node + .node {
+        border-left: 0;
+      }
+      .node h2 {
+        margin: 0;
+        font-size: 22px;
+        font-weight: 600;
+      }
+      .node p {
+        margin: 0;
+        font-size: 14px;
+        line-height: 1.45;
+        color: #8a95a3;
+      }
+      .node span {
+        font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
+        font-size: 12px;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+        color: #65d6e8;
+      }
+      .foot {
+        position: relative;
+        display: flex;
+        gap: 12px 28px;
+        flex-wrap: wrap;
+        font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
+        font-size: 14px;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: #7c8794;
+      }
+      .foot b {
+        color: #65d6e8;
+        font-weight: 500;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="glow"></div>
+    <div class="head">
+      <p class="kicker">Journey · architecture</p>
+      <h1>One engine, four acts.</h1>
+    </div>
+    <div class="pipeline">
+      <div class="node">
+        <span>01 · explore</span>
+        <h2>Explorer</h2>
+        <p>
+          Bounded discovery of the running app: pages, sections, views, transitions, prerequisites.
+        </p>
+      </div>
+      <div class="node">
+        <span>02 · direct</span>
+        <h2>Director</h2>
+        <p>
+          A validated sequence: deterministic goal-focused rules, optional bounded AI, or your
+          steps.
+        </p>
+      </div>
+      <div class="node">
+        <span>03 · perform</span>
+        <h2>Actor</h2>
+        <p>Real Chromium behind a closed action protocol, approved origins and a safety policy.</p>
+      </div>
+      <div class="node">
+        <span>04 · compose</span>
+        <h2>Motion + encode</h2>
+        <p>
+          Camera, eased cursor, stage and captions rendered frame by frame, encoded with FFmpeg.
+        </p>
+      </div>
+    </div>
+    <div class="foot">
+      <span>closed action protocol</span>
+      <span>approved origins</span>
+      <span>local-first · <b>no cloud rendering</b></span>
+    </div>
+  </body>
+</html>

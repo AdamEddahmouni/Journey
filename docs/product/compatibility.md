@@ -6,19 +6,27 @@ changes, and how to move a checkout or project forward.
 
 ## Support matrix
 
-| Item                     | Supported                                                                                                                                                     |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Node.js                  | 22 or newer                                                                                                                                                   |
-| pnpm                     | 11 or newer                                                                                                                                                   |
-| Project schema           | `schemaVersion` 1                                                                                                                                             |
-| Browser engine           | Chromium via Playwright                                                                                                                                       |
-| MCP protocol revision    | `2024-11-05` (stdio, tools capability)                                                                                                                        |
-| Windows 11 (x64)         | Qualified: build, tests, CLI, Studio, recording and export (257 passed, 10 opt-in skipped)                                                                    |
-| Linux (x64, WSL2 Ubuntu) | Qualified including media export when FFmpeg is present (257 passed, 10 opt-in skipped); without FFmpeg, video export is unavailable (243 passed, 24 skipped) |
-| macOS                    | Not qualified (no environment available)                                                                                                                      |
+| Item                       | Supported                                                                                                                                                                                   |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Node.js                    | LTS lines only: 22.13+, 24 or 26 (26 recommended). 22.13 is the floor because pnpm 11.9 requires it and ESLint 10 requires it on the 22 line. Odd-numbered Current lines are not supported. |
+| pnpm                       | 11 or newer (`packageManager` pins 11.9.0)                                                                                                                                                  |
+| Project schema             | `schemaVersion` 1                                                                                                                                                                           |
+| Browser engine             | Chromium via Playwright                                                                                                                                                                     |
+| MCP protocol revision      | `2024-11-05` (stdio, tools capability)                                                                                                                                                      |
+| Windows 11 (x64)           | Qualified: build, tests, CLI, Studio, recording and export. Latest full run at the Phase 1 integration: 315 passed, 11 skipped of 326                                                       |
+| Linux (x64, WSL2 Ubuntu)   | Re-qualified at the Phase 1 integration (2026-12-16, FFmpeg 7.0.2 and Chromium): 316 passed, 10 skipped of 326. Without FFmpeg, video export is unavailable. Native Linux is not qualified. |
+| FFmpeg                     | Required for video export, with `ffprobe` from the same distribution. Qualified with FFmpeg 9.0 (Windows) and 7.0.2 (WSL2).                                                                 |
+| macOS (x64 or arm64)       | Not qualified (no environment available)                                                                                                                                                    |
+| Windows arm64, Linux arm64 | Not qualified (no environment available; the x64 build is what is tested)                                                                                                                   |
+| 32-bit x86                 | Not qualified (no 32-bit environment available)                                                                                                                                             |
 
 Do not assume broader platform support than this table states. Browser automation is
-Chromium-only.
+Chromium-only. Node.js support is the range declared in `engines`
+(`^22.13.0 || ^24.0.0 || ^26.0.0`); odd-numbered "Current" lines are not supported, and CI runs
+22.13, 24 and 26. At the Phase 1 integration the suite was re-executed on 22.13.0, 22.23.5, 24.24.0
+and 26.15.0 with identical results (315 passed, 11 skipped each).
+Test counts grow as tests are added: the R19 Linux count is preserved as a historical result,
+and a lower older count is not a failure.
 
 ## What is compatible
 
@@ -28,6 +36,21 @@ Chromium-only.
 - **Runs.** Older run directories can still be re-exported (`journey export <run>`), as long as
   `frames.json`, `timeline.json` and the frames exist.
 - **The closed action protocol.** No action was added or changed in v0.2.0.
+
+## Applications
+
+Journey demonstrates web applications it can reach over HTTP(S) in Chromium. Third-party
+applications are qualified case by case - the list below is evidence, not a support guarantee.
+
+| Application                                              | What was exercised                                                                                                                                                                                                       | Limit                                                                                                          |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| **Grafana OSS 13.4.0** (independent, AGPL-3.0)           | A manually authored 10-step project against a local anonymous-Viewer dashboard with TestData; re-recorded at the R32 candidate (12.33 s MP4). Setup in [`examples/showcases/grafana`](../../examples/showcases/grafana). | One dashboard, synthetic data, no account.                                                                     |
+| **TodoMVC - jQuery example** (`tastejs/todomvc`, static) | Discovery, deterministic planning, AI-assisted planning, recording, and WebM/GIF re-export. Recorded in [application-qualification.md](../engineering/application-qualification.md).                                     | Adding a todo needs Enter, which the closed protocol does not expose, so item state could not be demonstrated. |
+
+What this does not establish: broad compatibility with arbitrary applications. Canvas-heavy
+editors, shadow-DOM component libraries, iframed content, multi-tab flows and authenticated
+production systems have not been qualified beyond the authorized-session support. If an
+application behaves unexpectedly, report it with the compatibility template.
 
 ## What may change
 

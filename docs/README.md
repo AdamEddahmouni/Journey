@@ -57,11 +57,14 @@ Start where you are:
 | decisions    | [Decision records](decisions/README.md)                                                                   |
 | decisions    | [NNNN - Short decision title](decisions/template.md)                                                      |
 | engineering  | [Engineering](engineering/README.md)                                                                      |
+| engineering  | [Local AI planning qualification (U03)](engineering/ai-qualification.md)                                  |
+| engineering  | [Independent application qualification - TodoMVC (U04)](engineering/application-qualification.md)         |
 | engineering  | [Development workflow](engineering/development-workflow.md)                                               |
 | engineering  | [Journey Engineering Standard](engineering/engineering-standard.md)                                       |
 | engineering  | [J015 qualification - demonstration intelligence](engineering/j015-qualification.md)                      |
 | engineering  | [J016 qualification - cinematic motion and presentation](engineering/j016-qualification.md)               |
 | engineering  | [J017 qualification - media integrity](engineering/j017-qualification.md)                                 |
+| engineering  | [Linux x64 CLI archive qualification (U07)](engineering/linux-cli-qualification.md)                       |
 | engineering  | [Development procedures](engineering/procedures.md)                                                       |
 | engineering  | [Quality and validation](engineering/quality-and-validation.md)                                           |
 | engineering  | [Release and maintenance](engineering/release-and-maintenance.md)                                         |
@@ -75,19 +78,24 @@ Start where you are:
 | engineering  | [v0.2.0 performance and reliability evidence (R17 / J023)](engineering/v0.2.0-performance.md)             |
 | engineering  | [v0.2.0 platform qualification (R19 / J025)](engineering/v0.2.0-platform-qualification.md)                |
 | engineering  | [v0.2.0 campaign progress](engineering/v0.2.0-progress.md)                                                |
+| engineering  | [v0.2.0 independent closeout review (R25)](engineering/v0.2.0-r25-closeout.md)                            |
+| engineering  | [v0.2.0 release-readiness register (R26-R32)](engineering/v0.2.0-release-readiness-register.md)           |
 | engineering  | [v0.2.0 requirements-to-evidence register](engineering/v0.2.0-requirements-register.md)                   |
 | engineering  | [v0.2.0 security and supply-chain review (R18 / J024)](engineering/v0.2.0-security-review.md)             |
 | product      | [Compatibility and migration](product/compatibility.md)                                                   |
 | product      | [Journey — Definitive MVP specification](product/mvp-spec.md)                                             |
+| product      | [Positioning](product/positioning.md)                                                                     |
 | product      | [Privacy and data handling](product/privacy.md)                                                           |
 | product      | [Roadmap](product/roadmap.md)                                                                             |
 | release      | [GitHub presentation campaign - final report](release/github-polish-report.md)                            |
 | release      | [GitHub presentation manifest (v0.2.0)](release/github-presentation-manifest.md)                          |
+| release      | [Launch materials (drafts)](release/launch-materials.md)                                                  |
 | release      | [License recommendation (draft for founder approval)](release/licensing-recommendation.md)                |
 | release      | [Provenance and ownership audit](release/provenance-audit.md)                                             |
 | release      | [Journey v0.1.0](release/v0.1.0.md)                                                                       |
 | release      | [v0.2.0 founder approval register](release/v0.2.0-approval-register.md)                                   |
 | release      | [Journey v0.2.0 final approval package](release/v0.2.0-final-report.md)                                   |
+| release      | [v0.2.0 founder launch package](release/v0.2.0-launch-package.md)                                         |
 | release      | [Journey v0.2.0-rc - release candidate notes](release/v0.2.0-rc.md)                                       |
 | release      | [Journey v0.2.0 - Intelligent Demonstrations](release/v0.2.0.md)                                          |
 | usage        | [Public API and package entry points](usage/api.md)                                                       |
@@ -98,5 +106,5 @@ Start where you are:
 | usage        | [Studio guide](usage/studio.md)                                                                           |
 | usage        | [Troubleshooting](usage/troubleshooting.md)                                                               |
 
-_47 documents, generated from the tree._
+_55 documents, generated from the tree._
 <!-- docs-catalog:end -->

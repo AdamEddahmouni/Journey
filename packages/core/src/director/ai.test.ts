@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DiscoveredElement, DiscoveryResult } from '../explorer/index.js';
-import { aiEndpointIssue, plan } from './index.js';
+import { aiEndpointIssue, aiProviderFromEnv, plan } from './index.js';
 
 /**
  * AI planning is tested against a controlled local OpenAI-compatible endpoint.
@@ -55,6 +55,8 @@ const discovery: DiscoveryResult = {
 interface StubReply {
   status?: number;
   content?: string;
+  /** Raw response body sent verbatim (for oversized or malformed bodies). */
+  raw?: string;
 }
 
 const servers: Server[] = [];
@@ -76,6 +78,10 @@ async function startStub(replies: StubReply[]): Promise<{
       const reply = replies[Math.min(requests.length - 1, replies.length - 1)] ?? {};
       if (reply.status && reply.status >= 400) {
         response.writeHead(reply.status).end('provider error');
+        return;
+      }
+      if (reply.raw !== undefined) {
+        response.writeHead(200, { 'content-type': 'application/json' }).end(reply.raw);
         return;
       }
       response.writeHead(200, { 'content-type': 'application/json' }).end(
@@ -281,5 +287,216 @@ describe('AI endpoint transport security', () => {
         ai: { baseUrl: 'http://api.example.com/v1', apiKey: 'test', model: 'stub' },
       }),
     ).rejects.toThrow(/plaintext HTTP/);
+  });
+});
+
+describe('AI payload disclosure', () => {
+  const richDiscovery: DiscoveryResult = {
+    startUrl: 'http://localhost:3000/',
+    pages: [
+      {
+        ...discovery.pages[0]!,
+        url: 'http://localhost:3000/account?token=abc123&tab=settings&email=ada@example.com',
+        title: 'Account home',
+        headingDetails: [
+          { text: 'Welcome back, Ada', level: 1, top: 10 },
+          { text: 'Billing for ada@example.com', level: 2, top: 20 },
+        ],
+        elements: [
+          element({ role: 'button', name: 'Start' }),
+          element({
+            role: 'combobox',
+            name: 'Plan',
+            tag: 'select',
+            section: 'billing',
+            state: { expanded: false, value: 'ada@example.com' },
+            options: ['Free', 'ada@example.com', 'Pro'],
+          }),
+          element({ role: 'button', name: 'Delete account', sensitive: true }),
+        ],
+      },
+    ],
+  };
+
+  it('sends the objective and the map, never typed values, cookies or sensitive controls', async () => {
+    const stub = await startStub([{ content: '{"steps":[]}' }]);
+    await plan({
+      url: richDiscovery.startUrl,
+      mode: 'ai',
+      goal: 'Show billing',
+      discovery: richDiscovery,
+      ai: { baseUrl: stub.baseUrl, apiKey: 'test-secret-key', model: 'stub' },
+    });
+    const body = JSON.stringify(stub.requests[0]);
+    const user =
+      stub.requests[0]?.messages.find((message) => message.role === 'user')?.content ?? '';
+
+    // Everything the privacy documentation says is sent.
+    expect(user).toContain('Objective: Show billing');
+    expect(user).toContain('Start URL: http://localhost:3000/');
+    expect(user).toContain(
+      '"url":"http://localhost:3000/account?token=[redacted]&tab=settings&email=[redacted]"',
+    );
+    expect(user).toContain('"title":"Account home"');
+    expect(user).toContain('Welcome back, Ada');
+    expect(user).toContain('Billing for [redacted]');
+    expect(user).toContain('"role":"main"');
+    expect(user).toContain('"name":"Plan"');
+    expect(user).toContain('"section":"billing"');
+    expect(user).toContain('"options":["Free","[redacted]","Pro"]');
+    expect(user).toContain('"value":"[redacted]"');
+
+    // What must never be sent.
+    expect(body).not.toContain('Delete account');
+    expect(body).not.toContain('demo@example.com');
+    expect(body).not.toContain('ada@example.com');
+    expect(body).not.toContain('abc123');
+    expect(body).not.toContain('test-secret-key');
+    expect(body.toLowerCase()).not.toContain('cookie');
+  });
+
+  it('restores a redacted start URL the model echoes', async () => {
+    const tokenized: DiscoveryResult = {
+      ...discovery,
+      startUrl: 'http://localhost:3000/?token=abc123',
+      pages: [{ ...discovery.pages[0]!, url: 'http://localhost:3000/?token=abc123' }],
+    };
+    const stub = await startStub([
+      {
+        content: JSON.stringify({
+          steps: [
+            { action: 'navigate', url: 'http://localhost:3000/?token=[redacted]' },
+            clickStart,
+          ],
+        }),
+      },
+    ]);
+    const result = await plan({
+      url: tokenized.startUrl,
+      mode: 'ai',
+      discovery: tokenized,
+      ai: { baseUrl: stub.baseUrl, apiKey: 'test', model: 'stub' },
+    });
+    expect(result.planner).toBe('ai');
+    expect(result.steps[0]).toMatchObject({
+      action: 'navigate',
+      url: 'http://localhost:3000/?token=abc123',
+    });
+  });
+
+  it('drops a navigation that discovery did not find', async () => {
+    const stub = await startStub([
+      {
+        content: JSON.stringify({
+          steps: [{ action: 'navigate', url: 'http://localhost:3000/invented' }, clickStart],
+        }),
+      },
+    ]);
+    const result = await plan({
+      url: discovery.startUrl,
+      mode: 'ai',
+      discovery,
+      ai: { baseUrl: stub.baseUrl, apiKey: 'test', model: 'stub' },
+    });
+    expect(result.planner).toBe('automatic');
+    expect(JSON.stringify(result.steps)).not.toContain('invented');
+  });
+
+  it('does not guess when one redacted URL stands for two pages', async () => {
+    const ambiguous: DiscoveryResult = {
+      ...discovery,
+      startUrl: 'http://localhost:3000/?token=first',
+      pages: [
+        { ...discovery.pages[0]!, url: 'http://localhost:3000/?token=first' },
+        { ...discovery.pages[0]!, url: 'http://localhost:3000/?token=second' },
+      ],
+    };
+    const stub = await startStub([
+      {
+        content: JSON.stringify({
+          steps: [
+            { action: 'navigate', url: 'http://localhost:3000/?token=[redacted]' },
+            clickStart,
+          ],
+        }),
+      },
+    ]);
+    const result = await plan({
+      url: ambiguous.startUrl,
+      mode: 'ai',
+      discovery: ambiguous,
+      ai: { baseUrl: stub.baseUrl, apiKey: 'test', model: 'stub' },
+    });
+    // No unambiguous restore: the navigation is ungrounded, so the plan falls
+    // back instead of navigating to a guessed URL.
+    expect(result.planner).toBe('automatic');
+    expect(JSON.stringify(result.steps)).not.toContain('[redacted]');
+  });
+
+  it('sends no request in deterministic mode even when a provider is configured', async () => {
+    const stub = await startStub([{ content: '{"steps":[]}' }]);
+    const result = await plan({
+      url: discovery.startUrl,
+      mode: 'automatic',
+      discovery,
+      ai: { baseUrl: stub.baseUrl, apiKey: 'test', model: 'stub' },
+    });
+    expect(stub.requests).toHaveLength(0);
+    expect(result.planner).toBe('automatic');
+  });
+
+  it('is optional: without a provider, AI mode falls back to deterministic planning', async () => {
+    const result = await plan({ url: discovery.startUrl, mode: 'ai', discovery });
+    expect(result.planner).toBe('automatic');
+    expect(result.notes.join(' ')).toMatch(/without a configured provider/i);
+  });
+
+  it('bounds the provider response while reading it, before parsing', async () => {
+    const stub = await startStub([
+      { raw: `{"choices":[{"message":{"content":"${'x'.repeat(1_000_001)}"}}]}` },
+    ]);
+    const result = await plan({
+      url: discovery.startUrl,
+      mode: 'ai',
+      discovery,
+      ai: { baseUrl: stub.baseUrl, apiKey: 'test', model: 'stub' },
+    });
+    expect(result.planner).toBe('automatic');
+    expect(result.notes.join(' ')).toMatch(/exceeded 1000000 bytes/i);
+  });
+});
+
+describe('AI provider configuration', () => {
+  const base = {
+    JOURNEY_AI_BASE_URL: 'http://127.0.0.1:8080/v1',
+    JOURNEY_AI_API_KEY: 'local',
+    JOURNEY_AI_MODEL: 'local',
+  };
+
+  it('keeps the historical defaults when no limits are configured', () => {
+    expect(aiProviderFromEnv(base)).toEqual({
+      baseUrl: base.JOURNEY_AI_BASE_URL,
+      apiKey: 'local',
+      model: 'local',
+    });
+    expect(aiProviderFromEnv({})).toBeUndefined();
+  });
+
+  it('reads optional timeout and token limits, ignoring invalid values', () => {
+    expect(
+      aiProviderFromEnv({
+        ...base,
+        JOURNEY_AI_TIMEOUT_MS: '120000',
+        JOURNEY_AI_MAX_TOKENS: '512',
+      }),
+    ).toMatchObject({ timeoutMs: 120000, maxTokens: 512 });
+
+    const invalid = aiProviderFromEnv({
+      ...base,
+      JOURNEY_AI_TIMEOUT_MS: 'nope',
+      JOURNEY_AI_MAX_TOKENS: '-5',
+    });
+    expect(invalid).not.toHaveProperty('timeoutMs');
+    expect(invalid).not.toHaveProperty('maxTokens');
   });
 });

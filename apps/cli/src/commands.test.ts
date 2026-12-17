@@ -159,6 +159,26 @@ describe('journey CLI', () => {
     }
   });
 
+  it('doctor reports the AI endpoint without printing the API key', async () => {
+    vi.stubEnv('JOURNEY_AI_BASE_URL', 'https://api.example.com/v1');
+    vi.stubEnv('JOURNEY_AI_API_KEY', 'super-secret-key');
+    vi.stubEnv('JOURNEY_AI_MODEL', 'model');
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await run(['doctor']);
+      const output = [...log.mock.calls, ...error.mock.calls].flat().join('\n');
+      expect(output).toContain('https://api.example.com');
+      expect(output).not.toContain('super-secret-key');
+    } finally {
+      log.mockRestore();
+      error.mockRestore();
+      vi.unstubAllEnvs();
+    }
+    // Doctor shells out to ffmpeg/ffprobe; under a loaded parallel run the
+    // default 30 s budget is tight even though it takes ~5 s alone.
+  }, 60_000);
+
   it('rejects an unknown export format with the supported list', async () => {
     await expect(run(['export', 'missing-run', '--format', 'avi'])).rejects.toThrow(
       /Use mp4, webm or gif/,

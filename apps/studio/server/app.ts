@@ -111,8 +111,11 @@ export async function createStudioServer(
       return reply.code(403).send({ error: 'Unexpected Host header.' });
     }
     if (!isMutating(request.method)) return;
+    // A missing Origin is allowed: non-browser clients do not send one, and
+    // the session token is the CSRF barrier. A present but empty, null,
+    // malformed or non-loopback Origin is refused.
     const origin = request.headers.origin;
-    if (origin && !originAllowed(origin)) {
+    if (origin !== undefined && !originAllowed(origin)) {
       return reply.code(403).send({ error: 'Cross-origin request refused.' });
     }
     if (request.headers['x-journey-token'] !== sessionToken) {
@@ -479,7 +482,8 @@ function hostAllowed(hostHeader: string | undefined, expectedPort: number | null
 function originAllowed(origin: string): boolean {
   try {
     // IPv6 hosts are bracketed in WHATWG URLs: "[::1]", never "::1".
-    const { hostname } = new URL(origin);
+    const { hostname, protocol } = new URL(origin);
+    if (protocol !== 'http:' && protocol !== 'https:') return false;
     return LOOPBACK_HOSTNAMES.has(hostname.toLowerCase());
   } catch {
     return false;

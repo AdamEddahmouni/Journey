@@ -10,11 +10,13 @@ import {
   describeAiEndpoint,
   discover,
   exportRun,
+  MINIMUM_NODE_VERSION,
   plan,
   presentProject,
   previewProject,
   recordProject,
   saveAuthorizedSession,
+  supportsNodeVersion,
   validateProject,
   type AiProviderConfig,
   type PlannerMode,
@@ -384,7 +386,7 @@ export function registerCommands(program: Command): void {
         });
         console.log(`\nSession saved to ${saved}`);
         console.log(
-          'This file grants access like a password. Keep it local, never commit it; delete it to revoke.',
+          "This file grants access like a password. Keep it local and never commit it. Deleting it revokes Journey's use; sign out of the application to revoke its session.",
         );
       } finally {
         readline.close();
@@ -393,12 +395,13 @@ export function registerCommands(program: Command): void {
 
   session
     .command('clear <file>')
-    .description('Delete a saved session file (revokes it)')
+    .description('Delete a saved session file (does not sign out the application)')
     .action((file: string) => {
       const path = resolve(file);
       if (!existsSync(path)) return fail(`No session file at ${path}.`);
       unlinkSync(path);
       console.log(`Removed ${path}.`);
+      console.log('Sign out of the application to revoke the session it issued.');
     });
 }
 
@@ -425,7 +428,7 @@ interface RecordOptions {
 function addPlanOptions(command: Command): Command {
   return command
     .option('--goal <goal>', 'demonstration objective')
-    .option('--planner <mode>', 'automatic | ai | manual', 'automatic')
+    .option('--planner <mode>', 'automatic | ai (experimental) | manual', 'automatic')
     .option(
       '--max-steps <count>',
       'maximum generated steps (manual plans keep their own length)',
@@ -665,8 +668,9 @@ function parseInteger(value: string, option: string, min: number): number {
 }
 
 /**
- * Tell the user what leaves the machine before AI planning runs. The
- * application map contains URLs, titles, headings and control labels - never
+ * Tell the user what leaves the machine before AI planning runs. The request
+ * carries the objective and the application map (URLs, titles, headings,
+ * landmarks, control labels with roles, states and select options) - never
  * typed field values, cookies or screenshots.
  */
 function discloseAi(ai: AiProviderConfig | undefined): void {
@@ -675,7 +679,7 @@ function discloseAi(ai: AiProviderConfig | undefined): void {
     return;
   }
   const what =
-    'the discovered application map (page URLs, titles, headings, landmarks and control labels, roles and states - no typed values, cookies or screenshots)';
+    'the demonstration objective and the discovered application map (page URLs, titles, headings, landmarks, control labels with roles, states and select options; sensitive URL parameters and values are redacted - no typed values, cookies or screenshots)';
   const { origin, local } = describeAiEndpoint(ai.baseUrl);
   if (origin === null) {
     console.log(
@@ -722,9 +726,9 @@ async function confirm(question: string): Promise<boolean> {
 function runDoctor(projectFile?: string): void {
   const checks: Array<{ name: string; ok: boolean; hint?: string }> = [
     {
-      name: `Node.js >= 22 (found ${process.versions.node})`,
-      ok: Number.parseInt(process.versions.node, 10) >= 22,
-      hint: 'Install Node.js 22 or newer from https://nodejs.org.',
+      name: `Node.js >= ${MINIMUM_NODE_VERSION} (found ${process.versions.node})`,
+      ok: supportsNodeVersion(process.versions.node),
+      hint: `Install Node.js ${MINIMUM_NODE_VERSION}+, 24 or 26 LTS (26 recommended) from https://nodejs.org.`,
     },
     {
       name: 'FFmpeg available on PATH',

@@ -28,7 +28,7 @@ project will not merge. The v0.1.0 MVP scope is complete; current work and open 
 
 Prerequisites:
 
-- **Node.js 22+** and **pnpm 11+**
+- **Node.js 22.13+** (26 LTS recommended) and **pnpm 11+**
 - **FFmpeg** (with `ffprobe`) on `PATH` - needed to record and export video
 - A supported OS: Windows 11 (x64) is qualified. Linux (WSL2 Ubuntu) is qualified when FFmpeg is available; without it, media export is unavailable. macOS is not qualified. On Linux, add `--with-deps` to the Playwright install (CI does).
 

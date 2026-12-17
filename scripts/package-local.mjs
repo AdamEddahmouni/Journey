@@ -149,7 +149,7 @@ function installedGraph(nodeModules) {
       const manifestPath = join(path, 'package.json');
       if (existsSync(manifestPath)) {
         const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
-        packages.set(`${manifest.name}@${manifest.version}`, manifest);
+        packages.set(`${manifest.name}@${manifest.version}`, { manifest, directory: path });
       }
       const nested = join(path, 'node_modules');
       if (existsSync(nested)) scan(nested);
@@ -184,6 +184,121 @@ if (extraVersions.length > 0 || unexpectedMissing.length > 0) {
   );
 }
 
+// 2c. Third-party license material for the actual deployment graph. Every
+// package in the archive carries its license and notice text; the inventory
+// records what was collected and where it came from.
+const LICENSE_FILE = /^(licen[cs]e|copying|notice)(\..*)?$/i;
+// Expected gaps, each with a documented source for the text. An unexplained
+// gap fails packaging.
+const licenseFallbacks = {
+  '@napi-rs/canvas-win32-x64-msvc': {
+    fromPackage: '@napi-rs/canvas',
+    reason: 'platform binary of the same project; its tarball ships no license file',
+  },
+  'abstract-logging': {
+    mitCopyright: 'James Sumners',
+    reason: 'tarball ships no license file; MIT declared in package.json',
+  },
+};
+const mitText = (copyright) => `MIT License
+
+Copyright (c) ${copyright}
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+`;
+const licenseRoot = join(cliDir, 'licenses');
+mkdirSync(licenseRoot, { recursive: true });
+const licenseInventory = [];
+const missingLicenses = [];
+for (const [key, { manifest, directory }] of [...deployed.entries()].sort(([a], [b]) =>
+  a.localeCompare(b),
+)) {
+  const fallback = licenseFallbacks[manifest.name];
+  const declared = licenseOf(manifest) ?? 'UNKNOWN';
+  const entry = {
+    name: manifest.name,
+    version: manifest.version,
+    license: declared,
+    source: 'package',
+    files: [],
+    ...(fallback ? { note: fallback.reason } : {}),
+  };
+  const target = join(licenseRoot, key.replace(/[^A-Za-z0-9._-]/g, '_'));
+  const copy = (name, contents) => {
+    mkdirSync(target, { recursive: true });
+    writeFileSync(join(target, name), contents);
+    entry.files.push({ name, sha256: sha256(contents) });
+  };
+  const packaged = readdirSync(directory).filter(
+    (name) => LICENSE_FILE.test(name) && statSync(join(directory, name)).isFile(),
+  );
+  if (packaged.length > 0) {
+    for (const name of packaged) copy(name, readFileSync(join(directory, name)));
+  } else if (manifest.name.startsWith('@journey/')) {
+    copy('LICENSE', readFileSync(join(root, 'LICENSE')));
+    copy('NOTICE', readFileSync(join(root, 'NOTICE')));
+    entry.source = 'journey-repository';
+  } else if (fallback?.fromPackage) {
+    const parent = [...deployed.values()].find(
+      ({ manifest: candidate }) => candidate.name === fallback.fromPackage,
+    );
+    const parentFiles = parent
+      ? readdirSync(parent.directory).filter(
+          (name) => LICENSE_FILE.test(name) && statSync(join(parent.directory, name)).isFile(),
+        )
+      : [];
+    if (parentFiles.length === 0) {
+      missingLicenses.push(`${key} (fallback ${fallback.fromPackage} has no license file)`);
+    }
+    for (const name of parentFiles) copy(name, readFileSync(join(parent.directory, name)));
+    entry.source = `fallback:${fallback.fromPackage}`;
+  } else if (fallback?.mitCopyright) {
+    copy('LICENSE', mitText(fallback.mitCopyright));
+    entry.source = 'reconstructed:package.json MIT declaration';
+  } else {
+    missingLicenses.push(`${key} (${declared})`);
+  }
+  licenseInventory.push(entry);
+}
+if (missingLicenses.length > 0) {
+  throw new Error(`Missing license material for deployed packages: ${missingLicenses.join(', ')}`);
+}
+writeFileSync(
+  join(licenseRoot, 'inventory.json'),
+  `${JSON.stringify({ generatedAt: new Date().toISOString(), components: licenseInventory }, null, 2)}\n`,
+);
+writeFileSync(
+  join(licenseRoot, 'README.md'),
+  [
+    '# Third-party license material',
+    '',
+    'Collected from the actual CLI deployment graph at packaging time. Each directory',
+    'is one package; `inventory.json` records its name, version, license and file hashes.',
+    '',
+    ...licenseInventory.map(
+      (entry) => `- ${entry.name}@${entry.version} - ${entry.license} (${entry.source})`,
+    ),
+    '',
+  ].join('\n'),
+);
+const licenseInventorySha256 = sha256(readFileSync(join(licenseRoot, 'inventory.json')));
+
 const resolved = {};
 for (const name of Object.keys(cliManifest.dependencies ?? {})) {
   try {
@@ -213,6 +328,14 @@ writeFileSync(
         deployedWorkspacePackages: deployed.size - deployedExternal.length,
         extraVersions: [],
         omittedForeignOptionalPackages: omittedForeignOptional,
+      },
+      licenseMaterials: {
+        packages: licenseInventory.length,
+        fromPackage: licenseInventory.filter((entry) => entry.source === 'package').length,
+        fallbacks: licenseInventory
+          .filter((entry) => entry.source !== 'package')
+          .map((entry) => `${entry.name}@${entry.version}:${entry.source}`),
+        inventorySha256: licenseInventorySha256,
       },
       lockfileSha256: sha256(workspaceLockfile),
       deploymentLockfileSha256: sha256(deploymentLockfile),
@@ -310,8 +433,10 @@ function licenseOf(manifest) {
 }
 
 const components = [];
-for (const manifest of [...deployed.values()].sort(
-  (a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version),
+for (const { manifest } of [...deployed.values()].sort(
+  (a, b) =>
+    a.manifest.name.localeCompare(b.manifest.name) ||
+    a.manifest.version.localeCompare(b.manifest.version),
 )) {
   const workspace = manifest.name.startsWith('@journey/');
   const license = licenseOf(manifest);

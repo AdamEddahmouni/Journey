@@ -20,7 +20,7 @@ import {
 } from '../safety/index.js';
 import { stripFragment } from '../url.js';
 import { APPLICATION_VIEWPORT } from '../timeline.js';
-import { validateStorageState } from '../session.js';
+import { newJourneyContext } from '../browser.js';
 import { parseAriaSnapshot } from './accessible.js';
 
 export interface ExplorerOptions {
@@ -265,13 +265,9 @@ export async function discover(
   const browser = await chromium.launch({ headless: options.headless });
 
   try {
-    const context = await browser.newContext({
+    const context = await newJourneyContext(browser, {
       viewport: APPLICATION_VIEWPORT,
-      acceptDownloads: false,
-      // A service worker can serve requests that routing never sees; the same
-      // containment assumption as recording applies to discovery.
-      serviceWorkers: 'block',
-      ...(options.storageState ? { storageState: validateStorageState(options.storageState) } : {}),
+      storageState: options.storageState,
     });
     // Discovery is read-only and same-origin by contract: a redirect must not
     // carry the crawl to another origin.
