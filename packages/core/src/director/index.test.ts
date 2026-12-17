@@ -1,7 +1,13 @@
 import { projectSchema } from '@journey/protocol';
 import { describe, expect, it } from 'vitest';
 import type { DiscoveredElement, DiscoveredPage, DiscoveryResult } from '../explorer/index.js';
-import { plan, planDeterministic, interpretGoal, syntheticValueFor } from './index.js';
+import {
+  plan,
+  planDeterministic,
+  interpretGoal,
+  scoreCandidate,
+  syntheticValueFor,
+} from './index.js';
 
 function element(
   overrides: Partial<DiscoveredElement> & Pick<DiscoveredElement, 'role' | 'name'>,
@@ -282,6 +288,59 @@ describe('plan cancellation', () => {
         signal: controller.signal,
       }),
     ).rejects.toThrow('Planning cancelled by client');
+  });
+});
+
+describe('demonstration value scoring', () => {
+  it('prefers a control that changes state over a plain link', () => {
+    const checkbox = element({ role: 'checkbox', name: 'Accept terms', state: { checked: false } });
+    const link = element({ role: 'link', name: 'Docs' });
+    expect(scoreCandidate(checkbox).score).toBeGreaterThan(scoreCandidate(link).score);
+  });
+
+  it('raises a control that the objective names', () => {
+    const intent = interpretGoal('Pricing', discovery);
+    const pricing = discovery.pages[0]!.elements.find((entry) => entry.name === 'Pricing')!;
+    const other = discovery.pages[0]!.elements.find((entry) => entry.name === 'Start free')!;
+    expect(scoreCandidate(pricing, { goalControls: intent.controls }).score).toBeGreaterThan(
+      scoreCandidate(other, { goalControls: intent.controls }).score,
+    );
+  });
+
+  it('charges a prerequisite and a missing label', () => {
+    const plain = element({ role: 'button', name: 'Details' });
+    const gated = element({
+      role: 'button',
+      name: 'Details',
+      requires: { role: 'tab', name: 'Advanced' },
+    });
+    const silent = element({ role: 'button', name: 'Go', text: '' });
+    expect(scoreCandidate(gated).score).toBeLessThan(scoreCandidate(plain).score);
+    expect(scoreCandidate(silent).score).toBeLessThan(scoreCandidate(plain).score);
+  });
+
+  it('keeps the highest-value fields when the field budget binds', () => {
+    const many = page({
+      url: 'http://localhost:3000/',
+      elements: [
+        ...Array.from({ length: 6 }, (_, index) =>
+          element({ role: 'textbox', name: `Note ${index + 1}`, top: 100 + index * 100 }),
+        ),
+        element({
+          role: 'checkbox',
+          name: 'Accept terms',
+          top: 800,
+          state: { checked: false },
+        }),
+      ],
+    });
+    const steps = planDeterministic({ startUrl: many.url, pages: [many] }, 30);
+    const clicks = steps.filter((step) => step.action === 'click');
+    expect(
+      clicks.some((step) => step.target.strategy === 'role' && step.target.name === 'Accept terms'),
+    ).toBe(true);
+    // Six field slots: the checkbox plus five of the six textboxes.
+    expect(steps.filter((step) => step.action === 'type')).toHaveLength(5);
   });
 });
 

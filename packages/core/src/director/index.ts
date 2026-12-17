@@ -498,12 +498,16 @@ function tourPage(
   const usedSectionNames = new Set<string>();
 
   // 1. One view switch first: an unselected tab or segmented control changes
-  //    what the rest of the page shows.
-  const viewSwitch = targets.find(
-    (element) =>
-      isViewSwitch(element) &&
-      element.state.selected !== true &&
-      !usedTargetKeys.has(keyOf(element)),
+  //    what the rest of the page shows. The highest-value one wins, with
+  //    document order breaking ties.
+  const viewSwitch = bestByScore(
+    targets.filter(
+      (element) =>
+        isViewSwitch(element) &&
+        element.state.selected !== true &&
+        !usedTargetKeys.has(keyOf(element)),
+    ),
+    context.intent.controls,
   );
   let lastTop = 0;
   if (viewSwitch && remaining() > 1) {
@@ -535,9 +539,27 @@ function tourPage(
     if (usedSectionNames.has(heading.text)) continue;
     moments.push({ top: heading.top, kind: 'section', heading: heading.text });
   }
+  // With more demonstrable fields than the budget, keep the highest-value ones;
+  // document order still sequences them so the tour moves down the page.
+  const selectedFieldKeys = new Set(
+    fieldTargets
+      .filter((element) => !usedTargetKeys.has(keyOf(element)) && isDemonstrableField(element))
+      .map((element, index, eligible) => ({
+        element,
+        score: scoreCandidate(element, {
+          goalControls: context.intent.controls,
+          index,
+          total: eligible.length,
+        }).score,
+      }))
+      .sort((a, b) => b.score - a.score || a.element.top - b.element.top)
+      .slice(0, options.fieldBudget)
+      .map((entry) => keyOf(entry.element)),
+  );
   for (const element of fieldTargets) {
     if (usedTargetKeys.has(keyOf(element))) continue;
     if (!isDemonstrableField(element)) continue;
+    if (!selectedFieldKeys.has(keyOf(element))) continue;
     moments.push({ top: element.top, kind: 'field', element });
   }
   moments.sort((a, b) => a.top - b.top || a.kind.localeCompare(b.kind));
@@ -567,9 +589,12 @@ function tourPage(
 
   // 3. A disclosure/toggle as the finale: it may open a menu or dialog, so
   //    nothing is planned after it on this page.
-  const toggle = targets.find(
-    (element) =>
-      !usedTargetKeys.has(keyOf(element)) && isToggle(element) && element.state.expanded !== true,
+  const toggle = bestByScore(
+    targets.filter(
+      (element) =>
+        !usedTargetKeys.has(keyOf(element)) && isToggle(element) && element.state.expanded !== true,
+    ),
+    context.intent.controls,
   );
   if (toggle && remaining() > 1 && fieldsUsed === 0 && sectionsUsed === 0) {
     usedTargetKeys.add(keyOf(toggle));
@@ -704,6 +729,95 @@ function isDemonstrableField(element: DiscoveredElement): boolean {
     return syntheticValueFor(element) !== null;
   }
   return false;
+}
+
+/** Explicit demonstration value of one candidate control, with its reasons. */
+export interface CandidateScore {
+  score: number;
+  reasons: string[];
+}
+
+/**
+ * Explicit demonstration value of one discovered control. The features are
+ * deliberately few and documented so a reviewer can justify every step:
+ * the kind of state it changes, whether the objective named it, how
+ * descriptive and unambiguous its label is, whether it is already in view,
+ * and its place on the page.
+ */
+export function scoreCandidate(
+  element: DiscoveredElement,
+  context: { goalControls?: readonly string[]; index?: number; total?: number } = {},
+): CandidateScore {
+  const reasons: string[] = [];
+  let score = 0;
+  if (isViewSwitch(element)) {
+    score += 5;
+    reasons.push('reveals a view');
+  } else if (isToggle(element)) {
+    score += 3;
+    reasons.push('disclosure');
+  } else if (
+    ['checkbox', 'radio', 'switch', 'combobox'].includes(element.role) ||
+    element.tag === 'select'
+  ) {
+    score += 4;
+    reasons.push('changes application state');
+  } else if (['textbox', 'searchbox', 'spinbutton'].includes(element.role)) {
+    score += 3;
+    reasons.push('accepts input');
+  } else if (element.role === 'button') {
+    score += 2;
+    reasons.push('action');
+  } else if (element.role === 'link') {
+    score += 1;
+    reasons.push('navigation');
+  }
+  if (context.goalControls?.includes(keyOf(element))) {
+    score += 4;
+    reasons.push('matches the objective');
+  }
+  if (element.name.length >= 12) {
+    score += 1;
+    reasons.push('descriptive label');
+  } else if (element.name.length <= 3) {
+    score -= 1;
+    reasons.push('vague label');
+  }
+  if (element.inViewport) {
+    score += 1;
+    reasons.push('already in view');
+  }
+  if (element.unique) {
+    score += 1;
+    reasons.push('unambiguous');
+  }
+  if (element.requires) {
+    score -= 2;
+    reasons.push('needs a prerequisite');
+  }
+  if (context.index !== undefined && context.total !== undefined && context.total > 0) {
+    // Earlier content is more likely to be what a viewer needs first.
+    score += Math.max(0, 1 - context.index / context.total);
+  }
+  return { score, reasons };
+}
+
+/** Highest demonstration value; document order breaks ties deterministically. */
+function bestByScore(
+  elements: readonly DiscoveredElement[],
+  goalControls: readonly string[],
+): DiscoveredElement | undefined {
+  return elements
+    .map((element, index) => ({
+      element,
+      ...scoreCandidate(element, { goalControls, index, total: elements.length }),
+    }))
+    .sort(
+      (a, b) =>
+        b.score - a.score ||
+        a.element.top - b.element.top ||
+        a.element.name.localeCompare(b.element.name),
+    )[0]?.element;
 }
 
 /**
