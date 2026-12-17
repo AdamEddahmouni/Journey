@@ -64,6 +64,7 @@ Start where you are:
 | engineering  | [J015 qualification - demonstration intelligence](engineering/j015-qualification.md)                      |
 | engineering  | [J016 qualification - cinematic motion and presentation](engineering/j016-qualification.md)               |
 | engineering  | [J017 qualification - media integrity](engineering/j017-qualification.md)                                 |
+| engineering  | [Linux x64 CLI archive qualification (U07)](engineering/linux-cli-qualification.md)                       |
 | engineering  | [Development procedures](engineering/procedures.md)                                                       |
 | engineering  | [Quality and validation](engineering/quality-and-validation.md)                                           |
 | engineering  | [Release and maintenance](engineering/release-and-maintenance.md)                                         |
@@ -103,5 +104,5 @@ Start where you are:
 | usage        | [Studio guide](usage/studio.md)                                                                           |
 | usage        | [Troubleshooting](usage/troubleshooting.md)                                                               |
 
-_52 documents, generated from the tree._
+_53 documents, generated from the tree._
 <!-- docs-catalog:end -->
