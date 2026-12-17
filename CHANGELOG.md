@@ -9,6 +9,25 @@ the candidate.
 
 ### Added
 
+- Studio timeline keyframes are draggable, keyboard-nudgeable and deletable on a zoomable,
+  scrollable track, with snapping inside the step span; continuous edits coalesce into one undo
+  entry.
+- Deterministic narrative planning decomposes a multi-part objective into ordered clauses, does
+  not repeat a control already shown, opens a disclosure before touring what it reveals, unlocks
+  a nested prerequisite chain in order, scores pages by semantic feature groups with one bounded
+  lookahead step, stops at a requested duration and reports a confidence with its reasons.
+- Discovery models native and ARIA disclosures, menus and dialogs as views, records an
+  element's full prerequisite chain and the page's feature groups, and reports bounded-run
+  diagnostics. Opt-in probing fingerprints the state before and after, verifies that a reload
+  restored it, and records navigation revealed only by interaction.
+- The camera frames by shot purpose (form field, action, page), keeps a centre dead zone, and
+  holds each framing long enough to read. `scripts/media-quality.mjs` measures the real camera
+  plan and the exported video for hard cuts, clipped targets, short reading holds, blank frames
+  and frame-difference spikes.
+- Presentation accepts optional stage appearance (`stage.background`, `stage.radius`) and a
+  `cursor` style (`arrow` or `dot`); absent fields render exactly as before.
+- `scripts/benchmark-encoders.mjs --run <run>` qualifies encoders against a real Journey
+  recording; on the Grafana walkthrough QSV kept its speed and CPU advantage over libx264.
 - `JOURNEY_AI_TIMEOUT_MS` and `JOURNEY_AI_MAX_TOKENS` configure the AI request timeout and token cap
   (the 30 s / 2000-token defaults are unchanged when unset or invalid).
 - The website has an FAQ, a copy button for install commands and a documentation entry point.
@@ -21,6 +40,10 @@ the candidate.
 
 ### Changed
 
+- The test suite runs as two Vitest projects: the unit project is capped at two workers and the
+  direct-browser suites run one file at a time, bounding concurrent Chromium instances; E2E
+  recordings run serially. `docs/engineering/resource-profiles.md` documents which profile to run
+  when.
 - Studio planning is a cancellable job, and closing the Studio server aborts running jobs and waits for their cleanup.
 - One shared target wording (`describeTarget` in the protocol package) and one control identity (`elementKey`) replace the duplicated copies in the engine, CLI and Studio.
 - The AI planning prompt shows each action as an explicit JSON shape with one complete valid example, so local models stop returning shorthand steps that fail protocol validation. Qualified locally with Qwen2.5 7B (see [ai-qualification.md](docs/engineering/ai-qualification.md)).

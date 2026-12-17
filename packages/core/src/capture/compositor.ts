@@ -122,6 +122,13 @@ function encoderArgs(format: VideoFormat): string[] {
   }
 }
 
+/** Stage appearance options, mirroring the protocol's optional presentation fields. */
+export interface StageAppearance {
+  background?: 'theme' | 'dark' | 'light' | 'grid' | undefined;
+  radius?: number | undefined;
+  cursor?: 'arrow' | 'dot' | undefined;
+}
+
 export interface ComposeOptions {
   runDir: string;
   frames: CapturedFrame[];
@@ -133,6 +140,8 @@ export interface ComposeOptions {
   fps?: number;
   /** Output canvas size; the application viewport is independent of it. */
   stage?: StageSize;
+  /** Optional stage and cursor appearance; absent fields keep the default look. */
+  appearance?: StageAppearance | undefined;
   profile?: MotionProfile | undefined;
   onProgress?: ((fraction: number) => void) | undefined;
   signal?: AbortSignal | undefined;
@@ -208,7 +217,7 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
       );
     }
   }
-  const layout = stageLayout(stage, timeline.viewport);
+  const layout = stageLayout(stage, timeline.viewport, { radius: options.appearance?.radius });
   const orderedFrames = applicationFrames(orderFramesForComposition(frames), timeline);
   const firstFrame = orderedFrames[0];
   if (!firstFrame) {
@@ -331,6 +340,7 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
         cameraKeyframes,
         cursorPlan,
         ripples,
+        ...(options.appearance ? { appearance: options.appearance } : {}),
       });
 
       // The stage starts with an opaque full-frame background, so every pixel
@@ -420,6 +430,8 @@ export interface DrawState {
   cameraKeyframes: CameraKeyframe[];
   cursorPlan: CursorPlan;
   ripples: ClickRipple[];
+  /** Optional stage and cursor appearance; absent fields keep the default look. */
+  appearance?: StageAppearance | undefined;
 }
 
 export interface StageTransform {
@@ -460,24 +472,7 @@ export function drawStage(ctx: SKRSContext2D, state: DrawState): void {
   const { image, layout, viewport, tMs, theme } = state;
   const { stage, page, scale: designScale } = layout;
 
-  const background = ctx.createLinearGradient(0, 0, 0, stage.height);
-  background.addColorStop(0, theme.bgTop);
-  background.addColorStop(1, theme.bgBottom);
-  ctx.fillStyle = background;
-  ctx.fillRect(0, 0, stage.width, stage.height);
-
-  const glow = ctx.createRadialGradient(
-    stage.width / 2,
-    -240 * designScale,
-    80 * designScale,
-    stage.width / 2,
-    -240 * designScale,
-    1_400 * designScale,
-  );
-  glow.addColorStop(0, theme.glow);
-  glow.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = glow;
-  ctx.fillRect(0, 0, stage.width, stage.height);
+  drawStageBackground(ctx, stage, theme, state.appearance?.background ?? 'theme', designScale);
 
   const camera = cameraAt(state.cameraKeyframes, tMs);
   const transform = stageTransform(viewport, camera, page);
@@ -527,6 +522,55 @@ export function drawStage(ctx: SKRSContext2D, state: DrawState): void {
   ctx.textAlign = 'right';
   ctx.fillText('Made with Journey', page.x + page.width, layout.captionY);
   ctx.textAlign = 'left';
+}
+
+/**
+ * The stage behind the application window. `theme` is the original gradient
+ * plus glow; `dark` and `light` pin that palette regardless of the theme;
+ * `grid` adds a faint engineering grid on top of the theme background.
+ */
+function drawStageBackground(
+  ctx: SKRSContext2D,
+  stage: { width: number; height: number },
+  theme: Theme,
+  style: 'theme' | 'dark' | 'light' | 'grid',
+  designScale: number,
+): void {
+  const palette = style === 'dark' ? THEMES.dark : style === 'light' ? THEMES.light : theme;
+  const background = ctx.createLinearGradient(0, 0, 0, stage.height);
+  background.addColorStop(0, palette.bgTop);
+  background.addColorStop(1, palette.bgBottom);
+  ctx.fillStyle = background;
+  ctx.fillRect(0, 0, stage.width, stage.height);
+
+  const glow = ctx.createRadialGradient(
+    stage.width / 2,
+    -240 * designScale,
+    80 * designScale,
+    stage.width / 2,
+    -240 * designScale,
+    1_400 * designScale,
+  );
+  glow.addColorStop(0, palette.glow);
+  glow.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, stage.width, stage.height);
+
+  if (style !== 'grid') return;
+  const spacing = Math.max(12, Math.round(32 * designScale));
+  ctx.strokeStyle =
+    palette === THEMES.light ? 'rgba(15, 23, 42, 0.06)' : 'rgba(255, 255, 255, 0.045)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let x = 0; x <= stage.width; x += spacing) {
+    ctx.moveTo(x + 0.5, 0);
+    ctx.lineTo(x + 0.5, stage.height);
+  }
+  for (let y = 0; y <= stage.height; y += spacing) {
+    ctx.moveTo(0, y + 0.5);
+    ctx.lineTo(stage.width, y + 0.5);
+  }
+  ctx.stroke();
 }
 
 function drawTargetHighlights(
@@ -625,6 +669,22 @@ function drawCursor(
     ctx.stroke();
   }
   ctx.globalAlpha = 1;
+
+  // A dot marks the exact input point without the arrow's reach: useful for
+  // calm, diagram-like demonstrations.
+  if (state.appearance?.cursor === 'dot') {
+    const radius = 5 * state.layout.scale;
+    ctx.beginPath();
+    ctx.arc(point.x, point.y, radius, 0, Math.PI * 2);
+    ctx.fillStyle = state.theme.accent;
+    ctx.globalAlpha = cursor.opacity;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.55)';
+    ctx.lineWidth = Math.max(1, state.layout.scale);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    return;
+  }
 
   ctx.save();
   ctx.translate(point.x, point.y);

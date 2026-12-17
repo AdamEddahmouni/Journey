@@ -46,18 +46,25 @@ attached to steps (see [Scenes](#scenes)).
 The presentation block describes the encoded output stage, not the browser viewport. The
 application always runs at a 1920x1080 viewport and is scaled into the stage.
 
-| Field    | Type   | Rules              | Default  |
-| -------- | ------ | ------------------ | -------- |
-| `width`  | number | integer 320-7680   | `1920`   |
-| `height` | number | integer 240-4320   | `1080`   |
-| `fps`    | number | integer 1-120      | `30`     |
-| `theme`  | string | `light` or `dark`  | `dark`   |
-| `motion` | string | `smooth` or `none` | `smooth` |
+| Field    | Type   | Rules                                                                         | Default  |
+| -------- | ------ | ----------------------------------------------------------------------------- | -------- |
+| `width`  | number | integer 320-7680                                                              | `1920`   |
+| `height` | number | integer 240-4320                                                              | `1080`   |
+| `fps`    | number | integer 1-120                                                                 | `30`     |
+| `theme`  | string | `light` or `dark`                                                             | `dark`   |
+| `motion` | string | `smooth` or `none`                                                            | `smooth` |
+| `stage`  | object | Optional: `background` (`theme`, `dark`, `light`, `grid`) and `radius` (0-48) | absent   |
+| `cursor` | string | Optional: `arrow` or `dot`                                                    | `arrow`  |
 
 `motion: "none"` keeps the overview camera and snaps the cursor; `smooth` animates both. The
 encoder requires even dimensions, and large stages cost proportionally more memory and time.
 1920x1080 is the qualified default; square and portrait stages are verified with ffprobe and a
 full decode, but human visual review of every aspect ratio is still pending.
+
+`stage` and `cursor` are appearance-only and additive: an absent field is exactly the previous
+look, so old projects render unchanged. `background: "theme"` follows the presentation theme;
+`dark` and `light` pin the palette; `grid` adds a faint engineering grid. `radius` is the window
+corner radius in design pixels (`0` is a square window).
 
 ## Steps
 

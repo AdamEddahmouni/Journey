@@ -283,6 +283,15 @@ export async function recordProject(
           theme: presentationTheme,
           fps: project.presentation.fps,
           stage: { width: project.presentation.width, height: project.presentation.height },
+          appearance: {
+            ...(project.presentation.stage?.background
+              ? { background: project.presentation.stage.background }
+              : {}),
+            ...(project.presentation.stage?.radius !== undefined
+              ? { radius: project.presentation.stage.radius }
+              : {}),
+            ...(project.presentation.cursor ? { cursor: project.presentation.cursor } : {}),
+          },
           profile: motionProfileForMode(options.pace ?? 'normal', project.presentation.motion),
           signal: options.signal,
           onProgress: (fraction) =>
@@ -468,6 +477,11 @@ export async function exportRun(runDirInput: string, options: ExportOptions = {}
     theme,
     fps,
     stage,
+    appearance: {
+      ...(stored?.stage?.background ? { background: stored.stage.background } : {}),
+      ...(stored?.stage?.radius !== undefined ? { radius: stored.stage.radius } : {}),
+      ...(stored?.cursor ? { cursor: stored.cursor } : {}),
+    },
     profile: motionProfileForMode(options.pace ?? 'normal', motion),
     signal: options.signal,
     onProgress: options.onProgress,

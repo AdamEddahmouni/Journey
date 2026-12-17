@@ -139,6 +139,50 @@ export function PresentationControls({
               <option value="none">Reduced</option>
             </select>
           </label>
+          <label className="grid min-w-0 gap-1 text-xs text-neutral-400">
+            Stage background
+            <select
+              aria-label="Stage background"
+              className={fieldClass}
+              value={presentation.stage?.background ?? 'theme'}
+              onChange={(event) =>
+                onChange({
+                  stage: {
+                    ...presentation.stage,
+                    background: event.target.value as NonNullable<
+                      JourneyProject['presentation']['stage']
+                    >['background'],
+                  },
+                })
+              }
+            >
+              <option value="theme">Theme</option>
+              <option value="dark">Dark</option>
+              <option value="light">Light</option>
+              <option value="grid">Grid</option>
+            </select>
+          </label>
+          <label className="grid min-w-0 gap-1 text-xs text-neutral-400">
+            Cursor
+            <select
+              aria-label="Cursor style"
+              className={fieldClass}
+              value={presentation.cursor ?? 'arrow'}
+              onChange={(event) =>
+                onChange({ cursor: event.target.value as JourneyProject['presentation']['cursor'] })
+              }
+            >
+              <option value="arrow">Arrow</option>
+              <option value="dot">Dot</option>
+            </select>
+          </label>
+          <NumberField
+            label="Window corner radius"
+            value={presentation.stage?.radius ?? 16}
+            min={0}
+            max={48}
+            onCommit={(radius) => onChange({ stage: { ...presentation.stage, radius } })}
+          />
         </div>
         <div className="w-full shrink-0 sm:w-32">
           <span className="text-xs text-neutral-400">Stage preview</span>

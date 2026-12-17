@@ -8,7 +8,14 @@ import {
   planCursor,
 } from '../motion/index.js';
 import type { TimelineEvent } from '../timeline.js';
-import { drawStage, stagePoint, stageTransform, THEMES, type DrawState } from './compositor.js';
+import {
+  drawStage,
+  stagePoint,
+  stageTransform,
+  THEMES,
+  type DrawState,
+  type StageAppearance,
+} from './compositor.js';
 import { stageLayout } from './layout.js';
 
 /**
@@ -315,5 +322,54 @@ describe('compositor rendering', () => {
     expect(cameraAt(keyedCamera, 1_400).zoom).toBeCloseTo(1.5, 5);
     // The zoom magnifies the page, so a large part of it moves.
     expect(changed).toBeGreaterThan(10_000);
+  });
+
+  it('draws the requested stage background and cursor style', () => {
+    const layout = stageLayout({ width: 640, height: 360 }, viewport);
+    const events: TimelineEvent[] = [
+      {
+        type: 'click',
+        tMs: 500,
+        x: 900,
+        y: 500,
+        box: { x: 800, y: 450, width: 200, height: 100 },
+        label: null,
+      },
+    ];
+    const render = (appearance?: StageAppearance) => {
+      const canvas = createCanvas(640, 360);
+      const context = canvas.getContext('2d');
+      drawStage(context, {
+        image: null,
+        layout,
+        viewport,
+        tMs: 500,
+        theme: THEMES.dark,
+        caption: 'example.test',
+        profile: DEFAULT_MOTION_PROFILE,
+        cameraKeyframes: planCamera(events, viewport),
+        cursorPlan: planCursor(events, viewport),
+        ripples: [],
+        ...(appearance ? { appearance } : {}),
+      });
+      return context.getImageData(0, 0, 640, 360).data;
+    };
+    const theme = render();
+    const light = render({ background: 'light' });
+    expect(light[0]).not.toBe(theme[0]);
+
+    const grid = render({ background: 'grid' });
+    let gridChanged = 0;
+    for (let index = 0; index < grid.length; index += 4) {
+      if (grid[index] !== theme[index]) gridChanged += 1;
+    }
+    expect(gridChanged).toBeGreaterThan(100);
+
+    const dot = render({ cursor: 'dot' });
+    let cursorChanged = 0;
+    for (let index = 0; index < dot.length; index += 4) {
+      if (dot[index] !== theme[index]) cursorChanged += 1;
+    }
+    expect(cursorChanged).toBeGreaterThan(10);
   });
 });

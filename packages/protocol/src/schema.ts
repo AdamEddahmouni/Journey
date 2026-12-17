@@ -304,6 +304,20 @@ export const presentationSchema = z.object({
   theme: z.enum(['light', 'dark']),
   /** `smooth` animates camera and cursor; `none` keeps the overview and snaps the cursor. */
   motion: z.enum(['smooth', 'none']),
+  /**
+   * Appearance of the stage behind the application window. Every field is
+   * optional: an absent field is exactly the v0.2.0 look.
+   */
+  stage: z
+    .object({
+      /** `theme` follows the presentation theme; the others are fixed. */
+      background: z.enum(['theme', 'dark', 'light', 'grid']).optional(),
+      /** Window corner radius in design pixels (0 is a square window). */
+      radius: z.number().int().min(0).max(48).optional(),
+    })
+    .optional(),
+  /** Cursor shape; `arrow` is the existing one. */
+  cursor: z.enum(['arrow', 'dot']).optional(),
 });
 
 export type Presentation = z.infer<typeof presentationSchema>;

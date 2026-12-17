@@ -29,6 +29,35 @@ const exampleProject = {
   ],
 };
 
+describe('presentation appearance (additive)', () => {
+  const withAppearance = (appearance: Record<string, unknown>) => ({
+    ...exampleProject,
+    presentation: { ...exampleProject.presentation, ...appearance },
+  });
+
+  it('accepts stage and cursor options and round-trips them', () => {
+    const project = parseProject(
+      withAppearance({ stage: { background: 'grid', radius: 0 }, cursor: 'dot' }),
+    );
+    expect(project.presentation.stage).toEqual({ background: 'grid', radius: 0 });
+    expect(project.presentation.cursor).toBe('dot');
+  });
+
+  it('keeps projects without appearance options valid and unchanged', () => {
+    const project = parseProject(exampleProject);
+    expect(project.presentation.stage).toBeUndefined();
+    expect(project.presentation.cursor).toBeUndefined();
+  });
+
+  it('rejects unknown backgrounds, cursors and out-of-range radii', () => {
+    expect(safeParseProject(withAppearance({ stage: { background: 'video' } })).success).toBe(
+      false,
+    );
+    expect(safeParseProject(withAppearance({ cursor: 'hand' })).success).toBe(false);
+    expect(safeParseProject(withAppearance({ stage: { radius: 49 } })).success).toBe(false);
+  });
+});
+
 describe('project schema', () => {
   it('accepts the documented example project', () => {
     const project = parseProject(exampleProject);
