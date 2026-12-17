@@ -1,7 +1,7 @@
 import { projectSchema } from '@journey/protocol';
 import { describe, expect, it } from 'vitest';
 import type { DiscoveredElement, DiscoveredPage, DiscoveryResult } from '../explorer/index.js';
-import { planDeterministic, interpretGoal, syntheticValueFor } from './index.js';
+import { plan, planDeterministic, interpretGoal, syntheticValueFor } from './index.js';
 
 function element(
   overrides: Partial<DiscoveredElement> & Pick<DiscoveredElement, 'role' | 'name'>,
@@ -265,6 +265,21 @@ describe('deterministic planner', () => {
     });
     const steps = planDeterministic({ startUrl: app.url, pages: [app] });
     expect(steps[1]).toMatchObject({ action: 'wait', durationMs: 2_400 });
+  });
+});
+
+describe('plan cancellation', () => {
+  it('rejects an aborted plan instead of planning', async () => {
+    const controller = new AbortController();
+    controller.abort(new Error('Planning cancelled by client'));
+    await expect(
+      plan({
+        url: 'http://127.0.0.1:3000/',
+        mode: 'manual',
+        manualSteps: [],
+        signal: controller.signal,
+      }),
+    ).rejects.toThrow('Planning cancelled by client');
   });
 });
 

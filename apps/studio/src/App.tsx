@@ -5,7 +5,7 @@ import type {
   HealthResponse,
   JobEvent,
   JobSummary,
-  PlanResponse,
+  PlanJobResponse,
   RunSummary,
   StoredProjectSummary,
 } from '@shared/types';
@@ -120,6 +120,24 @@ export default function App() {
         };
       });
       if (event.type !== 'done') return;
+      // A finished plan loads into the editor. A failed or cancelled plan keeps
+      // its job panel (with the error) so the reason stays visible.
+      const planResult = event.result?.plan;
+      if (planResult) {
+        setProject(planResult.project);
+        setSavedId(null);
+        setNotes(planResult.notes);
+        setDirty(false);
+        setUndoStack([]);
+        setRedoStack([]);
+        setVideoUrl(null);
+        setJob(null);
+        setJobId(null);
+        setEvents([]);
+        // Move keyboard focus to the result so it is announced and editable.
+        requestAnimationFrame(() => sequenceHeading.current?.focus());
+        return;
+      }
       setViewedRunId(null);
       if (event.result?.runId) {
         setVideoUrl(`/api/runs/${encodeURIComponent(event.result.runId)}/video?t=${Date.now()}`);
@@ -155,23 +173,12 @@ export default function App() {
     setError(null);
     setNotes([]);
     try {
-      const response = await postJson<PlanResponse>('/api/plan', {
+      const response = await postJson<PlanJobResponse>('/api/plan', {
         url: source.url,
         goal: source.goal.trim() || undefined,
         mode: source.mode,
       });
-      setProject(response.project);
-      setSavedId(null);
-      setNotes(response.notes);
-      setDirty(false);
-      setUndoStack([]);
-      setRedoStack([]);
-      setEvents([]);
-      setJob(null);
-      setJobId(null);
-      setVideoUrl(null);
-      // Move keyboard focus to the result so it is announced and editable.
-      requestAnimationFrame(() => sequenceHeading.current?.focus());
+      startJob('plan', response.jobId);
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {

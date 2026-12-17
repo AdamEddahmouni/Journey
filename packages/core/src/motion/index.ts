@@ -633,7 +633,14 @@ export function cursorAt(
   let previous = first;
   for (const move of plan.moves) {
     if (tMs < move.atMs) {
-      if (tMs <= move.startAtMs || move.travelMs <= 0) {
+      if (tMs < move.startAtMs) {
+        // Between moves the cursor rests where the previous one left it. The
+        // next move's fade-in belongs to its own travel: applying it here would
+        // hide the cursor early and teleport it to the next approach point.
+        const resting = previous === move ? move.from : previous.to;
+        return { x: resting.x, y: resting.y, opacity: opacityFor(previous, tMs, profile) };
+      }
+      if (move.travelMs <= 0) {
         return { x: move.from.x, y: move.from.y, opacity: opacityFor(move, tMs, profile) };
       }
       const progress = minimumJerk((tMs - move.startAtMs) / move.travelMs);

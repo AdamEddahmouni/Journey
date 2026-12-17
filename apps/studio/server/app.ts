@@ -27,8 +27,8 @@ import type {
   ExportRequest,
   ExportResponse,
   JobEvent,
+  PlanJobResponse,
   PlanRequest,
-  PlanResponse,
   RunSummary,
 } from '../shared/types.js';
 import { JobManager, type Job } from './jobs.js';
@@ -100,6 +100,15 @@ export async function createStudioServer(
 
   const app = Fastify({ logger: options.logger ?? false });
   const jobs = new JobManager();
+  // preClose runs before Fastify drains connections. onClose would run only
+  // after the sockets close - and an open SSE stream stays open for exactly as
+  // long as its job runs, which is the case shutdown must interrupt.
+  app.addHook('preClose', async () => {
+    const drained = await jobs.shutdown();
+    // A job that ignored its abort signal must not keep the process alive
+    // forever: after the bounded drain, drop the remaining connections.
+    if (!drained) app.server.closeAllConnections();
+  });
   const projects = new ProjectStore(projectsDir);
   const sessionToken = randomUUID();
   // An ephemeral port (0) is only known after listen, so it is not pinned.
@@ -153,21 +162,36 @@ export async function createStudioServer(
   app.post<{ Body: PlanRequest }>('/api/plan', async (request, reply) => {
     const body = parseBody(planRequestSchema, request.body, reply);
     if (!body) return;
-    const result = await plan({
-      url: body.url,
-      goal: body.goal,
-      mode: body.mode,
-      ai: aiProviderFromEnv(),
-    });
-    const project: JourneyProject = projectSchema.parse({
-      schemaVersion: 1,
-      name: `${new URL(body.url).hostname} demonstration`,
-      target: { url: body.url },
-      presentation: DEFAULT_PRESENTATION,
-      steps: result.steps,
-    });
-    const response: PlanResponse = { project, planner: result.planner, notes: result.notes };
-    return response;
+    // Planning is a job like preview and record: the UI can cancel the browser
+    // work instead of waiting for it, and shutdown aborts it.
+    const job = jobs.create('plan');
+    jobs.emit(job, { type: 'log', message: `Planning ${new URL(body.url).hostname}` });
+    jobs.track(
+      job,
+      (async () => {
+        try {
+          const result = await plan({
+            url: body.url,
+            goal: body.goal,
+            mode: body.mode,
+            ai: aiProviderFromEnv(),
+            signal: job.controller.signal,
+          });
+          const project: JourneyProject = projectSchema.parse({
+            schemaVersion: 1,
+            name: `${new URL(body.url).hostname} demonstration`,
+            target: { url: body.url },
+            presentation: DEFAULT_PRESENTATION,
+            steps: result.steps,
+          });
+          jobs.complete(job, { plan: { project, planner: result.planner, notes: result.notes } });
+        } catch (error) {
+          jobs.fail(job, error);
+        }
+      })(),
+    );
+    const response: PlanJobResponse = { jobId: job.id };
+    return reply.code(202).send(response);
   });
 
   app.post('/api/discover', async (request, reply) => {
@@ -213,22 +237,29 @@ export async function createStudioServer(
       if (!body) return;
 
       const job = jobs.create('export');
-      void (async () => {
-        try {
-          const videoPath = await exportRun(join(runsDir, manifest.id), {
-            theme: body.theme,
-            pace: body.pace,
-            format: body.format,
-            fps: body.fps,
-            signal: job.controller.signal,
-            onProgress: (fraction) =>
-              jobs.emit(job, { type: 'progress', message: 'Composing video', progress: fraction }),
-          });
-          jobs.complete(job, { runId: manifest.id, videoPath });
-        } catch (error) {
-          jobs.fail(job, error);
-        }
-      })();
+      jobs.track(
+        job,
+        (async () => {
+          try {
+            const videoPath = await exportRun(join(runsDir, manifest.id), {
+              theme: body.theme,
+              pace: body.pace,
+              format: body.format,
+              fps: body.fps,
+              signal: job.controller.signal,
+              onProgress: (fraction) =>
+                jobs.emit(job, {
+                  type: 'progress',
+                  message: 'Composing video',
+                  progress: fraction,
+                }),
+            });
+            jobs.complete(job, { runId: manifest.id, videoPath });
+          } catch (error) {
+            jobs.fail(job, error);
+          }
+        })(),
+      );
       const response: ExportResponse = { jobId: job.id };
       return reply.code(202).send(response);
     },
@@ -247,7 +278,7 @@ export async function createStudioServer(
     }
 
     const job = jobs.create(body.kind);
-    void executeRun(job, body, body.project, { jobs, runsDir });
+    jobs.track(job, executeRun(job, body, body.project, { jobs, runsDir }));
     const response: CreateRunResponse = { jobId: job.id };
     return reply.code(202).send(response);
   });

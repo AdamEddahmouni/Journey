@@ -27,10 +27,10 @@ import {
 } from '@journey/core';
 import {
   DEFAULT_PRESENTATION,
+  describeTarget,
   parseProject,
   projectSchema,
   stepSchema,
-  type ElementTarget,
   type JourneyProject,
   type JourneyStep,
 } from '@journey/protocol';
@@ -604,25 +604,6 @@ function describeStep(step: JourneyStep): string {
       return `assert    ${describeTarget(step.target)}${step.state ? ` is ${step.state}` : ''}`;
     default:
       return assertNever(step);
-  }
-}
-
-function describeTarget(target: ElementTarget): string {
-  switch (target.strategy) {
-    case 'role':
-      return `${target.role} "${target.name}"`;
-    case 'label':
-      return `label "${target.name}"`;
-    case 'heading':
-      return `heading "${target.name}"`;
-    case 'testId':
-      return `test id "${target.value}"`;
-    case 'text':
-      return `text "${target.text}"`;
-    case 'css':
-      return `css "${target.selector}"`;
-    default:
-      return assertNever(target);
   }
 }
 

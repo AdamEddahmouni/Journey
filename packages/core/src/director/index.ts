@@ -12,6 +12,7 @@ import { stepSchema, type ElementTarget, type JourneyStep } from '@journey/proto
 import {
   discover,
   DEFAULT_EXPLORER_OPTIONS,
+  elementKey,
   type DiscoveredElement,
   type DiscoveredPage,
   type DiscoveryResult,
@@ -44,7 +45,7 @@ export interface GoalIntent {
   pages: string[];
   /** Section heading texts that match the goal. */
   sections: string[];
-  /** Element keys (`role::name`) that match the goal. */
+  /** Element keys (`elementKey`: role and name) that match the goal. */
   controls: string[];
 }
 
@@ -102,7 +103,7 @@ export function interpretGoal(goal: string | undefined, discovery: DiscoveryResu
       const overlap = wordOverlap(needle, element.name);
       if (overlap > 0) {
         controlMatches.push({
-          key: `${element.role}\u0000${element.name}`,
+          key: elementKey(element),
           page: page.url,
           score: overlap,
         });
@@ -271,6 +272,8 @@ export interface PlanRequest {
   explorerTimeoutMs?: number | undefined;
   /** Authorized session state file for discovering behind a login. */
   storageState?: string | undefined;
+  /** Cancels discovery and the AI request; an aborted plan rejects. */
+  signal?: AbortSignal | undefined;
 }
 
 export interface PlanResult {
@@ -284,6 +287,7 @@ const DEFAULT_MAX_STEPS = 16;
 
 export async function plan(request: PlanRequest): Promise<PlanResult> {
   const maxSteps = request.maxSteps ?? DEFAULT_MAX_STEPS;
+  request.signal?.throwIfAborted();
 
   if (request.mode === 'manual') {
     const steps = request.manualSteps ?? [];
@@ -297,7 +301,9 @@ export async function plan(request: PlanRequest): Promise<PlanResult> {
       ...DEFAULT_EXPLORER_OPTIONS,
       timeoutMs: request.explorerTimeoutMs ?? DEFAULT_EXPLORER_OPTIONS.timeoutMs,
       storageState: request.storageState,
+      signal: request.signal,
     }));
+  request.signal?.throwIfAborted();
 
   const deterministic = planDeterministic(discovery, maxSteps, request.goal);
   // Every mode, including every fallback, returns this same validated plan.
@@ -329,7 +335,13 @@ export async function plan(request: PlanRequest): Promise<PlanResult> {
   if (endpointIssue) throw new Error(endpointIssue);
 
   try {
-    const outcome = await planWithAiOutcome(discovery, request.goal, request.ai, maxSteps);
+    const outcome = await planWithAiOutcome(
+      discovery,
+      request.goal,
+      request.ai,
+      maxSteps,
+      request.signal,
+    );
     const accepted = keepValidSteps(outcome.steps, request.url);
     if (accepted.steps.length === 0) {
       return {
@@ -349,6 +361,8 @@ export async function plan(request: PlanRequest): Promise<PlanResult> {
       notes: [...outcome.notes, ...accepted.notes],
     };
   } catch (error) {
+    // A cancelled plan must not be disguised as a successful deterministic one.
+    if (request.signal?.aborted) throw new Error('Planning cancelled.', { cause: error });
     return {
       steps: safeDeterministic,
       planner: 'automatic',
@@ -633,7 +647,7 @@ function targetFor(element: DiscoveredElement): ElementTarget {
 }
 
 function keyOf(element: DiscoveredElement): string {
-  return `${element.role}\u0000${element.name}`;
+  return elementKey(element);
 }
 
 /** Targetable, non-sensitive elements, deduplicated by locator identity. */
@@ -658,7 +672,7 @@ function uniqueTargets(
 }
 
 function prerequisiteKey(control: { role: string; name: string }): string {
-  return `${control.role}\u0000${control.name}`;
+  return elementKey(control);
 }
 
 function isViewSwitch(element: DiscoveredElement): boolean {
@@ -836,8 +850,9 @@ export async function planWithAi(
   goal: string | undefined,
   ai: AiProviderConfig,
   maxSteps: number,
+  signal?: AbortSignal,
 ): Promise<JourneyStep[]> {
-  return (await planWithAiOutcome(discovery, goal, ai, maxSteps)).steps;
+  return (await planWithAiOutcome(discovery, goal, ai, maxSteps, signal)).steps;
 }
 
 async function planWithAiOutcome(
@@ -845,6 +860,7 @@ async function planWithAiOutcome(
   goal: string | undefined,
   ai: AiProviderConfig,
   maxSteps: number,
+  signal?: AbortSignal,
 ): Promise<AiOutcome> {
   const redaction = createAiUrlRedaction();
   const messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [
@@ -853,7 +869,7 @@ async function planWithAiOutcome(
   ];
 
   const notes: string[] = [];
-  let content = await requestAiCompletion(ai, messages);
+  let content = await requestAiCompletion(ai, messages, signal);
   let parsed = parseAiSteps(content, maxSteps, discovery, redaction);
 
   if (parsed.issues.length > 0) {
@@ -867,7 +883,7 @@ async function planWithAiOutcome(
         'Return corrected JSON only: {"steps": [...]}. Keep the same output contract and do not add steps for elements that are not in the application map.',
       ].join('\n'),
     });
-    content = await requestAiCompletion(ai, messages);
+    content = await requestAiCompletion(ai, messages, signal);
     parsed = parseAiSteps(content, maxSteps, discovery, redaction);
     if (parsed.issues.length > 0) {
       notes.push('The repaired AI plan still had issues; invalid steps were dropped.');
@@ -973,7 +989,9 @@ async function readBoundedBody(response: Response, limit: number): Promise<strin
 async function requestAiCompletion(
   ai: AiProviderConfig,
   messages: Array<{ role: string; content: string }>,
+  signal?: AbortSignal,
 ): Promise<string> {
+  const timeout = AbortSignal.timeout(ai.timeoutMs ?? 30_000);
   const response = await fetch(`${ai.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
     method: 'POST',
     headers: {
@@ -987,7 +1005,7 @@ async function requestAiCompletion(
       response_format: { type: 'json_object' },
       messages,
     }),
-    signal: AbortSignal.timeout(ai.timeoutMs ?? 30_000),
+    signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
   });
 
   if (!response.ok) throw new Error(`AI provider responded ${response.status}`);

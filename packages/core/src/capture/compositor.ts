@@ -30,6 +30,7 @@ import {
 import type { Box, Timeline, ViewportSize } from '../timeline.js';
 import type { CapturedFrame } from './index.js';
 import {
+  applicationFrames,
   framePresentationMs,
   MAX_FRAME_TIME_MS,
   orderFramesForComposition,
@@ -207,7 +208,7 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
     }
   }
   const layout = stageLayout(stage, timeline.viewport);
-  const orderedFrames = orderFramesForComposition(frames);
+  const orderedFrames = applicationFrames(orderFramesForComposition(frames), timeline);
   const firstFrame = orderedFrames[0];
   if (!firstFrame) {
     throw new Error(

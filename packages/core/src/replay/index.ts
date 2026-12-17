@@ -197,8 +197,9 @@ export async function recordProject(
     let captureReady = !startsWithNavigate;
     const capture = await startFrameCapture(page, framesDir, clock, {
       ...DEFAULT_CAPTURE_SETTINGS,
-      // Do not store the pre-navigation blank document either: the composed
-      // opening uses the stage backdrop until the first real application frame.
+      // Do not store the pre-navigation blank document: the composed opening
+      // uses the stage backdrop until the first real application frame, and
+      // composition also drops any legacy pre-navigation frame.
       shouldStoreFrame: () => captureReady && page.url() !== 'about:blank',
     });
     // Let the first frame arrive before interactions start so the timeline

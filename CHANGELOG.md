@@ -21,12 +21,15 @@ the candidate.
 
 ### Changed
 
+- Studio planning is a cancellable job, and closing the Studio server aborts running jobs and waits for their cleanup.
+- One shared target wording (`describeTarget` in the protocol package) and one control identity (`elementKey`) replace the duplicated copies in the engine, CLI and Studio.
 - The AI planning prompt shows each action as an explicit JSON shape with one complete valid example, so local models stop returning shorthand steps that fail protocol validation. Qualified locally with Qwen2.5 7B (see [ai-qualification.md](docs/engineering/ai-qualification.md)).
 - TodoMVC (jQuery example) is qualified as a second independent application; see
   [application-qualification.md](docs/engineering/application-qualification.md).
 
 ### Fixed
 
+- A recording no longer opens on the pre-application blank frame, click indicators mark the browser's actual input point, and the cursor no longer vanishes between moves.
 - AI provider responses are streamed through a 1 MB bound and cancelled past it instead of being
   buffered whole before the size check.
 - Studio stored projects are read with a 5 MB limit and saved atomically (temporary file plus

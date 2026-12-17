@@ -1,21 +1,4 @@
-import type { ElementTarget, JourneyStep } from '@journey/protocol';
-
-export function describeTarget(target: ElementTarget): string {
-  switch (target.strategy) {
-    case 'role':
-      return `${target.role} "${target.name}"`;
-    case 'label':
-      return `label "${target.name}"`;
-    case 'heading':
-      return `heading "${target.name}"`;
-    case 'testId':
-      return `test id "${target.value}"`;
-    case 'text':
-      return `text "${target.text}"`;
-    case 'css':
-      return `css "${target.selector}"`;
-  }
-}
+import { describeTarget, type JourneyStep } from '@journey/protocol';
 
 export function describeStep(step: JourneyStep): string {
   const base = describeAction(step);

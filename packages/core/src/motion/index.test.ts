@@ -274,6 +274,24 @@ describe('motion math', () => {
     expect(cursorAt(plan, 1_000, profile).x).toBeCloseTo(400, 5);
   });
 
+  it('keeps the resting cursor visible until the next move starts', () => {
+    const plan = planCursor(
+      [
+        pointer('click', 1_000, box(100, 100, 80, 30)),
+        pointer('click', 2_000, box(400, 300, 80, 30)),
+        { type: 'navigate', tMs: 3_000, url: 'http://localhost:3001' },
+        pointer('click', 5_000, box(1_200, 700, 120, 40)),
+      ],
+      viewport,
+    );
+    // Between the second interaction and the page change the cursor rests on
+    // the second target. The next move's fade-in must not hide it early.
+    const resting = cursorAt(plan, 2_500);
+    expect(resting.opacity).toBe(1);
+    expect(resting.x).toBeCloseTo(440, 5);
+    expect(resting.y).toBeCloseTo(315, 5);
+  });
+
   it('does not hide the cursor forever after a same-millisecond page change', () => {
     const plan = planCursor(
       [

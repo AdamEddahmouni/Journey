@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Drifting control</title>
+    <style>
+      body {
+        margin: 0;
+        font:
+          16px system-ui,
+          sans-serif;
+      }
+      /* The hover zone does not move, so the hover state is stable while the
+         button slides away from the point the mouse first moved to. */
+      .zone {
+        position: absolute;
+        top: 150px;
+        left: 0;
+        width: 400px;
+        height: 150px;
+      }
+      #drift {
+        position: absolute;
+        top: 50px;
+        left: 0;
+        width: 120px;
+        height: 40px;
+      }
+      .zone:hover #drift {
+        transform: translateX(200px);
+      }
+    </style>
+  </head>
+  <body>
+    <!--
+      Hovering slides the button 200px away. Playwright moves the mouse to the
+      centre read before the click, finds the button gone from there, waits for
+      stability and retries at the new centre. A test asserts that the timeline
+      records the dispatched point, not the pre-wait box centre.
+    -->
+    <div class="zone"><button id="drift">Drift</button></div>
+  </body>
+</html>

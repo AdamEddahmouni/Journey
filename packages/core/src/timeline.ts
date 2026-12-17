@@ -35,6 +35,12 @@ export interface PointerActionEvent {
    * the event could not be observed (for example a click that navigated).
    */
   dispatchedAtMs?: number;
+  /**
+   * The viewport point where the browser delivered the input, when it could
+   * be observed. Before dispatch this is the centre of the element's box; the
+   * element can move during the actionability wait, so a consumer that marks
+   * the input should trust these coordinates over the earlier box.
+   */
   x: number;
   y: number;
   box: Box | null;
