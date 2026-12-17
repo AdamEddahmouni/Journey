@@ -71,6 +71,7 @@ Start where you are:
 | engineering  | [Development procedures](engineering/procedures.md)                                                       |
 | engineering  | [Quality and validation](engineering/quality-and-validation.md)                                           |
 | engineering  | [Release and maintenance](engineering/release-and-maintenance.md)                                         |
+| engineering  | [Development and verification resource profiles](engineering/resource-profiles.md)                        |
 | engineering  | [Flagship demonstrations (v0.2.0)](engineering/showcases.md)                                              |
 | engineering  | [Repository status](engineering/status.md)                                                                |
 | engineering  | [Templates](engineering/templates/README.md)                                                              |
@@ -112,5 +113,5 @@ Start where you are:
 | usage        | [Studio guide](usage/studio.md)                                                                           |
 | usage        | [Troubleshooting](usage/troubleshooting.md)                                                               |
 
-_61 documents, generated from the tree._
+_62 documents, generated from the tree._
 <!-- docs-catalog:end -->

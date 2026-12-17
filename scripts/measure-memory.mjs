@@ -1,18 +1,41 @@
 /**
- * Measure the peak memory of a whole Journey process tree, not just Node's
- * own RSS. Node's heap is a small part of a recording: Chromium renderers and
- * FFmpeg dominate. Samples every 100 ms and reports the peak sum.
+ * Measure the peak memory and wall time of a whole Journey process tree, not
+ * just Node's own RSS. Node's heap is a small part of a recording: Chromium
+ * renderers and FFmpeg dominate. Samples every 100 ms and reports the peak sum.
  *
  * Usage: node scripts/measure-memory.mjs -- <command> [args...]
  * Example: node scripts/measure-memory.mjs -- node apps/cli/dist/bin.js export artifacts/runs/<run>
  */
 import { spawn, spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { delimiter, join } from 'node:path';
 
 const separator = process.argv.indexOf('--');
 const command = separator >= 0 ? process.argv.slice(separator + 1) : [];
 if (command.length === 0) {
   console.error('Usage: node scripts/measure-memory.mjs -- <command> [args...]');
   process.exit(2);
+}
+
+/**
+ * Windows resolves `pnpm` through a `pnpm.cmd` shim, which spawn cannot run
+ * without a shell. Resolve the first PATH entry with a PATHEXT extension so a
+ * command that works in the terminal also works here.
+ */
+function resolveExecutable(name) {
+  if (process.platform !== 'win32' || /[\\/]/.test(name) || /\.[a-z0-9]+$/i.test(name)) return name;
+  const extensions = (process.env.PATHEXT ?? '.COM;.EXE;.BAT;.CMD')
+    .split(';')
+    .filter(Boolean)
+    .map((extension) => extension.toLowerCase());
+  for (const directory of (process.env.PATH ?? '').split(delimiter)) {
+    if (!directory) continue;
+    for (const extension of extensions) {
+      const candidate = join(directory, `${name}${extension}`);
+      if (existsSync(candidate)) return candidate;
+    }
+  }
+  return name;
 }
 
 /** All processes as { pid, ppid, bytes } using the platform's own tooling. */
@@ -65,7 +88,8 @@ function treeBytes(rootPid, table) {
 // Sampling spawns a platform process table query, so a long run can use a
 // coarser interval: JOURNEY_MEMORY_INTERVAL_MS=3000.
 const intervalMs = Number(process.env.JOURNEY_MEMORY_INTERVAL_MS ?? 100);
-const child = spawn(command[0], command.slice(1), { stdio: 'inherit' });
+const startedAt = Date.now();
+const child = spawn(resolveExecutable(command[0]), command.slice(1), { stdio: 'inherit' });
 let peak = 0;
 let samples = 0;
 const timer = setInterval(() => {
@@ -83,6 +107,8 @@ child.on('exit', (code) => {
   const record = {
     command: command.join(' '),
     platform: process.platform,
+    durationMs: Date.now() - startedAt,
+    exitCode: code ?? 1,
     samples,
     intervalMs,
     peakTreeBytes: peak,
