@@ -11,10 +11,11 @@ supersedes the old one.
 
 <!-- decisions-index:begin -->
 
-| ADR                                             | Title                                         | Status   | Date       |
-| ----------------------------------------------- | --------------------------------------------- | -------- | ---------- |
-| [0001](0001-initial-stack.md)                   | Monorepo workspaces and the initial stack     | accepted | 2026-12-08 |
-| [0002](0002-capture-method.md)                  | Capture method for the MVP                    | accepted | 2026-12-09 |
-| [0003](0003-presentation-stage-and-manifest.md) | Presentation stage and run manifest semantics | accepted | 2026-12-11 |
+| ADR                                             | Title                                                   | Status                                                              | Date       |
+| ----------------------------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------- | ---------- |
+| [0001](0001-initial-stack.md)                   | Monorepo workspaces and the initial stack               | accepted                                                            | 2026-12-08 |
+| [0002](0002-capture-method.md)                  | Capture method for the MVP                              | accepted                                                            | 2026-12-09 |
+| [0003](0003-presentation-stage-and-manifest.md) | Presentation stage and run manifest semantics           | accepted                                                            | 2026-12-11 |
+| [0004](0004-motion-keyframes.md)                | Motion keyframes as an additive, bounded protocol field | proposed (not yet accepted; no protocol change is made until it is) | 2026-12-17 |
 
 <!-- decisions-index:end -->
