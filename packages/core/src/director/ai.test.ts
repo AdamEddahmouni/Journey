@@ -35,6 +35,8 @@ const discovery: DiscoveryResult = {
   pages: [
     {
       url: 'http://localhost:3000/',
+      parentUrl: null,
+      depth: 0,
       title: 'Home',
       headings: ['Welcome'],
       headingDetails: [{ text: 'Welcome', level: 1, top: 80 }],

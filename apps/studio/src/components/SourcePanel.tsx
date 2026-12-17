@@ -11,6 +11,10 @@ export interface SourceOptions {
   mode: 'automatic' | 'ai';
   theme: 'dark' | 'light';
   pace: 'fast' | 'normal' | 'slow';
+  /** Discovery budgets as typed strings; empty means the explorer default. */
+  maxPages: string;
+  maxDepth: string;
+  timeoutSeconds: string;
 }
 
 /**
@@ -101,6 +105,44 @@ export function SourcePanel({
           </select>
         </label>
       </div>
+      <details className="rounded-md border border-neutral-800 px-3 py-2">
+        <summary className="cursor-pointer text-xs text-neutral-400">Discovery limits</summary>
+        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <label className="grid min-w-0 gap-1 text-xs text-neutral-400">
+            Max pages
+            <input
+              type="number"
+              min={1}
+              max={100}
+              className={fieldClass}
+              value={options.maxPages}
+              onChange={(event) => onChange({ maxPages: event.target.value })}
+            />
+          </label>
+          <label className="grid min-w-0 gap-1 text-xs text-neutral-400">
+            Max depth
+            <input
+              type="number"
+              min={0}
+              max={10}
+              className={fieldClass}
+              value={options.maxDepth}
+              onChange={(event) => onChange({ maxDepth: event.target.value })}
+            />
+          </label>
+          <label className="grid min-w-0 gap-1 text-xs text-neutral-400">
+            Timeout (s)
+            <input
+              type="number"
+              min={1}
+              max={600}
+              className={fieldClass}
+              value={options.timeoutSeconds}
+              onChange={(event) => onChange({ timeoutSeconds: event.target.value })}
+            />
+          </label>
+        </div>
+      </details>
       {options.mode === 'ai' && (
         <p className="text-xs leading-relaxed text-neutral-400">
           AI-assisted planning is experimental: it sends the objective and the discovered

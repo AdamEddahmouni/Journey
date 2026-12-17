@@ -304,6 +304,16 @@ describe('Studio planning jobs', () => {
     expect(job.result?.plan?.project.steps.length).toBeGreaterThan(0);
   }, 120_000);
 
+  it('rejects an out-of-range discovery budget', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/plan',
+      headers: { ...host, 'x-journey-token': token },
+      payload: { url: `${origin}/`, maxPages: 0 },
+    });
+    expect(response.statusCode).toBe(400);
+  });
+
   it('cancels a running plan and reports it as cancelled', async () => {
     const response = await app.inject({
       method: 'POST',

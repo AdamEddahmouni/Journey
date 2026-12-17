@@ -69,17 +69,42 @@ export function registerCommands(program: Command): void {
     .option('--json', 'print the raw discovery result')
     .option('--probe-states', 'activate up to four safe view controls per page to observe them')
     .option(
+      '--max-pages <count>',
+      'maximum pages to discover',
+      String(DEFAULT_EXPLORER_OPTIONS.maxPages),
+    )
+    .option(
+      '--max-depth <depth>',
+      'maximum link depth to discover',
+      String(DEFAULT_EXPLORER_OPTIONS.maxDepth),
+    )
+    .option(
+      '--discovery-timeout <seconds>',
+      'discovery budget in seconds',
+      String(DEFAULT_EXPLORER_OPTIONS.timeoutMs / 1_000),
+    )
+    .option(
       '--storage-state <file>',
       'authorized browser session state for a logged-in application',
     )
     .action(
       async (
         url: string,
-        options: { json?: boolean; probeStates?: boolean; storageState?: string },
+        options: {
+          json?: boolean;
+          probeStates?: boolean;
+          storageState?: string;
+          maxPages: string;
+          maxDepth: string;
+          discoveryTimeout: string;
+        },
       ) => {
         progress(`Discovering ${url}`);
         const result = await discover(url, {
           ...DEFAULT_EXPLORER_OPTIONS,
+          maxPages: parseInteger(options.maxPages, 'max-pages', 1),
+          maxDepth: parseInteger(options.maxDepth, 'max-depth', 0),
+          timeoutMs: parseInteger(options.discoveryTimeout, 'discovery-timeout', 1) * 1_000,
           ...(options.probeStates ? { maxProbesPerPage: 4 } : {}),
           storageState: options.storageState,
         });
@@ -413,6 +438,10 @@ interface PlanOptions {
   steps?: string | undefined;
   /** Authorized session state file for a logged-in application. */
   storageState?: string | undefined;
+  /** Discovery budgets, as command-line strings. */
+  maxPages: string;
+  maxDepth: string;
+  discoveryTimeout: string;
 }
 
 interface RecordOptions {
@@ -434,7 +463,22 @@ function addPlanOptions(command: Command): Command {
       'maximum generated steps (manual plans keep their own length)',
       '16',
     )
-    .option('--steps <file>', 'manual mode: a project file or a JSON array of steps');
+    .option('--steps <file>', 'manual mode: a project file or a JSON array of steps')
+    .option(
+      '--max-pages <count>',
+      'maximum pages to discover',
+      String(DEFAULT_EXPLORER_OPTIONS.maxPages),
+    )
+    .option(
+      '--max-depth <depth>',
+      'maximum link depth to discover',
+      String(DEFAULT_EXPLORER_OPTIONS.maxDepth),
+    )
+    .option(
+      '--discovery-timeout <seconds>',
+      'discovery budget in seconds',
+      String(DEFAULT_EXPLORER_OPTIONS.timeoutMs / 1_000),
+    );
 }
 
 /** Options shared by every command that records a demonstration. */
@@ -473,6 +517,9 @@ async function planFromOptions(url: string, options: PlanOptions): Promise<PlanR
     goal: options.goal,
     mode,
     maxSteps: parseInteger(options.maxSteps, 'max-steps', 1),
+    explorerMaxPages: parseInteger(options.maxPages, 'max-pages', 1),
+    explorerMaxDepth: parseInteger(options.maxDepth, 'max-depth', 0),
+    explorerTimeoutMs: parseInteger(options.discoveryTimeout, 'discovery-timeout', 1) * 1_000,
     ai,
     storageState: options.storageState,
   });

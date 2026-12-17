@@ -26,6 +26,8 @@ function element(
 
 function page(overrides: Partial<DiscoveredPage> & Pick<DiscoveredPage, 'url'>): DiscoveredPage {
   return {
+    parentUrl: null,
+    depth: 0,
     title: '',
     headings: [],
     headingDetails: [],

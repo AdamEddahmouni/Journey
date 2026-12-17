@@ -38,10 +38,13 @@ Host and Origin checks are precise:
 1. **Source.** Enter the application URL and an optional objective, choose the planner
    (`Automatic` or `AI-assisted`, which is experimental), theme and pace, then plan. The
    AI-assisted mode discloses the configured endpoint before anything is sent; its validation and
-   fallback are qualified, but successful real-model planning is not yet qualified.
+   fallback are qualified, but successful real-model planning is not yet qualified. Discovery
+   limits (maximum pages, link depth, timeout in seconds) are under **Discovery limits** and default
+   to 10 pages, depth 2 and 60 seconds. Planning runs as a background job like preview and record,
+   so it can be cancelled.
 2. **Edit.** Adjust the step list and presentation settings.
 3. **Preview or record.** Both run as background jobs with live progress over server-sent events
-   and a cancel button.
+   and a cancel button. Closing Studio aborts any running job before the process exits.
 4. **Review.** Play the produced video in the runs panel, or export it again in another format.
 
 ## Editing

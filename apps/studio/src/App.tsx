@@ -38,6 +38,9 @@ export default function App() {
     mode: 'automatic',
     theme: 'dark',
     pace: 'normal',
+    maxPages: '10',
+    maxDepth: '2',
+    timeoutSeconds: '60',
   });
   const [exportFormat, setExportFormat] = useState<'mp4' | 'webm' | 'gif'>('mp4');
   /** Mirrors the CLI's --allow-consequential-actions, off by default. */
@@ -173,10 +176,20 @@ export default function App() {
     setError(null);
     setNotes([]);
     try {
+      const budget = (value: string): number | undefined => {
+        const parsed = Number(value);
+        return value.trim() !== '' && Number.isFinite(parsed) ? parsed : undefined;
+      };
+      const maxPages = budget(source.maxPages);
+      const maxDepth = budget(source.maxDepth);
+      const timeoutSeconds = budget(source.timeoutSeconds);
       const response = await postJson<PlanJobResponse>('/api/plan', {
         url: source.url,
         goal: source.goal.trim() || undefined,
         mode: source.mode,
+        ...(maxPages === undefined ? {} : { maxPages }),
+        ...(maxDepth === undefined ? {} : { maxDepth }),
+        ...(timeoutSeconds === undefined ? {} : { timeoutSeconds }),
       });
       startJob('plan', response.jobId);
     } catch (cause) {

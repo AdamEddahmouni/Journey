@@ -270,6 +270,10 @@ export interface PlanRequest {
   ai?: AiProviderConfig | undefined;
   maxSteps?: number | undefined;
   explorerTimeoutMs?: number | undefined;
+  /** Page budget for discovery (default: the explorer's 10). */
+  explorerMaxPages?: number | undefined;
+  /** Link-depth budget for discovery (default: the explorer's 2). */
+  explorerMaxDepth?: number | undefined;
   /** Authorized session state file for discovering behind a login. */
   storageState?: string | undefined;
   /** Cancels discovery and the AI request; an aborted plan rejects. */
@@ -300,6 +304,8 @@ export async function plan(request: PlanRequest): Promise<PlanResult> {
     (await discover(request.url, {
       ...DEFAULT_EXPLORER_OPTIONS,
       timeoutMs: request.explorerTimeoutMs ?? DEFAULT_EXPLORER_OPTIONS.timeoutMs,
+      maxPages: request.explorerMaxPages ?? DEFAULT_EXPLORER_OPTIONS.maxPages,
+      maxDepth: request.explorerMaxDepth ?? DEFAULT_EXPLORER_OPTIONS.maxDepth,
       storageState: request.storageState,
       signal: request.signal,
     }));

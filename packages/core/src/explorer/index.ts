@@ -171,6 +171,10 @@ export interface LandmarkInfo {
 
 export interface DiscoveredPage {
   url: string;
+  /** Page that linked here; null for the start page. */
+  parentUrl: string | null;
+  /** Link distance from the start page (0 for the start page itself). */
+  depth: number;
   title: string;
   headings: string[];
   headingDetails: HeadingInfo[];
@@ -285,7 +289,9 @@ export async function discover(
     await installNavigationGuard(context, { approvedOrigins: new Set([origin]) });
     const page = await context.newPage();
     const seen = new Set<string>();
-    const queue: Array<{ url: string; depth: number }> = [{ url: startUrl, depth: 0 }];
+    const queue: Array<{ url: string; depth: number; parent: string | null }> = [
+      { url: startUrl, depth: 0, parent: null },
+    ];
     const pages: DiscoveredPage[] = [];
 
     while (queue.length > 0 && pages.length < options.maxPages && Date.now() < deadline) {
@@ -336,6 +342,8 @@ export async function discover(
 
         pages.push({
           url: resolvedUrl,
+          parentUrl: next.parent,
+          depth: next.depth,
           title: info.title,
           headings: info.headings,
           headingDetails: info.headingDetails,
@@ -362,7 +370,7 @@ export async function discover(
 
         if (next.depth < options.maxDepth) {
           for (const link of links) {
-            queue.push({ url: link, depth: next.depth + 1 });
+            queue.push({ url: link, depth: next.depth + 1, parent: resolvedUrl });
           }
         }
       } catch {

@@ -357,6 +357,22 @@ describe('fixture suite', () => {
     await expect(previewProject(project, { headed: false })).resolves.toBeTruthy();
   }, 120_000);
 
+  it('records the page hierarchy of the discovered application', async () => {
+    const result = await discover(`${origin}/landing/`, discoveryOptions);
+    const start = result.pages.find((entry) => entry.depth === 0);
+    expect(start).toBeDefined();
+    expect(start?.parentUrl).toBeNull();
+    const child = result.pages.find((entry) => entry.depth === 1);
+    expect(child).toBeDefined();
+    // The child knows which page linked it, not just its depth.
+    expect(child?.parentUrl).toBe(start?.url);
+  }, 120_000);
+
+  it('honours a smaller discovery page budget', async () => {
+    const result = await discover(`${origin}/landing/`, { ...discoveryOptions, maxPages: 1 });
+    expect(result.pages).toHaveLength(1);
+  }, 120_000);
+
   it('carries per-step motion overrides into the timeline', async () => {
     const project = projectFor('/spa/', [
       navigate('/spa/'),

@@ -69,9 +69,18 @@ const planRequestSchema = z.object({
   url: httpUrl,
   goal: z.string().max(500).optional(),
   mode: z.enum(['automatic', 'ai']).default('automatic'),
+  /** Discovery budgets; omitted means the explorer defaults (10 pages, depth 2, 60 s). */
+  maxPages: z.number().int().min(1).max(100).optional(),
+  maxDepth: z.number().int().min(0).max(10).optional(),
+  timeoutSeconds: z.number().int().min(1).max(600).optional(),
 });
 
-const discoverRequestSchema = z.object({ url: httpUrl });
+const discoverRequestSchema = z.object({
+  url: httpUrl,
+  maxPages: z.number().int().min(1).max(100).optional(),
+  maxDepth: z.number().int().min(0).max(10).optional(),
+  timeoutSeconds: z.number().int().min(1).max(600).optional(),
+});
 
 const createRunSchema = z.object({
   project: projectSchema,
@@ -176,6 +185,11 @@ export async function createStudioServer(
             mode: body.mode,
             ai: aiProviderFromEnv(),
             signal: job.controller.signal,
+            explorerMaxPages: body.maxPages,
+            explorerMaxDepth: body.maxDepth,
+            ...(body.timeoutSeconds === undefined
+              ? {}
+              : { explorerTimeoutMs: body.timeoutSeconds * 1_000 }),
           });
           const project: JourneyProject = projectSchema.parse({
             schemaVersion: 1,
@@ -197,7 +211,12 @@ export async function createStudioServer(
   app.post('/api/discover', async (request, reply) => {
     const body = parseBody(discoverRequestSchema, request.body, reply);
     if (!body) return;
-    return discover(body.url, DEFAULT_EXPLORER_OPTIONS);
+    return discover(body.url, {
+      ...DEFAULT_EXPLORER_OPTIONS,
+      maxPages: body.maxPages ?? DEFAULT_EXPLORER_OPTIONS.maxPages,
+      maxDepth: body.maxDepth ?? DEFAULT_EXPLORER_OPTIONS.maxDepth,
+      ...(body.timeoutSeconds === undefined ? {} : { timeoutMs: body.timeoutSeconds * 1_000 }),
+    });
   });
 
   app.get('/api/runs', async () => ({
