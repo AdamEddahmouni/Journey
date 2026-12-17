@@ -52,6 +52,43 @@ describe('journey CLI', () => {
     expect(project.steps).toHaveLength(2);
   });
 
+  it('prints machine-readable plan output with --json', async () => {
+    const dir = tempDir();
+    const stepsFile = join(dir, 'steps.json');
+    const outFile = join(dir, 'demo.journey.json');
+    writeFileSync(stepsFile, JSON.stringify(validSteps));
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await run([
+        'plan',
+        url,
+        '--planner',
+        'manual',
+        '--steps',
+        stepsFile,
+        '--out',
+        outFile,
+        '--json',
+      ]);
+      const printed = log.mock.calls.flat().join('\n');
+      const parsed = JSON.parse(printed) as {
+        planner: string;
+        steps: unknown[];
+        notes: string[];
+        narrative: unknown;
+      };
+      expect(parsed.planner).toBe('manual');
+      expect(parsed.steps).toHaveLength(2);
+      expect(parsed.narrative).toBeNull();
+      // The file note is separate from the JSON document.
+      expect(error.mock.calls.flat().join('\n')).toContain('Wrote');
+    } finally {
+      log.mockRestore();
+      error.mockRestore();
+    }
+  });
+
   it('rejects a malformed manual step with its position', async () => {
     const dir = tempDir();
     const stepsFile = join(dir, 'steps.json');

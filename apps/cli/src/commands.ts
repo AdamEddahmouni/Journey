@@ -140,15 +140,36 @@ export function registerCommands(program: Command): void {
         .command('plan <url>')
         .description('Generate a demonstration sequence')
         .option('-o, --out <file>', 'output project file', 'demo.journey.json')
-        .option('--name <name>', 'project name', 'Product demonstration'),
+        .option('--name <name>', 'project name', 'Product demonstration')
+        .option('--json', 'print the plan, notes and narrative diagnostics as JSON'),
     ),
-  ).action(async (url: string, options: PlanOptions & { out: string; name: string }) => {
-    const result = await planFromOptions(url, options);
-    const project = buildProject(url, options.name, result.steps);
-    writeFileSync(resolve(options.out), `${JSON.stringify(project, null, 2)}\n`);
-    printPlan(result.steps, result.notes);
-    console.log(`\nWrote ${options.out}`);
-  });
+  ).action(
+    async (url: string, options: PlanOptions & { out: string; name: string; json?: boolean }) => {
+      const result = await planFromOptions(url, options);
+      const project = buildProject(url, options.name, result.steps);
+      writeFileSync(resolve(options.out), `${JSON.stringify(project, null, 2)}\n`);
+      if (options.json) {
+        // One JSON document on stdout; the file note goes to stderr so a pipe
+        // stays machine-readable.
+        console.log(
+          JSON.stringify(
+            {
+              planner: result.planner,
+              steps: result.steps,
+              notes: result.notes,
+              narrative: result.narrative ?? null,
+            },
+            null,
+            2,
+          ),
+        );
+        console.error(`Wrote ${options.out}`);
+        return;
+      }
+      printPlan(result.steps, result.notes);
+      console.log(`\nWrote ${options.out}`);
+    },
+  );
 
   program
     .command('validate <file>')
@@ -434,6 +455,8 @@ interface PlanOptions {
   goal?: string | undefined;
   planner: string;
   maxSteps: string;
+  /** Rough demonstration length in seconds. */
+  targetDuration?: string | undefined;
   /** Steps for manual planning: a project file or a JSON array. */
   steps?: string | undefined;
   /** Authorized session state file for a logged-in application. */
@@ -463,6 +486,7 @@ function addPlanOptions(command: Command): Command {
       'maximum generated steps (manual plans keep their own length)',
       '16',
     )
+    .option('--target-duration <seconds>', 'rough demonstration length; scales page budgets')
     .option('--steps <file>', 'manual mode: a project file or a JSON array of steps')
     .option(
       '--max-pages <count>',
@@ -517,6 +541,10 @@ async function planFromOptions(url: string, options: PlanOptions): Promise<PlanR
     goal: options.goal,
     mode,
     maxSteps: parseInteger(options.maxSteps, 'max-steps', 1),
+    targetDurationMs:
+      options.targetDuration === undefined
+        ? undefined
+        : parseInteger(options.targetDuration, 'target-duration', 1) * 1_000,
     explorerMaxPages: parseInteger(options.maxPages, 'max-pages', 1),
     explorerMaxDepth: parseInteger(options.maxDepth, 'max-depth', 0),
     explorerTimeoutMs: parseInteger(options.discoveryTimeout, 'discovery-timeout', 1) * 1_000,

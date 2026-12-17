@@ -4,6 +4,7 @@ import type { DiscoveredElement, DiscoveredPage, DiscoveryResult } from '../expl
 import {
   plan,
   planDeterministic,
+  planNarrativeDeterministic,
   interpretGoal,
   scoreCandidate,
   syntheticValueFor,
@@ -317,6 +318,77 @@ describe('demonstration value scoring', () => {
     const silent = element({ role: 'button', name: 'Go', text: '' });
     expect(scoreCandidate(gated).score).toBeLessThan(scoreCandidate(plain).score);
     expect(scoreCandidate(silent).score).toBeLessThan(scoreCandidate(plain).score);
+  });
+
+  it('follows a coherent chain of up to three pages', () => {
+    const home = page({
+      url: 'http://localhost:3000/',
+      elements: [
+        element({ role: 'link', name: 'Features', href: 'http://localhost:3000/features' }),
+      ],
+    });
+    const features = page({
+      url: 'http://localhost:3000/features',
+      elements: [element({ role: 'link', name: 'Pricing', href: 'http://localhost:3000/pricing' })],
+    });
+    const pricing = page({
+      url: 'http://localhost:3000/pricing',
+      headings: ['Plans'],
+      headingDetails: [{ text: 'Plans', level: 1, top: 60 }],
+      elements: [element({ role: 'link', name: 'Docs', href: 'http://localhost:3000/docs' })],
+    });
+    const docs = page({ url: 'http://localhost:3000/docs', elements: [] });
+    const steps = planDeterministic(
+      { startUrl: home.url, pages: [home, features, pricing, docs] },
+      30,
+    );
+    // The opening is the only navigate step; page changes are click-driven so
+    // the cursor and camera can follow them.
+    const navigations = steps.filter((step) => step.action === 'navigate').map((step) => step.url);
+    expect(navigations).toEqual([home.url]);
+    const clicked = steps.flatMap((step) =>
+      step.action === 'click' && step.target.strategy === 'role' ? [step.target.name] : [],
+    );
+    // Opening, progression, and a third page - then the narrative stops.
+    expect(clicked).toContain('Features');
+    expect(clicked).toContain('Pricing');
+    expect(clicked).not.toContain('Docs');
+
+    const narrative = planNarrativeDeterministic(
+      { startUrl: home.url, pages: [home, features, pricing, docs] },
+      30,
+    );
+    expect(narrative.scenes.map((scene) => new URL(scene.pageUrl).pathname)).toEqual([
+      '/',
+      '/features',
+      '/pricing',
+    ]);
+    expect(narrative.scenes[0]?.role).toBe('opening');
+    expect(narrative.scenes[2]?.role).toBe('conclusion');
+    // The last page had nothing tour-able, so the narrative confirms it arrived.
+    const conclusion = narrative.scenes[2];
+    const asserted = narrative.steps.filter((step) => conclusion?.stepIds.includes(step.id));
+    expect(asserted.some((step) => step.action === 'assert')).toBe(true);
+    // The reason for following a page is recorded, not guessed later.
+    expect(narrative.scenes[1]?.reason).toContain('/features');
+    expect(narrative.scenes[2]?.reason).toContain('/pricing');
+  });
+
+  it('scales how much of a page it tours with the target duration', () => {
+    const many = page({
+      url: 'http://localhost:3000/',
+      elements: Array.from({ length: 8 }, (_, index) =>
+        element({ role: 'textbox', name: `Note ${index + 1}`, top: 100 + index * 100 }),
+      ),
+    });
+    const app: DiscoveryResult = { startUrl: many.url, pages: [many] };
+    const short = planNarrativeDeterministic(app, 40, undefined, { targetDurationMs: 3_000 });
+    const long = planNarrativeDeterministic(app, 40, undefined, { targetDurationMs: 24_000 });
+    expect(long.steps.length).toBeGreaterThan(short.steps.length);
+    expect(short.diagnostics.duration.targetMs).toBe(3_000);
+    expect(long.diagnostics.duration.estimatedMs).toBeGreaterThan(
+      short.diagnostics.duration.estimatedMs,
+    );
   });
 
   it('keeps the highest-value fields when the field budget binds', () => {

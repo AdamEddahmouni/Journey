@@ -80,24 +80,28 @@ journey plan [options] <url>
 
 Discovers the application, plans a sequence and writes a complete project file.
 
-| Option                    | Default                 | Meaning                                                      |
-| ------------------------- | ----------------------- | ------------------------------------------------------------ |
-| `-o, --out`               | `demo.journey.json`     | Output project file                                          |
-| `--name`                  | `Product demonstration` | Project name                                                 |
-| `--goal`                  | none                    | Demonstration objective, e.g. "Show the onboarding flow"     |
-| `--planner`               | `automatic`             | `automatic`, `ai` (experimental) or `manual`                 |
-| `--max-steps`             | `16`                    | Maximum generated steps (manual plans keep their own length) |
-| `--steps <file>`          | none                    | Manual mode: a project file or a JSON array of steps         |
-| `--max-pages <count>`     | `10`                    | Maximum pages to discover                                    |
-| `--max-depth <depth>`     | `2`                     | Maximum link depth to discover                               |
-| `--discovery-timeout <s>` | `60`                    | Discovery budget in seconds                                  |
-| `--storage-state <file>`  | none                    | Authorized session state for a signed-in application         |
+| Option                    | Default                 | Meaning                                                              |
+| ------------------------- | ----------------------- | -------------------------------------------------------------------- |
+| `-o, --out`               | `demo.journey.json`     | Output project file                                                  |
+| `--name`                  | `Product demonstration` | Project name                                                         |
+| `--goal`                  | none                    | Demonstration objective, e.g. "Show the onboarding flow"             |
+| `--planner`               | `automatic`             | `automatic`, `ai` (experimental) or `manual`                         |
+| `--max-steps`             | `16`                    | Maximum generated steps (manual plans keep their own length)         |
+| `--target-duration <s>`   | none                    | Rough demonstration length; scales how much of each page is toured   |
+| `--steps <file>`          | none                    | Manual mode: a project file or a JSON array of steps                 |
+| `--max-pages <count>`     | `10`                    | Maximum pages to discover                                            |
+| `--max-depth <depth>`     | `2`                     | Maximum link depth to discover                                       |
+| `--discovery-timeout <s>` | `60`                    | Discovery budget in seconds                                          |
+| `--storage-state <file>`  | none                    | Authorized session state for a signed-in application                 |
+| `--json`                  | off                     | Print the plan, notes and narrative diagnostics as one JSON document |
 
 Planning modes:
 
 - **automatic** - deterministic, no model. The goal narrows which page sections are toured; the
   planner demonstrates tabs, forms, selects, checkboxes and radios with synthetic values, switches
-  one view, follows one related page, and paces late content. It has no minimum length.
+  one view, walks a coherent narrative through up to three discovered pages, and paces late
+  content. It has no minimum length. The narrative is exposed as structured scenes and scoring
+  decisions (`planNarrativeDeterministic`, or `journey plan --json`).
 - **ai** (experimental) - one bounded request to an OpenAI-compatible provider, validated through
   the same plan boundary, with at most one repair request and a deterministic fallback. The CLI
   prints what leaves the machine before planning. Requires `JOURNEY_AI_*` (see below). The
@@ -106,7 +110,8 @@ Planning modes:
 - **manual** - uses the steps you supply, validates them, and needs no browser or model.
 
 `--max-steps` only applies to generated plans. `--steps` accepts a full project (only its steps are
-used) or a bare JSON array; an invalid step is reported by position.
+used) or a bare JSON array; an invalid step is reported by position. With `--json` the file is
+still written; the JSON document goes to stdout and the file note to stderr.
 
 ## `validate <file>`
 
