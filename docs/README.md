@@ -54,6 +54,7 @@ Start where you are:
 | decisions    | [0001 - Monorepo workspaces and the initial stack](decisions/0001-initial-stack.md)                       |
 | decisions    | [0002 - Capture method for the MVP](decisions/0002-capture-method.md)                                     |
 | decisions    | [0003 - Presentation stage and run manifest semantics](decisions/0003-presentation-stage-and-manifest.md) |
+| decisions    | [0004 - Motion keyframes as an additive, bounded protocol field](decisions/0004-motion-keyframes.md)      |
 | decisions    | [Decision records](decisions/README.md)                                                                   |
 | decisions    | [NNNN - Short decision title](decisions/template.md)                                                      |
 | engineering  | [Engineering](engineering/README.md)                                                                      |
@@ -83,6 +84,7 @@ Start where you are:
 | engineering  | [v0.2.0 requirements-to-evidence register](engineering/v0.2.0-requirements-register.md)                   |
 | engineering  | [v0.2.0 security and supply-chain review (R18 / J024)](engineering/v0.2.0-security-review.md)             |
 | engineering  | [v0.3.0 technical master plan](engineering/v0.3.0-master-plan.md)                                         |
+| engineering  | [v0.3.0 Track C - qualification baseline](engineering/v0.3.0-track-c-baseline.md)                         |
 | product      | [Compatibility and migration](product/compatibility.md)                                                   |
 | product      | [Journey — Definitive MVP specification](product/mvp-spec.md)                                             |
 | product      | [Positioning](product/positioning.md)                                                                     |
@@ -107,5 +109,5 @@ Start where you are:
 | usage        | [Studio guide](usage/studio.md)                                                                           |
 | usage        | [Troubleshooting](usage/troubleshooting.md)                                                               |
 
-_56 documents, generated from the tree._
+_58 documents, generated from the tree._
 <!-- docs-catalog:end -->
