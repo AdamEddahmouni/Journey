@@ -28,6 +28,39 @@ function describeAction(step: JourneyStep): string {
   }
 }
 
+/**
+ * A coalescing key for a continuous edit, or null when the change is
+ * structural (add, remove, reorder, replace).
+ *
+ * Continuous editing - typing a hold, dragging a keyframe - fires one change
+ * per keystroke or pixel. Grouping those into one undo transaction keeps the
+ * history useful: the key names the edited step and the fields that changed,
+ * so editing another step or another field starts a new entry.
+ */
+export function stepsChangeKey(before: JourneyStep[], after: JourneyStep[]): string | null {
+  if (before.length !== after.length) return null;
+  let index = -1;
+  for (let position = 0; position < before.length; position += 1) {
+    // Structural comparison: an untouched step may be a fresh object with the
+    // same content (a reloaded project), and that is not an edit.
+    if (JSON.stringify(before[position]) === JSON.stringify(after[position])) continue;
+    // More than one step changed at once: a bulk edit keeps its own entry.
+    if (index !== -1) return null;
+    index = position;
+  }
+  if (index === -1) return null;
+  const previous = before[index]!;
+  const next = after[index]!;
+  if (previous.id !== next.id) return null;
+  const changed = Object.keys(next).filter(
+    (field) =>
+      field !== 'id' &&
+      JSON.stringify(previous[field as keyof JourneyStep]) !==
+        JSON.stringify(next[field as keyof JourneyStep]),
+  );
+  return changed.length === 0 ? null : `${previous.id}:${changed.join(',')}`;
+}
+
 let stepCounter = 0;
 
 /**

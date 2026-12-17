@@ -1,0 +1,108 @@
+import { stepSchema, type JourneyStep } from '@journey/protocol';
+import { describe, expect, it } from 'vitest';
+import {
+  activeStepIndex,
+  formatTime,
+  keyframeLeftPercent,
+  sceneColor,
+  seekMs,
+  stepDurations,
+  stepStarts,
+  timelineKeyCommands,
+  timelineTotalMs,
+} from './timeline.js';
+
+const step = (raw: Record<string, unknown>): JourneyStep =>
+  stepSchema.parse({ id: 'step-1', ...raw });
+const click: JourneyStep = step({
+  action: 'click',
+  target: { strategy: 'role', role: 'button', name: 'Save' },
+});
+
+describe('timeline layout', () => {
+  it('lays steps out from the shared durations plus a tail', () => {
+    const steps = [click, step({ action: 'wait', durationMs: 1_000 })];
+    const durations = stepDurations(steps);
+    expect(durations).toEqual([800, 1_000]);
+    expect(stepStarts(durations)).toEqual([0, 800]);
+    expect(timelineTotalMs(durations)).toBe(2_100);
+  });
+
+  it('clamps zero-length steps to a clickable block', () => {
+    expect(stepDurations([step({ action: 'wait', durationMs: 0 })])).toEqual([1]);
+  });
+
+  it('finds the step under the playhead', () => {
+    const starts = [0, 800, 1_800];
+    expect(activeStepIndex(starts, 0, 3)).toBe(0);
+    expect(activeStepIndex(starts, 900, 3)).toBe(1);
+    expect(activeStepIndex(starts, 5_000, 3)).toBe(2);
+    expect(activeStepIndex([], 0, 0)).toBeNull();
+  });
+
+  it('maps a pointer position to a clamped time', () => {
+    const track = { left: 100, width: 200 };
+    expect(seekMs(100, track, 1_000)).toBe(0);
+    expect(seekMs(200, track, 1_000)).toBe(500);
+    expect(seekMs(50, track, 1_000)).toBe(0);
+    expect(seekMs(400, track, 1_000)).toBe(1_000);
+  });
+
+  it('positions keyframes inside their span', () => {
+    expect(keyframeLeftPercent(0, 800)).toBe(0);
+    expect(keyframeLeftPercent(400, 800)).toBe(50);
+    expect(keyframeLeftPercent(2_000, 800)).toBe(100);
+    expect(keyframeLeftPercent(10, 0)).toBe(100);
+  });
+
+  it('formats and colours deterministically', () => {
+    expect(formatTime(0)).toBe('0:00.0');
+    expect(formatTime(65_400)).toBe('1:05.4');
+    expect(sceneColor('opening')).toBe(sceneColor('opening'));
+    expect(sceneColor('opening')).not.toBe(sceneColor('conclusion'));
+    expect(sceneColor(undefined)).toContain('timeline-neutral');
+  });
+});
+
+describe('timeline keyboard contract', () => {
+  const context = { stepCount: 3, selectedIndex: null, activeIndex: 1, totalMs: 5_000 };
+
+  it('moves selection from the active step when nothing is selected', () => {
+    expect(timelineKeyCommands('ArrowRight', context)).toEqual([{ type: 'select', index: 2 }]);
+    expect(timelineKeyCommands('ArrowLeft', context)).toEqual([{ type: 'select', index: 0 }]);
+  });
+
+  it('bounds the selection at both ends', () => {
+    expect(timelineKeyCommands('ArrowRight', { ...context, selectedIndex: 2 })).toEqual([
+      { type: 'select', index: 2 },
+    ]);
+    expect(timelineKeyCommands('ArrowLeft', { ...context, selectedIndex: 0 })).toEqual([
+      { type: 'select', index: 0 },
+    ]);
+  });
+
+  it('seeks to the edges with Home and End', () => {
+    expect(timelineKeyCommands('Home', context)).toEqual([
+      { type: 'select', index: 0 },
+      { type: 'seek', ms: 0 },
+    ]);
+    expect(timelineKeyCommands('End', context)).toEqual([
+      { type: 'select', index: 2 },
+      { type: 'seek', ms: 5_000 },
+    ]);
+  });
+
+  it('toggles playback and adjusts only the selected hold', () => {
+    expect(timelineKeyCommands(' ', context)).toEqual([{ type: 'toggle-play' }]);
+    expect(timelineKeyCommands('+', context)).toEqual([]);
+    expect(timelineKeyCommands('-', { ...context, selectedIndex: 1 })).toEqual([
+      { type: 'adjust-hold', index: 1, deltaMs: -100 },
+    ]);
+  });
+
+  it('ignores keys it does not own and an empty timeline', () => {
+    expect(timelineKeyCommands('a', context)).toEqual([]);
+    expect(timelineKeyCommands('Enter', context)).toEqual([]);
+    expect(timelineKeyCommands('ArrowRight', { ...context, stepCount: 0 })).toEqual([]);
+  });
+});

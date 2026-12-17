@@ -21,6 +21,7 @@ import { Timeline } from '@/components/Timeline';
 import { VideoPanel } from '@/components/VideoPanel';
 import { useJobStream } from '@/hooks/useJobStream';
 import { api, postJson } from '@/lib/api';
+import { stepsChangeKey } from '@/lib/steps';
 import { errorMessage } from '@/lib/utils';
 
 const primaryButton =
@@ -68,6 +69,8 @@ export default function App() {
   const [aiInfo, setAiInfo] = useState<HealthResponse['ai'] | null>(null);
   const [undoStack, setUndoStack] = useState<JourneyProject[]>([]);
   const [redoStack, setRedoStack] = useState<JourneyProject[]>([]);
+  /** The last continuous edit, so its changes share one undo entry. */
+  const lastEdit = useRef<{ key: string; at: number } | null>(null);
   const [selectedStep, setSelectedStep] = useState<number | null>(null);
   const importInput = useRef<HTMLInputElement | null>(null);
   const sequenceHeading = useRef<HTMLHeadingElement | null>(null);
@@ -283,12 +286,32 @@ export default function App() {
     }
   };
 
-  const updateProject = (patch: Partial<JourneyProject>) => {
+  /**
+   * Apply an edit. A coalescing key groups continuous changes (typing a number,
+   * dragging a keyframe) into one undo entry: a new snapshot is pushed only
+   * when the key changes or the previous edit is older than the window.
+   */
+  const updateProject = (patch: Partial<JourneyProject>, coalesce?: string | null) => {
     if (!project) return;
-    setUndoStack((stack) => [...stack.slice(-99), project]);
+    const now = Date.now();
+    const previous = lastEdit.current;
+    const continues =
+      coalesce !== undefined &&
+      coalesce !== null &&
+      previous !== null &&
+      previous.key === coalesce &&
+      now - previous.at < 700;
+    if (!continues) setUndoStack((stack) => [...stack.slice(-99), project]);
+    lastEdit.current = coalesce ? { key: coalesce, at: now } : null;
     setRedoStack([]);
     setProject({ ...project, ...patch });
     setDirty(true);
+  };
+
+  /** The same, for a steps array edit, keyed by what actually changed. */
+  const updateSteps = (steps: JourneyProject['steps']) => {
+    if (!project) return;
+    updateProject({ steps }, stepsChangeKey(project.steps, steps));
   };
 
   /** Replacing the open project is only allowed with nothing unsaved, or after a confirmation. */
@@ -307,12 +330,16 @@ export default function App() {
 
   const updatePresentation = (patch: Partial<JourneyProject['presentation']>) => {
     if (!project) return;
-    updateProject({ presentation: { ...project.presentation, ...patch } });
+    updateProject(
+      { presentation: { ...project.presentation, ...patch } },
+      `presentation:${Object.keys(patch).sort().join(',')}`,
+    );
   };
 
   const undo = () => {
     const previous = undoStack[undoStack.length - 1];
     if (!previous || !project) return;
+    lastEdit.current = null;
     setUndoStack(undoStack.slice(0, -1));
     setRedoStack([...redoStack, project]);
     setProject(previous);
@@ -321,6 +348,7 @@ export default function App() {
   const redo = () => {
     const next = redoStack[redoStack.length - 1];
     if (!next || !project) return;
+    lastEdit.current = null;
     setRedoStack(redoStack.slice(0, -1));
     setUndoStack([...undoStack, project]);
     setProject(next);
@@ -451,7 +479,7 @@ export default function App() {
                   aria-label="Project name"
                   className={fieldClass}
                   value={project.name}
-                  onChange={(event) => updateProject({ name: event.target.value })}
+                  onChange={(event) => updateProject({ name: event.target.value }, 'project:name')}
                 />
                 <PresentationControls
                   presentation={project.presentation}
@@ -459,11 +487,11 @@ export default function App() {
                 />
                 <Timeline
                   steps={project.steps}
-                  onChange={(steps) => updateProject({ steps })}
+                  onChange={updateSteps}
                   selectedIndex={selectedStep}
                   onSelect={setSelectedStep}
                 />
-                <StepList steps={project.steps} onChange={(steps) => updateProject({ steps })} />
+                <StepList steps={project.steps} onChange={updateSteps} />
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
