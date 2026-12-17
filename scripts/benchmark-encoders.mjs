@@ -2,11 +2,19 @@
  * Reproducible encoder comparison for the MP4 export path (issue #48).
  *
  * Usage: node scripts/benchmark-encoders.mjs [--seconds 10] [--json <file>]
+ *        node scripts/benchmark-encoders.mjs --run <run dir> [--video <file>] [--only qsv,x264]
  *
- * One lossless 1080p30 source clip is encoded by every candidate, then each
- * output is decoded and compared with the source. Hardware encoders are
- * measured, never adopted: the report carries time, CPU, GPU (when the counter
- * exists), memory, size, fidelity, frame cadence, decodability and errors.
+ * One lossless source clip is encoded by every candidate, then each output is
+ * decoded and compared with the source. Without `--run` the source is
+ * synthetic (testsrc2); with it, the source is a real Journey recording
+ * decoded to lossless FFV1, so screen content - text and flat UI - is what is
+ * measured. The fidelity reference is then one generation removed from the
+ * original capture, which shifts absolute scores but not the comparison
+ * between candidates, since every candidate sees the same reference.
+ *
+ * Hardware encoders are measured, never adopted: the report carries time,
+ * CPU, GPU (when the counter exists), memory, size, fidelity, frame cadence,
+ * decodability and errors. `--only` narrows the candidates to save time.
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -18,19 +26,23 @@ const option = (name, fallback) => {
   const index = args.indexOf(name);
   return index === -1 ? fallback : args[index + 1];
 };
-const seconds = Number(option('--seconds', '10'));
 const jsonFile = option('--json', join('artifacts', 'perf', 'encoders.json'));
+const runDir = option('--run', null);
+const only = option('--only', null)
+  ?.split(',')
+  .map((entry) => entry.trim().toLowerCase())
+  .filter(Boolean);
 
 const root = process.cwd();
 const workDir = join(root, 'artifacts', 'perf', 'encoders');
 mkdirSync(workDir, { recursive: true });
 mkdirSync(dirname(jsonFile), { recursive: true });
 
-const source = join(workDir, 'source.mkv');
-const width = 1_920;
-const height = 1_080;
-const fps = 30;
-const frames = Math.round(seconds * fps);
+const source = join(workDir, runDir ? 'source-real.mkv' : 'source.mkv');
+let seconds = Number(option('--seconds', '10'));
+let width = 1_920;
+let height = 1_080;
+let fps = 30;
 
 function run(command, commandArgs, { onExit } = {}) {
   const child = spawn(command, commandArgs, { stdio: ['ignore', 'pipe', 'pipe'] });
@@ -264,34 +276,93 @@ function probeMetrics(file, reference) {
 }
 
 // A lossless, deterministic source: the same clip for every candidate.
-console.log(`Preparing a ${seconds}s ${width}x${height}@${fps} source...`);
-const sourceBuild = spawnSync(
-  'ffmpeg',
-  [
-    '-y',
-    '-hide_banner',
-    '-loglevel',
-    'error',
-    '-f',
-    'lavfi',
-    '-i',
-    `testsrc2=size=${width}x${height}:rate=${fps}:duration=${seconds}`,
-    '-c:v',
-    'libx264',
-    '-preset',
-    'ultrafast',
-    '-qp',
-    '0',
-    '-pix_fmt',
-    'yuv420p',
-    source,
-  ],
-  { encoding: 'utf8' },
-);
-if (sourceBuild.status !== 0) {
-  console.error(sourceBuild.stderr);
-  process.exit(1);
+let workloadSource = 'testsrc2';
+if (runDir) {
+  const video = option('--video', join(runDir, 'demo.mp4'));
+  if (!existsSync(video)) {
+    console.error(`No video at ${video}; pass --video <file> or export the run first.`);
+    process.exit(1);
+  }
+  const probe =
+    JSON.parse(
+      spawnSync(
+        'ffprobe',
+        [
+          '-v',
+          'error',
+          '-select_streams',
+          'v:0',
+          '-show_entries',
+          'stream=width,height,avg_frame_rate,duration',
+          '-of',
+          'json',
+          video,
+        ],
+        { encoding: 'utf8' },
+      ).stdout,
+    ).streams?.[0] ?? {};
+  width = Number(probe.width) || width;
+  height = Number(probe.height) || height;
+  const [numerator, denominator] = String(probe.avg_frame_rate ?? '30/1')
+    .split('/')
+    .map(Number);
+  fps = denominator ? Math.round(numerator / denominator) : 30;
+  seconds = Number(probe.duration) || seconds;
+  workloadSource = `journey-run:${video}`;
+  console.log(`Decoding ${video} to a lossless ${width}x${height}@${fps} source...`);
+  const decode = spawnSync(
+    'ffmpeg',
+    [
+      '-y',
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-i',
+      video,
+      '-an',
+      '-c:v',
+      'ffv1',
+      '-pix_fmt',
+      'yuv420p',
+      source,
+    ],
+    { encoding: 'utf8' },
+  );
+  if (decode.status !== 0) {
+    console.error(decode.stderr);
+    process.exit(1);
+  }
+} else {
+  console.log(`Preparing a ${seconds}s ${width}x${height}@${fps} source...`);
+  const sourceBuild = spawnSync(
+    'ffmpeg',
+    [
+      '-y',
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-f',
+      'lavfi',
+      '-i',
+      `testsrc2=size=${width}x${height}:rate=${fps}:duration=${seconds}`,
+      '-c:v',
+      'libx264',
+      '-preset',
+      'ultrafast',
+      '-qp',
+      '0',
+      '-pix_fmt',
+      'yuv420p',
+      source,
+    ],
+    { encoding: 'utf8' },
+  );
+  if (sourceBuild.status !== 0) {
+    console.error(sourceBuild.stderr);
+    process.exit(1);
+  }
 }
+const frames = Math.round(seconds * fps);
 
 const input = ['-y', '-hide_banner', '-loglevel', 'info', '-benchmark', '-i', source, '-an'];
 const candidates = [
@@ -360,7 +431,11 @@ const candidates = [
     args: ['-c:v', 'h264_mf', '-quality', '75', '-pix_fmt', 'yuv420p', '-movflags', '+faststart'],
     hardware: true,
   },
-];
+].filter((candidate) => !only || only.some((name) => candidate.name.toLowerCase().includes(name)));
+if (candidates.length === 0) {
+  console.error('--only matched no candidate.');
+  process.exit(1);
+}
 
 const results = [];
 for (const candidate of candidates) {
@@ -391,7 +466,7 @@ const report = {
     height,
     fps,
     frames,
-    source: 'testsrc2',
+    source: workloadSource,
     sourceBytes: statSync(source).size,
   },
   platform: { platform: process.platform, node: process.version },
