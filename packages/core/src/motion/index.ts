@@ -194,18 +194,28 @@ function targetSize(box: Box | null): number {
   return Math.max(8, Math.min(box.width, box.height));
 }
 
+/** What the camera is framing, which changes how tightly it frames it. */
+export type ShotKind = 'establish' | 'focus' | 'follow';
+
 /**
  * Choose a framing for a target box: keep the whole target plus context
  * margins inside the viewport, never zooming past the profile bounds.
+ *
+ * `kind` is the shot's purpose: a form field (`focus`) gets a tighter frame
+ * with less surrounding content, an action (`follow`) the standard margin, and
+ * a page-level target (`establish`) a wider one that keeps context visible.
  */
 export function cameraForBox(
   box: Box,
   viewport: ViewportSize,
   profile: MotionProfile = DEFAULT_MOTION_PROFILE,
   zoomOverride?: number,
+  kind: ShotKind = 'follow',
 ): CameraState {
-  const padX = clamp(56 + box.width * 0.18, 56, 180);
-  const padY = clamp(56 + box.height * 0.18, 56, 180);
+  const base = kind === 'focus' ? 40 : 56;
+  const padding = kind === 'focus' ? 0.12 : kind === 'establish' ? 0.26 : 0.18;
+  const padX = clamp(base + box.width * padding, base, 180);
+  const padY = clamp(base + box.height * padding, base, 180);
   const neededWidth = Math.max(1, box.width + padX * 2);
   const neededHeight = Math.max(1, box.height + padY * 2);
   let zoom = Math.min(
@@ -233,6 +243,7 @@ interface Shot {
   lastAtMs: number;
   box: Box;
   zoomOverride: number | undefined;
+  kind: ShotKind;
 }
 
 interface CameraCue {
@@ -264,6 +275,13 @@ function isFramingEvent(event: TimelineEvent): event is PointerActionEvent {
     event.type === 'type' ||
     event.type === 'select'
   );
+}
+
+/** The shot purpose implied by the interaction: fields are read, clicks act. */
+function shotKindFor(event: PointerActionEvent): ShotKind {
+  return event.type === 'type' || event.type === 'select' || event.type === 'focus'
+    ? 'focus'
+    : 'follow';
 }
 
 function hasPoint(event: TimelineEvent): event is PointerActionEvent {
@@ -319,6 +337,8 @@ function planShots(events: TimelineEvent[], viewport: ViewportSize): Shot[] {
       if (sameRegion && fits) {
         current.box = merged;
         current.lastAtMs = event.tMs;
+        // A field in the group makes the whole frame a reading frame.
+        if (shotKindFor(event) === 'focus') current.kind = 'focus';
         contextChanged = false;
         continue;
       }
@@ -329,6 +349,7 @@ function planShots(events: TimelineEvent[], viewport: ViewportSize): Shot[] {
       lastAtMs: event.tMs,
       box: event.box,
       zoomOverride,
+      kind: shotKindFor(event),
     };
     shots.push(current);
     contextChanged = false;
@@ -368,6 +389,32 @@ function cameraCues(events: TimelineEvent[], viewport: ViewportSize): CameraCue[
 }
 
 /**
+ * The minimum time a framing stays readable before the camera may move on.
+ * A form field is read more carefully than a button, and the pace profile
+ * already encodes how quickly this demonstration should feel.
+ */
+function readableHoldMs(shot: Shot | null, profile: MotionProfile): number {
+  if (!shot) return 0;
+  return shot.kind === 'focus'
+    ? profile.postInteractionHoldMs
+    : profile.postInteractionHoldMs * 0.6;
+}
+
+/** Whether a box is fully inside what the camera currently shows. */
+function boxInside(box: Box, camera: CameraState, viewport: ViewportSize, margin: number): boolean {
+  const halfWidth = viewport.width / (2 * camera.zoom);
+  const halfHeight = viewport.height / (2 * camera.zoom);
+  const left = camera.cx - halfWidth;
+  const top = camera.cy - halfHeight;
+  return (
+    box.x >= left + margin &&
+    box.y >= top + margin &&
+    box.x + box.width <= left + halfWidth * 2 - margin &&
+    box.y + box.height <= top + halfHeight * 2 - margin
+  );
+}
+
+/**
  * Plan camera moves. Nearby interactions share one shot; page changes return
  * to the overview; long scrolls release an aggressive zoom; far jumps pass
  * through the overview when there is time. Every move settles before the
@@ -396,7 +443,16 @@ export function planCamera(
 
   let current: CameraState = overview;
   let currentAt = 0;
+  // When the previous framing settled, and what it framed: the minimum
+  // readable hold is measured from here.
+  let lastFramedAt = 0;
+  let lastFramedShot: Shot | null = null;
   const transition = profile.zoomTransitionMs;
+  // A scroll relocates the content: the previous framing is no longer what
+  // the viewer is reading, so it does not hold the camera back.
+  const scrollMoments = events
+    .filter((event) => event.type === 'scroll' && event.toY !== event.fromY)
+    .map((event) => event.tMs);
 
   for (const cue of cameraCues(events, viewport)) {
     if (cue.kind === 'reset') {
@@ -413,11 +469,13 @@ export function planCamera(
         current = overview;
         currentAt = Math.max(currentAt, cue.atMs);
       }
+      lastFramedAt = cue.atMs;
+      lastFramedShot = null;
       continue;
     }
 
     const shot = cue.shot!;
-    const target = cameraForBox(shot.box, viewport, profile, shot.zoomOverride);
+    const target = cameraForBox(shot.box, viewport, profile, shot.zoomOverride, shot.kind);
     // Hysteresis: a small scale difference is not worth a zoom change. An
     // explicit per-step zoom is a request and is never silently dropped.
     if (
@@ -425,6 +483,22 @@ export function planCamera(
       Math.abs(target.zoom - current.zoom) < profile.zoomHysteresis
     ) {
       target.zoom = current.zoom;
+    }
+    // A scroll relocates the content since the last framing: the camera
+    // follows it instead of treating the move as jitter or as a hold.
+    const scrolledSinceFraming = scrollMoments.some(
+      (at) => at > lastFramedAt && at <= shot.firstAtMs,
+    );
+    // Dead zone: a recentre the viewer cannot see reads as camera jitter.
+    // Keep the current centre when the target is already fully framed.
+    if (
+      !scrolledSinceFraming &&
+      Math.abs(target.cx - current.cx) < viewport.width * 0.03 &&
+      Math.abs(target.cy - current.cy) < viewport.height * 0.03 &&
+      boxInside(shot.box, current, viewport, 12)
+    ) {
+      target.cx = current.cx;
+      target.cy = current.cy;
     }
 
     const readyAt = shot.firstAtMs - profile.cameraSettleMs;
@@ -437,12 +511,17 @@ export function planCamera(
 
     let startAt = readyAt - transition;
     if (startAt < currentAt + 60) startAt = currentAt + 60;
+    // Readability: the previous frame stays readable for a minimum hold. If
+    // the time is not there, this shot waits rather than whipping the camera.
+    const wantedHold = scrolledSinceFraming ? 0 : readableHoldMs(lastFramedShot, profile);
+    if (startAt < lastFramedAt + wantedHold) startAt = lastFramedAt + wantedHold;
 
     const farJump =
       Math.hypot(target.cx - current.cx, target.cy - current.cy) > viewport.width * 0.35;
     if (current.zoom > 1.08 && farJump && startAt - (currentAt + 60) > transition * 1.4) {
       // Zoom out, show the whole page, then dive into the next region.
-      const outStart = currentAt + 60;
+      // The release still respects the previous frame's reading time.
+      const outStart = Math.max(currentAt + 60, lastFramedAt + wantedHold);
       const outEnd = startAt - 80;
       push(outStart, current);
       push(outEnd, overview);
@@ -459,13 +538,19 @@ export function planCamera(
     push(readyAt, target);
     current = target;
     currentAt = shot.lastAtMs;
+    lastFramedAt = readyAt;
+    lastFramedShot = shot;
   }
 
   // Outro: if the demonstration ends zoomed in, settle back to the overview
   // during the tail so the final application state is readable in context.
+  // The last frame is held long enough to read before it is released.
   const lastEventAt = events.reduce((latest, event) => Math.max(latest, event.tMs), 0);
   if (current.zoom > 1.05) {
-    const start = lastEventAt + 350;
+    const start = Math.max(
+      lastEventAt + 350,
+      lastFramedAt + readableHoldMs(lastFramedShot, profile),
+    );
     push(start, current);
     push(start + transition, overview);
   }

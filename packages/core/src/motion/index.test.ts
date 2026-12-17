@@ -546,3 +546,52 @@ describe('per-step motion keyframes (ADR 0004)', () => {
     }
   });
 });
+
+describe('cinematic direction', () => {
+  it('frames a form field tighter than an action and a page wider', () => {
+    const target = box(400, 250, 700, 400);
+    const focus = cameraForBox(target, viewport, DEFAULT_MOTION_PROFILE, undefined, 'focus');
+    const follow = cameraForBox(target, viewport, DEFAULT_MOTION_PROFILE, undefined, 'follow');
+    const establish = cameraForBox(
+      target,
+      viewport,
+      DEFAULT_MOTION_PROFILE,
+      undefined,
+      'establish',
+    );
+    expect(focus.zoom).toBeGreaterThan(follow.zoom);
+    expect(establish.zoom).toBeLessThan(follow.zoom);
+    // Every kind still keeps the whole target inside the frame.
+    for (const camera of [focus, follow, establish]) {
+      const halfWidth = viewport.width / (2 * camera.zoom);
+      const halfHeight = viewport.height / (2 * camera.zoom);
+      expect(target.x).toBeGreaterThanOrEqual(camera.cx - halfWidth);
+      expect(target.y).toBeGreaterThanOrEqual(camera.cy - halfHeight);
+      expect(target.x + target.width).toBeLessThanOrEqual(camera.cx + halfWidth);
+      expect(target.y + target.height).toBeLessThanOrEqual(camera.cy + halfHeight);
+    }
+  });
+
+  it('does not recentre for a move the viewer cannot see', () => {
+    const events: TimelineEvent[] = [
+      { type: 'navigate', tMs: 0, url: 'http://localhost:3000' },
+      pointer('click', 1_000, box(500, 300, 600, 300)),
+      pointer('click', 2_000, box(510, 310, 600, 300)),
+    ];
+    const camera = planCamera(events, viewport);
+    expect(cameraAt(camera, 1_000).cx).toBeCloseTo(cameraAt(camera, 2_000).cx, 5);
+    expect(cameraAt(camera, 1_000).cy).toBeCloseTo(cameraAt(camera, 2_000).cy, 5);
+  });
+
+  it('keeps one readable frame when two interactions arrive too close together', () => {
+    const events: TimelineEvent[] = [
+      { type: 'navigate', tMs: 0, url: 'http://localhost:3000' },
+      pointer('type', 1_000, box(300, 300, 400, 60)),
+      pointer('type', 1_120, box(1_100, 650, 400, 60)),
+    ];
+    const camera = planCamera(events, viewport);
+    // The second shot cannot settle in 120 ms; the camera holds the first.
+    expect(cameraAt(camera, 1_120).cx).toBeCloseTo(cameraAt(camera, 1_000).cx, 5);
+    expect(cameraAt(camera, 1_120).cy).toBeCloseTo(cameraAt(camera, 1_000).cy, 5);
+  });
+});

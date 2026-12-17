@@ -2,6 +2,7 @@ import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { describe, expect, it } from 'vitest';
 import {
   applyKeyframeMotion,
+  cameraAt,
   DEFAULT_MOTION_PROFILE,
   planCamera,
   planCursor,
@@ -92,6 +93,27 @@ async function quadrantImage(): Promise<Awaited<ReturnType<typeof loadImage>>> {
   context.fillRect(0, 540, 960, 540);
   context.fillStyle = '#ffff00';
   context.fillRect(960, 540, 960, 540);
+  return loadImage(canvas.toBuffer('image/png'));
+}
+
+/**
+ * A high-frequency page (fine stripes), used where the metric is "did the
+ * pixels change": a solid-colour image only changes at its edges, which makes
+ * the count depend on where its boundaries happen to land.
+ */
+async function detailImage(): Promise<Awaited<ReturnType<typeof loadImage>>> {
+  const canvas = createCanvas(1_920, 1_080);
+  const context = canvas.getContext('2d');
+  context.fillStyle = '#101010';
+  context.fillRect(0, 0, 1_920, 1_080);
+  for (let x = 0; x < 1_920; x += 8) {
+    context.fillStyle = x % 16 === 0 ? '#e0e0e0' : '#3050a0';
+    context.fillRect(x, 0, 4, 1_080);
+  }
+  for (let y = 0; y < 1_080; y += 8) {
+    context.fillStyle = '#a03050';
+    context.fillRect(0, y, 1_920, 2);
+  }
   return loadImage(canvas.toBuffer('image/png'));
 }
 
@@ -268,7 +290,7 @@ describe('compositor rendering', () => {
       const canvas = createCanvas(1_920, 1_080);
       const context = canvas.getContext('2d');
       drawStage(context, {
-        image: await quadrantImage(),
+        image: await detailImage(),
         layout,
         viewport,
         tMs: 1_400,
@@ -288,6 +310,9 @@ describe('compositor rendering', () => {
     for (let index = 0; index < before.length; index += 4) {
       if (Math.abs(before[index]! - after[index]!) > 12) changed += 1;
     }
+    // The plan itself carries the zoom, and the render applies it.
+    expect(cameraAt(baseCamera, 1_400).zoom).toBeCloseTo(1, 5);
+    expect(cameraAt(keyedCamera, 1_400).zoom).toBeCloseTo(1.5, 5);
     // The zoom magnifies the page, so a large part of it moves.
     expect(changed).toBeGreaterThan(10_000);
   });
