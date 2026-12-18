@@ -11,6 +11,8 @@ import type { TimelineEvent } from '../timeline.js';
 import {
   drawStage,
   encoderSettings,
+  gifPaletteStrategy,
+  GIF_TWO_PASS_THRESHOLD_BYTES,
   stagePoint,
   stageTransform,
   THEMES,
@@ -425,6 +427,18 @@ describe('compositor rendering', () => {
     expect(encoderSettings('mp4', 'high')).toEqual({ preset: 'slow', crf: 16 });
     expect(encoderSettings('webm', 'draft').crf).toBeGreaterThan(encoderSettings('webm').crf);
     expect(encoderSettings('webm', 'high').crf).toBeLessThan(encoderSettings('webm').crf);
+  });
+
+  it('chooses the GIF palette path by memory, never by quality', () => {
+    // Below the bound the one-pass graph is kept; above it the two-pass path
+    // avoids buffering the whole clip. Both were measured to produce identical
+    // bytes, so this is purely a resource decision.
+    expect(gifPaletteStrategy(0)).toBe('single-pass');
+    expect(gifPaletteStrategy(GIF_TWO_PASS_THRESHOLD_BYTES)).toBe('single-pass');
+    expect(gifPaletteStrategy(GIF_TWO_PASS_THRESHOLD_BYTES + 1)).toBe('two-pass');
+    // An explicit request always wins.
+    expect(gifPaletteStrategy(0, 'two-pass')).toBe('two-pass');
+    expect(gifPaletteStrategy(Number.MAX_SAFE_INTEGER, 'single-pass')).toBe('single-pass');
   });
 
   it('draws the requested stage background and cursor style', () => {

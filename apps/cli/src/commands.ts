@@ -276,6 +276,7 @@ export function registerCommands(program: Command): void {
     .option('--format <format>', 'mp4 | webm | gif', 'mp4')
     .option('--fps <fps>', 'output frame rate override')
     .option('--quality <quality>', 'draft | balanced | high', 'balanced')
+    .option('--gif-palette <mode>', 'GIF palette: auto | single-pass | two-pass')
     .option('--no-cache', 're-encode instead of reusing an identical cached export')
     .option('-o, --out <file>', 'output video file')
     .action(
@@ -288,6 +289,7 @@ export function registerCommands(program: Command): void {
           format?: string;
           fps?: string;
           quality?: string;
+          gifPalette?: string;
           cache?: boolean;
           out?: string;
         },
@@ -302,6 +304,7 @@ export function registerCommands(program: Command): void {
             format: parseVideoFormat(options.format),
             fps: options.fps === undefined ? undefined : parseInteger(options.fps, 'fps', 1),
             quality: parseQuality(options.quality),
+            gifPalette: parseGifPalette(options.gifPalette),
             cache: options.cache === false ? false : undefined,
             outputPath: options.out ? resolve(options.out) : undefined,
             signal,
@@ -751,6 +754,14 @@ function parseQuality(value: string | undefined): ExportQuality | undefined {
   if (value === undefined) return undefined;
   if (value === 'draft' || value === 'balanced' || value === 'high') return value;
   return fail(`Unknown quality "${value}". Use draft, balanced or high.`);
+}
+
+function parseGifPalette(
+  value: string | undefined,
+): 'auto' | 'single-pass' | 'two-pass' | undefined {
+  if (value === undefined) return undefined;
+  if (value === 'auto' || value === 'single-pass' || value === 'two-pass') return value;
+  return fail(`Unknown GIF palette mode "${value}". Use auto, single-pass or two-pass.`);
 }
 
 function parseStageSize(value: string): { width: number; height: number } {

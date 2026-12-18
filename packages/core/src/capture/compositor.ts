@@ -95,6 +95,21 @@ export const GIF_LIMITS = {
  */
 export const GIF_TWO_PASS_THRESHOLD_BYTES = 512 * 1024 * 1024;
 
+/**
+ * Which GIF palette path a export uses. `auto` bounds memory: the one-pass
+ * filter graph buffers every raw frame, so above the threshold the two-pass
+ * path is chosen. The encoded output is identical either way (measured on a
+ * real 10.8 s recording); only cost differs, so this is a resource decision,
+ * never a quality one.
+ */
+export function gifPaletteStrategy(
+  rawBytes: number,
+  mode: 'auto' | 'single-pass' | 'two-pass' = 'auto',
+): 'single-pass' | 'two-pass' {
+  if (mode !== 'auto') return mode;
+  return rawBytes > GIF_TWO_PASS_THRESHOLD_BYTES ? 'two-pass' : 'single-pass';
+}
+
 /** Encoding effort: draft is for iteration, high for the final output. */
 export type ExportQuality = 'draft' | 'balanced' | 'high';
 
@@ -341,9 +356,7 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
   // switches when the raw frame volume would exceed the documented bound.
   const rawBytes = totalFrames * stage.width * stage.height * 4;
   const gifTwoPass =
-    format === 'gif' &&
-    (options.gifPalette === 'two-pass' ||
-      (options.gifPalette !== 'single-pass' && rawBytes > GIF_TWO_PASS_THRESHOLD_BYTES));
+    format === 'gif' && gifPaletteStrategy(rawBytes, options.gifPalette ?? 'auto') === 'two-pass';
 
   let currentImage: Awaited<ReturnType<typeof loadImage>> | null = null;
   let decodedFile: string | null = null;

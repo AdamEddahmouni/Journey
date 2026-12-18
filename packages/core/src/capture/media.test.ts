@@ -299,6 +299,34 @@ describe.skipIf(!hasFfmpeg)('media export', () => {
     expect(Number(media.format?.duration)).toBeCloseTo(3.7, 1);
   }, 60_000);
 
+  it('encodes GIF identically through the one-pass and two-pass palettes', async () => {
+    const runDir = await makeRun({
+      frameTimes: [0, 200, 400],
+      endedAtMs: 600,
+      presentation: { width: 640, height: 360, fps: 10 },
+    });
+    const single = join(runDir, 'single.gif');
+    const two = join(runDir, 'two.gif');
+    await exportRun(runDir, {
+      outputPath: single,
+      format: 'gif',
+      fps: 10,
+      gifPalette: 'single-pass',
+      cache: false,
+    });
+    await exportRun(runDir, {
+      outputPath: two,
+      format: 'gif',
+      fps: 10,
+      gifPalette: 'two-pass',
+      cache: false,
+    });
+    // The two-pass path is a memory optimization: same palette, same bytes.
+    expect(readFileSync(two)).toEqual(readFileSync(single));
+    expect(existsSync(`${two}.palette.png`)).toBe(false);
+    expect(probe(two).streams?.[0]?.codec_name).toBe('gif');
+  }, 120_000);
+
   it('reconciles a failed export when a re-export succeeds', async () => {
     const runDir = await makeRun({ frameTimes: [0, 200], endedAtMs: 300 });
     const manifestPath = join(runDir, 'run.json');
