@@ -98,8 +98,9 @@ function set(version) {
 function cut() {
   const version = productVersion();
   const changelog = read(CHANGELOG);
-  if (!changelog.startsWith('## [Unreleased]'))
-    fail('CHANGELOG.md does not start with "## [Unreleased]"');
+  // The section only has to exist, not be the first bytes: the changelog opens
+  // with its title and a short intro.
+  if (!changelog.includes('## [Unreleased]')) fail('CHANGELOG.md has no "## [Unreleased]" section');
   if (changelog.includes(`## [${version}]`))
     fail(`CHANGELOG.md already has a [${version}] section`);
 

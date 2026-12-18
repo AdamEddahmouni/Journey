@@ -4,10 +4,29 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
-Post-candidate development improvements integrated in Phase 1; the v0.2.0 notes below still describe
-the candidate.
+## [0.3.0] - 2026-12-18
+
+"Instrumented demonstrations": application understanding, editorial planning, a creative timeline and
+measured media, built on the qualified v0.2.0 engine. The v0.2.1 patch findings are prepared on their
+own branch and are not part of this line.
 
 ### Added
+
+- Browser-level Studio qualification of the editing surface: drag-and-drop and `Alt+Arrow`
+  reordering, shift-click range selection, group move/duplicate/remove/scene/hold, timeline
+  keyframe dragging with snapping and keyboard editing, application-map discovery with exclusions
+  and grounded step insertion, planning explanations, a saved-project round trip and a real
+  recording, all in Chromium against the built UI.
+- An accessibility audit in the same suite: accessible names for every control, labelled form
+  fields, document tab order, visible focus indicators, WCAG AA text contrast, 200% text scaling
+  and reflow at 320, 390, 768 and 1280 px.
+- Independent application qualification for v0.3.0: MkDocs Material 9.7.7 (documentation),
+  PocketBase 0.40.6 (admin), Vikunja 2.8.0 (project management) and Django Oscar 4.2.1
+  (e-commerce and dashboard), each recorded as pass with limitations or fail in
+  [compatibility.md](docs/product/compatibility.md).
+- Real-application safety probes for issue #50: destructive controls refused with the target intact,
+  ordinary state changes shown to persist server-side after a run, and no autosave observed from
+  typing in three applications; recorded in [SECURITY.md](SECURITY.md).
 
 - `journey export --quality draft|balanced|high` selects encoder effort; `balanced` is exactly
   the previous default, so an export without the option is unchanged.
@@ -53,6 +72,10 @@ the candidate.
 
 ### Changed
 
+- Timeline scene colours are bounded in lightness and their labels raised in opacity so every hue
+  meets WCAG AA at the block's small text size; secondary hints that used `neutral-500` on the dark
+  stage moved to `neutral-400`.
+- The step editor's scroll-into-view honours `prefers-reduced-motion`.
 - The test suite runs as two Vitest projects: the unit project is capped at two workers and the
   direct-browser suites run one file at a time, bounding concurrent Chromium instances; E2E
   recordings run serially. `docs/engineering/resource-profiles.md` documents which profile to run
@@ -65,6 +88,12 @@ the candidate.
 
 ### Fixed
 
+- Group scene and hold edits no longer drop the multi-selection (they are one undo entry like the
+  other group operations).
+- Shift-click range selection no longer toggles the clicked checkbox off as well as extending the
+  range.
+- `pnpm release:cut` works when the changelog has a title and intro before the `[Unreleased]`
+  section.
 - A recording no longer opens on the pre-application blank frame, click indicators mark the browser's actual input point, and the cursor no longer vanishes between moves.
 - AI provider responses are streamed through a 1 MB bound and cancelled past it instead of being
   buffered whole before the size check.
