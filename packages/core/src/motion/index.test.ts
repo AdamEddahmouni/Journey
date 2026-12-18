@@ -547,6 +547,69 @@ describe('per-step motion keyframes (ADR 0004)', () => {
   });
 });
 
+describe('cinematic scenarios', () => {
+  const scenarios: Array<[string, Box]> = [
+    ['a small target', box(900, 500, 24, 18)],
+    ['a large section', box(100, 100, 1_400, 700)],
+    ['a target at the left edge', box(0, 300, 120, 40)],
+    ['a target at the right edge', box(1_480, 300, 120, 40)],
+    ['a target at the top edge', box(600, 0, 200, 30)],
+    ['a target at the bottom edge', box(600, 870, 200, 30)],
+    ['a dense interface target', box(760, 420, 80, 24)],
+  ];
+
+  it.each(scenarios)('keeps %s fully inside the frame', (_name, target) => {
+    const events: TimelineEvent[] = [
+      { type: 'navigate', tMs: 0, url: 'http://localhost:3000' },
+      pointer('click', 1_000, target),
+    ];
+    const state = cameraAt(planCamera(events, viewport), 1_000);
+    const halfWidth = viewport.width / (2 * state.zoom);
+    const halfHeight = viewport.height / (2 * state.zoom);
+    const margin = 0.5;
+    expect(target.x).toBeGreaterThanOrEqual(state.cx - halfWidth - margin);
+    expect(target.y).toBeGreaterThanOrEqual(state.cy - halfHeight - margin);
+    expect(target.x + target.width).toBeLessThanOrEqual(state.cx + halfWidth + margin);
+    expect(target.y + target.height).toBeLessThanOrEqual(state.cy + halfHeight + margin);
+    expect(state.zoom).toBeLessThanOrEqual(DEFAULT_MOTION_PROFILE.zoomMax + 1e-9);
+    expect(state.zoom).toBeGreaterThanOrEqual(DEFAULT_MOTION_PROFILE.zoomMin - 1e-9);
+  });
+
+  it('returns to the overview across a page navigation', () => {
+    const events: TimelineEvent[] = [
+      { type: 'navigate', tMs: 0, url: 'http://localhost:3000' },
+      pointer('click', 1_000, box(900, 500, 100, 40)),
+      { type: 'navigate', tMs: 2_000, url: 'http://localhost:3000/next' },
+      pointer('click', 3_000, box(300, 200, 100, 40)),
+    ];
+    const camera = planCamera(events, viewport);
+    expect(cameraAt(camera, 2_000)).toMatchObject({ zoom: 1 });
+  });
+
+  it('produces no hard cuts in a mixed scenario', () => {
+    const events: TimelineEvent[] = [
+      { type: 'navigate', tMs: 0, url: 'http://localhost:3000' },
+      pointer('type', 700, box(200, 200, 300, 40)),
+      pointer('click', 1_400, box(1_200, 700, 80, 30)),
+      { type: 'scroll', tMs: 2_000, fromY: 0, toY: 600, durationMs: 400 },
+      pointer('click', 2_600, box(400, 100, 120, 40)),
+      pointer('click', 2_700, box(1_300, 780, 60, 24)),
+    ];
+    const camera = planCamera(events, viewport);
+    const profile = DEFAULT_MOTION_PROFILE;
+    for (let index = 1; index < camera.length; index += 1) {
+      const previous = camera[index - 1]!;
+      const current = camera[index]!;
+      const span = current.atMs - previous.atMs;
+      if (span <= 0) continue;
+      const centreSpeed = Math.hypot(current.cx - previous.cx, current.cy - previous.cy) / span;
+      // A cut would move the centre a large share of the viewport in one frame.
+      expect(centreSpeed * (1_000 / 30)).toBeLessThan(viewport.width * 0.08);
+      expect(Math.abs(current.zoom - previous.zoom)).toBeLessThanOrEqual(profile.zoomMax);
+    }
+  });
+});
+
 describe('cinematic direction', () => {
   it('frames a form field tighter than an action and a page wider', () => {
     const target = box(400, 250, 700, 400);
