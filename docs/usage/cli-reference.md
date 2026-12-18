@@ -190,12 +190,18 @@ interactions.
 | `--size`    | stored stage | Output size override, e.g. `1280x720`     |
 | `--format`  | `mp4`        | `mp4`, `webm` or `gif`                    |
 | `--fps`     | stored fps   | Output frame rate override (integer >= 1) |
+| `--quality` | `balanced`   | `draft`, `balanced` or `high`             |
 | `-o, --out` | auto-named   | Output video file                         |
 
 Without `-o`, the export is written inside the run directory as `export-<timestamp>.<format>`. An
 output extension that conflicts with `--format` is refused. MP4 (H.264) is the primary qualified
 format; WebM is VP9; GIF is bounded to 1280x720 at 20 fps and its 10 ms frame delay quantizes
 timing. See [Export formats](#export-formats).
+
+`--quality` trades time for detail without changing the presentation: `draft` uses the fastest
+x264 preset (crf 26) for iteration, `balanced` is the previous default (medium, crf 18) and
+`high` uses the slow preset (crf 16) for the final output. For WebM the same three levels map to
+VP9 crf 38/32/26 and a faster or slower `cpu-used`.
 
 ## `generate <url>`
 

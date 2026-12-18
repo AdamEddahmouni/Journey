@@ -10,6 +10,7 @@ import {
 import type { TimelineEvent } from '../timeline.js';
 import {
   drawStage,
+  encoderSettings,
   stagePoint,
   stageTransform,
   THEMES,
@@ -322,6 +323,108 @@ describe('compositor rendering', () => {
     expect(cameraAt(keyedCamera, 1_400).zoom).toBeCloseTo(1.5, 5);
     // The zoom magnifies the page, so a large part of it moves.
     expect(changed).toBeGreaterThan(10_000);
+  });
+
+  it('rasterizes every presentation element kind and the brand mark', () => {
+    const layout = stageLayout({ width: 640, height: 360 }, viewport);
+    const events: TimelineEvent[] = [];
+    const base = {
+      image: null,
+      layout,
+      viewport,
+      tMs: 1_000,
+      theme: THEMES.dark,
+      caption: 'example.test',
+      profile: DEFAULT_MOTION_PROFILE,
+      cameraKeyframes: planCamera(events, viewport),
+      cursorPlan: planCursor(events, viewport),
+      ripples: [],
+    };
+    const render = (
+      elements?: DrawState['elements'],
+      brand?: DrawState['brand'],
+    ): Uint8ClampedArray => {
+      const canvas = createCanvas(640, 360);
+      const context = canvas.getContext('2d');
+      drawStage(context, {
+        ...base,
+        ...(elements ? { elements } : {}),
+        ...(brand ? { brand } : {}),
+      });
+      return context.getImageData(0, 0, 640, 360).data;
+    };
+    const plain = render();
+    const changedPixels = (other: Uint8ClampedArray): number => {
+      let changed = 0;
+      for (let index = 0; index < other.length; index += 4) {
+        // Full colour distance: a green- or blue-only change counts too.
+        const delta =
+          Math.abs(other[index]! - plain[index]!) +
+          Math.abs(other[index + 1]! - plain[index + 1]!) +
+          Math.abs(other[index + 2]! - plain[index + 2]!);
+        if (delta > 12) changed += 1;
+      }
+      return changed;
+    };
+    const window = { startMs: 0, endMs: 2_000 };
+    const cases: Array<[string, DrawState['elements'], number]> = [
+      [
+        'title',
+        [{ id: 't', kind: 'title', text: 'Atlas', subtitle: 'A tour', ...window }],
+        100_000,
+      ],
+      ['end', [{ id: 'e', kind: 'end', text: 'Thanks', ...window }], 100_000],
+      ['chapter', [{ id: 'c', kind: 'chapter', text: 'Getting started', ...window }], 200],
+      ['caption', [{ id: 'cap', kind: 'caption', text: 'A manual caption', ...window }], 200],
+      [
+        'lower-third',
+        [{ id: 'lt', kind: 'lower-third', text: 'Atlas', subtitle: 'Workspace tour', ...window }],
+        200,
+      ],
+      [
+        'callout',
+        [
+          {
+            id: 'co',
+            kind: 'callout',
+            text: 'Look here',
+            region: { x: 900, y: 400, width: 200, height: 100 },
+            ...window,
+          },
+        ],
+        200,
+      ],
+      [
+        'highlight',
+        [
+          {
+            id: 'hl',
+            kind: 'highlight',
+            region: { x: 900, y: 400, width: 200, height: 100 },
+            ...window,
+          },
+        ],
+        500,
+      ],
+      ['step', [{ id: 'st', kind: 'step', index: 2, text: 'Invite a member', ...window }], 200],
+    ];
+    for (const [kind, elements, minimum] of cases) {
+      expect(changedPixels(render(elements)), kind).toBeGreaterThan(minimum);
+    }
+    const branded = render(undefined, {
+      name: 'Atlas',
+      accent: '#ff8800',
+      logo: { text: 'Atlas', position: 'top-right' },
+    });
+    expect(changedPixels(branded)).toBeGreaterThan(20);
+  });
+
+  it('maps export quality to documented encoder settings', () => {
+    expect(encoderSettings('mp4')).toEqual({ preset: 'medium', crf: 18 });
+    expect(encoderSettings('mp4', 'draft')).toEqual({ preset: 'veryfast', crf: 26 });
+    expect(encoderSettings('mp4', 'high')).toEqual({ preset: 'slow', crf: 16 });
+    expect(encoderSettings('webm', 'draft').crf).toBeGreaterThan(encoderSettings('webm').crf);
+    expect(encoderSettings('webm', 'high').crf).toBeLessThan(encoderSettings('webm').crf);
   });
 
   it('draws the requested stage background and cursor style', () => {

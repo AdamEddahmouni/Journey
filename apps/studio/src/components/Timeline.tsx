@@ -1,4 +1,9 @@
-import { clampKeyframesToSpan, type JourneyStep } from '@journey/protocol';
+import {
+  clampKeyframesToSpan,
+  resolvePresentationElements,
+  type JourneyStep,
+  type PresentationElement,
+} from '@journey/protocol';
 import {
   useEffect,
   useMemo,
@@ -32,11 +37,14 @@ import { KeyframeEditor } from './StepList';
  */
 export function Timeline({
   steps,
+  elements,
   onChange,
   selectedIndex,
   onSelect,
 }: {
   steps: JourneyStep[];
+  /** Presentation overlays, shown as a second lane against the same clock. */
+  elements?: PresentationElement[] | undefined;
   onChange: (steps: JourneyStep[]) => void;
   selectedIndex: number | null;
   onSelect: (index: number | null) => void;
@@ -88,6 +96,13 @@ export function Timeline({
   const activeIndex = useMemo(
     () => activeStepIndex(starts, playheadMs, steps.length),
     [starts, playheadMs, steps.length],
+  );
+
+  // Approximate: the lane uses the planning estimate, the render uses the
+  // recorded timeline. It is a placement preview, not the final timing.
+  const resolvedElements = useMemo(
+    () => resolvePresentationElements(elements ?? [], totalMs),
+    [elements, totalMs],
   );
 
   const selected = selectedIndex !== null ? steps[selectedIndex] : undefined;
@@ -394,6 +409,27 @@ export function Timeline({
           )}
         </div>
       </div>
+
+      {resolvedElements.length > 0 && (
+        <div
+          aria-label="Presentation elements lane"
+          className="relative h-7 overflow-hidden rounded bg-neutral-900/60"
+        >
+          {resolvedElements.map((element) => (
+            <span
+              key={element.id}
+              title={`${element.kind} (${element.startMs}-${element.endMs} ms)`}
+              className="absolute top-1 h-5 truncate rounded-sm border border-amber-400/40 bg-amber-400/15 px-1 text-[10px] leading-5 text-amber-200"
+              style={{
+                left: `${(element.startMs / totalMs) * 100}%`,
+                width: `${Math.max(1, ((element.endMs - element.startMs) / totalMs) * 100)}%`,
+              }}
+            >
+              {element.kind}
+            </span>
+          ))}
+        </div>
+      )}
 
       <div aria-live="polite" className="text-xs text-neutral-400">
         {selected ? (

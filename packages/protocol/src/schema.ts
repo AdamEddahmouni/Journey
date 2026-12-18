@@ -292,6 +292,105 @@ export const stepSchema = z.discriminatedUnion('action', [
 
 export type JourneyStep = z.infer<typeof stepSchema>;
 
+/**
+ * A region of the application viewport, in CSS pixels (the same space as a
+ * captured target box), for highlights and callouts.
+ */
+const regionSchema = z.object({
+  x: z.number().min(0).max(20_000),
+  y: z.number().min(0).max(20_000),
+  width: z.number().min(1).max(20_000),
+  height: z.number().min(1).max(20_000),
+});
+
+const elementBase = {
+  id: idSchema,
+  /** Start on the composition clock. Ignored when `anchor` is `end`. */
+  fromMs: z.number().int().min(0).max(3_600_000).optional(),
+  /** How long it stays; the kind has a documented default. */
+  durationMs: z.number().int().min(100).max(120_000).optional(),
+  /** `end` places the element so it finishes with the composition. */
+  anchor: z.enum(['start', 'end']).optional(),
+  /** Draw order: higher is drawn later, on top. */
+  layer: z.number().int().min(0).max(20).optional(),
+  /** Normalized anchor within the stage (0..1). Kind-specific defaults. */
+  x: z.number().min(0).max(1).optional(),
+  y: z.number().min(0).max(1).optional(),
+};
+
+/**
+ * A structured presentation element drawn over the demonstration. Elements
+ * are data, not baked pixels: they stay editable in the project, are resolved
+ * against the composition clock and are rendered by the compositor. All of
+ * them are optional and additive, so a project without elements renders
+ * exactly as before.
+ */
+export const presentationElementSchema = z.discriminatedUnion('kind', [
+  z.object({
+    ...elementBase,
+    kind: z.literal('title'),
+    text: z.string().min(1).max(120),
+    subtitle: z.string().max(200).optional(),
+  }),
+  z.object({
+    ...elementBase,
+    kind: z.literal('end'),
+    text: z.string().min(1).max(120),
+    subtitle: z.string().max(200).optional(),
+  }),
+  z.object({ ...elementBase, kind: z.literal('chapter'), text: z.string().min(1).max(80) }),
+  z.object({ ...elementBase, kind: z.literal('caption'), text: z.string().min(1).max(200) }),
+  z.object({
+    ...elementBase,
+    kind: z.literal('lower-third'),
+    text: z.string().min(1).max(80),
+    subtitle: z.string().max(120).optional(),
+  }),
+  z.object({
+    ...elementBase,
+    kind: z.literal('callout'),
+    text: z.string().min(1).max(160),
+    /** What the callout points at; the bubble follows `x`/`y`.
+     *  A region is required: an unanchored callout is just a caption. */
+    region: regionSchema,
+  }),
+  z.object({
+    ...elementBase,
+    kind: z.literal('highlight'),
+    text: z.string().max(120).optional(),
+    region: regionSchema,
+  }),
+  z.object({
+    ...elementBase,
+    kind: z.literal('step'),
+    index: z.number().int().min(1).max(99),
+    text: z.string().max(160).optional(),
+  }),
+]);
+
+export type PresentationElement = z.infer<typeof presentationElementSchema>;
+export type PresentationElementKind = PresentationElement['kind'];
+
+/** Brand configuration shared by every element and the persistent mark. */
+export const brandSchema = z.object({
+  /** Product or team name; also the default logo text. */
+  name: z.string().min(1).max(60).optional(),
+  /** Six-digit hex accent used by elements and the logo. */
+  accent: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/, 'Use a six-digit hex colour such as "#38bdf8"')
+    .optional(),
+  font: z.enum(['system', 'serif', 'mono']).optional(),
+  logo: z
+    .object({
+      text: z.string().min(1).max(40),
+      position: z.enum(['top-left', 'top-right', 'bottom-left', 'bottom-right']).optional(),
+    })
+    .optional(),
+});
+
+export type Brand = z.infer<typeof brandSchema>;
+
 export const presentationSchema = z.object({
   /**
    * Output stage size, in pixels. The application viewport is independent of
@@ -318,6 +417,28 @@ export const presentationSchema = z.object({
     .optional(),
   /** Cursor shape; `arrow` is the existing one. */
   cursor: z.enum(['arrow', 'dot']).optional(),
+  /** Structured overlays: title and end cards, chapters, captions, callouts... */
+  elements: z
+    .array(presentationElementSchema)
+    .max(40)
+    .superRefine((elements, context) => {
+      // Ids are the editing and layering identity; a duplicate silently makes
+      // one element uneditable in Studio.
+      const seen = new Set<string>();
+      elements.forEach((element, index) => {
+        if (seen.has(element.id)) {
+          context.addIssue({
+            code: 'custom',
+            message: `Duplicate presentation element id "${element.id}".`,
+            path: [index, 'id'],
+          });
+        }
+        seen.add(element.id);
+      });
+    })
+    .optional(),
+  /** Brand configuration for elements and the persistent mark. */
+  brand: brandSchema.optional(),
 });
 
 export type Presentation = z.infer<typeof presentationSchema>;

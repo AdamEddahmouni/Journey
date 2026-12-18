@@ -19,6 +19,7 @@ import {
   supportsNodeVersion,
   validateProject,
   type AiProviderConfig,
+  type ExportQuality,
   type PlannerMode,
   type Pace,
   type PlanResult,
@@ -274,6 +275,7 @@ export function registerCommands(program: Command): void {
     .option('--size <WxH>', 'output size override, e.g. 1280x720')
     .option('--format <format>', 'mp4 | webm | gif', 'mp4')
     .option('--fps <fps>', 'output frame rate override')
+    .option('--quality <quality>', 'draft | balanced | high', 'balanced')
     .option('-o, --out <file>', 'output video file')
     .action(
       async (
@@ -284,6 +286,7 @@ export function registerCommands(program: Command): void {
           size?: string;
           format?: string;
           fps?: string;
+          quality?: string;
           out?: string;
         },
       ) => {
@@ -296,6 +299,7 @@ export function registerCommands(program: Command): void {
             stage,
             format: parseVideoFormat(options.format),
             fps: options.fps === undefined ? undefined : parseInteger(options.fps, 'fps', 1),
+            quality: parseQuality(options.quality),
             outputPath: options.out ? resolve(options.out) : undefined,
             signal,
             onProgress: (fraction) => progress('Composing video', fraction),
@@ -735,6 +739,12 @@ function parseVideoFormat(value: string | undefined): VideoFormat | undefined {
   if (value === undefined) return undefined;
   if (value === 'mp4' || value === 'webm' || value === 'gif') return value;
   return fail(`Unknown format "${value}". Use mp4, webm or gif.`);
+}
+
+function parseQuality(value: string | undefined): ExportQuality | undefined {
+  if (value === undefined) return undefined;
+  if (value === 'draft' || value === 'balanced' || value === 'high') return value;
+  return fail(`Unknown quality "${value}". Use draft, balanced or high.`);
 }
 
 function parseStageSize(value: string): { width: number; height: number } {

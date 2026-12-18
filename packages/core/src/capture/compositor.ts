@@ -13,6 +13,13 @@ import { existsSync, readFileSync, renameSync, statSync, unlinkSync } from 'node
 import { join } from 'node:path';
 import { createCanvas, loadImage, type SKRSContext2D } from '@napi-rs/canvas';
 import {
+  elementOpacity,
+  resolvePresentationElements,
+  type Brand,
+  type PresentationElement,
+  type ResolvedPresentationElement,
+} from '@journey/protocol';
+import {
   applyKeyframeMotion,
   cameraAt,
   clamp,
@@ -79,7 +86,32 @@ export const GIF_LIMITS = {
   maxDurationMs: 30_000,
 } as const;
 
-function encoderArgs(format: VideoFormat): string[] {
+/** Encoding effort: draft is for iteration, high for the final output. */
+export type ExportQuality = 'draft' | 'balanced' | 'high';
+
+export const EXPORT_QUALITIES: readonly ExportQuality[] = ['draft', 'balanced', 'high'];
+
+/**
+ * The encoder settings for a format and quality. `balanced` is exactly the
+ * v0.2.0 default, so an export without a quality option is unchanged.
+ */
+export function encoderSettings(
+  format: VideoFormat,
+  quality: ExportQuality = 'balanced',
+): { preset?: string; crf: number } {
+  if (format === 'webm') {
+    // VP9: lower crf is better; draft trades detail for speed.
+    return { crf: quality === 'draft' ? 38 : quality === 'high' ? 26 : 32 };
+  }
+  // H.264 (MP4) and GIF's per-frame palette source both use the x264 scale.
+  return {
+    preset: quality === 'draft' ? 'veryfast' : quality === 'high' ? 'slow' : 'medium',
+    crf: quality === 'draft' ? 26 : quality === 'high' ? 16 : 18,
+  };
+}
+
+function encoderArgs(format: VideoFormat, quality: ExportQuality = 'balanced'): string[] {
+  const settings = encoderSettings(format, quality);
   switch (format) {
     case 'webm':
       return [
@@ -89,11 +121,11 @@ function encoderArgs(format: VideoFormat): string[] {
         '-b:v',
         '0',
         '-crf',
-        '32',
+        String(settings.crf),
         '-row-mt',
         '1',
         '-cpu-used',
-        '2',
+        quality === 'draft' ? '5' : quality === 'high' ? '1' : '2',
         '-pix_fmt',
         'yuv420p',
       ];
@@ -111,9 +143,9 @@ function encoderArgs(format: VideoFormat): string[] {
         '-c:v',
         'libx264',
         '-preset',
-        'medium',
+        settings.preset ?? 'medium',
         '-crf',
-        '18',
+        String(settings.crf),
         '-pix_fmt',
         'yuv420p',
         '-movflags',
@@ -136,12 +168,18 @@ export interface ComposeOptions {
   outputPath: string;
   /** Container to encode. Defaults to the output path's extension, then MP4. */
   format?: VideoFormat;
+  /** Encoding effort. Defaults to `balanced`, the previous behavior. */
+  quality?: ExportQuality;
   theme?: ThemeName;
   fps?: number;
   /** Output canvas size; the application viewport is independent of it. */
   stage?: StageSize;
   /** Optional stage and cursor appearance; absent fields keep the default look. */
   appearance?: StageAppearance | undefined;
+  /** Structured overlays (title cards, chapters, captions, callouts...). */
+  elements?: PresentationElement[] | undefined;
+  /** Brand configuration for the elements and the persistent mark. */
+  brand?: Brand | undefined;
   profile?: MotionProfile | undefined;
   onProgress?: ((fraction: number) => void) | undefined;
   signal?: AbortSignal | undefined;
@@ -157,6 +195,8 @@ export interface ComposeResult {
 }
 
 export interface Theme {
+  /** Whether this is a dark theme, which flips overlay scrims and text. */
+  dark: boolean;
   bgTop: string;
   bgBottom: string;
   glow: string;
@@ -169,6 +209,7 @@ export interface Theme {
 
 export const THEMES: Record<ThemeName, Theme> = {
   dark: {
+    dark: true,
     bgTop: '#0a0d12',
     bgBottom: '#131923',
     glow: 'rgba(56, 189, 248, 0.10)',
@@ -179,6 +220,7 @@ export const THEMES: Record<ThemeName, Theme> = {
     accent: '#7dd3fc',
   },
   light: {
+    dark: false,
     bgTop: '#f6f7f9',
     bgBottom: '#e6e9ee',
     glow: 'rgba(255, 255, 255, 0.9)',
@@ -248,6 +290,11 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
   }
   const theme = THEMES[options.theme ?? 'dark'];
   const viewport = timeline.viewport;
+  // Resolve once: an end-anchored card needs the final composition length.
+  const elements =
+    options.elements && options.elements.length > 0
+      ? resolvePresentationElements(options.elements, durationMs)
+      : [];
 
   const canvas = createCanvas(stage.width, stage.height);
   const context = canvas.getContext('2d');
@@ -286,7 +333,7 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
     String(fps),
     '-i',
     '-',
-    ...encoderArgs(format),
+    ...encoderArgs(format, options.quality),
     partialPath,
   ]);
 
@@ -341,6 +388,8 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
         cursorPlan,
         ripples,
         ...(options.appearance ? { appearance: options.appearance } : {}),
+        ...(elements.length > 0 ? { elements } : {}),
+        ...(options.brand ? { brand: options.brand } : {}),
       });
 
       // The stage starts with an opaque full-frame background, so every pixel
@@ -432,6 +481,9 @@ export interface DrawState {
   ripples: ClickRipple[];
   /** Optional stage and cursor appearance; absent fields keep the default look. */
   appearance?: StageAppearance | undefined;
+  /** Elements already resolved against the composition clock. */
+  elements?: ResolvedPresentationElement[] | undefined;
+  brand?: Brand | undefined;
 }
 
 export interface StageTransform {
@@ -513,6 +565,9 @@ export function drawStage(ctx: SKRSContext2D, state: DrawState): void {
   ctx.strokeStyle = theme.windowBorder;
   ctx.lineWidth = Math.max(1, designScale);
   ctx.stroke();
+
+  drawPresentationElements(ctx, state, transform);
+  drawBrandMark(ctx, state);
 
   ctx.fillStyle = theme.caption;
   ctx.font = `500 ${layout.captionFontPx}px "Segoe UI", system-ui, sans-serif`;
@@ -709,6 +764,300 @@ function drawCursor(
   ctx.strokeStyle = 'rgba(0, 0, 0, 0.65)';
   ctx.stroke();
   ctx.restore();
+}
+
+// ---------------------------------------------------------------------------
+// Structured presentation elements and branding
+// ---------------------------------------------------------------------------
+
+function elementFont(state: DrawState, sizePx: number, weight = 600): string {
+  const family =
+    state.brand?.font === 'serif'
+      ? 'Georgia, "Times New Roman", serif'
+      : state.brand?.font === 'mono'
+        ? 'Consolas, "Courier New", monospace'
+        : '"Segoe UI", system-ui, sans-serif';
+  return `${weight} ${Math.max(8, Math.round(sizePx * state.layout.scale))}px ${family}`;
+}
+
+function accentOf(state: DrawState): string {
+  return state.brand?.accent ?? state.theme.accent;
+}
+
+/**
+ * Whether the stage actually behind the elements is dark. The appearance can
+ * pin the background independently of the theme, and overlay contrast must
+ * follow what is drawn, not what the theme is called.
+ */
+function isDarkStage(state: DrawState): boolean {
+  const background = state.appearance?.background;
+  if (background === 'light') return false;
+  if (background === 'dark') return true;
+  return state.theme.dark;
+}
+
+function inkOf(state: DrawState): string {
+  return isDarkStage(state) ? '#f8fafc' : '#0f172a';
+}
+
+function mutedInkOf(state: DrawState): string {
+  return isDarkStage(state) ? 'rgba(248, 250, 252, 0.72)' : 'rgba(15, 23, 42, 0.7)';
+}
+
+/** Shorten text with an ellipsis until it fits, so nothing runs off stage. */
+function truncateText(ctx: SKRSContext2D, text: string, maxWidth: number): string {
+  if (ctx.measureText(text).width <= maxWidth) return text;
+  let end = text.length;
+  while (end > 1 && ctx.measureText(`${text.slice(0, end)}…`).width > maxWidth) end -= 1;
+  return `${text.slice(0, end)}…`;
+}
+
+/** A translucent plate behind text, readable on both themes. */
+function scrim(
+  ctx: SKRSContext2D,
+  state: DrawState,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  radius: number,
+  alpha: number,
+): void {
+  ctx.fillStyle = isDarkStage(state)
+    ? `rgba(3, 7, 12, ${alpha})`
+    : `rgba(248, 250, 252, ${Math.min(0.95, alpha + 0.1)})`;
+  roundedRect(ctx, x, y, width, height, radius);
+  ctx.fill();
+}
+
+function drawPresentationElements(
+  ctx: SKRSContext2D,
+  state: DrawState,
+  transform: StageTransform,
+): void {
+  const elements = state.elements ?? [];
+  if (elements.length === 0) return;
+  const ordered = elements
+    .map((element, index) => ({ element, index }))
+    .sort((a, b) => (a.element.layer ?? 0) - (b.element.layer ?? 0) || a.index - b.index);
+  for (const { element } of ordered) {
+    const opacity = elementOpacity(element.startMs, element.endMs, state.tMs);
+    if (opacity <= 0) continue;
+    ctx.save();
+    ctx.globalAlpha = opacity;
+    drawPresentationElement(ctx, state, element, transform);
+    ctx.restore();
+  }
+}
+
+function drawPresentationElement(
+  ctx: SKRSContext2D,
+  state: DrawState,
+  element: ResolvedPresentationElement,
+  transform: StageTransform,
+): void {
+  const { stage, scale } = state.layout;
+  switch (element.kind) {
+    case 'title':
+    case 'end': {
+      ctx.fillStyle = isDarkStage(state) ? 'rgba(3, 7, 12, 0.82)' : 'rgba(248, 250, 252, 0.92)';
+      ctx.fillRect(0, 0, stage.width, stage.height);
+      const maxWidth = stage.width * 0.86;
+      ctx.font = elementFont(state, 46, 700);
+      const heading = truncateText(ctx, element.text, maxWidth);
+      ctx.font = elementFont(state, 20, 500);
+      const subtitle = element.subtitle ? truncateText(ctx, element.subtitle, maxWidth) : undefined;
+      ctx.font = elementFont(state, 46, 700);
+      const headingWidth = ctx.measureText(heading).width;
+      const cx = clamp(
+        stage.width * (element.x ?? 0.5),
+        headingWidth / 2 + 24 * scale,
+        stage.width - headingWidth / 2 - 24 * scale,
+      );
+      const cy = stage.height * (element.y ?? 0.5);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = inkOf(state);
+      ctx.fillText(heading, cx, cy - (element.subtitle ? 18 : 0) * scale);
+      ctx.fillStyle = accentOf(state);
+      const ruleWidth = Math.min(stage.width * 0.12, 160 * scale);
+      ctx.fillRect(cx - ruleWidth / 2, cy - 52 * scale, ruleWidth, 3 * scale);
+      if (subtitle) {
+        ctx.fillStyle = mutedInkOf(state);
+        ctx.font = elementFont(state, 20, 500);
+        ctx.fillText(subtitle, cx, cy + 30 * scale);
+      }
+      break;
+    }
+    case 'chapter': {
+      ctx.font = elementFont(state, 15, 600);
+      const text = truncateText(ctx, element.text, stage.width * 0.5);
+      const height = 30 * scale;
+      const width = ctx.measureText(text).width + 34 * scale;
+      const x = clamp(stage.width * (element.x ?? 0.04), 0, stage.width - width);
+      const y = clamp(stage.height * (element.y ?? 0.06), 0, stage.height - height);
+      scrim(ctx, state, x, y, width, height, 6 * scale, 0.68);
+      ctx.fillStyle = accentOf(state);
+      ctx.fillRect(x, y, 3 * scale, height);
+      ctx.fillStyle = inkOf(state);
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, x + 14 * scale, y + height / 2);
+      break;
+    }
+    case 'caption': {
+      ctx.font = elementFont(state, 18, 500);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const text = truncateText(ctx, element.text, stage.width * 0.86 - 30 * scale);
+      const width = Math.min(stage.width * 0.86, ctx.measureText(text).width + 30 * scale);
+      const cx = clamp(stage.width * (element.x ?? 0.5), width / 2, stage.width - width / 2);
+      const y = clamp(stage.height * (element.y ?? 0.87), 17 * scale, stage.height - 17 * scale);
+      scrim(ctx, state, cx - width / 2, y - 17 * scale, width, 34 * scale, 8 * scale, 0.66);
+      ctx.fillStyle = inkOf(state);
+      ctx.fillText(text, cx, y);
+      break;
+    }
+    case 'lower-third': {
+      const maxTextWidth = stage.width * 0.5 - 34 * scale;
+      ctx.font = elementFont(state, 20, 700);
+      const title = truncateText(ctx, element.text, maxTextWidth);
+      const titleWidth = ctx.measureText(title).width;
+      ctx.font = elementFont(state, 14, 500);
+      const subtitle = element.subtitle
+        ? truncateText(ctx, element.subtitle, maxTextWidth)
+        : undefined;
+      const subtitleWidth = subtitle ? ctx.measureText(subtitle).width : 0;
+      const width = Math.max(titleWidth, subtitleWidth) + 34 * scale;
+      const height = (subtitle ? 58 : 42) * scale;
+      const x = clamp(stage.width * (element.x ?? 0.05), 0, stage.width - width);
+      const y = clamp(stage.height * (element.y ?? 0.78), 0, stage.height - height);
+      scrim(ctx, state, x, y, width, height, 5 * scale, 0.72);
+      ctx.fillStyle = accentOf(state);
+      ctx.fillRect(x, y, 4 * scale, height);
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = inkOf(state);
+      ctx.font = elementFont(state, 20, 700);
+      ctx.fillText(title, x + 16 * scale, y + (subtitle ? 21 : height / 2) * scale);
+      if (subtitle) {
+        ctx.fillStyle = mutedInkOf(state);
+        ctx.font = elementFont(state, 14, 500);
+        ctx.fillText(subtitle, x + 16 * scale, y + 41 * scale);
+      }
+      break;
+    }
+    case 'callout': {
+      ctx.font = elementFont(state, 15, 500);
+      const text = truncateText(ctx, element.text, stage.width * 0.4);
+      const width = ctx.measureText(text).width + 26 * scale;
+      const height = 30 * scale;
+      const x = clamp(stage.width * (element.x ?? 0.5), 0, stage.width - width);
+      const y = clamp(stage.height * (element.y ?? 0.3), 0, stage.height - height);
+      scrim(ctx, state, x, y, width, height, 6 * scale, 0.85);
+      ctx.strokeStyle = accentOf(state);
+      ctx.lineWidth = Math.max(1, scale);
+      roundedRect(ctx, x, y, width, height, 6 * scale);
+      ctx.stroke();
+      ctx.fillStyle = inkOf(state);
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, x + 13 * scale, y + height / 2);
+      const center = stagePoint(
+        transform,
+        state.layout.page,
+        element.region.x + element.region.width / 2,
+        element.region.y + element.region.height / 2,
+      );
+      ctx.strokeStyle = accentOf(state);
+      ctx.setLineDash([4 * scale, 3 * scale]);
+      ctx.beginPath();
+      ctx.moveTo(x + width / 2, y + height);
+      ctx.lineTo(center.x, center.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.arc(center.x, center.y, 4 * scale, 0, Math.PI * 2);
+      ctx.fillStyle = accentOf(state);
+      ctx.fill();
+      break;
+    }
+    case 'highlight': {
+      const topLeft = stagePoint(transform, state.layout.page, element.region.x, element.region.y);
+      const bottomRight = stagePoint(
+        transform,
+        state.layout.page,
+        element.region.x + element.region.width,
+        element.region.y + element.region.height,
+      );
+      const width = Math.max(1, bottomRight.x - topLeft.x);
+      const height = Math.max(1, bottomRight.y - topLeft.y);
+      const baseAlpha = ctx.globalAlpha;
+      ctx.globalAlpha = baseAlpha * 0.16;
+      ctx.fillStyle = accentOf(state);
+      roundedRect(ctx, topLeft.x, topLeft.y, width, height, 6 * scale);
+      ctx.fill();
+      ctx.globalAlpha = baseAlpha;
+      ctx.strokeStyle = accentOf(state);
+      ctx.lineWidth = 2 * scale;
+      roundedRect(ctx, topLeft.x, topLeft.y, width, height, 6 * scale);
+      ctx.stroke();
+      break;
+    }
+    case 'step': {
+      const radius = 16 * scale;
+      const x = clamp(stage.width * (element.x ?? 0.5), radius, stage.width - radius);
+      const y = clamp(stage.height * (element.y ?? 0.5), radius, stage.height - radius);
+      ctx.beginPath();
+      ctx.arc(x, y, radius, 0, Math.PI * 2);
+      ctx.fillStyle = accentOf(state);
+      ctx.fill();
+      ctx.fillStyle = isDarkStage(state) ? '#0b1220' : '#ffffff';
+      ctx.font = elementFont(state, 16, 700);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(element.index), x, y);
+      if (element.text) {
+        ctx.font = elementFont(state, 15, 500);
+        const text = truncateText(ctx, element.text, stage.width * 0.4);
+        const width = ctx.measureText(text).width + 24 * scale;
+        scrim(
+          ctx,
+          state,
+          x + radius + 8 * scale,
+          y - 14 * scale,
+          width,
+          28 * scale,
+          6 * scale,
+          0.8,
+        );
+        ctx.fillStyle = inkOf(state);
+        ctx.textAlign = 'left';
+        ctx.fillText(text, x + radius + 20 * scale, y);
+      }
+      break;
+    }
+  }
+}
+
+/** A subtle, persistent brand mark in one corner. */
+function drawBrandMark(ctx: SKRSContext2D, state: DrawState): void {
+  const brand: Brand | undefined = state.brand;
+  const text = brand?.logo?.text ?? brand?.name;
+  if (!text) return;
+  const position = brand?.logo?.position ?? 'top-right';
+  const { stage, scale } = state.layout;
+  const pad = 22 * scale;
+  ctx.font = elementFont(state, 13, 600);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  const width = ctx.measureText(text).width;
+  const x = position.endsWith('left') ? pad : stage.width - width - pad;
+  const y = position.startsWith('top') ? pad + 6 * scale : stage.height - pad;
+  ctx.fillStyle = accentOf(state);
+  ctx.fillRect(x - 9 * scale, y - 2.5 * scale, 5 * scale, 5 * scale);
+  ctx.fillStyle = state.theme.caption;
+  ctx.fillText(text, x, y);
 }
 
 function roundedRect(

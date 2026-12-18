@@ -66,6 +66,40 @@ look, so old projects render unchanged. `background: "theme"` follows the presen
 `dark` and `light` pin the palette; `grid` adds a faint engineering grid. `radius` is the window
 corner radius in design pixels (`0` is a square window).
 
+### Presentation elements
+
+`presentation.elements` is an optional list (at most 40) of structured overlays, and
+`presentation.brand` configures their accent, typography and the persistent corner mark. They are
+data, not baked pixels: the compositor draws them, so they stay editable and re-renderable.
+
+| Kind          | Required fields  | Draws                                               |
+| ------------- | ---------------- | --------------------------------------------------- |
+| `title`       | `text`           | A full-stage title card with an optional `subtitle` |
+| `end`         | `text`           | The same card, normally anchored to the end         |
+| `chapter`     | `text`           | A small section marker                              |
+| `caption`     | `text`           | A manual caption at the bottom                      |
+| `lower-third` | `text`           | A lower-third bar with an optional `subtitle`       |
+| `callout`     | `text`, `region` | A bubble with a leader line to a viewport region    |
+| `highlight`   | `region`         | An outlined region over the application             |
+| `step`        | `index`          | A numbered instructional marker                     |
+
+Every element also accepts `id` (unique), `fromMs`, `durationMs`, `anchor` (`start` or `end`),
+`layer` (draw order), `x` and `y` (normalized stage position). An `end`-anchored element is placed
+backwards from the composition length, so an end card needs no timing knowledge. Elements fade
+in and out. `region` is in application-viewport pixels at that moment.
+
+```json
+"presentation": {
+  "width": 1920, "height": 1080, "fps": 30, "theme": "dark", "motion": "smooth",
+  "elements": [
+    { "id": "intro", "kind": "title", "text": "Atlas walkthrough", "durationMs": 2500 },
+    { "id": "outro", "kind": "end", "text": "Thanks for watching", "anchor": "end" }
+  ],
+  "brand": { "name": "Atlas", "accent": "#38bdf8", "font": "system",
+             "logo": { "text": "Atlas", "position": "top-right" } }
+}
+```
+
 ## Steps
 
 Every step has:

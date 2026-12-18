@@ -59,6 +59,22 @@ describe('Timeline component', () => {
     expect(markup).toContain('aria-label="Zoom timeline out"');
   });
 
+  it('shows presentation elements in a second lane', () => {
+    const markup = renderToStaticMarkup(
+      createElement(Timeline, {
+        steps,
+        elements: [
+          { id: 'chapter-1', kind: 'chapter', text: 'Intro', fromMs: 0, durationMs: 1_000 },
+        ],
+        onChange: () => {},
+        selectedIndex: null,
+        onSelect: () => {},
+      }),
+    );
+    expect(markup).toContain('aria-label="Presentation elements lane"');
+    expect(markup).toContain('chapter');
+  });
+
   it('renders an empty-state hint instead of blocks', () => {
     const markup = renderToStaticMarkup(
       createElement(Timeline, {

@@ -24,6 +24,7 @@ import {
   composeVideo,
   THEMES,
   videoFormatFromPath,
+  type ExportQuality,
   type ThemeName,
   type VideoFormat,
 } from '../capture/compositor.js';
@@ -292,6 +293,8 @@ export async function recordProject(
               : {}),
             ...(project.presentation.cursor ? { cursor: project.presentation.cursor } : {}),
           },
+          ...(project.presentation.elements ? { elements: project.presentation.elements } : {}),
+          ...(project.presentation.brand ? { brand: project.presentation.brand } : {}),
           profile: motionProfileForMode(options.pace ?? 'normal', project.presentation.motion),
           signal: options.signal,
           onProgress: (fraction) =>
@@ -421,6 +424,8 @@ export interface ExportOptions {
   outputPath?: string | undefined;
   /** Container to encode. Defaults to the output path's extension, then MP4. */
   format?: VideoFormat | undefined;
+  /** Encoding effort: draft, balanced (default) or high. */
+  quality?: ExportQuality | undefined;
   theme?: ThemeName | undefined;
   fps?: number | undefined;
   /** Override the stored presentation size (for example a legacy run). */
@@ -474,6 +479,7 @@ export async function exportRun(runDirInput: string, options: ExportOptions = {}
     timeline,
     outputPath,
     format,
+    ...(options.quality ? { quality: options.quality } : {}),
     theme,
     fps,
     stage,
@@ -482,6 +488,8 @@ export async function exportRun(runDirInput: string, options: ExportOptions = {}
       ...(stored?.stage?.radius !== undefined ? { radius: stored.stage.radius } : {}),
       ...(stored?.cursor ? { cursor: stored.cursor } : {}),
     },
+    ...(stored?.elements ? { elements: stored.elements } : {}),
+    ...(stored?.brand ? { brand: stored.brand } : {}),
     profile: motionProfileForMode(options.pace ?? 'normal', motion),
     signal: options.signal,
     onProgress: options.onProgress,

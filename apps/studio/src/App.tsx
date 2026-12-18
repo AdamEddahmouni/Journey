@@ -1,4 +1,4 @@
-import { safeParseProject, type JourneyProject } from '@journey/protocol';
+import { safeParseProject, stepTimeline, type JourneyProject } from '@journey/protocol';
 import type {
   CreateRunResponse,
   ExportResponse,
@@ -14,6 +14,7 @@ import { JobPanel } from '@/components/JobPanel';
 import { ProjectsPanel } from '@/components/ProjectsPanel';
 import { Logo } from '@/components/Logo';
 import { PresentationControls } from '@/components/PresentationControls';
+import { PresentationElements } from '@/components/PresentationElements';
 import { RunsPanel } from '@/components/RunsPanel';
 import { SourcePanel, type SourceOptions } from '@/components/SourcePanel';
 import { StepList } from '@/components/StepList';
@@ -485,8 +486,15 @@ export default function App() {
                   presentation={project.presentation}
                   onChange={updatePresentation}
                 />
+                <PresentationElements
+                  presentation={project.presentation}
+                  title={project.name}
+                  compositionMs={stepTimeline(project.steps).totalMs}
+                  onChange={updatePresentation}
+                />
                 <Timeline
                   steps={project.steps}
+                  elements={project.presentation.elements}
                   onChange={updateSteps}
                   selectedIndex={selectedStep}
                   onSelect={setSelectedStep}
