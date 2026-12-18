@@ -276,6 +276,7 @@ export function registerCommands(program: Command): void {
     .option('--format <format>', 'mp4 | webm | gif', 'mp4')
     .option('--fps <fps>', 'output frame rate override')
     .option('--quality <quality>', 'draft | balanced | high', 'balanced')
+    .option('--no-cache', 're-encode instead of reusing an identical cached export')
     .option('-o, --out <file>', 'output video file')
     .action(
       async (
@@ -287,6 +288,7 @@ export function registerCommands(program: Command): void {
           format?: string;
           fps?: string;
           quality?: string;
+          cache?: boolean;
           out?: string;
         },
       ) => {
@@ -300,8 +302,12 @@ export function registerCommands(program: Command): void {
             format: parseVideoFormat(options.format),
             fps: options.fps === undefined ? undefined : parseInteger(options.fps, 'fps', 1),
             quality: parseQuality(options.quality),
+            cache: options.cache === false ? false : undefined,
             outputPath: options.out ? resolve(options.out) : undefined,
             signal,
+            onCache: (hit) => {
+              if (hit) console.log('Reused a cached export for identical inputs.');
+            },
             onProgress: (fraction) => progress('Composing video', fraction),
           }),
         );

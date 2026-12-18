@@ -86,6 +86,15 @@ export const GIF_LIMITS = {
   maxDurationMs: 30_000,
 } as const;
 
+/**
+ * Raw frame volume above which a GIF export switches to the two-pass palette.
+ * The one-pass filter graph buffers every frame in FFmpeg until the palette is
+ * known (~4 bytes per pixel per frame); the two-pass path re-renders the clip
+ * instead of holding it. 512 MiB is the documented memory-conscious bound: a
+ * 720p GIF reaches it after roughly 7 seconds at 20 fps.
+ */
+export const GIF_TWO_PASS_THRESHOLD_BYTES = 512 * 1024 * 1024;
+
 /** Encoding effort: draft is for iteration, high for the final output. */
 export type ExportQuality = 'draft' | 'balanced' | 'high';
 
@@ -170,6 +179,12 @@ export interface ComposeOptions {
   format?: VideoFormat;
   /** Encoding effort. Defaults to `balanced`, the previous behavior. */
   quality?: ExportQuality;
+  /**
+   * GIF palette strategy. `auto` (default) uses the bounded two-pass path when
+   * the raw frame volume exceeds {@link GIF_TWO_PASS_THRESHOLD_BYTES} and the
+   * one-pass filter graph otherwise.
+   */
+  gifPalette?: 'auto' | 'single-pass' | 'two-pass' | undefined;
   theme?: ThemeName;
   fps?: number;
   /** Output canvas size; the application viewport is independent of it. */
@@ -317,12 +332,84 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
   // video where a valid one used to be. The format suffix keeps FFmpeg's
   // container inference correct for every supported format.
   const partialPath = `${outputPath}.part.${format}`;
+  const palettePath = `${outputPath}.palette.png`;
 
-  const ffmpeg = spawn('ffmpeg', [
-    '-y',
-    '-hide_banner',
-    '-loglevel',
-    'error',
+  // GIF palette strategy. The one-pass filter graph asks FFmpeg to buffer every
+  // frame until the palette exists, so its memory grows with clip length; the
+  // two-pass path derives the palette from a first deterministic render and
+  // then encodes, trading one extra compose pass for bounded memory. `auto`
+  // switches when the raw frame volume would exceed the documented bound.
+  const rawBytes = totalFrames * stage.width * stage.height * 4;
+  const gifTwoPass =
+    format === 'gif' &&
+    (options.gifPalette === 'two-pass' ||
+      (options.gifPalette !== 'single-pass' && rawBytes > GIF_TWO_PASS_THRESHOLD_BYTES));
+
+  let currentImage: Awaited<ReturnType<typeof loadImage>> | null = null;
+  let decodedFile: string | null = null;
+  const renderFrame = async (t: number): Promise<Buffer> => {
+    const source = sourceFrameAt(orderedFrames, t);
+    if (source && source.file !== decodedFile) {
+      currentImage = await loadImage(readFileSync(join(runDir, 'frames', source.file)));
+      decodedFile = source.file;
+    }
+    drawStage(context, {
+      image: source ? currentImage : null,
+      layout,
+      viewport,
+      tMs: t,
+      theme,
+      caption,
+      profile,
+      cameraKeyframes,
+      cursorPlan,
+      ripples,
+      ...(options.appearance ? { appearance: options.appearance } : {}),
+      ...(elements.length > 0 ? { elements } : {}),
+      ...(options.brand ? { brand: options.brand } : {}),
+    });
+    // The stage starts with an opaque full-frame background, so every pixel
+    // is opaque and the canvas's stored (premultiplied) RGBA bytes are
+    // exactly what FFmpeg expects. This avoids a per-frame getImageData
+    // copy; the buffer is consumed before the next frame is drawn.
+    return canvas.data();
+  };
+
+  interface Encoder {
+    process: ReturnType<typeof spawn>;
+    stdin: NodeJS.WritableStream;
+    done: Promise<void>;
+  }
+  const startEncoder = (args: string[]): Encoder => {
+    const process = spawn('ffmpeg', args);
+    const stdin = process.stdin;
+    if (!stdin) throw new Error('FFmpeg stdin is unavailable.');
+    const stderr: string[] = [];
+    process.stderr.on('data', (chunk: Buffer) => {
+      stderr.push(chunk.toString());
+      if (stderr.length > 200) stderr.shift();
+    });
+    // A dying encoder also errors the stdin stream; the write callback reports
+    // it and `done` carries the real FFmpeg message, so this event must not
+    // crash the process as an unhandled 'error'.
+    stdin.on('error', () => {});
+    const done = new Promise<void>((resolve, reject) => {
+      process.on('error', (error: NodeJS.ErrnoException) => {
+        reject(
+          error.code === 'ENOENT' ? new Error('FFmpeg is not installed or not on PATH.') : error,
+        );
+      });
+      process.on('close', (code) => {
+        if (code === 0) {
+          resolve();
+        } else {
+          reject(new Error(`FFmpeg exited with code ${code}: ${stderr.join('').slice(-4_000)}`));
+        }
+      });
+    });
+    return { process, stdin, done };
+  };
+  const rawInput = [
     '-f',
     'rawvideo',
     '-pixel_format',
@@ -333,86 +420,87 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
     String(fps),
     '-i',
     '-',
-    ...encoderArgs(format, options.quality),
-    partialPath,
-  ]);
+  ];
 
-  const stderr: string[] = [];
-  ffmpeg.stderr.on('data', (chunk: Buffer) => {
-    stderr.push(chunk.toString());
-    if (stderr.length > 200) stderr.shift();
-  });
-  // A dying encoder also errors the stdin stream; the write callback reports
-  // it and `finished` carries the real FFmpeg message, so this event must not
-  // crash the process as an unhandled 'error'.
-  ffmpeg.stdin.on('error', () => {});
-
-  const finished = new Promise<void>((resolve, reject) => {
-    ffmpeg.on('error', (error: NodeJS.ErrnoException) => {
-      reject(
-        error.code === 'ENOENT' ? new Error('FFmpeg is not installed or not on PATH.') : error,
-      );
-    });
-    ffmpeg.on('close', (code) => {
-      if (code === 0) {
-        resolve();
-      } else {
-        reject(new Error(`FFmpeg exited with code ${code}: ${stderr.join('').slice(-4_000)}`));
-      }
-    });
-  });
-
-  let currentImage: Awaited<ReturnType<typeof loadImage>> | null = null;
-  let decodedFile: string | null = null;
-
+  let encoder: Encoder | null = null;
   try {
-    for (let frameIndex = 0; frameIndex < totalFrames; frameIndex += 1) {
-      if (options.signal?.aborted) throw new Error('Export cancelled.');
-
-      const t = frameIndex * frameMs;
-      const source = sourceFrameAt(orderedFrames, t);
-      if (source && source.file !== decodedFile) {
-        currentImage = await loadImage(readFileSync(join(runDir, 'frames', source.file)));
-        decodedFile = source.file;
+    if (gifTwoPass) {
+      // Pass 1: a palette from the exact frames pass 2 will encode. The frames
+      // are re-rendered, not cached, so the peak memory stays one frame plus
+      // the encoder's fixed histogram.
+      const palette = startEncoder([
+        '-y',
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        ...rawInput,
+        '-vf',
+        'palettegen=stats_mode=diff',
+        '-frames:v',
+        '1',
+        '-update',
+        '1',
+        palettePath,
+      ]);
+      encoder = palette;
+      for (let frameIndex = 0; frameIndex < totalFrames; frameIndex += 1) {
+        if (options.signal?.aborted) throw new Error('Export cancelled.');
+        await writeToStream(palette.stdin, await renderFrame(frameIndex * frameMs));
+        if (frameIndex % 15 === 0) options.onProgress?.((frameIndex / totalFrames) * 0.5);
       }
-
-      drawStage(context, {
-        image: source ? currentImage : null,
-        layout,
-        viewport,
-        tMs: t,
-        theme,
-        caption,
-        profile,
-        cameraKeyframes,
-        cursorPlan,
-        ripples,
-        ...(options.appearance ? { appearance: options.appearance } : {}),
-        ...(elements.length > 0 ? { elements } : {}),
-        ...(options.brand ? { brand: options.brand } : {}),
-      });
-
-      // The stage starts with an opaque full-frame background, so every pixel
-      // is opaque and the canvas's stored (premultiplied) RGBA bytes are
-      // exactly what FFmpeg expects. This avoids a per-frame getImageData
-      // copy; the buffer is consumed before the next frame is drawn.
-      await writeToStream(ffmpeg.stdin, canvas.data());
-
-      if (frameIndex % 15 === 0) options.onProgress?.(frameIndex / totalFrames);
+      palette.stdin.end();
+      await palette.done;
+      // Pass 2: encode with the prepared palette.
+      encoder = startEncoder([
+        '-y',
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        ...rawInput,
+        '-i',
+        palettePath,
+        '-lavfi',
+        '[0:v][1:v]paletteuse=dither=bayer:bayer_scale=3',
+        '-loop',
+        '0',
+        partialPath,
+      ]);
+      for (let frameIndex = 0; frameIndex < totalFrames; frameIndex += 1) {
+        if (options.signal?.aborted) throw new Error('Export cancelled.');
+        await writeToStream(encoder.stdin, await renderFrame(frameIndex * frameMs));
+        if (frameIndex % 15 === 0) options.onProgress?.(0.5 + (frameIndex / totalFrames) * 0.5);
+      }
+      encoder.stdin.end();
+      await encoder.done;
+    } else {
+      encoder = startEncoder([
+        '-y',
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        ...rawInput,
+        ...encoderArgs(format, options.quality),
+        partialPath,
+      ]);
+      for (let frameIndex = 0; frameIndex < totalFrames; frameIndex += 1) {
+        if (options.signal?.aborted) throw new Error('Export cancelled.');
+        await writeToStream(encoder.stdin, await renderFrame(frameIndex * frameMs));
+        if (frameIndex % 15 === 0) options.onProgress?.(frameIndex / totalFrames);
+      }
+      encoder.stdin.end();
+      await encoder.done;
     }
-
-    ffmpeg.stdin.end();
-    await finished;
   } catch (error) {
-    ffmpeg.kill();
+    encoder?.process.kill();
     // The close handler rejects; consume it so the original error is the one
     // the caller sees instead of an unhandled rejection.
-    const encoderError = await finished.then(
+    const encoderError = await encoder?.done.then(
       () => null,
       (reason: unknown) => reason,
     );
     try {
       if (existsSync(partialPath)) unlinkSync(partialPath);
+      if (existsSync(palettePath)) unlinkSync(palettePath);
     } catch {
       // Best effort: a leftover partial file is still never the real output.
     }
@@ -428,6 +516,13 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
       code === 'ERR_STREAM_WRITE_AFTER_END' ||
       code === 'ERR_STREAM_PREMATURE_CLOSE';
     throw options.signal?.aborted || !streamError ? error : (encoderError ?? error);
+  } finally {
+    // The palette is an intermediate, never an output.
+    try {
+      if (existsSync(palettePath)) unlinkSync(palettePath);
+    } catch {
+      // Best effort.
+    }
   }
 
   // The encoder can exit 0 without a usable file; the output is only real if

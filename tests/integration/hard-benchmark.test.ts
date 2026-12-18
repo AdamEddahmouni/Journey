@@ -102,6 +102,7 @@ describe.skipIf(!enabled)('hard planning benchmark', () => {
       stepBudgetViolations: 0,
       continuityViolations: 0,
       durationAccuracySum: 0,
+      durationEstimateAccuracySum: 0,
       durationCases: 0,
     };
     const discoveryCache = new Map<string, DiscoveryResult>();
@@ -201,18 +202,31 @@ describe.skipIf(!enabled)('hard planning benchmark', () => {
       const outcomesFulfilled = outcomes.filter((outcome) => outcome.fulfilled).length;
       const continuityResult = continuity(steps, discovery);
       // Accuracy is judged on the recorded interaction span, not on the
-      // planner's own estimate of itself.
+      // planner's own estimate of itself. The rendered length adds the
+      // compositor's documented tail; it is derived, not measured, and labelled
+      // as such.
       const duration =
         entry.targetDurationMs === undefined
           ? null
           : {
               targetMs: entry.targetDurationMs,
+              stepLimit: entry.maxSteps,
               estimatedMs: narrative.diagnostics.duration.estimatedMs,
               recordedMs,
+              projectedRenderedMs: Math.max(1_000, recordedMs + 1_200),
               accuracy: Math.max(
                 0,
                 1 - Math.abs(recordedMs - entry.targetDurationMs) / entry.targetDurationMs,
               ),
+              estimateAccuracy:
+                recordedMs === 0
+                  ? 0
+                  : Math.max(
+                      0,
+                      1 -
+                        Math.abs(narrative.diagnostics.duration.estimatedMs - recordedMs) /
+                          recordedMs,
+                    ),
             };
 
       if ((execution as { ok: boolean }).ok) totals.executionsOk += 1;
@@ -229,6 +243,7 @@ describe.skipIf(!enabled)('hard planning benchmark', () => {
       if (!continuityResult.ok) totals.continuityViolations += 1;
       if (duration) {
         totals.durationAccuracySum += duration.accuracy;
+        totals.durationEstimateAccuracySum += duration.estimateAccuracy;
         totals.durationCases += 1;
       }
 
@@ -353,6 +368,10 @@ describe.skipIf(!enabled)('hard planning benchmark', () => {
         continuityViolations: totals.continuityViolations,
         durationAccuracy:
           totals.durationCases === 0 ? null : totals.durationAccuracySum / totals.durationCases,
+        durationEstimateAccuracy:
+          totals.durationCases === 0
+            ? null
+            : totals.durationEstimateAccuracySum / totals.durationCases,
       },
     };
     writeFileSync(join(outputDir, 'benchmark.json'), `${JSON.stringify(report, null, 2)}\n`);
@@ -367,6 +386,7 @@ describe.skipIf(!enabled)('hard planning benchmark', () => {
         `- Average feature coverage: ${(summary.averageCoverageRatio * 100).toFixed(1)}%`,
         `- Objective fulfillment: ${JSON.stringify(summary.objectiveFulfillment)}`,
         `- Duration accuracy: ${summary.durationAccuracy === null ? 'not measured' : summary.durationAccuracy.toFixed(3)}`,
+        `- Duration estimate accuracy: ${summary.durationEstimateAccuracy === null ? 'not measured' : summary.durationEstimateAccuracy.toFixed(3)}`,
         `- Continuity violations: ${summary.continuityViolations}`,
         `- Reference demonstrations: ${JSON.stringify(summary.references)}`,
         `- Step-budget violations: ${summary.stepBudgetViolations}`,

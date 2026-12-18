@@ -36,6 +36,7 @@ const higherIsBetter = [
   ['objectiveFulfillment.ratio', 'objective fulfillment'],
   ['references.ok', 'reference demonstrations executed'],
   ['durationAccuracy', 'average duration accuracy'],
+  ['durationEstimateAccuracy', 'average estimate accuracy'],
 ];
 const lowerIsBetter = [
   ['groundingNotInMap', 'ungrounded targets'],
@@ -81,33 +82,35 @@ for (const [path, name] of lowerIsBetter) {
 
 const baselineFixtures = baseline.fixtures ?? [];
 const candidateFixtures = candidate.fixtures ?? [];
-const candidateByPath = new Map(candidateFixtures.map((entry) => [entry.path, entry]));
-const commonPaths = baselineFixtures
-  .map((entry) => entry.path)
-  .filter((path) => candidateByPath.has(path));
+// Fixtures are identified by their stable id when present: several cases can
+// share one application path, and pairing by path would compare the wrong
+// pair (a short case against a long one).
+const fixtureKey = (entry) => entry.id ?? entry.path;
+const candidateByKey = new Map(candidateFixtures.map((entry) => [fixtureKey(entry), entry]));
+const commonKeys = baselineFixtures.map(fixtureKey).filter((key) => candidateByKey.has(key));
 
 // Latency is only meaningful on identical fixtures on a comparably loaded
 // machine; it is reported separately from the quality metrics.
 {
-  const baseByPath = new Map(baselineFixtures.map((entry) => [entry.path, entry]));
+  const baseByKey = new Map(baselineFixtures.map((entry) => [fixtureKey(entry), entry]));
   // Only fixtures with a real number in BOTH reports count: a missing timing
   // must never be averaged in as zero.
-  const timedPaths = commonPaths.filter(
-    (path) =>
-      typeof baseByPath.get(path)?.plan?.ms === 'number' &&
-      typeof candidateByPath.get(path)?.plan?.ms === 'number',
+  const timedKeys = commonKeys.filter(
+    (key) =>
+      typeof baseByKey.get(key)?.plan?.ms === 'number' &&
+      typeof candidateByKey.get(key)?.plan?.ms === 'number',
   );
-  const average = (byPath) =>
-    timedPaths.length === 0
+  const average = (byKey) =>
+    timedKeys.length === 0
       ? undefined
       : Math.round(
-          timedPaths.reduce((sum, path) => sum + byPath.get(path).plan.ms, 0) / timedPaths.length,
+          timedKeys.reduce((sum, key) => sum + byKey.get(key).plan.ms, 0) / timedKeys.length,
         );
   rows.push({
     ...row(
-      `average plan latency (ms, ${timedPaths.length} shared fixtures)`,
-      average(baseByPath),
-      average(candidateByPath),
+      `average plan latency (ms, ${timedKeys.length} shared fixtures)`,
+      average(baseByKey),
+      average(candidateByKey),
       'lower',
     ),
     // Wall time on a shared machine is not a quality metric: it is shown and
@@ -118,13 +121,13 @@ const commonPaths = baselineFixtures
 
 const perFixture = [];
 for (const before of baselineFixtures) {
-  const after = candidateByPath.get(before.path);
+  const after = candidateByKey.get(fixtureKey(before));
   if (!after) {
-    perFixture.push({ path: before.path, status: 'missing in candidate' });
+    perFixture.push({ id: fixtureKey(before), status: 'missing in candidate' });
     continue;
   }
   perFixture.push({
-    path: before.path,
+    id: fixtureKey(before),
     steps: { baseline: before.plan?.steps, candidate: after.plan?.steps },
     coverage: { baseline: before.coverage?.ratio, candidate: after.coverage?.ratio },
     objective: {
@@ -136,8 +139,8 @@ for (const before of baselineFixtures) {
   });
 }
 for (const after of candidateFixtures) {
-  if (!baselineFixtures.some((entry) => entry.path === after.path)) {
-    perFixture.push({ path: after.path, status: 'added in candidate' });
+  if (!baselineFixtures.some((entry) => fixtureKey(entry) === fixtureKey(after))) {
+    perFixture.push({ id: fixtureKey(after), status: 'added in candidate' });
   }
 }
 
@@ -148,7 +151,7 @@ const regressions = rows.filter(
 const unmeasured = rows.filter((entry) => !entry.comparable);
 const fixtureSetsDiffer =
   baselineFixtures.length !== candidateFixtures.length ||
-  commonPaths.length !== baselineFixtures.length;
+  commonKeys.length !== baselineFixtures.length;
 
 if (json) {
   console.log(
@@ -158,7 +161,7 @@ if (json) {
         candidate: files[1],
         summary: rows,
         fixtures: perFixture,
-        sharedFixtures: commonPaths.length,
+        sharedFixtures: commonKeys.length,
         fixtureSetsDiffer,
         regressions: regressions.map((entry) => entry.metric),
         unmeasured: unmeasured.map((entry) => entry.metric),
@@ -185,19 +188,19 @@ if (json) {
   }
   if (fixtureSetsDiffer) {
     console.log(
-      `\nnote: the fixture sets differ (baseline ${baselineFixtures.length}, candidate ${candidateFixtures.length}, shared ${commonPaths.length}); only shared fixtures are compared for latency.`,
+      `\nnote: the fixture sets differ (baseline ${baselineFixtures.length}, candidate ${candidateFixtures.length}, shared ${commonKeys.length}); only shared fixtures are compared for latency.`,
     );
   }
   console.log('\nper fixture');
   for (const entry of perFixture) {
     if (entry.status) {
-      console.log(`  ${entry.path.padEnd(22)} ${entry.status}`);
+      console.log(`  ${entry.id.padEnd(22)} ${entry.status}`);
       continue;
     }
     // A missing measurement prints as `-`, never as a zero score.
     const short = (pair) => `${pair.baseline ?? '-'}->${pair.candidate ?? '-'}`;
     console.log(
-      `  ${entry.path.padEnd(22)} steps ${short(entry.steps).padEnd(7)} coverage ${short(entry.coverage).padEnd(9)} objective ${short(entry.objective).padEnd(9)} exec ${entry.execution.baseline}/${entry.execution.candidate} plan ${short(entry.planMs)}ms`,
+      `  ${entry.id.padEnd(22)} steps ${short(entry.steps).padEnd(7)} coverage ${short(entry.coverage).padEnd(9)} objective ${short(entry.objective).padEnd(9)} exec ${entry.execution.baseline}/${entry.execution.candidate} plan ${short(entry.planMs)}ms`,
     );
   }
   if (unmeasured.length > 0) {

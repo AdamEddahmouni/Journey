@@ -153,6 +153,23 @@ describe('deterministic planner', () => {
     ).toBe(true);
   });
 
+  it('does not wander to unrelated pages when the objective matches nothing', () => {
+    // "Pricing" is a real page, but it has nothing to do with the objective:
+    // an unmatched objective is a search, and the search ends where the
+    // content is, instead of touring every page.
+    const steps = planDeterministic(discovery, 24, 'show billing and invoices');
+    expect(steps[0]).toMatchObject({ action: 'navigate', url: discovery.startUrl });
+    expect(steps.length).toBeGreaterThan(1);
+    expect(
+      steps.some(
+        (step) =>
+          step.action === 'click' &&
+          step.target.strategy === 'role' &&
+          step.target.name === 'Pricing',
+      ),
+    ).toBe(false);
+  });
+
   it('respects the step budget', () => {
     expect(planDeterministic(discovery, 3)).toHaveLength(3);
   });

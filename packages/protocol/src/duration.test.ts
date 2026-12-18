@@ -7,13 +7,13 @@ const step = (raw: Record<string, unknown>) => stepSchema.parse({ id: 'step-001'
 describe('shared step duration', () => {
   it('uses the action defaults', () => {
     expect(estimateStepDurationMs(step({ action: 'navigate', url: 'http://localhost:3000' }))).toBe(
-      500,
+      900,
     );
     expect(
       estimateStepDurationMs(
         step({ action: 'click', target: { strategy: 'role', role: 'button', name: 'Save' } }),
       ),
-    ).toBe(800);
+    ).toBe(1_100);
     expect(
       estimateStepDurationMs(
         step({
@@ -22,7 +22,7 @@ describe('shared step duration', () => {
           text: 'hello',
         }),
       ),
-    ).toBe(500 + 5 * 45);
+    ).toBe(700 + 5 * 45);
   });
 
   it('uses an explicit wait, and a zero wait stays zero', () => {
@@ -54,7 +54,7 @@ describe('shared step duration', () => {
       step({ action: 'wait', durationMs: 0 }),
       step({ action: 'wait', durationMs: 250 }),
     ];
-    expect(stepTimeline(steps)).toEqual({ starts: [0, 500, 1_500, 1_500], totalMs: 1_750 });
+    expect(stepTimeline(steps)).toEqual({ starts: [0, 900, 1_900, 1_900], totalMs: 2_150 });
   });
 });
 

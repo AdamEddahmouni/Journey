@@ -266,6 +266,15 @@ export async function createStudioServer(
               format: body.format,
               fps: body.fps,
               signal: job.controller.signal,
+              onCache: (hit) => {
+                if (hit) {
+                  jobs.emit(job, {
+                    type: 'progress',
+                    message: 'Reused a cached export for identical inputs',
+                    progress: 1,
+                  });
+                }
+              },
               onProgress: (fraction) =>
                 jobs.emit(job, {
                   type: 'progress',

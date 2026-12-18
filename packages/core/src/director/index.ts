@@ -693,6 +693,14 @@ export function planNarrativeDeterministic(
     targetDurationMs: options.targetDurationMs,
   });
 
+  // Bounded narrative optimization: content the application does not have
+  // cannot be invented, but the viewer can be given time to read what is
+  // there. Holds are only extended, never added as new actions, and only up
+  // to the requested duration.
+  if (options.targetDurationMs !== undefined) {
+    extendReadingHolds(context, options.targetDurationMs);
+  }
+
   // Turn the page marks into scenes: a scene owns the steps from its own start
   // to the start of the next page, so the click that changes page stays with
   // the page it was made on. A page reached but never shown is not a scene.
@@ -798,6 +806,59 @@ export function planNarrativeDeterministic(
   };
 }
 
+/**
+ * Words a viewer has to read on a step: the demonstrated control's own text
+ * plus anything the step types. Used for reading-time pacing, not for ranking.
+ */
+function stepReadingWords(step: JourneyStep): number {
+  const target = 'target' in step ? step.target : undefined;
+  const name =
+    target === undefined
+      ? ''
+      : target.strategy === 'role' || target.strategy === 'label' || target.strategy === 'heading'
+        ? target.name
+        : target.strategy === 'text'
+          ? target.text
+          : '';
+  const typed = step.action === 'type' ? step.text : '';
+  return `${name} ${typed}`.trim().split(/\s+/).filter(Boolean).length;
+}
+
+/**
+ * Spend the unclaimed part of a requested duration on reading holds: the
+ * steps that carry text get a longer hold, proportionate to how much there is
+ * to read and bounded per step. No action is added and no target is invented,
+ * so a 30 s request on a 12 s application becomes a calmer 30 s tour rather
+ * than thirteen seconds of frozen padding.
+ */
+function extendReadingHolds(context: PlanContext, targetMs: number): void {
+  const MAX_EXTRA_HOLD_MS = 2_500;
+  let remaining = targetMs - context.estimatedMs;
+  if (remaining <= 0) return;
+  const candidates = context.steps
+    .map((step) => ({ step, words: stepReadingWords(step) }))
+    .filter(({ step, words }) => words > 0 && step.action !== 'navigate' && step.action !== 'wait');
+  const totalWords = candidates.reduce((sum, candidate) => sum + candidate.words, 0);
+  if (totalWords === 0) return;
+  const distributable = Math.min(remaining, totalWords * MAX_EXTRA_HOLD_MS);
+  for (const { step, words } of candidates) {
+    if (remaining <= 0) break;
+    const share = Math.min(
+      MAX_EXTRA_HOLD_MS,
+      Math.floor((distributable * words) / totalWords),
+      remaining,
+    );
+    if (share < 50) continue;
+    const before = estimateStepDurationMs(step);
+    step.motion = {
+      ...step.motion,
+      durationMs: Math.min(5_000, before + share),
+    };
+    context.estimatedMs += estimateStepDurationMs(step) - before;
+    remaining -= share;
+  }
+}
+
 /** Whether any discovered page is still reachable from a visited one. */
 function hasUnvisitedLink(context: PlanContext): boolean {
   const byUrl = new Map(
@@ -848,6 +909,9 @@ function tourPage(
     reason: options.entryReason ?? '',
     startIndex: context.steps.length,
   });
+  // Where this page's own steps begin, so "did this page show anything" is
+  // answered per scene instead of by the whole plan.
+  const sceneStartIndex = context.steps.length;
 
   let targets = uniqueTargets(page, new Set(), context.shown);
   const activated = new Set<string>();
@@ -1208,6 +1272,14 @@ function tourPage(
     (context.intent.category === 'feature' || context.intent.category === 'workflow') &&
     context.intent.controls.length > 0 &&
     context.intent.controls.every((key) => context.shown.has(key));
+  // An unmatched objective is a search, not a grand tour: once this page has
+  // shown what it has, only follow a link whose own words speak to the
+  // objective. Wandering through unrelated pages would pad the demonstration
+  // with content nobody asked for and make "nothing matched" less honest.
+  const orientationSearch = context.intent.category === 'unsupported';
+  const pageShowedSomething = context.steps.length > sceneStartIndex;
+  const speaksToObjective = (link: DiscoveredElement, target: DiscoveredPage): boolean =>
+    wordOverlap(context.goal, link.name) > 0 || wordOverlap(context.goal, target.title) > 0;
   if (options.allowNavigation && remaining() > 1 && !staysForGoal && !goalComplete) {
     const next = chooseNextPage(context, page, activated, lastTop, isReachable);
     context.decisions.push({
@@ -1215,7 +1287,14 @@ function tourPage(
       chosen: next ? { pageUrl: next.page.url, score: next.score, reason: next.reason } : null,
       considered: next?.considered ?? [],
     });
-    if (next) {
+    if (
+      next &&
+      orientationSearch &&
+      pageShowedSomething &&
+      !speaksToObjective(next.link, next.page)
+    ) {
+      // Recorded through `decisions` above; the tour simply ends here.
+    } else if (next) {
       // If the only relevant link is far above the current position, glide
       // back to the top first: an instant jump would read as a glitch.
       if (next.link.top < lastTop - page.viewport.height * 0.75) {

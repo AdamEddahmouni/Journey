@@ -5,6 +5,12 @@ import type { JourneyStep, MotionKeyframe } from './schema.js';
  * budgets, timelines and Studio all measure. It is a heuristic for layout and
  * budgeting, not the recorded duration.
  *
+ * The constants are calibrated against real executed plans on Windows 11
+ * (headless Chromium, normal pace): click 1084 ms, type 1347 ms, select
+ * 1028 ms, navigate 927 ms (medians over 18/6/2/7 events). They are rounded and
+ * kept in one place so the planner, Studio and the compositor agree on what a
+ * step costs; a different pace scales the real recording but not the plan.
+ *
  * A per-step `motion.durationMs` override wins over the action default, so the
  * engine and the editor agree on a step's span. Keyframe times are relative to
  * this span.
@@ -13,23 +19,24 @@ export function estimateStepDurationMs(step: JourneyStep): number {
   if (step.motion?.durationMs !== undefined) return step.motion.durationMs;
   switch (step.action) {
     case 'navigate':
-      return 500;
+      return 900;
     case 'wait':
       return step.durationMs;
     case 'scroll':
-      return 900;
+      return 1_100;
     case 'type':
-      return 500 + Math.min(2_000, step.text.length * 45);
+      // Typing speed is the Actor's own 45 ms per character plus the hold.
+      return 700 + Math.min(2_000, step.text.length * 45);
     case 'assert':
       return 500;
     case 'hover':
-      return 600;
+      return 700;
     case 'focus':
-      return 500;
+      return 700;
     case 'select':
-      return 800;
+      return 1_050;
     case 'click':
-      return 800;
+      return 1_100;
   }
 }
 
