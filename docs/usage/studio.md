@@ -111,8 +111,9 @@ and the timeline.
   document; focus is visible on every stop.
 - The editor, timeline, map and presentation controls are fully operable from the keyboard
   (the shortcut contract is listed above and in each control's accessible description).
-- Text meets WCAG AA contrast on the dark stage, and the timeline's scene colours are bounded so
-  their labels stay readable on every hue.
+- Text meets WCAG AA contrast in the automated audit of visible text over solid backgrounds on
+  the dark stage (text over media is outside that audit), and the timeline's scene colours are
+  bounded so their labels stay readable on every hue.
 - The layout reflows without horizontal scrolling at 320 px, 390 px, tablet and desktop widths,
   and at 200% text scaling.
 - Motion respects `prefers-reduced-motion` where the UI animates (for example, scrolling the step

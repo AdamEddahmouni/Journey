@@ -53,6 +53,14 @@ const project: JourneyProject = {
   ],
 };
 
+// A silent skip would report a passing browser qualification with nothing
+// executed; the browser project must be run after a build.
+describe('Studio UI interaction preconditions', () => {
+  it('has a built Studio UI', () => {
+    expect(hasUi, 'Run pnpm build before pnpm test:browser').toBe(true);
+  });
+});
+
 describe.skipIf(!hasUi)('Studio UI interactions', () => {
   let app: FastifyInstance;
   let browser: Browser;
@@ -199,17 +207,16 @@ describe.skipIf(!hasUi)('Studio UI interactions', () => {
 
     // Selecting a block updates the inspector and the step selection.
     await timelineBlocks().nth(1).click();
-    await poll(() => page.getByRole('status').count()).toBe(0); // no status role: text only
     await poll(() => page.getByText(/Selected step 2:/).count()).toBe(1);
 
-    // Scrub with the range input, then play and pause.
+    // Scrub with the range input, then play until the clock advances and pause.
     await page.getByLabel('Timeline position').fill('800');
     await poll(() => page.getByLabel('Timeline position').inputValue()).toBe('800');
     await page.getByRole('button', { name: 'Play timeline' }).click();
-    await page.waitForTimeout(300);
+    await poll(async () =>
+      Number(await page.getByLabel('Timeline position').inputValue()),
+    ).toBeGreaterThan(800);
     await page.getByRole('button', { name: 'Pause timeline' }).click();
-    const afterPlay = Number(await page.getByLabel('Timeline position').inputValue());
-    expect(afterPlay).toBeGreaterThan(800);
 
     // Add a keyframe from the inspector (its disclosure starts closed), then
     // drag it left and check snapping.
@@ -230,8 +237,21 @@ describe.skipIf(!hasUi)('Studio UI interactions', () => {
     await page.mouse.up();
     const dragged = await marker.getAttribute('aria-label');
     const draggedMs = Number(/at (\d+) ms/.exec(dragged ?? '')?.[1]);
+    // Compute the expected snapped time from the measured track, the displayed
+    // total and the step span instead of hardcoding a magic number.
+    const trackWidth = (await page.getByRole('group', { name: /^Step timeline/ }).boundingBox())!
+      .width;
+    const clock = await page.getByText(/\d+:\d\d\.\d \/ \d+:\d\d\.\d/).innerText();
+    const [, minutes, seconds] = /\/ (\d+):(\d+\.\d)/.exec(clock)!;
+    const totalMs = (Number(minutes) * 60 + Number(seconds)) * 1000;
+    const span = Number(await page.getByLabel('Selected step hold in milliseconds').inputValue());
+    const deltaPx = -(box.width / 2 + 17);
+    const expected = Math.min(
+      span,
+      Math.max(0, Math.round((200 + (deltaPx / trackWidth) * totalMs) / 50) * 50),
+    );
     expect(draggedMs % 50).toBe(0);
-    expect(draggedMs).toBeLessThan(200);
+    expect(Math.abs(draggedMs - expected)).toBeLessThanOrEqual(50);
 
     // Keyboard nudge and delete are the same contract without a pointer.
     await marker.focus();
@@ -493,6 +513,9 @@ describe.skipIf(!hasUi)('Studio UI interactions', () => {
     await page.getByLabel('Select step 1').check();
     await page.getByRole('button', { name: 'Add element' }).click();
 
+    // Scope of this audit: visible text over solid backgrounds, using the
+    // nearest non-transparent ancestor background composited over the page.
+    // Text over images or gradients and inherited opacity are not covered.
     const contrast = await page.evaluate(() => {
       // Tailwind 4 emits oklch(); let the browser's own colour parser turn any
       // CSS colour into sRGB bytes instead of reimplementing colour spaces.

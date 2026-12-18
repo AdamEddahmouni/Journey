@@ -53,8 +53,6 @@ export function StepList({
   const [groupScene, setGroupScene] = useState('');
   const [groupHold, setGroupHold] = useState('');
 
-  /** Set by a checkbox click so its change can extend the range instead. */
-  const shiftHeld = useRef(false);
   const groupSteps = useRef<JourneyStep[] | null>(null);
   const applyGroup = (result: { steps: JourneyStep[]; selection: Set<number> } | null) => {
     if (!result) return;
@@ -62,13 +60,21 @@ export function StepList({
     groupSteps.current = result.steps;
     onChange(result.steps);
     setSelection(result.selection);
+    // The old anchor is a position in the old list; extending from it after a
+    // move or removal would select the wrong range.
+    setAnchor(null);
     // The open editor is positional; after a reorder it would silently point
     // at a different step.
     setEditingIndex(null);
   };
 
   useEffect(() => {
-    if (groupSteps.current === steps) return;
+    if (groupSteps.current === steps) {
+      // Redo can restore the exact same array; consume the marker so a later
+      // selection is still cleared by the next ordinary edit.
+      groupSteps.current = null;
+      return;
+    }
     // Any other edit - a row move, a scene rename, a form save, undo/redo -
     // changes what a position means, so a positional selection must not
     // survive it.
@@ -405,16 +411,12 @@ export function StepList({
                 aria-label={`Select step ${index + 1}`}
                 className="h-4 w-4 shrink-0 accent-neutral-300"
                 checked={selection.has(index)}
-                onClick={(event) => {
-                  // The click carries the modifier; the change that follows is
-                  // where the selection is updated (one path, so a shift-click
-                  // cannot both extend the range and toggle the box off).
-                  shiftHeld.current = event.shiftKey;
-                }}
-                onChange={() => {
-                  const extend = shiftHeld.current;
-                  shiftHeld.current = false;
-                  select(index, extend);
+                onChange={(event) => {
+                  // The change is synthesized from the click for a checkbox,
+                  // so the modifier is read from the native event: one path,
+                  // and a shift-click cannot both extend the range and toggle
+                  // the box off.
+                  select(index, (event.nativeEvent as MouseEvent).shiftKey);
                 }}
               />
               <span className="w-5 shrink-0 text-right text-xs text-neutral-400">{index + 1}</span>

@@ -103,12 +103,14 @@ data and accounts, driven through Journey's own Actor with `journey preview --he
 | PocketBase 0.40.6  | Type into the settings application-name field, then navigate away         | No autosave: the stored name was unchanged.                                                               |
 
 What this establishes: the label-based policy really does refuse destructive controls in these
-applications, and the fresh browser context keeps client-side storage from crossing runs. What it
-does not establish: containment of server-side state. An ordinary, non-consequential interaction
-(a checkbox, a basket button) changes the application's own database and that change persists
-after Journey exits; Journey cannot undo it and does not claim to. Autosave-on-input was not
-observed in these three applications, but the general risk above stands: any input or change
-handler may write state. Use disposable accounts and data, as these probes did.
+applications, and a fresh browser context per run - except an explicitly authorized storage state
+
+- keeps client-side storage from crossing runs. What it does not establish: containment of
+  server-side state. An ordinary, non-consequential interaction
+  (a checkbox, a basket button) changes the application's own database and that change persists
+  after Journey exits; Journey cannot undo it and does not claim to. Autosave-on-input was not
+  observed in these three applications, but the general risk above stands: any input or change
+  handler may write state. Use disposable accounts and data, as these probes did.
 
 The mitigation direction - an opt-in no-side-effects mode that blocks state-changing network
 requests during a run - is tracked as its own issue rather than promised here.

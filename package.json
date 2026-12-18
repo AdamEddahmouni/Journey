@@ -30,7 +30,7 @@
     "release:set": "node scripts/release.mjs set",
     "release:cut": "node scripts/release.mjs cut",
     "hooks:install": "git config core.hooksPath .githooks",
-    "verify": "pnpm build && pnpm lint && pnpm format:check && pnpm check:docs && pnpm typecheck && pnpm test",
+    "verify": "pnpm build && pnpm lint && pnpm format:check && pnpm check:docs && pnpm check:links && pnpm typecheck && pnpm test",
     "journey": "node apps/cli/dist/bin.js",
     "studio": "pnpm --filter @journey/studio dev"
   },
