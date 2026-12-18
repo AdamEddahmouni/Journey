@@ -89,7 +89,15 @@ function treeBytes(rootPid, table) {
 // coarser interval: JOURNEY_MEMORY_INTERVAL_MS=3000.
 const intervalMs = Number(process.env.JOURNEY_MEMORY_INTERVAL_MS ?? 100);
 const startedAt = Date.now();
-const child = spawn(resolveExecutable(command[0]), command.slice(1), { stdio: 'inherit' });
+const executable = resolveExecutable(command[0]);
+// A .cmd/.bat shim (pnpm, npm) cannot be spawned directly on Windows; it has
+// to go through the command interpreter.
+const isBatch = process.platform === 'win32' && /\.(cmd|bat)$/i.test(executable);
+const child = isBatch
+  ? spawn(process.env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', executable, ...command.slice(1)], {
+      stdio: 'inherit',
+    })
+  : spawn(executable, command.slice(1), { stdio: 'inherit' });
 let peak = 0;
 let samples = 0;
 const timer = setInterval(() => {

@@ -412,6 +412,17 @@ export async function discover(
           inaccessibleHidden += 1;
           unsupported.add(`"${element.role} ${element.name}" is hidden with no known prerequisite`);
         }
+        for (const transition of state.transitions) {
+          const control = info.elements.find(
+            (element) =>
+              element.role === transition.control.role && element.name === transition.control.name,
+          );
+          if (control && !control.targetable) {
+            unsupported.add(
+              `control "${transition.control.name}" (${transition.control.role}) cannot be resolved as a target`,
+            );
+          }
+        }
 
         // A link is only followed when every available signal says it is safe:
         // its full in-page label, its URL, and the resolved element identity.
@@ -778,7 +789,21 @@ async function extractPage(page: Page, deadline: number): Promise<PageInfo> {
         .locator(`[${PROBE_ATTRIBUTE}="${rawElement.index}"]`)
         .ariaSnapshot({ timeout: Math.min(2_000, remainingMs) })
         .catch(() => '');
-      const identity = parseAriaSnapshot(snapshot) ?? (await inferHiddenIdentity(page, rawElement));
+      let identity = parseAriaSnapshot(snapshot) ?? (await inferHiddenIdentity(page, rawElement));
+      // A summary is an interactive disclosure, but the accessibility snapshot
+      // may expose it as generic. Use the button identity only when the
+      // browser actually resolves exactly one such button: a target the Actor
+      // could not find is worse than an honestly generic one.
+      if (rawElement.tag === 'summary' && (!identity || identity.role === 'generic')) {
+        const name = identity?.name || rawElement.text;
+        if (name) {
+          const asButton = await page
+            .getByRole('button', { name, exact: true })
+            .count()
+            .catch(() => 0);
+          if (asButton === 1) identity = { role: 'button', name };
+        }
+      }
       elements.push(toDiscoveredElement(rawElement, identity));
     }
   } finally {
@@ -956,17 +981,22 @@ async function extractStateModel(
         return 'disclosure';
       };
 
-      /** Prerequisite controls between an element and the document root, outermost first. */
+      /**
+       * Prerequisite controls between an element and the document root,
+       * outermost first. A control is never its own prerequisite: the summary
+       * of a details element sits inside it and would otherwise form a cycle.
+       */
       const ancestorChain = (element: Element): number[] => {
         const chain: number[] = [];
         let ancestor = element.parentElement;
         while (ancestor) {
           if (ancestor.tagName === 'DETAILS' && !(ancestor as HTMLDetailsElement).open) {
             const summary = ancestor.querySelector(':scope > summary');
-            const index = summary ? candidateIndex.get(summary) : undefined;
+            const index = summary && summary !== element ? candidateIndex.get(summary) : undefined;
             if (index !== undefined) chain.unshift(index);
           }
           for (const controller of controllers) {
+            if (controller === element) continue;
             if (controller.getAttribute('aria-expanded') !== 'false') continue;
             const ids = controlledIds(controller);
             if (!ids.some((id) => document.getElementById(id) === ancestor)) continue;
@@ -998,8 +1028,11 @@ async function extractStateModel(
           controlChain: controller ? ancestorChain(controller) : [],
           active:
             panel.tagName === 'DETAILS' ? (panel as HTMLDetailsElement).open : isVisible(panel),
+          // The control is not content of the view it opens.
           elementIndexes: candidates
-            .map((candidate, elementIndex) => (panel.contains(candidate) ? elementIndex : -1))
+            .map((candidate, elementIndex) =>
+              panel.contains(candidate) && candidate !== controller ? elementIndex : -1,
+            )
             .filter((elementIndex) => elementIndex >= 0),
         };
       });

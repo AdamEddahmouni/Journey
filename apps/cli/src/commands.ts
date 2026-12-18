@@ -99,7 +99,9 @@ export function registerCommands(program: Command): void {
           discoveryTimeout: string;
         },
       ) => {
-        progress(`Discovering ${url}`);
+        // --json promises machine-readable output: the progress line would
+        // corrupt it, so it is only printed for the human-readable form.
+        if (!options.json) progress(`Discovering ${url}`);
         const result = await discover(url, {
           ...DEFAULT_EXPLORER_OPTIONS,
           maxPages: parseInteger(options.maxPages, 'max-pages', 1),

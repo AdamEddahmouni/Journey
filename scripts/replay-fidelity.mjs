@@ -1,7 +1,7 @@
 /**
  * Replay-fidelity measurement (issue #48).
  *
- * Usage: node scripts/replay-fidelity.mjs <runDir> [--samples 8] [--json <file>]
+ * Usage: node scripts/replay-fidelity.mjs <runDir> [--samples 8] [--json <file>] [--video <file>]
  *
  * For sampled output timestamps it re-derives the exact camera the compositor
  * used, crops the exported video and the original captured frame to the same
@@ -49,7 +49,9 @@ const project = projectSchema.parse(readJson('demo.journey.json'));
 const timeline = readJson('timeline.json');
 const frames = readJson('frames.json');
 const manifest = existsSync(join(runDir, 'run.json')) ? readJson('run.json') : {};
-const video = join(runDir, manifest.video ?? 'demo.mp4');
+// A re-export may live outside the run directory; measure that file without
+// touching the run's own recorded video.
+const video = resolve(option('--video', join(runDir, manifest.video ?? 'demo.mp4')));
 if (!existsSync(video)) {
   console.error(`No exported video in ${runDir}`);
   process.exit(2);
