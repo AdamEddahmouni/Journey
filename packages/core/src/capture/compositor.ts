@@ -920,6 +920,53 @@ function truncateText(ctx: SKRSContext2D, text: string, maxWidth: number): strin
   return `${text.slice(0, end)}…`;
 }
 
+/**
+ * Split text into at most `maxLines` lines that fit `maxWidth`, measured by
+ * the caller's own font. Overflow on the last line is ellipsized rather than
+ * dropped, so a long title loses as little as possible on narrow portrait
+ * stages instead of being cut after one line.
+ */
+export function wrapText(
+  measure: (text: string) => number,
+  text: string,
+  maxWidth: number,
+  maxLines: number,
+): string[] {
+  const words = text.split(/\s+/).filter(Boolean);
+  if (words.length === 0 || maxLines <= 0) return [];
+  const lines: string[] = [];
+  let current = '';
+  let consumed = 0;
+  for (const word of words) {
+    const candidate = current ? `${current} ${word}` : word;
+    if (current && measure(candidate) > maxWidth) {
+      lines.push(current);
+      consumed += current.split(/\s+/).length;
+      current = word;
+      if (lines.length === maxLines - 1) break;
+    } else {
+      current = candidate;
+    }
+  }
+  if (lines.length < maxLines && current) {
+    lines.push(current);
+    consumed += current.split(/\s+/).length;
+  }
+  const remainder = words.slice(consumed);
+  if (remainder.length > 0 && lines.length > 0) {
+    let last = `${lines.at(-1)} ${remainder.join(' ')}`;
+    while (last.length > 1 && measure(last) > maxWidth) last = `${last.slice(0, -2)}…`;
+    lines[lines.length - 1] = last;
+  }
+  // One unbreakable word (a URL, a long product name) must still fit.
+  return lines.map((line) => {
+    if (measure(line) <= maxWidth) return line;
+    let end = line.length;
+    while (end > 1 && measure(`${line.slice(0, end)}…`) > maxWidth) end -= 1;
+    return `${line.slice(0, end)}…`;
+  });
+}
+
 /** A translucent plate behind text, readable on both themes. */
 function scrim(
   ctx: SKRSContext2D,
@@ -972,28 +1019,44 @@ function drawPresentationElement(
       ctx.fillRect(0, 0, stage.width, stage.height);
       const maxWidth = stage.width * 0.86;
       ctx.font = elementFont(state, 46, 700);
-      const heading = truncateText(ctx, element.text, maxWidth);
+      // Two lines instead of one truncation: a portrait stage is narrow, and a
+      // title that loses half its words is worse than a slightly taller card.
+      const headingLines = wrapText(
+        (text) => ctx.measureText(text).width,
+        element.text,
+        maxWidth,
+        2,
+      );
+      const lineHeight = 52 * scale;
       ctx.font = elementFont(state, 20, 500);
       const subtitle = element.subtitle ? truncateText(ctx, element.subtitle, maxWidth) : undefined;
       ctx.font = elementFont(state, 46, 700);
-      const headingWidth = ctx.measureText(heading).width;
+      const widest = Math.max(
+        ...headingLines.map((line) => ctx.measureText(line).width),
+        subtitle ? ctx.measureText(subtitle).width : 0,
+      );
       const cx = clamp(
         stage.width * (element.x ?? 0.5),
-        headingWidth / 2 + 24 * scale,
-        stage.width - headingWidth / 2 - 24 * scale,
+        widest / 2 + 24 * scale,
+        stage.width - widest / 2 - 24 * scale,
       );
-      const cy = stage.height * (element.y ?? 0.5);
+      const blockHeight = headingLines.length * lineHeight + (subtitle ? 34 * scale : 0);
+      const top = stage.height * (element.y ?? 0.5) - blockHeight / 2;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillStyle = inkOf(state);
-      ctx.fillText(heading, cx, cy - (element.subtitle ? 18 : 0) * scale);
       ctx.fillStyle = accentOf(state);
       const ruleWidth = Math.min(stage.width * 0.12, 160 * scale);
-      ctx.fillRect(cx - ruleWidth / 2, cy - 52 * scale, ruleWidth, 3 * scale);
+      ctx.fillRect(cx - ruleWidth / 2, top - 26 * scale, ruleWidth, 3 * scale);
+      let y = top + lineHeight / 2;
+      ctx.fillStyle = inkOf(state);
+      for (const line of headingLines) {
+        ctx.fillText(line, cx, y);
+        y += lineHeight;
+      }
       if (subtitle) {
         ctx.fillStyle = mutedInkOf(state);
         ctx.font = elementFont(state, 20, 500);
-        ctx.fillText(subtitle, cx, cy + 30 * scale);
+        ctx.fillText(subtitle, cx, y + 8 * scale);
       }
       break;
     }

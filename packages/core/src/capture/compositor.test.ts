@@ -16,6 +16,7 @@ import {
   stagePoint,
   stageTransform,
   THEMES,
+  wrapText,
   type DrawState,
   type StageAppearance,
 } from './compositor.js';
@@ -427,6 +428,17 @@ describe('compositor rendering', () => {
     expect(encoderSettings('mp4', 'high')).toEqual({ preset: 'slow', crf: 16 });
     expect(encoderSettings('webm', 'draft').crf).toBeGreaterThan(encoderSettings('webm').crf);
     expect(encoderSettings('webm', 'high').crf).toBeLessThan(encoderSettings('webm').crf);
+  });
+
+  it('wraps a long overlay title instead of cutting it after one line', () => {
+    const measure = (text: string): number => text.length * 10;
+    expect(wrapText(measure, 'Short', 200, 2)).toEqual(['Short']);
+    const lines = wrapText(measure, 'A title that needs two lines', 120, 2);
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toBe('A title that');
+    expect(lines[1]!.endsWith('…')).toBe(true);
+    // An unbreakable word is ellipsized rather than drawn off stage.
+    expect(wrapText(measure, 'supercalifragilistic', 50, 2)).toEqual(['supe…']);
   });
 
   it('chooses the GIF palette path by memory, never by quality', () => {
