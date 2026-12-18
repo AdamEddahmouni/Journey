@@ -109,6 +109,13 @@ export interface DiscoveredElement {
   requires?: { role: string; name: string };
   /** Every prerequisite, outermost first (`requires` is the last one). */
   requiresChain?: Array<{ role: string; name: string }>;
+  /**
+   * How a plan should locate this element. Absent means `role` (the default).
+   * `text` is used for a real control whose computed role is generic (a native
+   * summary): its unique visible text is the only stable identity the Actor
+   * can resolve.
+   */
+  targetStrategy?: 'role' | 'text';
 }
 
 /**
@@ -793,21 +800,35 @@ async function extractPage(page: Page, deadline: number): Promise<PageInfo> {
         .ariaSnapshot({ timeout: Math.min(2_000, remainingMs) })
         .catch(() => '');
       let identity = parseAriaSnapshot(snapshot) ?? (await inferHiddenIdentity(page, rawElement));
+      let textTarget = false;
       // A summary is an interactive disclosure, but the accessibility snapshot
-      // may expose it as generic. Use the button identity only when the
-      // browser actually resolves exactly one such button: a target the Actor
-      // could not find is worse than an honestly generic one.
-      if (rawElement.tag === 'summary' && (!identity || identity.role === 'generic')) {
+      // may expose it as generic. Prefer a role the Actor can resolve; if there
+      // is none, the visible text is the only identity - and it is used only
+      // when the browser proves it resolves to exactly one element.
+      if (
+        rawElement.tag === 'summary' &&
+        (!identity || identity.role === 'generic' || identity.role === 'none')
+      ) {
         const name = identity?.name || rawElement.text;
         if (name) {
           const asButton = await page
             .getByRole('button', { name, exact: true })
             .count()
             .catch(() => 0);
-          if (asButton === 1) identity = { role: 'button', name };
+          if (asButton === 1) {
+            identity = { role: 'button', name };
+          } else {
+            const asText = await page
+              .getByText(name, { exact: true })
+              .count()
+              .catch(() => 0);
+            textTarget = asText === 1;
+          }
         }
       }
-      elements.push(toDiscoveredElement(rawElement, identity));
+      const element = toDiscoveredElement(rawElement, identity);
+      if (textTarget) element.targetStrategy = 'text';
+      elements.push(element);
     }
   } finally {
     await page
@@ -842,6 +863,19 @@ async function extractPage(page: Page, deadline: number): Promise<PageInfo> {
       !element.disabled &&
       !element.nameTruncated &&
       !['generic', 'none', 'presentation'].includes(element.role);
+    // A native summary is a real disclosure control whose computed role is
+    // generic. Text targeting was already verified as unique against the live
+    // page, so it can be planned even though its role identity is not unique.
+    if (
+      !element.targetable &&
+      element.tag === 'summary' &&
+      element.targetStrategy === 'text' &&
+      !element.disabled &&
+      !element.nameTruncated &&
+      element.name.length > 0
+    ) {
+      element.targetable = true;
+    }
   }
 
   return {
@@ -960,7 +994,7 @@ async function extractStateModel(
         (element.getAttribute('aria-controls') ?? '').split(/\s+/).filter(Boolean);
       const viewElements = Array.from(
         document.querySelectorAll(
-          '[role="tabpanel"], [role="dialog"], [role="menu"], [role="tree"], [role="listbox"], details',
+          '[role="tabpanel"], [role="dialog"], [role="alertdialog"], [role="menu"], [role="tree"], [role="listbox"], details, dialog',
         ),
       );
       // Any other element a control declares is a disclosure region, so
@@ -977,7 +1011,10 @@ async function extractStateModel(
         element: Element,
       ): 'tabpanel' | 'dialog' | 'menu' | 'disclosure' | 'region' => {
         const role = element.getAttribute('role');
-        if (role === 'dialog') return 'dialog';
+        // A native dialog has no role attribute but is still a modal surface.
+        if (role === 'dialog' || role === 'alertdialog' || element.tagName === 'DIALOG') {
+          return 'dialog';
+        }
         if (role === 'menu') return 'menu';
         if (role === 'tabpanel') return 'tabpanel';
         if (role === 'tree' || role === 'listbox') return 'region';
@@ -1221,10 +1258,11 @@ async function probeViews(
     const isDisclosure =
       mapped.tag === 'summary' || mapped.state.expanded !== undefined || mapped.role === 'tab';
     if (!isDisclosure) continue;
-    const control = page.getByRole(role as Parameters<Page['getByRole']>[0], {
-      name,
-      exact: true,
-    });
+    // A summary has a generic role but a resolvable text identity.
+    const control =
+      mapped.targetStrategy === 'text'
+        ? page.getByText(name, { exact: true })
+        : page.getByRole(role as Parameters<Page['getByRole']>[0], { name, exact: true });
     if ((await control.count().catch(() => 0)) !== 1) continue;
     if (!(await control.isVisible().catch(() => false))) continue;
 

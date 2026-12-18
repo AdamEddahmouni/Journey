@@ -629,6 +629,57 @@ describe('narrative intelligence', () => {
     expect(deep).toBeGreaterThan(inner);
   });
 
+  it('dismisses a modal dialog with its own control before continuing', () => {
+    const dialogId = 'http://localhost:3000/#view-1';
+    const app = page({
+      url: 'http://localhost:3000/',
+      elements: [
+        element({ role: 'button', name: 'Invite member', state: { expanded: false }, top: 100 }),
+        element({
+          role: 'textbox',
+          name: 'Invite email',
+          tag: 'input',
+          hidden: true,
+          requires: { role: 'button', name: 'Invite member' },
+          view: dialogId,
+          top: 150,
+        }),
+        element({
+          role: 'button',
+          name: 'Cancel',
+          hidden: true,
+          requires: { role: 'button', name: 'Invite member' },
+          view: dialogId,
+          top: 180,
+        }),
+      ],
+      views: [
+        {
+          id: dialogId,
+          name: 'Invite',
+          kind: 'dialog',
+          control: { role: 'button', name: 'Invite member' },
+          active: false,
+          elements: ['textbox\u0000Invite email', 'button\u0000Cancel'],
+        },
+      ],
+    });
+    const steps = planDeterministic({ startUrl: app.url, pages: [app] }, 16);
+    const position = (name: string): number =>
+      steps.findIndex(
+        (step) => 'target' in step && step.target.strategy === 'role' && step.target.name === name,
+      );
+    const open = position('Invite member');
+    const field = position('Invite email');
+    const cancel = position('Cancel');
+    expect(open).toBeGreaterThanOrEqual(0);
+    expect(field).toBeGreaterThan(open);
+    expect(cancel).toBeGreaterThan(field);
+    // The dismiss control is the last step: nothing is planned behind an open
+    // modal after it.
+    expect(cancel).toBe(steps.length - 1);
+  });
+
   it('stops adding steps once the requested duration is estimated', () => {
     const many = page({
       url: 'http://localhost:3000/',

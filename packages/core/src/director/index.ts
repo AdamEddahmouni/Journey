@@ -869,38 +869,180 @@ function tourPage(
   const usedTargetKeys = new Set<string>();
   const usedSectionNames = new Set<string>();
 
-  // 1. One view switch first: an unselected tab, a collapsed disclosure or a
-  //    segmented control changes what the rest of the page shows. The
-  //    highest-value one wins, with document order breaking ties.
-  // Only a control whose purpose is revealing content counts as a view
-  // switch: a toggle, a tab or a native summary. An arbitrary aria-controls
-  // button is not a disclosure the demonstration should click.
+  // A requested duration is a stop condition as well as a budget scale: once
+  // the estimated plan reaches it, more steps would pad the demonstration.
+  const reachedTarget = (): boolean =>
+    options.targetDurationMs !== undefined && context.estimatedMs >= options.targetDurationMs;
+
+  // 1. Open useful views first: an unselected tab, a collapsed disclosure or a
+  //    segmented control changes what the rest of the page shows. Only a
+  //    control whose purpose is revealing content counts; an arbitrary
+  //    aria-controls button is not a disclosure the demonstration should click.
   const isDisclosureControl = (element: DiscoveredElement): boolean =>
     element.tag === 'summary' || element.state.expanded !== undefined || isViewSwitch(element);
-  const revealsView = (element: DiscoveredElement): boolean =>
-    isDisclosureControl(element) &&
-    (page.views ?? []).some(
-      (view) =>
-        !view.active && view.control?.role === element.role && view.control.name === element.name,
+  const viewOf = (element: DiscoveredElement) =>
+    (page.views ?? []).find(
+      (view) => view.control?.role === element.role && view.control.name === element.name,
     );
-  const viewSwitch = bestByScore(
-    targets.filter(
+  const revealsView = (element: DiscoveredElement): boolean => {
+    const view = viewOf(element);
+    return isDisclosureControl(element) && view !== undefined && !view.active;
+  };
+  let lastTop = 0;
+  let modalOpened = false;
+  // Reachability model: a tab panel hides its siblings and a modal dialog
+  // covers the page, while a disclosure hides nothing else. Track what is
+  // open instead of assuming one exclusive view.
+  const openViewIds = new Set(
+    (page.views ?? []).filter((view) => view.active).map((view) => view.id),
+  );
+  let activeDialogId: string | null =
+    (page.views ?? []).filter((view) => view.active && view.kind === 'dialog').at(-1)?.id ?? null;
+  const isReachable = (element: DiscoveredElement): boolean => {
+    // A modal dialog is the only surface: even page-level controls are behind it.
+    if (activeDialogId !== null) return element.view === activeDialogId;
+    return element.view === undefined || openViewIds.has(element.view);
+  };
+  type View = NonNullable<ReturnType<typeof viewOf>>;
+  const openView = (view: View): void => {
+    if (view.kind === 'tabpanel') {
+      // Tab panels are mutually exclusive in practice.
+      for (const other of page.views ?? []) {
+        if (other.kind === 'tabpanel' && other.id !== view.id) openViewIds.delete(other.id);
+      }
+    }
+    openViewIds.add(view.id);
+    if (view.kind === 'dialog') activeDialogId = view.id;
+  };
+  const closeView = (view: View): void => {
+    openViewIds.delete(view.id);
+    if (activeDialogId === view.id) activeDialogId = null;
+  };
+  // Bounded: a short demonstration opens at most two views, a long one three.
+  const maxViewOpens =
+    options.targetDurationMs !== undefined && options.targetDurationMs > 15_000 ? 3 : 2;
+  const perViewFieldBudget =
+    options.targetDurationMs !== undefined && options.targetDurationMs > 15_000 ? 3 : 2;
+
+  let fieldsUsed = 0;
+  let sectionsUsed = 0;
+
+  /** Show a view's own best controls while it is the visible one. */
+  const tourRevealed = (view: { elements: string[] }): void => {
+    const inside = new Set(view.elements);
+    const fields = targets
+      .filter(
+        (element) =>
+          inside.has(keyOf(element)) &&
+          !usedTargetKeys.has(keyOf(element)) &&
+          isDemonstrableField(element),
+      )
+      .map((element, index, eligible) => ({
+        element,
+        score: scoreCandidate(element, {
+          goalControls: context.intent.controls,
+          index,
+          total: eligible.length,
+        }).score,
+      }))
+      .sort((a, b) => b.score - a.score || a.element.top - b.element.top)
+      .slice(0, perViewFieldBudget);
+    for (const { element } of fields) {
+      // The page field budget is shared with the document-order pass.
+      if (reachedTarget() || fieldsUsed >= options.fieldBudget) break;
+      usedTargetKeys.add(keyOf(element));
+      if (addFieldStep(push, element)) fieldsUsed += 1;
+    }
+  };
+
+  // The objective's own order is the narrative order: the first clause is
+  // what the viewer asked for first.
+  const clauses = context.intent.objectives ?? [];
+  const clauseRank = (name: string): number => {
+    for (let index = 0; index < clauses.length; index += 1) {
+      if (wordOverlap(clauses[index], name) > 0) return index;
+    }
+    return clauses.length;
+  };
+  for (let round = 0; round < maxViewOpens && remaining() > 1 && !reachedTarget(); round += 1) {
+    // A view is worth opening when it holds something the objective wants, is
+    // itself named by the objective, is the only content there is, or the
+    // requested length still needs material. Otherwise it is a detour: an
+    // off-objective menu of archive checkboxes between the viewer and the form.
+    const hasDirectFields = targets.some(
+      (element) => isReachable(element) && isDemonstrableField(element),
+    );
+    const wantsExploration =
+      context.intent.category === 'overview' || context.intent.category === 'unsupported';
+    const wantsLength = options.targetDurationMs !== undefined && options.targetDurationMs > 15_000;
+    const worthOpening = (element: DiscoveredElement): boolean => {
+      const inside = new Set(viewOf(element)?.elements ?? []);
+      const goalInside = context.intent.controls.some((key) => inside.has(key));
+      const namedByGoal = context.intent.controls.includes(keyOf(element));
+      return goalInside || namedByGoal || wantsExploration || wantsLength || !hasDirectFields;
+    };
+    const candidates = targets.filter(
       (element) =>
+        isReachable(element) &&
         !usedTargetKeys.has(keyOf(element)) &&
+        worthOpening(element) &&
         ((isViewSwitch(element) && element.state.selected !== true) ||
           (revealsView(element) && element.state.expanded !== true)),
-    ),
-    context.intent.controls,
-  );
-  let lastTop = 0;
-  if (viewSwitch && remaining() > 1) {
-    usedTargetKeys.add(keyOf(viewSwitch));
-    push({ action: 'click', target: targetFor(viewSwitch) });
-    lastTop = viewSwitch.top;
+    );
+    if (candidates.length === 0) break;
+    // A control that reveals more of the objective is worth more than one
+    // that merely matches it, and earlier clauses come first.
+    const ranked = candidates
+      .map((element) => {
+        const inside = new Set(viewOf(element)?.elements ?? []);
+        const goalInside = context.intent.controls.filter((key) => inside.has(key)).length;
+        return {
+          element,
+          rank: clauseRank(element.name),
+          score:
+            scoreCandidate(element, { goalControls: context.intent.controls }).score +
+            2 * goalInside,
+        };
+      })
+      .sort((a, b) => a.rank - b.rank || b.score - a.score || a.element.top - b.element.top);
+    const choice = ranked[0]!.element;
+    usedTargetKeys.add(keyOf(choice));
+    if (!push({ action: 'click', target: targetFor(choice) })) break;
+    lastTop = choice.top;
     // The switch may reveal a view whose controls were previously excluded.
-    activated.add(prerequisiteKey({ role: viewSwitch.role, name: viewSwitch.name }));
-    targets = uniqueTargets(page, activated, context.shown);
+    activated.add(prerequisiteKey({ role: choice.role, name: choice.name }));
+    const view = viewOf(choice);
+    if (view) openView(view);
+    targets = uniqueTargets(page, activated, context.shown).filter(isReachable);
+    if (view) tourRevealed(view);
+    if (view?.kind === 'dialog') {
+      // A modal dialog covers the page: only its own controls are reachable.
+      // Demonstrate inside it, then dismiss it with its own safe control so
+      // the tour can continue; without one, the page ends here.
+      const dismiss = page.elements.find(
+        (element) =>
+          element.targetable &&
+          !element.sensitive &&
+          element.view === view.id &&
+          /^(cancel|close|dismiss)$/i.test(element.name),
+      );
+      if (!dismiss || remaining() <= 1 || reachedTarget()) {
+        modalOpened = true;
+        break;
+      }
+      usedTargetKeys.add(keyOf(dismiss));
+      if (!push({ action: 'click', target: targetFor(dismiss) })) {
+        modalOpened = true;
+        break;
+      }
+      // The dialog is dismissed: the view under it is reachable again.
+      closeView(view);
+      targets = uniqueTargets(page, activated, context.shown).filter(isReachable);
+    }
   }
+
+  // Only what is reachable in the final visible view can still be toured.
+  targets = targets.filter(isReachable);
 
   // When the goal names specific controls, show those instead of every field.
   const goalControls =
@@ -947,12 +1089,6 @@ function tourPage(
   }
   moments.sort((a, b) => a.top - b.top || a.kind.localeCompare(b.kind));
 
-  let fieldsUsed = 0;
-  let sectionsUsed = 0;
-  // A requested duration is a stop condition as well as a budget scale: once
-  // the estimated plan reaches it, more steps would pad the demonstration.
-  const reachedTarget = (): boolean =>
-    options.targetDurationMs !== undefined && context.estimatedMs >= options.targetDurationMs;
   for (const moment of moments) {
     if (remaining() <= 0 || reachedTarget()) return;
     if (moment.kind === 'section') {
@@ -973,6 +1109,9 @@ function tourPage(
       lastTop = element.top;
     }
   }
+
+  // A modal dialog ends the page: everything behind it is unreachable.
+  if (modalOpened) return;
 
   // 3. Unlock one target behind a chain of collapsed prerequisites: activate
   //    each missing control in order, then demonstrate what it hid. Bounded by
@@ -995,12 +1134,15 @@ function tourPage(
     if (missing.length > 0 && remaining() > missing.length + 1) {
       let opened = true;
       for (const control of missing) {
+        // A prerequisite must itself be on screen now, or its click is a no-op
+        // on a control the viewer cannot see.
         const mapped = page.elements.find(
           (element) =>
             element.role === control.role &&
             element.name === control.name &&
             element.targetable &&
-            !element.sensitive,
+            !element.sensitive &&
+            isReachable(element),
         );
         if (!mapped || !push({ action: 'click', target: targetFor(mapped) })) {
           opened = false;
@@ -1008,12 +1150,20 @@ function tourPage(
         }
         activated.add(prerequisiteKey(control));
         usedTargetKeys.add(keyOf(mapped));
+        const openedView = (page.views ?? []).find(
+          (view) => view.control?.role === control.role && view.control.name === control.name,
+        );
+        if (openedView) openView(openedView);
       }
-      if (opened) {
+      // The target is only demonstrated if it is really on screen after the
+      // chain was opened.
+      if (opened && isReachable(unlocked)) {
         usedTargetKeys.add(keyOf(unlocked));
         if (isToggle(unlocked)) push({ action: 'click', target: targetFor(unlocked) });
         else addFieldStep(push, unlocked);
       }
+      // Opening a modal here ends the page like any other modal.
+      if (activeDialogId !== null) return;
     }
   }
 
@@ -1032,9 +1182,34 @@ function tourPage(
     return;
   }
 
-  // 5. Move to one related page and show its best feature briefly.
-  if (options.allowNavigation && remaining() > 1) {
-    const next = chooseNextPage(context, page, activated, lastTop);
+  // 5. Move to one related page and show its best feature briefly - unless
+  //    this is the page the objective points at and it still has objective
+  //    controls left to demonstrate, in which case leaving would abandon it.
+  const goalPage = context.intent.pages[0];
+  const onGoalPage = goalPage !== undefined && urlKey(goalPage) === urlKey(page.url);
+  const unusedGoalControls = page.elements.filter(
+    (element) =>
+      context.intent.controls.includes(elementKey(element)) &&
+      !usedTargetKeys.has(elementKey(element)) &&
+      !context.shown.has(elementKey(element)) &&
+      // Staying on the page only makes sense for something that can still be
+      // shown: a reachable field, toggle or view switch.
+      isReachable(element) &&
+      (isDemonstrableField(element) || isToggle(element) || revealsView(element)),
+  );
+  const staysForGoal =
+    onGoalPage &&
+    unusedGoalControls.length > 0 &&
+    context.intent.category !== 'overview' &&
+    context.intent.category !== 'unsupported';
+  // Once a supported objective's controls have all been demonstrated, more
+  // pages would pad the narrative instead of advancing it.
+  const goalComplete =
+    (context.intent.category === 'feature' || context.intent.category === 'workflow') &&
+    context.intent.controls.length > 0 &&
+    context.intent.controls.every((key) => context.shown.has(key));
+  if (options.allowNavigation && remaining() > 1 && !staysForGoal && !goalComplete) {
+    const next = chooseNextPage(context, page, activated, lastTop, isReachable);
     context.decisions.push({
       fromPage: page.url,
       chosen: next ? { pageUrl: next.page.url, score: next.score, reason: next.reason } : null,
@@ -1132,6 +1307,10 @@ export function syntheticValueFor(element: DiscoveredElement): string | null {
 }
 
 function targetFor(element: DiscoveredElement): ElementTarget {
+  // A generic-role control (a native summary) is located by its unique text.
+  if (element.targetStrategy === 'text') {
+    return { strategy: 'text', text: element.name };
+  }
   return { strategy: 'role', role: element.role, name: element.name };
 }
 
@@ -1349,6 +1528,7 @@ function chooseNextPage(
   page: DiscoveredPage,
   activated: ReadonlySet<string> = new Set(),
   fromTop = 0,
+  isReachable: (element: DiscoveredElement) => boolean = () => true,
 ): {
   link: DiscoveredElement;
   page: DiscoveredPage;
@@ -1384,6 +1564,8 @@ function chooseNextPage(
     if (!element.targetable || element.sensitive || !element.href) continue;
     // A link behind an unopened view cannot be clicked yet.
     if (element.requires && !activated.has(prerequisiteKey(element.requires))) continue;
+    // Nor can one in a view that was opened and then superseded.
+    if (!isReachable(element)) continue;
     const targetPage = byUrl.get(urlKey(element.href));
     if (!targetPage || context.visited.has(targetPage.url)) continue;
 
