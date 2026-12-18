@@ -22,6 +22,7 @@ command supports `-h, --help`.
 | `preview <file>`       | Execute a project in a visible browser without recording   |
 | `record <file>`        | Execute, capture and export a demonstration                |
 | `export <run>`         | Re-compose an existing run into MP4, WebM or GIF           |
+| `compose <file>`       | Render a multi-clip composition document (experimental)    |
 | `generate <url>`       | Plan, confirm, then record in one step                     |
 | `present <file>`       | Present a project step by step in a real browser           |
 | `mcp`                  | Serve bounded Journey operations over MCP stdio            |
@@ -213,6 +214,25 @@ encoding again, and `--no-cache` forces a fresh encode. A corrupt or missing cac
 miss, never wrong output. GIF's `--gif-palette auto` uses the one-pass filter graph for short clips
 and a bounded two-pass palette when the raw frames would exceed 512 MiB; both produce identical
 bytes (measured), the two-pass path just uses far less memory.
+
+## `compose <file>`
+
+```text
+journey compose [options] <file>
+```
+
+Experimental multi-clip composition (ADR 0006): reads a versioned composition document - ordered
+run clips, trims, fades and cards - and renders it to one MP4. It is not a Journey project and is
+not part of the release surface; the document format may change without a major version.
+
+| Option      | Default           | Meaning           |
+| ----------- | ----------------- | ----------------- |
+| `-o, --out` | `composition.mp4` | Output video file |
+
+A composition names its stage, theme and clips. A run clip points at an existing run directory
+(relative to the working directory or absolute) and is trimmed on the source clock with half-open
+ranges. A `fade` transition overlaps the previous clip's tail by its duration. Missing assets,
+invalid ranges and duplicate clip ids are named errors, never a silently shorter video.
 
 ## `generate <url>`
 
