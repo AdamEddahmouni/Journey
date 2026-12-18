@@ -27,9 +27,10 @@ describe('timeline layout', () => {
   it('lays steps out from the shared durations plus a tail', () => {
     const steps = [click, step({ action: 'wait', durationMs: 1_000 })];
     const durations = stepDurations(steps);
-    expect(durations).toEqual([800, 1_000]);
-    expect(stepStarts(durations)).toEqual([0, 800]);
-    expect(timelineTotalMs(durations)).toBe(2_100);
+    // The click span is the shared estimate (@journey/protocol duration.ts).
+    expect(durations).toEqual([1_100, 1_000]);
+    expect(stepStarts(durations)).toEqual([0, 1_100]);
+    expect(timelineTotalMs(durations)).toBe(2_400);
   });
 
   it('clamps zero-length steps to a clickable block', () => {

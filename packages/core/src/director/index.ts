@@ -350,6 +350,13 @@ export interface PlanRequest {
   manualSteps?: JourneyStep[] | undefined;
   ai?: AiProviderConfig | undefined;
   maxSteps?: number | undefined;
+  /**
+   * Serialized step targets (`JSON.stringify`) the user chose not to
+   * demonstrate. The planner never targets them, and the AI output is filtered
+   * by the same boundary. Discovery's own identity is `elementKey`; a target
+   * is what a project actually stores, so that is what exclusion matches.
+   */
+  exclude?: string[] | undefined;
   /** Rough demonstration length; scales how much of each page is toured. */
   targetDurationMs?: number | undefined;
   explorerTimeoutMs?: number | undefined;
@@ -409,6 +416,7 @@ export async function plan(request: PlanRequest): Promise<PlanResult> {
 
   const narrative = planNarrativeDeterministic(discovery, maxSteps, request.goal, {
     targetDurationMs: request.targetDurationMs,
+    ...(request.exclude ? { exclude: request.exclude } : {}),
   });
   const deterministic = narrative.steps;
   // Every mode, including every fallback, returns this same validated plan.
@@ -468,7 +476,13 @@ export async function plan(request: PlanRequest): Promise<PlanResult> {
       maxSteps,
       request.signal,
     );
-    const accepted = keepValidSteps(outcome.steps, request.url);
+    const excludedTargets = new Set(request.exclude ?? []);
+    const accepted = keepValidSteps(
+      outcome.steps.filter(
+        (step) => !('target' in step) || !excludedTargets.has(JSON.stringify(step.target)),
+      ),
+      request.url,
+    );
     if (accepted.steps.length === 0) {
       return {
         steps: safeDeterministic,
@@ -515,6 +529,8 @@ interface PlanContext {
   visited: Set<string>;
   /** Element keys already demonstrated anywhere in this narrative. */
   shown: Set<string>;
+  /** Serialized targets the user excluded from the demonstration. */
+  excluded: ReadonlySet<string>;
   /** Planning estimate of the duration so far, in milliseconds. */
   estimatedMs: number;
   /** Pages in the order the demonstration reached them. */
@@ -595,6 +611,8 @@ export interface NarrativePlanOptions {
    * defaults; the step budget still binds. Omit for the default tour.
    */
   targetDurationMs?: number | undefined;
+  /** Serialized targets (`JSON.stringify`) the planner must not demonstrate. */
+  exclude?: readonly string[] | undefined;
 }
 
 /**
@@ -616,6 +634,7 @@ export function planNarrativeDeterministic(
     discovery,
     visited: new Set(),
     shown: new Set(),
+    excluded: new Set(options.exclude ?? []),
     estimatedMs: 0,
     sceneMarks: [],
     decisions: [],
@@ -913,7 +932,9 @@ function tourPage(
   // answered per scene instead of by the whole plan.
   const sceneStartIndex = context.steps.length;
 
-  let targets = uniqueTargets(page, new Set(), context.shown);
+  let targets = uniqueTargets(page, new Set(), context.shown).filter(
+    (element) => !isExcluded(context, element),
+  );
   const activated = new Set<string>();
   const sections = meaningfulSections(page);
   // A stated objective narrows the tour to the sections that match it. With
@@ -1077,7 +1098,9 @@ function tourPage(
     activated.add(prerequisiteKey({ role: choice.role, name: choice.name }));
     const view = viewOf(choice);
     if (view) openView(view);
-    targets = uniqueTargets(page, activated, context.shown).filter(isReachable);
+    targets = uniqueTargets(page, activated, context.shown).filter(
+      (element) => isReachable(element) && !isExcluded(context, element),
+    );
     if (view) tourRevealed(view);
     if (view?.kind === 'dialog') {
       // A modal dialog covers the page: only its own controls are reachable.
@@ -1101,7 +1124,9 @@ function tourPage(
       }
       // The dialog is dismissed: the view under it is reachable again.
       closeView(view);
-      targets = uniqueTargets(page, activated, context.shown).filter(isReachable);
+      targets = uniqueTargets(page, activated, context.shown).filter(
+        (element) => isReachable(element) && !isExcluded(context, element),
+      );
     }
   }
 
@@ -1182,6 +1207,7 @@ function tourPage(
   //    the remaining budget and only for safe, targetable controls.
   const blocked = page.elements.filter((element) => {
     if (!element.targetable || element.sensitive) return false;
+    if (isExcluded(context, element)) return false;
     if (usedTargetKeys.has(keyOf(element)) || context.shown.has(keyOf(element))) return false;
     const chain = element.requiresChain ?? [];
     return (
@@ -1206,6 +1232,7 @@ function tourPage(
             element.name === control.name &&
             element.targetable &&
             !element.sensitive &&
+            !isExcluded(context, element) &&
             isReachable(element),
         );
         if (!mapped || !push({ action: 'click', target: targetFor(mapped) })) {
@@ -1254,6 +1281,7 @@ function tourPage(
   const unusedGoalControls = page.elements.filter(
     (element) =>
       context.intent.controls.includes(elementKey(element)) &&
+      !isExcluded(context, element) &&
       !usedTargetKeys.has(elementKey(element)) &&
       !context.shown.has(elementKey(element)) &&
       // Staying on the page only makes sense for something that can still be
@@ -1395,6 +1423,15 @@ function targetFor(element: DiscoveredElement): ElementTarget {
 
 function keyOf(element: DiscoveredElement): string {
   return elementKey(element);
+}
+
+/**
+ * Whether the user excluded this element's planned target. Exclusion is
+ * matched on the serialized target (what the project stores), not on the
+ * discovery key, so it applies equally to role, text and heading locators.
+ */
+function isExcluded(context: PlanContext, element: DiscoveredElement): boolean {
+  return context.excluded.has(JSON.stringify(targetFor(element)));
 }
 
 /** Targetable, non-sensitive elements, deduplicated by locator identity. */
@@ -1641,6 +1678,8 @@ function chooseNextPage(
 
   for (const element of page.elements) {
     if (!element.targetable || element.sensitive || !element.href) continue;
+    // The user chose not to demonstrate this control.
+    if (isExcluded(context, element)) continue;
     // A link behind an unopened view cannot be clicked yet.
     if (element.requires && !activated.has(prerequisiteKey(element.requires))) continue;
     // Nor can one in a view that was opened and then superseded.

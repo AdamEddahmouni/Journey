@@ -39,9 +39,9 @@ describe('Timeline component', () => {
   });
 
   it('shows the total duration from the shared estimate', () => {
-    // 500 + 600 + 1000 + 300 tail = 2400 ms.
+    // navigate 900 + click 600 + wait 1000 + 300 tail = 2800 ms.
     const markup = render();
-    expect(markup).toContain('0:00.0 / 0:02.4');
+    expect(markup).toContain('0:00.0 / 0:02.8');
   });
 
   it('marks the selected step and shows its inspector', () => {

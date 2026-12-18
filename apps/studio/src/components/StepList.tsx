@@ -7,8 +7,25 @@ import {
   type JourneyStep,
   type MotionKeyframe,
 } from '@journey/protocol';
-import { Fragment, useEffect, useRef, useState, type FormEvent } from 'react';
+import {
+  Fragment,
+  useEffect,
+  useRef,
+  useState,
+  type DragEvent,
+  type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from 'react';
 import { describeStep, newStepId } from '@/lib/steps';
+import {
+  duplicateSelected,
+  moveSelected,
+  removeSelected,
+  reorderByDrag,
+  selectRange,
+  toggleSelection,
+  type Selection,
+} from '@/lib/step-selection';
 import { errorMessage } from '@/lib/utils';
 
 const TARGET_STRATEGIES = ['heading', 'role', 'label', 'testId', 'text', 'css'] as const;
@@ -28,6 +45,62 @@ export function StepList({
 }) {
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
   const [renamingScene, setRenamingScene] = useState<string | null>(null);
+  /** Multi-selection by position; group operations run as one edit each. */
+  const [selection, setSelection] = useState<Selection>(new Set());
+  const [anchor, setAnchor] = useState<number | null>(null);
+  const [dragIndex, setDragIndex] = useState<number | null>(null);
+  const [dropIndex, setDropIndex] = useState<number | null>(null);
+  const [groupScene, setGroupScene] = useState('');
+  const [groupHold, setGroupHold] = useState('');
+
+  const applyGroup = (result: { steps: JourneyStep[]; selection: Set<number> } | null) => {
+    if (!result) return;
+    onChange(result.steps);
+    setSelection(result.selection);
+  };
+
+  const select = (index: number, extend: boolean) => {
+    setSelection((current) =>
+      extend && anchor !== null
+        ? selectRange(current, anchor, index)
+        : toggleSelection(current, index),
+    );
+    setAnchor(index);
+  };
+
+  /** One edit for the whole selection: a single undo entry. */
+  const setSceneForSelection = () => {
+    const scene = groupScene.trim();
+    if (!scene || selection.size === 0) return;
+    onChange(steps.map((step, index) => (selection.has(index) ? { ...step, scene } : step)));
+    setGroupScene('');
+  };
+
+  /** Extend (or shorten) the hold of every selected step, bounded by the schema. */
+  const setHoldForSelection = () => {
+    const hold = Number(groupHold);
+    if (!Number.isInteger(hold) || hold < 0 || hold > 5_000 || selection.size === 0) return;
+    onChange(
+      steps.map((step, index) =>
+        selection.has(index) ? { ...step, motion: { ...step.motion, durationMs: hold } } : step,
+      ),
+    );
+    setGroupHold('');
+  };
+
+  const onRowKeyDown = (event: ReactKeyboardEvent, index: number) => {
+    if (!event.altKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;
+    event.preventDefault();
+    const active = selection.has(index) ? selection : new Set([index]);
+    applyGroup(moveSelected(steps, active, event.key === 'ArrowUp' ? -1 : 1));
+  };
+
+  const onDrop = (event: DragEvent, target: number) => {
+    event.preventDefault();
+    if (dragIndex !== null) applyGroup(reorderByDrag(steps, selection, dragIndex, target));
+    setDragIndex(null);
+    setDropIndex(null);
+  };
 
   const move = (index: number, delta: number) => {
     const next = [...steps];
@@ -112,6 +185,92 @@ export function StepList({
           </button>
         </div>
       )}
+      {selection.size > 0 && (
+        <div
+          role="toolbar"
+          aria-label="Selected steps"
+          className="flex min-w-0 flex-wrap items-center gap-2 rounded-md border border-neutral-700 bg-neutral-900/70 px-3 py-2 text-xs text-neutral-300"
+        >
+          <span className="font-medium text-neutral-200">{selection.size} selected</span>
+          <button
+            type="button"
+            className={smallButtonClass}
+            aria-label="Move selected steps up"
+            onClick={() => applyGroup(moveSelected(steps, selection, -1))}
+          >
+            ↑
+          </button>
+          <button
+            type="button"
+            className={smallButtonClass}
+            aria-label="Move selected steps down"
+            onClick={() => applyGroup(moveSelected(steps, selection, 1))}
+          >
+            ↓
+          </button>
+          <button
+            type="button"
+            className={smallButtonClass}
+            aria-label="Duplicate selected steps"
+            onClick={() => applyGroup(duplicateSelected(steps, selection, newStepId))}
+          >
+            ⧉
+          </button>
+          <button
+            type="button"
+            className={smallButtonClass}
+            aria-label="Remove selected steps"
+            onClick={() => {
+              const next = removeSelected(steps, selection);
+              if (next) {
+                onChange(next);
+                setSelection(new Set());
+              }
+            }}
+          >
+            ✕
+          </button>
+          <span className="mx-1 h-4 w-px bg-neutral-700" />
+          <label className="flex items-center gap-1">
+            Scene
+            <input
+              aria-label="Scene for selected steps"
+              className={`${fieldClass} w-28 py-0.5 text-xs`}
+              value={groupScene}
+              onChange={(event) => setGroupScene(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') setSceneForSelection();
+              }}
+            />
+          </label>
+          <button type="button" className={smallButtonClass} onClick={setSceneForSelection}>
+            Set
+          </button>
+          <label className="flex items-center gap-1">
+            Hold ms
+            <input
+              aria-label="Motion hold for selected steps"
+              inputMode="numeric"
+              className={`${fieldClass} w-16 py-0.5 text-xs`}
+              value={groupHold}
+              onChange={(event) => setGroupHold(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') setHoldForSelection();
+              }}
+            />
+          </label>
+          <button type="button" className={smallButtonClass} onClick={setHoldForSelection}>
+            Set
+          </button>
+          <button
+            type="button"
+            className={`${smallButtonClass} ml-auto`}
+            onClick={() => setSelection(new Set())}
+          >
+            Clear
+          </button>
+        </div>
+      )}
       <ol className="grid gap-2">
         {steps.map((step, index) => (
           <Fragment key={`${step.id}-${index}`}>
@@ -148,6 +307,23 @@ export function StepList({
                 )}
                 <button
                   type="button"
+                  aria-label={`Select scene ${step.scene}`}
+                  className="rounded px-1 hover:text-neutral-300"
+                  title="Select the scene's steps"
+                  onClick={() =>
+                    setSelection(
+                      new Set(
+                        steps.flatMap((candidate, index) =>
+                          candidate.scene === step.scene ? [index] : [],
+                        ),
+                      ),
+                    )
+                  }
+                >
+                  ◻
+                </button>
+                <button
+                  type="button"
                   aria-label={`Duplicate scene ${step.scene}`}
                   className="rounded px-1 hover:text-neutral-300"
                   title="Copy the scene's steps"
@@ -169,8 +345,41 @@ export function StepList({
             )}
             <li
               data-step
-              className="flex min-w-0 flex-wrap items-center gap-3 rounded-md border border-neutral-800 bg-neutral-950/60 px-3 py-2 text-sm"
+              draggable
+              onDragStart={() => setDragIndex(index)}
+              onDragOver={(event) => {
+                event.preventDefault();
+                setDropIndex(index);
+              }}
+              onDrop={(event) => onDrop(event, index)}
+              onDragEnd={() => {
+                setDragIndex(null);
+                setDropIndex(null);
+              }}
+              onKeyDown={(event) => onRowKeyDown(event, index)}
+              className={`flex min-w-0 flex-wrap items-center gap-3 rounded-md border bg-neutral-950/60 px-3 py-2 text-sm ${
+                dropIndex === index && dragIndex !== null
+                  ? 'border-sky-500'
+                  : selection.has(index)
+                    ? 'border-neutral-500'
+                    : 'border-neutral-800'
+              }`}
             >
+              <input
+                type="checkbox"
+                aria-label={`Select step ${index + 1}`}
+                className="h-4 w-4 shrink-0 accent-neutral-300"
+                checked={selection.has(index)}
+                onChange={() => select(index, false)}
+                onClick={(event) => {
+                  // Shift-click extends from the last anchor, like a list. The
+                  // default toggle is cancelled so only the range applies.
+                  if (event.shiftKey) {
+                    event.preventDefault();
+                    select(index, true);
+                  }
+                }}
+              />
               <span className="w-5 shrink-0 text-right text-xs text-neutral-400">{index + 1}</span>
               <span className="w-20 shrink-0 rounded bg-neutral-800 px-2 py-0.5 text-center text-[11px] font-medium uppercase tracking-wide text-neutral-300">
                 {step.action}

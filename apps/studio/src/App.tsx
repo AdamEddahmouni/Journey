@@ -1,4 +1,9 @@
-import { safeParseProject, stepTimeline, type JourneyProject } from '@journey/protocol';
+import {
+  safeParseProject,
+  stepTimeline,
+  type JourneyProject,
+  type JourneyStep,
+} from '@journey/protocol';
 import type {
   CreateRunResponse,
   ExportResponse,
@@ -11,6 +16,7 @@ import type {
 } from '@shared/types';
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { JobPanel } from '@/components/JobPanel';
+import { ApplicationMap } from '@/components/ApplicationMap';
 import { ProjectsPanel } from '@/components/ProjectsPanel';
 import { Logo } from '@/components/Logo';
 import { PresentationControls } from '@/components/PresentationControls';
@@ -73,6 +79,8 @@ export default function App() {
   /** The last continuous edit, so its changes share one undo entry. */
   const lastEdit = useRef<{ key: string; at: number } | null>(null);
   const [selectedStep, setSelectedStep] = useState<number | null>(null);
+  /** Targets excluded from the next plan, chosen in the application map. */
+  const [excluded, setExcluded] = useState<Set<string>>(new Set());
   const importInput = useRef<HTMLInputElement | null>(null);
   const sequenceHeading = useRef<HTMLHeadingElement | null>(null);
 
@@ -193,6 +201,7 @@ export default function App() {
         url: source.url,
         goal: source.goal.trim() || undefined,
         mode: source.mode,
+        ...(excluded.size > 0 ? { exclude: [...excluded] } : {}),
         ...(maxPages === undefined ? {} : { maxPages }),
         ...(maxDepth === undefined ? {} : { maxDepth }),
         ...(timeoutSeconds === undefined ? {} : { timeoutSeconds }),
@@ -313,6 +322,21 @@ export default function App() {
   const updateSteps = (steps: JourneyProject['steps']) => {
     if (!project) return;
     updateProject({ steps }, stepsChangeKey(project.steps, steps));
+  };
+
+  /** Append one grounded step from the application map: one undo entry. */
+  const addStep = (step: JourneyStep) => {
+    if (!project) return;
+    updateSteps([...project.steps, step]);
+  };
+
+  const toggleExcluded = (identity: string) => {
+    setExcluded((current) => {
+      const next = new Set(current);
+      if (next.has(identity)) next.delete(identity);
+      else next.add(identity);
+      return next;
+    });
   };
 
   /** Replacing the open project is only allowed with nothing unsaved, or after a confirmation. */
@@ -596,6 +620,19 @@ export default function App() {
             )}
           </section>
         </div>
+
+        {project && (
+          <section className={cardClass}>
+            <ApplicationMap
+              url={project.target.url}
+              steps={project.steps}
+              excluded={excluded}
+              onToggleExcluded={toggleExcluded}
+              onAddStep={addStep}
+              notes={notes}
+            />
+          </section>
+        )}
 
         {job && <JobPanel job={job} logLines={logLines} onCancel={() => void cancelJob()} />}
 

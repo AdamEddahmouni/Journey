@@ -258,6 +258,13 @@ describe('Studio planning jobs', () => {
         }, 4_000);
         return;
       }
+      if (request.url === '/form') {
+        response.writeHead(200, { 'content-type': 'text/html' });
+        response.end(
+          '<html><body><h1>Form</h1><label for="notes">Notes</label><input id="notes" type="text"></body></html>',
+        );
+        return;
+      }
       response.writeHead(200, { 'content-type': 'text/html' });
       response.end('<html><body><h1>Plan target</h1><button>Continue</button></body></html>');
     });
@@ -303,6 +310,26 @@ describe('Studio planning jobs', () => {
     expect(job.status).toBe('completed');
     expect(job.result?.plan?.project.steps.length).toBeGreaterThan(0);
   }, 120_000);
+
+  it('forwards application-map exclusions to the planner', async () => {
+    const planForm = async (exclude?: string[]): Promise<JobBody> => {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/plan',
+        headers: { ...host, 'x-journey-token': token },
+        payload: { url: `${origin}/form`, ...(exclude ? { exclude } : {}) },
+      });
+      expect(response.statusCode).toBe(202);
+      return waitForJob((response.json() as { jobId: string }).jobId);
+    };
+    const plain = await planForm();
+    expect(JSON.stringify(plain.result?.plan?.project.steps)).toContain('Notes');
+    const excluded = await planForm([
+      JSON.stringify({ strategy: 'role', role: 'textbox', name: 'Notes' }),
+    ]);
+    expect(excluded.status).toBe('completed');
+    expect(JSON.stringify(excluded.result?.plan?.project.steps)).not.toContain('Notes');
+  }, 180_000);
 
   it('rejects an out-of-range discovery budget', async () => {
     const response = await app.inject({

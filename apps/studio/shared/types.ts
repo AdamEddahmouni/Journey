@@ -70,6 +70,8 @@ export interface PlanRequest {
   url: string;
   goal?: string | undefined;
   mode: 'automatic' | 'ai';
+  /** Serialized step targets to leave out of the plan (the application map). */
+  exclude?: string[] | undefined;
 }
 
 export interface PlanResponse {

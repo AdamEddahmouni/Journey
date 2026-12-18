@@ -73,6 +73,8 @@ const planRequestSchema = z.object({
   maxPages: z.number().int().min(1).max(100).optional(),
   maxDepth: z.number().int().min(0).max(10).optional(),
   timeoutSeconds: z.number().int().min(1).max(600).optional(),
+  /** Serialized step targets the user excluded in the application map. */
+  exclude: z.array(z.string().max(500)).max(200).optional(),
 });
 
 const discoverRequestSchema = z.object({
@@ -187,6 +189,7 @@ export async function createStudioServer(
             signal: job.controller.signal,
             explorerMaxPages: body.maxPages,
             explorerMaxDepth: body.maxDepth,
+            ...(body.exclude ? { exclude: body.exclude } : {}),
             ...(body.timeoutSeconds === undefined
               ? {}
               : { explorerTimeoutMs: body.timeoutSeconds * 1_000 }),

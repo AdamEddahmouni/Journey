@@ -174,6 +174,17 @@ describe('deterministic planner', () => {
     expect(planDeterministic(discovery, 3)).toHaveLength(3);
   });
 
+  it('never demonstrates an excluded target', () => {
+    const all = planDeterministic(discovery, 16);
+    expect(JSON.stringify(all)).toContain('Pricing');
+    const excluded = JSON.stringify({ strategy: 'role', role: 'link', name: 'Pricing' });
+    const filtered = planNarrativeDeterministic(discovery, 16, undefined, {
+      exclude: [excluded],
+    });
+    expect(JSON.stringify(filtered.steps)).not.toContain('Pricing');
+    expect(filtered.diagnostics.pagesVisited).toEqual([discovery.startUrl]);
+  });
+
   it('demonstrates form controls with synthetic values instead of scrolling past them', () => {
     const app = page({
       url: 'http://localhost:3000/forms',
