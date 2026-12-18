@@ -55,9 +55,18 @@ Host and Origin checks are precise:
   easing), and the timeline inspector edits the selected step's hold, zoom cap and keyframes.
   Every edit goes through the same project state, so undo/redo covers it.
 - Duplicate, move up or down, or remove a step.
+- Multi-selection: tick a step, shift-click another to extend a range, or select a whole scene
+  from its header. The group toolbar moves, duplicates, removes, sets the scene and sets the hold
+  of every selected step as one undo entry; `Alt+ArrowUp/Down` is the keyboard equivalent and a
+  row can be dragged to reorder it (or its whole selection). Any edit that changes positions
+  clears the selection instead of leaving it pointing at different steps.
 - Presentation controls: a preset selector (1080p landscape, 720p landscape, square, portrait
   9:16, portrait 4:5), width, height, fps and motion. The output theme is a run option in the
   source panel; `presentation.theme` is not edited in Studio.
+- Presentation elements and branding: add title/end cards, chapters, captions, lower thirds,
+  callouts, highlights and numbered steps; edit their text, timing, layer, anchor, position and
+  region; apply a template; and set the brand name, accent colour, typography and logo mark.
+  Every field is validated by the protocol and covered by undo/redo.
 - Undo and redo: buttons plus `Ctrl+Z` / `Ctrl+Shift+Z` (or `Ctrl+Y`). Shortcuts stay out of text
   fields, where the browser's native undo applies.
 - Import and export project JSON. Import validates the file and reports the error instead of
@@ -74,7 +83,40 @@ The timeline above the step list is a working editing surface, not a mockup:
 - Click a block to select it; the inspector shows its start, hold, zoom cap and keyframes and
   edits them in place. Arrow keys move the selection, Home/End jump, Space plays or pauses, and
   `+` / `-` adjust the selected step's hold by 100 ms.
+- Keyframe markers are draggable on the track and snap to a 50 ms grid inside their step; with a
+  marker focused, Left/Right nudge it by 50 ms, Home/End move it to the step edges and
+  Delete/Backspace remove it.
+- The presentation-element lane shows each overlay's resolved window against the same clock.
 - Edits are ordinary project edits: they mark the project dirty and are undoable.
+
+## Application map
+
+After a project is open, **Map application** runs the same bounded, read-only discovery as the
+CLI against the project's URL (or the source URL) and shows:
+
+- every discovered page with its path, title, depth, parent link, headings and views;
+- each control's category - reachable, needs a prerequisite, blocked by safety, or not
+  targetable - with the prerequisite it needs;
+- which pages the current project already plans;
+- the planning explanations the director produced, when the project came from a plan.
+
+Ticking **Exclude** removes a control from the next plan (exclusions are sent only for the URL
+they were chosen on, and are dropped when the project target changes). **+ step** appends a
+validated, grounded step for that control to the project, where it appears in both the step list
+and the timeline.
+
+## Accessibility and layout
+
+- Every control has an accessible name, form fields are labelled, and the tab order follows the
+  document; focus is visible on every stop.
+- The editor, timeline, map and presentation controls are fully operable from the keyboard
+  (the shortcut contract is listed above and in each control's accessible description).
+- Text meets WCAG AA contrast on the dark stage, and the timeline's scene colours are bounded so
+  their labels stay readable on every hue.
+- The layout reflows without horizontal scrolling at 320 px, 390 px, tablet and desktop widths,
+  and at 200% text scaling.
+- Motion respects `prefers-reduced-motion` where the UI animates (for example, scrolling the step
+  editor into view).
 
 ## Scenes
 

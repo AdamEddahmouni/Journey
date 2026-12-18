@@ -85,6 +85,34 @@ frames, WebSockets) is outside the guard.
   on screen is recorded like any other content. Treat run directories and exports as confidential,
   review them before sharing, and delete them when done.
 
+## Real-application probe results (v0.3.0)
+
+Issue #50 asked what the existing protections actually do in real applications rather than in a
+synthetic fixture. Three independently developed applications were run locally with disposable
+data and accounts, driven through Journey's own Actor with `journey preview --headless
+--storage-state`:
+
+| Application        | Probe                                                                     | Observed result                                                                                           |
+| ------------------ | ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Vikunja 2.8.0      | Type into a task title and description, then navigate away without saving | No server-side change: the text was discarded.                                                            |
+| Vikunja 2.8.0      | Click the task's "Mark task done!" control                                | The task became done on the server and stayed done after the run.                                         |
+| Vikunja 2.8.0      | Click the task's "Delete" control                                         | Refused before execution: `Refusing consequential action on "Delete"`. The task still existed afterwards. |
+| Vikunja 2.8.0      | Discovery with `--probe-states`                                           | All four tasks kept their titles and completion state; no state was left behind.                          |
+| Django Oscar 4.2.1 | Click "Add to basket" on a product                                        | One basket line was written to the server database and persisted after the run.                           |
+| Django Oscar 4.2.1 | Click "Delete" on the product delete page                                 | Refused before execution; the product still existed afterwards.                                           |
+| PocketBase 0.40.6  | Type into the settings application-name field, then navigate away         | No autosave: the stored name was unchanged.                                                               |
+
+What this establishes: the label-based policy really does refuse destructive controls in these
+applications, and the fresh browser context keeps client-side storage from crossing runs. What it
+does not establish: containment of server-side state. An ordinary, non-consequential interaction
+(a checkbox, a basket button) changes the application's own database and that change persists
+after Journey exits; Journey cannot undo it and does not claim to. Autosave-on-input was not
+observed in these three applications, but the general risk above stands: any input or change
+handler may write state. Use disposable accounts and data, as these probes did.
+
+The mitigation direction - an opt-in no-side-effects mode that blocks state-changing network
+requests during a run - is tracked as its own issue rather than promised here.
+
 See section 9 of the [MVP specification](docs/product/mvp-spec.md) for the full risk table.
 
 ## Supported versions

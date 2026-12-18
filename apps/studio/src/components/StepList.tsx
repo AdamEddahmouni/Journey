@@ -53,6 +53,8 @@ export function StepList({
   const [groupScene, setGroupScene] = useState('');
   const [groupHold, setGroupHold] = useState('');
 
+  /** Set by a checkbox click so its change can extend the range instead. */
+  const shiftHeld = useRef(false);
   const groupSteps = useRef<JourneyStep[] | null>(null);
   const applyGroup = (result: { steps: JourneyStep[]; selection: Set<number> } | null) => {
     if (!result) return;
@@ -83,11 +85,14 @@ export function StepList({
     setAnchor(index);
   };
 
-  /** One edit for the whole selection: a single undo entry. */
+  /** One edit for the whole selection: a single undo entry, selection kept. */
   const setSceneForSelection = () => {
     const scene = groupScene.trim();
     if (!scene || selection.size === 0) return;
-    onChange(steps.map((step, index) => (selection.has(index) ? { ...step, scene } : step)));
+    applyGroup({
+      steps: steps.map((step, index) => (selection.has(index) ? { ...step, scene } : step)),
+      selection: new Set(selection),
+    });
     setGroupScene('');
   };
 
@@ -96,11 +101,12 @@ export function StepList({
     if (groupHold.trim() === '') return;
     const hold = Number(groupHold);
     if (!Number.isInteger(hold) || hold < 0 || hold > 5_000 || selection.size === 0) return;
-    onChange(
-      steps.map((step, index) =>
+    applyGroup({
+      steps: steps.map((step, index) =>
         selection.has(index) ? { ...step, motion: { ...step.motion, durationMs: hold } } : step,
       ),
-    );
+      selection: new Set(selection),
+    });
     setGroupHold('');
   };
 
@@ -387,14 +393,16 @@ export function StepList({
                 aria-label={`Select step ${index + 1}`}
                 className="h-4 w-4 shrink-0 accent-neutral-300"
                 checked={selection.has(index)}
-                onChange={() => select(index, false)}
                 onClick={(event) => {
-                  // Shift-click extends from the last anchor, like a list. The
-                  // default toggle is cancelled so only the range applies.
-                  if (event.shiftKey) {
-                    event.preventDefault();
-                    select(index, true);
-                  }
+                  // The click carries the modifier; the change that follows is
+                  // where the selection is updated (one path, so a shift-click
+                  // cannot both extend the range and toggle the box off).
+                  shiftHeld.current = event.shiftKey;
+                }}
+                onChange={() => {
+                  const extend = shiftHeld.current;
+                  shiftHeld.current = false;
+                  select(index, extend);
                 }}
               />
               <span className="w-5 shrink-0 text-right text-xs text-neutral-400">{index + 1}</span>
@@ -553,7 +561,10 @@ function StepForm({
   // nothing happened: bring it into view and put the keyboard in it.
   useEffect(() => {
     if (!autoFocus || !formRef.current) return;
-    formRef.current.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    formRef.current.scrollIntoView({
+      block: 'nearest',
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+    });
     formRef.current.querySelector<HTMLElement>('select, input')?.focus({ preventScroll: true });
   }, [autoFocus]);
 
@@ -964,7 +975,7 @@ export function KeyframeEditor({
           >
             + Keyframe
           </button>
-          <span className="text-xs text-neutral-500">
+          <span className="text-xs text-neutral-400">
             Times are relative to the step; a keyframe sets zoom, a cursor position, or both.
           </span>
         </div>

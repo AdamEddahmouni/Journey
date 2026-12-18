@@ -344,7 +344,7 @@ export function Timeline({
           className="relative flex h-14 min-w-full overflow-hidden rounded bg-neutral-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-neutral-500"
         >
           {steps.length === 0 && (
-            <span className="m-auto text-xs text-neutral-500">
+            <span className="m-auto text-xs text-neutral-400">
               Plan or add a step to see the timeline.
             </span>
           )}
@@ -367,11 +367,11 @@ export function Timeline({
                 } ${isSelected ? 'ring-2 ring-inset ring-neutral-100' : ''}`}
                 style={{ width, backgroundColor: sceneColor(step.scene) }}
               >
-                <span className="block truncate px-1 pt-1 text-[10px] font-medium uppercase tracking-wide text-white/90">
+                <span className="block truncate px-1 pt-1 text-[10px] font-medium uppercase tracking-wide text-white">
                   {index + 1} {step.action}
                 </span>
                 {step.scene && (
-                  <span className="block truncate px-1 text-[10px] text-white/60">
+                  <span className="block truncate px-1 text-[10px] text-white/90">
                     {step.scene}
                   </span>
                 )}
@@ -488,7 +488,7 @@ export function Timeline({
                 }
               />
             </label>
-            <span className="text-xs text-neutral-500">
+            <span className="text-xs text-neutral-400">
               {selected.motion?.keyframes?.length ?? 0} keyframe
               {(selected.motion?.keyframes?.length ?? 0) === 1 ? '' : 's'}
             </span>

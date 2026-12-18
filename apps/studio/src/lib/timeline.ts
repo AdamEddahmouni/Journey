@@ -169,10 +169,14 @@ export function formatTime(ms: number): string {
   return `${minutes}:${seconds.toFixed(1).padStart(4, '0')}`;
 }
 
-/** A stable colour per scene name, so the same scene keeps its identity between renders. */
+/**
+ * A stable colour per scene name, so the same scene keeps its identity between
+ * renders. Lightness is bounded so the white block labels keep a readable
+ * contrast ratio on every hue.
+ */
 export function sceneColor(scene: string | undefined): string {
   if (!scene) return 'var(--journey-timeline-neutral, #525252)';
   let hash = 0;
   for (const character of scene) hash = (hash * 31 + character.charCodeAt(0)) % 360;
-  return `hsl(${hash} 55% 45%)`;
+  return `hsl(${hash} 55% 28%)`;
 }

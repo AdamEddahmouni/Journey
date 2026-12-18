@@ -17,6 +17,7 @@ const alias = {
  */
 const browserSuites = [
   'apps/studio/server/ui.test.ts',
+  'apps/studio/server/ui-interactions.test.ts',
   'tests/integration/browser-context.test.ts',
   'tests/integration/navigation-containment.test.ts',
 ];
