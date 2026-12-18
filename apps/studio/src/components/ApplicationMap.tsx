@@ -187,7 +187,7 @@ function PageEntry({
     >
       <summary className="flex min-w-0 cursor-pointer flex-wrap items-center gap-2 text-sm text-neutral-200">
         <span className="min-w-0 truncate font-medium">{page.title || page.url}</span>
-        <span className="min-w-0 truncate text-xs text-neutral-500">{pagePathOf(page.url)}</span>
+        <span className="min-w-0 truncate text-xs text-neutral-400">{pagePathOf(page.url)}</span>
         {page.depth === 0 && <span className={badge}>opening page</span>}
         {planned && <span className={`${badge} border-sky-800 text-sky-300`}>planned</span>}
         <span className={badge}>
@@ -226,7 +226,7 @@ function PageEntry({
           ))}
         </ul>
         {page.links.length > 0 && (
-          <p className="truncate text-neutral-500">
+          <p className="truncate text-neutral-400">
             Links out: {page.links.map(pagePathOf).slice(0, 10).join(' · ')}
           </p>
         )}
@@ -262,7 +262,7 @@ function ElementRow({
       <span className="min-w-0 flex-1 truncate text-neutral-300" title={element.name}>
         {element.name}
       </span>
-      <span className="shrink-0 text-neutral-500">{element.role}</span>
+      <span className="shrink-0 text-neutral-400">{element.role}</span>
       <span className={`${badge} shrink-0 ${categoryClass[category]}`}>
         {category === 'prerequisite' && element.requires
           ? `needs ${element.requires.name}`

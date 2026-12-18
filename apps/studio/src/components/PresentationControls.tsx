@@ -15,7 +15,7 @@ export function presetFor(width: number, height: number): string {
 }
 
 const fieldClass =
-  'min-h-9 w-full rounded-md border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 placeholder:text-neutral-500 focus:border-neutral-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-neutral-500';
+  'min-h-9 w-full rounded-md border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 placeholder:text-neutral-400 focus:border-neutral-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-neutral-500';
 
 /**
  * A bounded numeric input that can actually be typed into. The committed value
@@ -193,7 +193,7 @@ export function PresentationControls({
               style={preview}
             />
           </div>
-          <p className="mt-1 text-center text-[11px] leading-tight text-neutral-500">
+          <p className="mt-1 text-center text-[11px] leading-tight text-neutral-400">
             {presentation.width} × {presentation.height}
             <br />
             {presentation.fps} fps

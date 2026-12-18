@@ -121,7 +121,7 @@ export function PresentationElements({
       </div>
 
       {elements.length === 0 ? (
-        <p className="text-xs text-neutral-500">
+        <p className="text-xs text-neutral-400">
           No overlays yet. Add one, or apply a template below.
         </p>
       ) : (
@@ -357,7 +357,7 @@ export function PresentationElements({
         <button type="button" className={smallButtonClass} onClick={applyTemplate}>
           Apply template
         </button>
-        <span className="text-xs text-neutral-500">
+        <span className="text-xs text-neutral-400">
           {PRESENTATION_TEMPLATES.find((entry) => entry.id === template)?.description}
         </span>
       </div>
@@ -450,7 +450,7 @@ export function PresentationElements({
           </select>
         </label>
       </div>
-      <p className="text-xs text-neutral-500">
+      <p className="text-xs text-neutral-400">
         Elements are drawn over the stage in layer order and fade in and out. A highlight or callout
         region is in the application viewport's pixels at that moment.
       </p>
