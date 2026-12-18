@@ -106,7 +106,7 @@ describe('ApplicationMapView', () => {
       createElement(ApplicationMapView, {
         discovery,
         planned: new Set(['/']),
-        excluded: new Set(),
+        excluded: new Set<string>(),
         onToggleExcluded: () => {},
         onAddStep: () => {},
       }),
@@ -131,7 +131,7 @@ describe('ApplicationMapView', () => {
     const markup = renderToStaticMarkup(
       createElement(ApplicationMapView, {
         discovery,
-        planned: new Set(),
+        planned: new Set<string>(),
         excluded,
         onToggleExcluded: () => {},
         onAddStep: () => {},

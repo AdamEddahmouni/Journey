@@ -89,6 +89,7 @@ Start where you are:
 | engineering  | [v0.2.0 security and supply-chain review (R18 / J024)](engineering/v0.2.0-security-review.md)                |
 | engineering  | [v0.3.0 checkpoint 2 - local development record](engineering/v0.3.0-checkpoint-2.md)                         |
 | engineering  | [v0.3.0 checkpoint 3 - creative production and real-world qualification](engineering/v0.3.0-checkpoint-3.md) |
+| engineering  | [v0.3.0 checkpoint 4 - product completion and release convergence](engineering/v0.3.0-checkpoint-4.md)       |
 | engineering  | [v0.3.0 encoder qualification (issue #48)](engineering/v0.3.0-encoder-qualification.md)                      |
 | engineering  | [v0.3.0 technical master plan](engineering/v0.3.0-master-plan.md)                                            |
 | engineering  | [v0.3.0 model-free research notes](engineering/v0.3.0-model-free-research.md)                                |
@@ -117,5 +118,5 @@ Start where you are:
 | usage        | [Studio guide](usage/studio.md)                                                                              |
 | usage        | [Troubleshooting](usage/troubleshooting.md)                                                                  |
 
-_66 documents, generated from the tree._
+_67 documents, generated from the tree._
 <!-- docs-catalog:end -->

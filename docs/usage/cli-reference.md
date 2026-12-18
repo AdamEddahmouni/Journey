@@ -80,20 +80,21 @@ journey plan [options] <url>
 
 Discovers the application, plans a sequence and writes a complete project file.
 
-| Option                    | Default                 | Meaning                                                              |
-| ------------------------- | ----------------------- | -------------------------------------------------------------------- |
-| `-o, --out`               | `demo.journey.json`     | Output project file                                                  |
-| `--name`                  | `Product demonstration` | Project name                                                         |
-| `--goal`                  | none                    | Demonstration objective, e.g. "Show the onboarding flow"             |
-| `--planner`               | `automatic`             | `automatic`, `ai` (experimental) or `manual`                         |
-| `--max-steps`             | `16`                    | Maximum generated steps (manual plans keep their own length)         |
-| `--target-duration <s>`   | none                    | Rough demonstration length; scales how much of each page is toured   |
-| `--steps <file>`          | none                    | Manual mode: a project file or a JSON array of steps                 |
-| `--max-pages <count>`     | `10`                    | Maximum pages to discover                                            |
-| `--max-depth <depth>`     | `2`                     | Maximum link depth to discover                                       |
-| `--discovery-timeout <s>` | `60`                    | Discovery budget in seconds                                          |
-| `--storage-state <file>`  | none                    | Authorized session state for a signed-in application                 |
-| `--json`                  | off                     | Print the plan, notes and narrative diagnostics as one JSON document |
+| Option                    | Default                 | Meaning                                                                   |
+| ------------------------- | ----------------------- | ------------------------------------------------------------------------- |
+| `-o, --out`               | `demo.journey.json`     | Output project file                                                       |
+| `--name`                  | `Product demonstration` | Project name                                                              |
+| `--goal`                  | none                    | Demonstration objective, e.g. "Show the onboarding flow"                  |
+| `--planner`               | `automatic`             | `automatic`, `ai` (experimental) or `manual`                              |
+| `--max-steps`             | `16`                    | Maximum generated steps (manual plans keep their own length)              |
+| `--target-duration <s>`   | none                    | Rough demonstration length; scales how much of each page is toured        |
+| `--exclude <target>`      | none                    | Serialized step target to leave out (repeatable; Studio's map makes them) |
+| `--steps <file>`          | none                    | Manual mode: a project file or a JSON array of steps                      |
+| `--max-pages <count>`     | `10`                    | Maximum pages to discover                                                 |
+| `--max-depth <depth>`     | `2`                     | Maximum link depth to discover                                            |
+| `--discovery-timeout <s>` | `60`                    | Discovery budget in seconds                                               |
+| `--storage-state <file>`  | none                    | Authorized session state for a signed-in application                      |
+| `--json`                  | off                     | Print the plan, notes and narrative diagnostics as one JSON document      |
 
 Planning modes:
 
@@ -183,15 +184,17 @@ journey export [options] <run>
 Re-composes a recorded run from its stored frames and timeline, without repeating browser
 interactions.
 
-| Option      | Default      | Meaning                                   |
-| ----------- | ------------ | ----------------------------------------- |
-| `--theme`   | stored theme | `light` or `dark`                         |
-| `--pace`    | `normal`     | `fast`, `normal` or `slow`                |
-| `--size`    | stored stage | Output size override, e.g. `1280x720`     |
-| `--format`  | `mp4`        | `mp4`, `webm` or `gif`                    |
-| `--fps`     | stored fps   | Output frame rate override (integer >= 1) |
-| `--quality` | `balanced`   | `draft`, `balanced` or `high`             |
-| `-o, --out` | auto-named   | Output video file                         |
+| Option          | Default      | Meaning                                                 |
+| --------------- | ------------ | ------------------------------------------------------- |
+| `--theme`       | stored theme | `light` or `dark`                                       |
+| `--pace`        | `normal`     | `fast`, `normal` or `slow`                              |
+| `--size`        | stored stage | Output size override, e.g. `1280x720`                   |
+| `--format`      | `mp4`        | `mp4`, `webm` or `gif`                                  |
+| `--fps`         | stored fps   | Output frame rate override (integer >= 1)               |
+| `--quality`     | `balanced`   | `draft`, `balanced` or `high`                           |
+| `--gif-palette` | `auto`       | GIF palette: `auto`, `single-pass` or `two-pass`        |
+| `--no-cache`    | cache on     | Re-encode instead of reusing an identical cached export |
+| `-o, --out`     | auto-named   | Output video file                                       |
 
 Without `-o`, the export is written inside the run directory as `export-<timestamp>.<format>`. An
 output extension that conflicts with `--format` is refused. MP4 (H.264) is the primary qualified
@@ -202,6 +205,13 @@ timing. See [Export formats](#export-formats).
 x264 preset (crf 26) for iteration, `balanced` is the previous default (medium, crf 18) and
 `high` uses the slow preset (crf 16) for the final output. For WebM the same three levels map to
 VP9 crf 38/32/26 and a faster or slower `cpu-used`.
+
+Exports are content-addressed and cached per run: an identical export (same timeline, frames,
+project presentation, overlays, branding and settings) copies the verified artifact instead of
+encoding again, and `--no-cache` forces a fresh encode. A corrupt or missing cached artifact is a
+miss, never wrong output. GIF's `--gif-palette auto` uses the one-pass filter graph for short clips
+and a bounded two-pass palette when the raw frames would exceed 512 MiB; both produce identical
+bytes (measured), the two-pass path just uses far less memory.
 
 ## `generate <url>`
 

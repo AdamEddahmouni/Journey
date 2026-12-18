@@ -30,7 +30,7 @@ describe('shared step duration', () => {
     expect(estimateStepDurationMs(step({ action: 'wait', durationMs: 0 }))).toBe(0);
   });
 
-  it('lets a motion override win over the action default', () => {
+  it('lets a motion override replace the hold, not the action time', () => {
     expect(
       estimateStepDurationMs(
         step({
@@ -39,12 +39,13 @@ describe('shared step duration', () => {
           motion: { durationMs: 2_000 },
         }),
       ),
-    ).toBe(2_000);
+    ).toBe(238 + 2_000);
+    // A wait is its own span: the Actor applies no extra hold to it.
     expect(
       estimateStepDurationMs(
         step({ action: 'wait', durationMs: 1_500, motion: { durationMs: 400 } }),
       ),
-    ).toBe(400);
+    ).toBe(1_500);
   });
 
   it('lays steps out from the same estimate', () => {

@@ -81,6 +81,13 @@ export default function App() {
   const [selectedStep, setSelectedStep] = useState<number | null>(null);
   /** Targets excluded from the next plan, chosen in the application map. */
   const [excluded, setExcluded] = useState<Set<string>>(new Set());
+
+  // Exclusions belong to the application they were chosen in: a different
+  // project target must not inherit them.
+  const projectTarget = project?.target.url;
+  useEffect(() => {
+    setExcluded(new Set());
+  }, [projectTarget]);
   const importInput = useRef<HTMLInputElement | null>(null);
   const sequenceHeading = useRef<HTMLHeadingElement | null>(null);
 
@@ -201,7 +208,10 @@ export default function App() {
         url: source.url,
         goal: source.goal.trim() || undefined,
         mode: source.mode,
-        ...(excluded.size > 0 ? { exclude: [...excluded] } : {}),
+        // Only exclusions chosen for this very application apply.
+        ...(project && source.url === project.target.url && excluded.size > 0
+          ? { exclude: [...excluded] }
+          : {}),
         ...(maxPages === undefined ? {} : { maxPages }),
         ...(maxDepth === undefined ? {} : { maxDepth }),
         ...(timeoutSeconds === undefined ? {} : { timeoutSeconds }),
@@ -624,6 +634,7 @@ export default function App() {
         {project && (
           <section className={cardClass}>
             <ApplicationMap
+              key={project.target.url}
               url={project.target.url}
               steps={project.steps}
               excluded={excluded}

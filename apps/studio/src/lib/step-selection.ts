@@ -88,6 +88,8 @@ export function reorderByDrag(
   if (!steps[draggedIndex]) return null;
   const moving = selection.has(draggedIndex) ? selectedIndices(selection) : [draggedIndex];
   const movingSet = new Set(moving);
+  // Dropping inside the selection is not a reorder.
+  if (movingSet.has(targetIndex)) return null;
   const block = moving.map((index) => steps[index]!);
   const remaining = steps.filter((_, index) => !movingSet.has(index));
   // Where the block lands once the moved steps are gone.

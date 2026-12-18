@@ -146,20 +146,24 @@ describe.skipIf(!enabled)('hard planning benchmark', () => {
       const prohibited = entry.prohibited.filter((pattern) => pattern.test(planJson));
 
       let execution: Record<string, unknown>;
+      let executionOk = false;
+      let recordedEndMs: number | null = null;
       let timeline: Array<{ type: string; tMs: number; label: string | null }> = [];
       try {
         const started = Date.now();
-        const { events } = await previewProject(projectFor(url, steps), { headed: false });
-        timeline = events.map((event) => ({
+        const preview = await previewProject(projectFor(url, steps), { headed: false });
+        recordedEndMs = preview.endedAtMs;
+        timeline = preview.events.map((event) => ({
           type: event.type,
           tMs: event.tMs,
           label: 'label' in event ? event.label : null,
         }));
+        executionOk = true;
         execution = {
           ok: true,
           durationMs: Date.now() - started,
-          events: events.length,
-          actions: events.map((event) => event.type),
+          events: preview.events.length,
+          actions: preview.events.map((event) => event.type),
         };
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
@@ -182,9 +186,12 @@ describe.skipIf(!enabled)('hard planning benchmark', () => {
       const covered = entry.features.filter(
         (feature) => feature.match.test(planJson) || feature.match.test(timelineText),
       );
-      // The recorded interaction span is what the viewer actually saw, as
-      // opposed to the planner's own estimate.
-      const recordedMs = timeline.reduce((latest, event) => Math.max(latest, event.tMs), 0);
+      // The recorded interaction span is what the viewer actually saw: the run
+      // clock when the last action and its hold finished, not the last event's
+      // start. A failed execution has no span, so it is unmeasured rather than
+      // scored as zero.
+      const recordedMs =
+        recordedEndMs ?? timeline.reduce((latest, event) => Math.max(latest, event.tMs), 0);
 
       const quality = planQuality(steps, discovery, origin) as {
         grounding: { notInMap: number };
@@ -206,7 +213,7 @@ describe.skipIf(!enabled)('hard planning benchmark', () => {
       // compositor's documented tail; it is derived, not measured, and labelled
       // as such.
       const duration =
-        entry.targetDurationMs === undefined
+        entry.targetDurationMs === undefined || !executionOk
           ? null
           : {
               targetMs: entry.targetDurationMs,

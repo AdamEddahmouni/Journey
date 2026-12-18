@@ -6,7 +6,12 @@
  * stable selectors - never by screen coordinates alone.
  */
 
-import { describeTarget, type ElementTarget, type JourneyStep } from '@journey/protocol';
+import {
+  describeTarget,
+  interactionHoldMs,
+  type ElementTarget,
+  type JourneyStep,
+} from '@journey/protocol';
 import type { Locator, Page } from 'playwright';
 import { clamp, motionProfileForPace, type Pace } from '../motion/index.js';
 import {
@@ -799,26 +804,8 @@ export class Actor {
  * already consumed time while the text appeared.
  */
 function holdForAction(action: JourneyStep['action'], pace?: Pace): number {
-  const base = motionProfileForPace(pace ?? 'normal').postInteractionHoldMs;
-  const factor =
-    action === 'click'
-      ? 1.15
-      : action === 'select'
-        ? 1.1
-        : action === 'type'
-          ? 0.6
-          : action === 'hover'
-            ? 0.5
-            : action === 'focus'
-              ? 0.6
-              : action === 'scroll'
-                ? 0.45
-                : action === 'navigate'
-                  ? 0.8
-                  : action === 'assert'
-                    ? 0.3
-                    : 1;
-  return Math.round(base * factor);
+  // One definition of the hold, shared with the planner's duration estimate.
+  return interactionHoldMs(action, motionProfileForPace(pace ?? 'normal').postInteractionHoldMs);
 }
 
 /** Human-readable form of a target, used in errors and recovery reports. */

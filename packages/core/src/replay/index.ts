@@ -385,7 +385,7 @@ export interface PreviewOptions {
 export async function previewProject(
   projectInput: JourneyProject,
   options: PreviewOptions = {},
-): Promise<{ events: TimelineEvent[]; recoveries: RecoveryDecision[] }> {
+): Promise<{ events: TimelineEvent[]; recoveries: RecoveryDecision[]; endedAtMs: number }> {
   const project = projectSchema.parse(projectInput);
   assertValidProject(project, {
     allowConsequentialActions: options.allowConsequentialActions,
@@ -416,7 +416,13 @@ export async function previewProject(
       onProgress: options.onProgress,
     });
     await actor.run(project.steps);
-    return { events: [...actor.recordedEvents], recoveries: [...actor.recoveries] };
+    return {
+      events: [...actor.recordedEvents],
+      recoveries: [...actor.recoveries],
+      // The recorded span, including the final action and its hold: the last
+      // event's timestamp alone would end before the run did.
+      endedAtMs: Math.round(clock.now()),
+    };
   } finally {
     await browser.close();
   }
@@ -503,10 +509,11 @@ export async function exportRun(runDirInput: string, options: ExportOptions = {}
   // Content-addressed reuse. Every input that can change the bytes is in the
   // key; the artifact is verified before it is used (see cache.ts).
   const cacheOption = options.cache;
+  const cacheConfig = typeof cacheOption === 'object' ? cacheOption : {};
   const cache =
-    cacheOption === false
+    cacheOption === false || cacheConfig.enabled === false
       ? null
-      : new ExportCache(runDir, typeof cacheOption === 'object' ? cacheOption : {});
+      : new ExportCache(runDir, cacheConfig);
   const framesDigest = sha256(
     [
       framesRaw,

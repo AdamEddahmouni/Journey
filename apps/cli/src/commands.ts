@@ -498,6 +498,8 @@ interface PlanOptions {
   maxSteps: string;
   /** Rough demonstration length in seconds. */
   targetDuration?: string | undefined;
+  /** Serialized step targets to leave out (the application map's format). */
+  exclude?: string[] | undefined;
   /** Steps for manual planning: a project file or a JSON array. */
   steps?: string | undefined;
   /** Authorized session state file for a logged-in application. */
@@ -528,6 +530,12 @@ function addPlanOptions(command: Command): Command {
       '16',
     )
     .option('--target-duration <seconds>', 'rough demonstration length; scales page budgets')
+    .option(
+      '--exclude <target>',
+      'serialized step target to leave out (repeatable; Studio maps produce them)',
+      (value: string, previous: string[] = []) => [...previous, value],
+      [],
+    )
     .option('--steps <file>', 'manual mode: a project file or a JSON array of steps')
     .option(
       '--max-pages <count>',
@@ -586,6 +594,7 @@ async function planFromOptions(url: string, options: PlanOptions): Promise<PlanR
       options.targetDuration === undefined
         ? undefined
         : parseInteger(options.targetDuration, 'target-duration', 1) * 1_000,
+    ...(options.exclude && options.exclude.length > 0 ? { exclude: options.exclude } : {}),
     explorerMaxPages: parseInteger(options.maxPages, 'max-pages', 1),
     explorerMaxDepth: parseInteger(options.maxDepth, 'max-depth', 0),
     explorerTimeoutMs: parseInteger(options.discoveryTimeout, 'discovery-timeout', 1) * 1_000,

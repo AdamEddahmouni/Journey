@@ -215,9 +215,9 @@ function PageEntry({
             .join(' · ')}
         </p>
         <ul className="grid max-h-64 gap-1 overflow-y-auto pr-1" aria-label="Controls">
-          {page.elements.map((element) => (
+          {page.elements.map((element, index) => (
             <ElementRow
-              key={`${element.role}-${element.name}`}
+              key={`${index}-${element.role}-${element.name}`}
               element={element}
               excluded={excluded}
               onToggleExcluded={onToggleExcluded}

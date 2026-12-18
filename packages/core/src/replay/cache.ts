@@ -149,17 +149,29 @@ export class ExportCache {
     try {
       if (statSync(artifactPath).size !== entry.bytes) throw new Error('size mismatch');
       if (fileDigest(artifactPath) !== entry.sha256) throw new Error('digest mismatch');
-      // Atomic placement: an interrupted copy leaves a temporary file, never a
-      // truncated destination.
-      const temporary = `${destination}.cache-part`;
-      copyFileSync(artifactPath, temporary);
-      renameSync(temporary, destination);
-      this.touch(key, entry);
-      return { media: entry.media };
     } catch {
+      // The entry itself is wrong: drop it so it cannot be trusted later.
       this.removeEntry(key);
       return null;
     }
+    // The entry is valid; a failed copy (bad destination, full disk) is a miss
+    // for this call but must not delete a good cached artifact.
+    const temporary = `${destination}.cache-part`;
+    try {
+      // Atomic placement: an interrupted copy leaves a temporary file, never a
+      // truncated destination.
+      copyFileSync(artifactPath, temporary);
+      renameSync(temporary, destination);
+    } catch {
+      try {
+        rmSync(temporary, { force: true });
+      } catch {
+        // Best effort.
+      }
+      return null;
+    }
+    this.touch(key, entry);
+    return { media: entry.media };
   }
 
   /**
@@ -199,9 +211,10 @@ export class ExportCache {
     for (const file of readdirSync(this.dir)) {
       const path = join(this.dir, file);
       if (file.startsWith('tmp-')) {
-        // Interrupted work: a temporary file is never a cache entry.
+        // Interrupted work: a temporary file is never a cache entry. Recent
+        // ones may belong to a concurrent export, so only stale ones go.
         try {
-          rmSync(path, { force: true });
+          if (Date.now() - statSync(path).mtimeMs > 10 * 60 * 1_000) rmSync(path, { force: true });
         } catch {
           // Best effort.
         }
@@ -245,16 +258,29 @@ export class ExportCache {
   }
 
   private readEntry(key: string): CacheEntry | null {
+    // The key becomes a file name: reject anything that is not one segment.
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(key)) return null;
     const path = this.entryPath(key);
     if (!existsSync(path)) return null;
     try {
       const parsed = JSON.parse(readFileSync(path, 'utf8')) as Partial<CacheEntry>;
       if (
         parsed.key !== key ||
+        // The artifact name is joined under the cache directory and can be
+        // deleted during eviction: a run directory is untrusted input, so it
+        // must be exactly one plain path segment (never a path).
         typeof parsed.artifact !== 'string' ||
+        !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(parsed.artifact) ||
+        !/^(mp4|webm|gif)$/.test(parsed.format ?? '') ||
+        parsed.artifact !== `${key}.${parsed.format}` ||
         typeof parsed.sha256 !== 'string' ||
+        !/^[a-f0-9]{64}$/.test(parsed.sha256) ||
         typeof parsed.bytes !== 'number' ||
-        typeof parsed.format !== 'string'
+        !Number.isFinite(parsed.bytes) ||
+        parsed.bytes < 0 ||
+        typeof parsed.format !== 'string' ||
+        typeof parsed.createdAt !== 'string' ||
+        typeof parsed.lastUsedAt !== 'string'
       ) {
         return null;
       }

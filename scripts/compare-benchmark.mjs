@@ -82,35 +82,37 @@ for (const [path, name] of lowerIsBetter) {
 
 const baselineFixtures = baseline.fixtures ?? [];
 const candidateFixtures = candidate.fixtures ?? [];
-// Fixtures are identified by their stable id when present: several cases can
-// share one application path, and pairing by path would compare the wrong
-// pair (a short case against a long one).
-const fixtureKey = (entry) => entry.id ?? entry.path;
-const candidateByKey = new Map(candidateFixtures.map((entry) => [fixtureKey(entry), entry]));
-const commonKeys = baselineFixtures.map(fixtureKey).filter((key) => candidateByKey.has(key));
+// Fixtures are identified by their stable id when both reports have one:
+// several cases can share one application path, and pairing by path would
+// compare the wrong pair (a short case against a long one). An older report
+// without ids still matches by path.
+const candidateById = new Map(
+  candidateFixtures.filter((entry) => entry.id).map((entry) => [entry.id, entry]),
+);
+const candidateByPath = new Map(candidateFixtures.map((entry) => [entry.path, entry]));
+const matchOf = (entry) =>
+  (entry.id ? candidateById.get(entry.id) : undefined) ?? candidateByPath.get(entry.path);
+const pairs = baselineFixtures
+  .map((before) => ({ before, after: matchOf(before) }))
+  .filter((pair) => pair.after !== undefined);
 
 // Latency is only meaningful on identical fixtures on a comparably loaded
 // machine; it is reported separately from the quality metrics.
 {
-  const baseByKey = new Map(baselineFixtures.map((entry) => [fixtureKey(entry), entry]));
   // Only fixtures with a real number in BOTH reports count: a missing timing
   // must never be averaged in as zero.
-  const timedKeys = commonKeys.filter(
-    (key) =>
-      typeof baseByKey.get(key)?.plan?.ms === 'number' &&
-      typeof candidateByKey.get(key)?.plan?.ms === 'number',
+  const timed = pairs.filter(
+    (pair) => typeof pair.before.plan?.ms === 'number' && typeof pair.after.plan?.ms === 'number',
   );
-  const average = (byKey) =>
-    timedKeys.length === 0
+  const average = (pick) =>
+    timed.length === 0
       ? undefined
-      : Math.round(
-          timedKeys.reduce((sum, key) => sum + byKey.get(key).plan.ms, 0) / timedKeys.length,
-        );
+      : Math.round(timed.reduce((sum, pair) => sum + pick(pair).plan.ms, 0) / timed.length);
   rows.push({
     ...row(
-      `average plan latency (ms, ${timedKeys.length} shared fixtures)`,
-      average(baseByKey),
-      average(candidateByKey),
+      `average plan latency (ms, ${timed.length} shared fixtures)`,
+      average((pair) => pair.before),
+      average((pair) => pair.after),
       'lower',
     ),
     // Wall time on a shared machine is not a quality metric: it is shown and
@@ -120,14 +122,9 @@ const commonKeys = baselineFixtures.map(fixtureKey).filter((key) => candidateByK
 }
 
 const perFixture = [];
-for (const before of baselineFixtures) {
-  const after = candidateByKey.get(fixtureKey(before));
-  if (!after) {
-    perFixture.push({ id: fixtureKey(before), status: 'missing in candidate' });
-    continue;
-  }
+for (const { before, after } of pairs) {
   perFixture.push({
-    id: fixtureKey(before),
+    id: after.id ?? before.id ?? before.path,
     steps: { baseline: before.plan?.steps, candidate: after.plan?.steps },
     coverage: { baseline: before.coverage?.ratio, candidate: after.coverage?.ratio },
     objective: {
@@ -138,9 +135,10 @@ for (const before of baselineFixtures) {
     planMs: { baseline: before.plan?.ms, candidate: after.plan?.ms },
   });
 }
+const pairedCandidates = new Set(pairs.map((pair) => pair.after));
 for (const after of candidateFixtures) {
-  if (!baselineFixtures.some((entry) => fixtureKey(entry) === fixtureKey(after))) {
-    perFixture.push({ id: fixtureKey(after), status: 'added in candidate' });
+  if (!pairedCandidates.has(after)) {
+    perFixture.push({ id: after.id ?? after.path, status: 'added in candidate' });
   }
 }
 
@@ -150,8 +148,7 @@ const regressions = rows.filter(
 );
 const unmeasured = rows.filter((entry) => !entry.comparable);
 const fixtureSetsDiffer =
-  baselineFixtures.length !== candidateFixtures.length ||
-  commonKeys.length !== baselineFixtures.length;
+  baselineFixtures.length !== candidateFixtures.length || pairs.length !== baselineFixtures.length;
 
 if (json) {
   console.log(
@@ -161,7 +158,7 @@ if (json) {
         candidate: files[1],
         summary: rows,
         fixtures: perFixture,
-        sharedFixtures: commonKeys.length,
+        sharedFixtures: pairs.length,
         fixtureSetsDiffer,
         regressions: regressions.map((entry) => entry.metric),
         unmeasured: unmeasured.map((entry) => entry.metric),
@@ -188,7 +185,7 @@ if (json) {
   }
   if (fixtureSetsDiffer) {
     console.log(
-      `\nnote: the fixture sets differ (baseline ${baselineFixtures.length}, candidate ${candidateFixtures.length}, shared ${commonKeys.length}); only shared fixtures are compared for latency.`,
+      `\nnote: the fixture sets differ (baseline ${baselineFixtures.length}, candidate ${candidateFixtures.length}, shared ${pairs.length}); only shared fixtures are compared for latency.`,
     );
   }
   console.log('\nper fixture');

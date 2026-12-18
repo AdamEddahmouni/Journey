@@ -95,6 +95,9 @@ export const compositionSchema = z.object({
 
 export type Composition = z.infer<typeof compositionSchema>;
 
+/** Upper bound for a composition, matching the run timeline's own bound. */
+export const MAX_COMPOSITION_MS = 60 * 60 * 1_000;
+
 /** Parse untrusted input into a validated composition. */
 export function parseComposition(input: unknown): Composition {
   const composition = compositionSchema.parse(input);
@@ -301,6 +304,13 @@ export async function exportComposition(
   if (!Number.isFinite(durationMs) || durationMs <= 0) {
     throw new Error('The composition has no duration.');
   }
+  // Same bound as a run timeline: a document is untrusted input and must not
+  // be able to schedule an effectively unbounded render.
+  if (durationMs > MAX_COMPOSITION_MS) {
+    throw new Error(
+      `The composition is ${(durationMs / 60_000).toFixed(1)} minutes long; the limit is ${MAX_COMPOSITION_MS / 60_000} minutes.`,
+    );
+  }
   if (!composition.stage.width || !composition.stage.height) {
     throw new Error('The composition stage is invalid.');
   }
@@ -331,10 +341,19 @@ export async function exportComposition(
 
   const canvas = createCanvas(width, height);
   const context = canvas.getContext('2d');
-  // Scratch canvases blend a fade without letting one clip's opaque backdrop
-  // cover the other.
-  const scratch = new Map<string, Canvas>();
-  for (const clip of clips) scratch.set(clip.clip.id, createCanvas(width, height));
+  // Two reusable scratch canvases blend a fade without letting one clip's
+  // opaque backdrop cover the other; allocating one per clip would grow with
+  // the document.
+  let scratchBefore: Canvas | null = null;
+  let scratchAfter: Canvas | null = null;
+  const scratch = (which: 'before' | 'after'): Canvas => {
+    if (which === 'before') {
+      scratchBefore ??= createCanvas(width, height);
+      return scratchBefore;
+    }
+    scratchAfter ??= createCanvas(width, height);
+    return scratchAfter;
+  };
   // At most one decoded source frame per clip: a long composition must not
   // hold every frame of every source in memory.
   const decoded = new Map<string, { file: string; image: Image }>();
@@ -429,6 +448,11 @@ export async function exportComposition(
       if (!primary) continue;
       const primaryImage = await imageFor(primary, primary.sourceInMs + (t - primary.startMs));
       const next = clips.find((candidate) => candidate.startMs > primary.startMs);
+      // Only the primary and the fading-in clip can be needed again: drop every
+      // other decoded image so memory does not grow with the document.
+      for (const id of decoded.keys()) {
+        if (id !== primary.clip.id && id !== next?.clip.id) decoded.delete(id);
+      }
       const fading =
         next !== undefined &&
         next.clip.transition?.kind === 'fade' &&
@@ -436,8 +460,8 @@ export async function exportComposition(
         t < primary.endMs;
       if (fading && next) {
         const progress = (t - next.startMs) / Math.max(1, primary.endMs - next.startMs);
-        const before = scratch.get(primary.clip.id)!;
-        const after = scratch.get(next.clip.id)!;
+        const before = scratch('before');
+        const after = scratch('after');
         renderClip(primary, Math.min(t, primary.endMs - 1), before, primaryImage);
         renderClip(next, t, after, await imageFor(next, next.sourceInMs + (t - next.startMs)));
         context.globalAlpha = 1;

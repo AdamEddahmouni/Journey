@@ -53,11 +53,26 @@ export function StepList({
   const [groupScene, setGroupScene] = useState('');
   const [groupHold, setGroupHold] = useState('');
 
+  const groupSteps = useRef<JourneyStep[] | null>(null);
   const applyGroup = (result: { steps: JourneyStep[]; selection: Set<number> } | null) => {
     if (!result) return;
+    // The selection this edit produced is valid for exactly these steps.
+    groupSteps.current = result.steps;
     onChange(result.steps);
     setSelection(result.selection);
+    // The open editor is positional; after a reorder it would silently point
+    // at a different step.
+    setEditingIndex(null);
   };
+
+  useEffect(() => {
+    if (groupSteps.current === steps) return;
+    // Any other edit - a row move, a scene rename, a form save, undo/redo -
+    // changes what a position means, so a positional selection must not
+    // survive it.
+    setSelection(new Set());
+    setAnchor(null);
+  }, [steps]);
 
   const select = (index: number, extend: boolean) => {
     setSelection((current) =>
@@ -78,6 +93,7 @@ export function StepList({
 
   /** Extend (or shorten) the hold of every selected step, bounded by the schema. */
   const setHoldForSelection = () => {
+    if (groupHold.trim() === '') return;
     const hold = Number(groupHold);
     if (!Number.isInteger(hold) || hold < 0 || hold > 5_000 || selection.size === 0) return;
     onChange(
@@ -225,6 +241,7 @@ export function StepList({
               if (next) {
                 onChange(next);
                 setSelection(new Set());
+                setEditingIndex(null);
               }
             }}
           >

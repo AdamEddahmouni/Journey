@@ -78,5 +78,15 @@ per feature.
 - Studio needs a clip-level view, which is a larger UI change than a step list.
 - Open questions for acceptance: whether a clip may reference a run by id only or by path;
   whether transitions can be authored per side; and whether cards are clips or a separate
-  `elements` list that overlays the whole composition. This checkpoint implements no part of
-  this ADR.
+  `elements` list that overlays the whole composition.
+
+## Prototype (Checkpoint 4)
+
+`packages/core/src/compose` is an isolated vertical slice of the media half: an ordered clip list
+over run directories and synthetic cards, half-open trim ranges, fade transitions that overlap the
+previous tail, a validated composition document (`schemaVersion: 2` of its own format, not the
+project), and a deterministic one-pass MP4 export. It is intentionally not exported from the
+release surface and does not change `JourneyProject`: the schema decision above is still open.
+Measured: a run clip plus a card with a 100 ms fade resolves to exactly `sum - overlap` and two
+exports of the same document are byte-identical. This checkpoint implements no part of
+this ADR.

@@ -14,6 +14,7 @@ documentation lives in sibling folders (`docs/product`, `docs/usage`, `docs/arch
 | [v0.3.0-model-free-research.md](v0.3.0-model-free-research.md) | What was investigated without AI, what is proven, and what is not                |
 | [v0.3.0-checkpoint-2.md](v0.3.0-checkpoint-2.md)               | The second v0.3.0 checkpoint: functionality, measurements and limits             |
 | [v0.3.0-checkpoint-3.md](v0.3.0-checkpoint-3.md)               | The third v0.3.0 checkpoint: creative production and real-world qualification    |
+| [v0.3.0-checkpoint-4.md](v0.3.0-checkpoint-4.md)               | The fourth v0.3.0 checkpoint: product completion and release convergence         |
 | [tooling.md](tooling.md)                                       | Approved tools, adoption decisions and plugin/MCP security                       |
 | [release-and-maintenance.md](release-and-maintenance.md)       | Versioning, release gates, incidents, maintenance and open blockers              |
 | [status.md](status.md)                                         | Generated snapshot: version, license, latest changelog entry and document counts |
