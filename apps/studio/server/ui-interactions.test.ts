@@ -541,13 +541,13 @@ describe.skipIf(!hasUi)('Studio UI interactions', () => {
         const style = getComputedStyle(element);
         if (style.visibility === 'hidden' || style.opacity === '0') continue;
         const [fgR, fgG, fgB, fgA] = parse(style.color);
-        let [bgR, bgG, bgB, bgA] = backgroundOf(element);
+        const [rawR, rawG, rawB, bgA] = backgroundOf(element);
         // Composite the foreground and background over the dark page.
         const over = (value: number, alpha: number, base: number) =>
           value * alpha + base * (1 - alpha);
-        bgR = over(bgR, bgA, 10);
-        bgG = over(bgG, bgA, 10);
-        bgB = over(bgB, bgA, 10);
+        const bgR = over(rawR, bgA, 10);
+        const bgG = over(rawG, bgA, 10);
+        const bgB = over(rawB, bgA, 10);
         const fg = [over(fgR, fgA, bgR), over(fgG, fgA, bgG), over(fgB, fgA, bgB), 1] as const;
         const lighter = Math.max(luminance([...fg]), luminance([bgR, bgG, bgB, 1]));
         const darker = Math.min(luminance([...fg]), luminance([bgR, bgG, bgB, 1]));

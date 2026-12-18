@@ -213,7 +213,9 @@ export function StepList({
           aria-label="Selected steps"
           className="flex min-w-0 flex-wrap items-center gap-2 rounded-md border border-neutral-700 bg-neutral-900/70 px-3 py-2 text-xs text-neutral-300"
         >
-          <span className="font-medium text-neutral-200">{selection.size} selected</span>
+          <span aria-live="polite" className="font-medium text-neutral-200">
+            {selection.size} selected
+          </span>
           <button
             type="button"
             className={smallButtonClass}
@@ -266,7 +268,12 @@ export function StepList({
               }}
             />
           </label>
-          <button type="button" className={smallButtonClass} onClick={setSceneForSelection}>
+          <button
+            type="button"
+            className={smallButtonClass}
+            aria-label="Set the scene for the selected steps"
+            onClick={setSceneForSelection}
+          >
             Set
           </button>
           <label className="flex items-center gap-1">
@@ -282,7 +289,12 @@ export function StepList({
               }}
             />
           </label>
-          <button type="button" className={smallButtonClass} onClick={setHoldForSelection}>
+          <button
+            type="button"
+            className={smallButtonClass}
+            aria-label="Set the hold for the selected steps"
+            onClick={setHoldForSelection}
+          >
             Set
           </button>
           <button
