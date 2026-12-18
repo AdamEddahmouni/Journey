@@ -271,8 +271,11 @@ export function planQuality(
     ) {
       orderingViolations.push(step.id);
     }
-    if (step.action === 'click' && target.strategy === 'role') {
-      activated.add(`${target.role}\u0000${target.name}`);
+    if (step.action === 'click') {
+      // Any resolvable click activates that control, whatever strategy
+      // located it: a text-located summary opens the same disclosure.
+      if (element) activated.add(`${element.role}\u0000${element.name}`);
+      else if (target.strategy === 'role') activated.add(`${target.role}\u0000${target.name}`);
     }
   }
 

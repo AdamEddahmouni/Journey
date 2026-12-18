@@ -35,6 +35,7 @@ const higherIsBetter = [
   ['averageCoverageRatio', 'average feature coverage'],
   ['objectiveFulfillment.ratio', 'objective fulfillment'],
   ['references.ok', 'reference demonstrations executed'],
+  ['durationAccuracy', 'average duration accuracy'],
 ];
 const lowerIsBetter = [
   ['groundingNotInMap', 'ungrounded targets'],
@@ -42,6 +43,7 @@ const lowerIsBetter = [
   ['repeatedTargets', 'repeated targets'],
   ['sensitiveTargets', 'sensitive targets'],
   ['stepBudgetViolations', 'step-budget violations'],
+  ['continuityViolations', 'narrative continuity violations'],
 ];
 
 function pick(source, path) {
