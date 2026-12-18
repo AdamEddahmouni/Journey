@@ -111,6 +111,7 @@ Start where you are:
 | release      | [v0.2.0 founder launch package](release/v0.2.0-launch-package.md)                                                                   |
 | release      | [Journey v0.2.0-rc - release candidate notes](release/v0.2.0-rc.md)                                                                 |
 | release      | [Journey v0.2.0 - Intelligent Demonstrations](release/v0.2.0.md)                                                                    |
+| release      | [v0.3.0 release handoff](release/v0.3.0-handoff.md)                                                                                 |
 | release      | [Journey v0.3.0 release candidate](release/v0.3.0-rc.md)                                                                            |
 | release      | [Journey v0.3.0 - Instrumented demonstrations](release/v0.3.0.md)                                                                   |
 | usage        | [Public API and package entry points](usage/api.md)                                                                                 |
@@ -121,5 +122,5 @@ Start where you are:
 | usage        | [Studio guide](usage/studio.md)                                                                                                     |
 | usage        | [Troubleshooting](usage/troubleshooting.md)                                                                                         |
 
-_70 documents, generated from the tree._
+_71 documents, generated from the tree._
 <!-- docs-catalog:end -->
