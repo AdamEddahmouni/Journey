@@ -9,6 +9,19 @@ the candidate.
 
 ### Added
 
+- `journey export --quality draft|balanced|high` selects encoder effort; `balanced` is exactly
+  the previous default, so an export without the option is unchanged.
+- Structured presentation elements: title and end cards, chapter markers, manual captions,
+  lower thirds, anchored callouts, highlight regions and numbered steps, with a brand
+  configuration (name, accent, typography, logo mark). They are additive project data, drawn by
+  the compositor, editable in Studio with undo/redo, shown in a timeline lane and reusable
+  through presentation templates.
+- The harder planning benchmark: a multi-page held-out application where every case passes its
+  objective to the planner, with expected outcomes defined first, and summary metrics for
+  duration accuracy and narrative continuity. The deterministic planner now opens and tours
+  several views in turn, ends a page inside a modal dialog or dismisses it safely, respects the
+  objective's clause order, filters unreachable controls, and can target a native summary by its
+  unique text.
 - Studio timeline keyframes are draggable, keyboard-nudgeable and deletable on a zoomable,
   scrollable track, with snapping inside the step span; continuous edits coalesce into one undo
   entry.
