@@ -511,23 +511,31 @@ export function planCamera(
 
     let startAt = readyAt - transition;
     if (startAt < currentAt + 60) startAt = currentAt + 60;
-    // Readability: the previous frame stays readable for a minimum hold. If
-    // the time is not there, this shot waits rather than whipping the camera.
+    // Readability: the previous frame stays readable for a minimum hold, but
+    // the hold never eats more than half the transition - a 250 ms whip is
+    // worse than a slightly shorter read.
     const wantedHold = scrolledSinceFraming ? 0 : readableHoldMs(lastFramedShot, profile);
-    if (startAt < lastFramedAt + wantedHold) startAt = lastFramedAt + wantedHold;
+    if (startAt < lastFramedAt + wantedHold) {
+      startAt = Math.min(lastFramedAt + wantedHold, Math.max(startAt, readyAt - transition / 2));
+      startAt = Math.max(startAt, currentAt + 60);
+    }
 
     const farJump =
       Math.hypot(target.cx - current.cx, target.cy - current.cy) > viewport.width * 0.35;
     if (current.zoom > 1.08 && farJump && startAt - (currentAt + 60) > transition * 1.4) {
       // Zoom out, show the whole page, then dive into the next region.
-      // The release still respects the previous frame's reading time.
+      // The release still respects the previous frame's reading time, and it
+      // only happens when there is room for both legs: otherwise the dive is
+      // kept and the camera simply moves there.
       const outStart = Math.max(currentAt + 60, lastFramedAt + wantedHold);
       const outEnd = startAt - 80;
-      push(outStart, current);
-      push(outEnd, overview);
-      current = overview;
-      currentAt = outEnd;
-      startAt = Math.max(currentAt + 60, readyAt - transition);
+      if (outEnd > outStart + 40) {
+        push(outStart, current);
+        push(outEnd, overview);
+        current = overview;
+        currentAt = outEnd;
+        startAt = Math.max(currentAt + 60, readyAt - transition);
+      }
     }
 
     if (readyAt - startAt < 60) {

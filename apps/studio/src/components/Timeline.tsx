@@ -130,6 +130,21 @@ export function Timeline({
     );
   };
 
+  /**
+   * Set a step's hold. A wait step's span is its own duration; every other
+   * step expresses it as a motion override, so the two never disagree.
+   */
+  const setHold = (index: number, ms: number) => {
+    const step = steps[index];
+    if (!step) return;
+    const bounded = Math.max(0, Math.min(5_000, Math.round(ms)));
+    if (step.action === 'wait') {
+      updateStep(index, { durationMs: bounded } as Partial<JourneyStep>);
+    } else {
+      updateMotion(index, { ...step.motion, durationMs: bounded });
+    }
+  };
+
   /** Move one keyframe inside its step span, keeping stored times ordered. */
   const updateKeyframe = (stepIndex: number, keyframeIndex: number, atMs: number) => {
     const step = steps[stepIndex];
@@ -245,8 +260,7 @@ export function Timeline({
       else {
         const step = steps[command.index];
         if (!step) continue;
-        const duration = Math.max(0, Math.min(5_000, stepDuration(step) + command.deltaMs));
-        updateMotion(command.index, { ...step.motion, durationMs: duration });
+        setHold(command.index, stepDuration(step) + command.deltaMs);
       }
     }
   };
@@ -408,13 +422,12 @@ export function Timeline({
                 max={5_000}
                 step={50}
                 className="min-h-8 w-28 rounded border border-neutral-700 bg-neutral-950 px-2 text-sm text-neutral-100 focus:border-neutral-400 focus:outline-none"
-                value={selected.motion?.durationMs ?? stepDuration(selected)}
-                onChange={(event) =>
-                  updateMotion(selectedIndex, {
-                    ...selected.motion,
-                    durationMs: Math.max(0, Math.min(5_000, Number(event.target.value))),
-                  })
+                value={
+                  selected.action === 'wait'
+                    ? selected.durationMs
+                    : (selected.motion?.durationMs ?? stepDuration(selected))
                 }
+                onChange={(event) => setHold(selectedIndex, Number(event.target.value))}
               />
             </label>
             <label className="flex items-center gap-2 text-xs text-neutral-400">

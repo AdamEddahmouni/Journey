@@ -872,7 +872,13 @@ function tourPage(
   // 1. One view switch first: an unselected tab, a collapsed disclosure or a
   //    segmented control changes what the rest of the page shows. The
   //    highest-value one wins, with document order breaking ties.
+  // Only a control whose purpose is revealing content counts as a view
+  // switch: a toggle, a tab or a native summary. An arbitrary aria-controls
+  // button is not a disclosure the demonstration should click.
+  const isDisclosureControl = (element: DiscoveredElement): boolean =>
+    element.tag === 'summary' || element.state.expanded !== undefined || isViewSwitch(element);
   const revealsView = (element: DiscoveredElement): boolean =>
+    isDisclosureControl(element) &&
     (page.views ?? []).some(
       (view) =>
         !view.active && view.control?.role === element.role && view.control.name === element.name,
@@ -981,7 +987,7 @@ function tourPage(
       (isDemonstrableField(element) || isToggle(element))
     );
   });
-  const unlocked = bestByScore(blocked, context.intent.controls);
+  const unlocked = reachedTarget() ? undefined : bestByScore(blocked, context.intent.controls);
   if (unlocked && unlocked.requiresChain) {
     const missing = unlocked.requiresChain.filter(
       (control) => !activated.has(prerequisiteKey(control)),
@@ -1020,7 +1026,7 @@ function tourPage(
     ),
     context.intent.controls,
   );
-  if (toggle && remaining() > 1 && fieldsUsed === 0 && sectionsUsed === 0) {
+  if (toggle && remaining() > 1 && fieldsUsed === 0 && sectionsUsed === 0 && !reachedTarget()) {
     usedTargetKeys.add(keyOf(toggle));
     push({ action: 'click', target: targetFor(toggle) });
     return;

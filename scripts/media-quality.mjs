@@ -24,9 +24,19 @@ const option = (name, fallback) => {
   return index === -1 ? fallback : args[index + 1];
 };
 const flag = (name) => args.includes(name);
-const runArg = args.find(
-  (arg, index) => !arg.startsWith('--') && !args[index - 1]?.startsWith('--'),
-);
+// Options that take a value, so a flag before the run directory does not
+// swallow it and an option value is never mistaken for the run.
+const VALUE_OPTIONS = new Set(['--video', '--json', '--compare']);
+const positional = [];
+for (let index = 0; index < args.length; index += 1) {
+  if (VALUE_OPTIONS.has(args[index])) {
+    index += 1;
+    continue;
+  }
+  if (args[index].startsWith('--')) continue;
+  positional.push(args[index]);
+}
+const runArg = positional[0];
 if (!runArg) {
   console.error('Usage: node scripts/media-quality.mjs <run dir> [--video <file>] [--json <file>]');
   process.exit(2);
@@ -64,7 +74,10 @@ if (!flag('--no-camera') && existsSync(coreEntry)) {
     profile,
   );
   const lastEventAt = timeline.events.reduce((latest, event) => Math.max(latest, event.tMs), 0);
-  const durationMs = Math.max(timeline.endedAtMs ?? 0, lastEventAt) + 1_000;
+  // The content ends with the recorded timeline; the extra second only exists
+  // so sampling covers the tail and must not count as reading time.
+  const contentEndMs = Math.max(timeline.endedAtMs ?? 0, lastEventAt);
+  const durationMs = contentEndMs + 1_000;
   const samples = [];
   for (let at = 0; at <= durationMs; at += frameMs) {
     samples.push({ at, ...core.cameraAt(planned.camera, at) });
@@ -115,7 +128,7 @@ if (!flag('--no-camera') && existsSync(coreEntry)) {
             keyframe.cy - core.cameraAt(planned.camera, event.tMs).cy,
           ) > 8),
     );
-    const hold = (nextMove ? nextMove.atMs : durationMs) - event.tMs;
+    const hold = (nextMove ? nextMove.atMs : contentEndMs) - event.tMs;
     const words = event.label.split(/\s+/).filter(Boolean).length;
     // A person reads about four words a second, plus a moment to notice.
     const needed = Math.min(3_000, 250 + words * 250);
@@ -166,8 +179,25 @@ if (existsSync(video)) {
     ],
     { maxBuffer: 256 * 1024 * 1024 },
   );
-  const frameBytes = width * height;
   const data = decoded.stdout ?? Buffer.alloc(0);
+  if (decoded.error || decoded.status !== 0 || data.length === 0) {
+    // An empty decode must not read as a perfect, motionless video.
+    console.warn(
+      `Could not decode ${video} (${decoded.error?.message ?? decoded.stderr?.toString().trim().slice(-300) ?? 'no output'}); video metrics skipped.`,
+    );
+  } else {
+    videoMetrics = analyseFrames(data, width * height, frameMs, video);
+  }
+} else {
+  console.warn(`No video at ${video}; video metrics skipped.`);
+}
+
+/**
+ * Frame-level metrics from a small grey decode: near-uniform frames (nothing
+ * readable on screen) and the frame-to-frame mean difference, whose spikes are
+ * a proxy for visual discontinuity.
+ */
+function analyseFrames(data, frameBytes, frameMs, file) {
   const count = Math.floor(data.length / frameBytes);
   const diffs = [];
   let blankFrames = 0;
@@ -208,8 +238,8 @@ if (existsSync(video)) {
   const values = diffs.map((entry) => entry.value).sort((a, b) => a - b);
   const p95 = values[Math.max(0, Math.ceil(values.length * 0.95) - 1)] ?? 0;
   const spikes = diffs.filter((entry) => entry.value > 45);
-  videoMetrics = {
-    file: video,
+  return {
+    file,
     frames: count,
     durationMs: round(count * frameMs, 0),
     blankFrames,
@@ -223,8 +253,6 @@ if (existsSync(video)) {
       spikeTimesMs: spikes.slice(0, 20).map((entry) => entry.atMs),
     },
   };
-} else {
-  console.warn(`No video at ${video}; video metrics skipped.`);
 }
 
 const report = {

@@ -88,25 +88,24 @@ const commonPaths = baselineFixtures
 // machine; it is reported separately from the quality metrics.
 {
   const baseByPath = new Map(baselineFixtures.map((entry) => [entry.path, entry]));
-  const beforeMs =
-    commonPaths.length === 0
+  // Only fixtures with a real number in BOTH reports count: a missing timing
+  // must never be averaged in as zero.
+  const timedPaths = commonPaths.filter(
+    (path) =>
+      typeof baseByPath.get(path)?.plan?.ms === 'number' &&
+      typeof candidateByPath.get(path)?.plan?.ms === 'number',
+  );
+  const average = (byPath) =>
+    timedPaths.length === 0
       ? undefined
       : Math.round(
-          commonPaths.reduce((sum, path) => sum + (baseByPath.get(path)?.plan?.ms ?? 0), 0) /
-            commonPaths.length,
-        );
-  const afterMs =
-    commonPaths.length === 0
-      ? undefined
-      : Math.round(
-          commonPaths.reduce((sum, path) => sum + (candidateByPath.get(path)?.plan?.ms ?? 0), 0) /
-            commonPaths.length,
+          timedPaths.reduce((sum, path) => sum + byPath.get(path).plan.ms, 0) / timedPaths.length,
         );
   rows.push({
     ...row(
-      `average plan latency (ms, ${commonPaths.length} shared fixtures)`,
-      beforeMs,
-      afterMs,
+      `average plan latency (ms, ${timedPaths.length} shared fixtures)`,
+      average(baseByPath),
+      average(candidateByPath),
       'lower',
     ),
     // Wall time on a shared machine is not a quality metric: it is shown and

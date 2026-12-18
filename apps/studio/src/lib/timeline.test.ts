@@ -62,6 +62,8 @@ describe('timeline layout', () => {
   it('formats and colours deterministically', () => {
     expect(formatTime(0)).toBe('0:00.0');
     expect(formatTime(65_400)).toBe('1:05.4');
+    // Rounded to tenths before splitting, so this is not "0:60.0".
+    expect(formatTime(59_960)).toBe('1:00.0');
     expect(sceneColor('opening')).toBe(sceneColor('opening'));
     expect(sceneColor('opening')).not.toBe(sceneColor('conclusion'));
     expect(sceneColor(undefined)).toContain('timeline-neutral');

@@ -454,6 +454,9 @@ export async function discover(
             options.signal,
             info.elements,
           );
+          // Probing returns quietly when cancelled; the run as a whole must
+          // still reject instead of handing back a partial map.
+          options.signal?.throwIfAborted();
           probes ??= { attempted: 0, observed: 0, restored: 0, failedRestore: 0 };
           probes.attempted += probing.attempted;
           probes.observed += probing.observed;
@@ -1008,6 +1011,17 @@ async function extractStateModel(
         return chain;
       };
 
+      /** DOM nesting depth, used to pick the most precise containing view. */
+      const domDepth = (element: Element): number => {
+        let depth = 0;
+        let parent = element.parentElement;
+        while (parent) {
+          depth += 1;
+          parent = parent.parentElement;
+        }
+        return depth;
+      };
+
       const views = viewElements.map((panel, index) => {
         const controller =
           panel.tagName === 'DETAILS'
@@ -1024,6 +1038,7 @@ async function extractStateModel(
             clean(controller?.textContent) ||
             clean(panel.textContent).slice(0, 60),
           kind: kindOf(panel),
+          depth: domDepth(panel),
           controlIndex: controller ? (candidateIndex.get(controller) ?? -1) : -1,
           controlChain: controller ? ancestorChain(controller) : [],
           active:
@@ -1038,9 +1053,13 @@ async function extractStateModel(
       });
 
       const elementState = candidates.map((element, index) => {
-        // The nearest containing view is the most precise one for an element
-        // inside nested structures (a dialog inside a collapsed section).
-        const view = views.findLast((candidate) => candidate.elementIndexes.includes(index));
+        // The most deeply nested containing view is the most precise one (a
+        // dialog inside a collapsed section). Array order is not nesting order:
+        // aria-controls targets are appended after the DOM-ordered views.
+        const view = views
+          .filter((candidate) => candidate.elementIndexes.includes(index))
+          .sort((a, b) => a.depth - b.depth || a.index - b.index)
+          .at(-1);
         const chain: number[] = [];
         const push = (value: number | undefined) => {
           if (value !== undefined && value >= 0 && !chain.includes(value)) chain.push(value);
@@ -1192,10 +1211,16 @@ async function probeViews(
     const { role, name } = transition.control;
     if (isPotentiallyDestructive(name)) continue;
     const mapped = elements.find((element) => element.role === role && element.name === name);
+    // Only a control whose purpose is revealing content is activated: a
+    // toggle, a tab or a native summary. An arbitrary aria-controls button
+    // could POST, and a reload would not undo that.
+    if (!mapped) continue;
     // A link navigates, and a sensitive control (a submit button, a field
     // that looks like credentials) is never activated by discovery.
-    if (mapped?.href) continue;
-    if (mapped?.sensitive) continue;
+    if (mapped.href || mapped.sensitive) continue;
+    const isDisclosure =
+      mapped.tag === 'summary' || mapped.state.expanded !== undefined || mapped.role === 'tab';
+    if (!isDisclosure) continue;
     const control = page.getByRole(role as Parameters<Page['getByRole']>[0], {
       name,
       exact: true,

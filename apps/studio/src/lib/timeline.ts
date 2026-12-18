@@ -161,11 +161,12 @@ export function timelineKeyCommands(key: string, context: TimelineKeyContext): T
   }
 }
 
-/** Format milliseconds as minutes:seconds.tenths. */
+/** Format milliseconds as minutes:seconds.tenths, rounded before splitting. */
 export function formatTime(ms: number): string {
-  const seconds = ms / 1_000;
-  const minutes = Math.floor(seconds / 60);
-  return `${minutes}:${(seconds - minutes * 60).toFixed(1).padStart(4, '0')}`;
+  const tenths = Math.round(ms / 100);
+  const minutes = Math.floor(tenths / 600);
+  const seconds = (tenths - minutes * 600) / 10;
+  return `${minutes}:${seconds.toFixed(1).padStart(4, '0')}`;
 }
 
 /** A stable colour per scene name, so the same scene keeps its identity between renders. */
