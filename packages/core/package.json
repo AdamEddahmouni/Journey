@@ -23,7 +23,7 @@
   "dependencies": {
     "@journey/protocol": "workspace:*",
     "@napi-rs/canvas": "^1.2.1",
-    "playwright": "^1.65.2",
+    "playwright": "^1.66.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
