@@ -184,4 +184,30 @@ describe('journey CLI', () => {
       /Use mp4, webm or gif/,
     );
   });
+
+  it('runs an agent session against the fake desktop from a script', async () => {
+    const dir = tempDir();
+    const script = join(dir, 'actions.json');
+    const out = join(dir, 'session.json');
+    writeFileSync(
+      script,
+      JSON.stringify([{ kind: 'window', id: 'x', operation: 'launch', app: 'notepad.exe' }]),
+    );
+
+    await run(['agent', 'open notepad', '--fake', '--script', script, '--out', out, '--json']);
+
+    const session = JSON.parse(readFileSync(out, 'utf8')) as {
+      kind: string;
+      entries: Array<{ result: string }>;
+    };
+    expect(session.kind).toBe('agent.session');
+    expect(session.entries).toHaveLength(1);
+    expect(session.entries[0].result).toBe('executed');
+  });
+
+  it('explains that the agent needs a model when none is configured', async () => {
+    vi.stubEnv('JOURNEY_AI_BASE_URL', '');
+    vi.stubEnv('JOURNEY_AI_MODEL', '');
+    await expect(run(['agent', 'do something', '--fake'])).rejects.toThrow(/needs a model/);
+  });
 });

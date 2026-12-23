@@ -4,6 +4,8 @@ import type { AgentAction } from '@journey/protocol';
 export interface DesktopWindow {
   app: string;
   title: string;
+  /** Opaque platform handle (an HWND on Windows), used to focus or close it. */
+  handle?: string;
   /** Window bounds in physical pixels, when the platform can report them. */
   bounds?: { x: number; y: number; width: number; height: number };
 }
