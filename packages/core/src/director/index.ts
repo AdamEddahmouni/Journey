@@ -1183,7 +1183,21 @@ function tourPage(
   }
   moments.sort((a, b) => a.top - b.top || a.kind.localeCompare(b.kind));
 
-  for (const moment of moments) {
+  // A field that commits state (a select, a checkbox/radio/switch, a search
+  // box) can change what the rest of the page shows. Every moment above was
+  // read from the state before it, so they are shown first and the committing
+  // fields run last.
+  const closesScene = (moment: Moment): boolean =>
+    moment.kind === 'field' && moment.element !== undefined && commitsState(moment.element);
+  const ordered = [
+    ...moments.filter((moment) => !closesScene(moment)),
+    ...moments.filter(closesScene),
+  ];
+
+  let fieldsUsed = 0;
+  let sectionsUsed = 0;
+  let sceneClosed = false;
+  for (const moment of ordered) {
     if (remaining() <= 0 || reachedTarget()) return;
     if (moment.kind === 'section') {
       const heading = moment.heading;
@@ -1201,13 +1215,32 @@ function tourPage(
     if (addFieldStep(push, element)) {
       fieldsUsed += 1;
       lastTop = element.top;
+      if (commitsState(element)) sceneClosed = true;
     }
   }
 
   // A modal dialog ends the page: everything behind it is unreachable.
   if (modalOpened) return;
 
-  // 3. Unlock one target behind a chain of collapsed prerequisites: activate
+  // 3. A state change ends the scene: the snapshot this tour was planned from
+  //    no longer describes the page, so nothing else on it is a trustworthy
+  //    target. Continue on the next page by navigating to it directly - even
+  //    the link that led there may have been removed by the change.
+  if (sceneClosed) {
+    if (!options.allowNavigation || remaining() <= 0) return;
+    const next = chooseNextPage(context, page, activated, lastTop, isReachable);
+    if (!next) return;
+    context.visited.add(next.page.url);
+    if (!push({ action: 'navigate', url: next.page.url })) return;
+    tourPage(context, next.page, push, {
+      allowNavigation: false,
+      sectionBudget: 1,
+      fieldBudget: 1,
+    });
+    return;
+  }
+
+  // 4. Unlock one target behind a chain of collapsed prerequisites: activate
   //    each missing control in order, then demonstrate what it hid. Bounded by
   //    the remaining budget and only for safe, targetable controls.
   const blocked = page.elements.filter((element) => {
@@ -1519,6 +1552,25 @@ function isToggle(element: DiscoveredElement): boolean {
     element.state.pressed !== undefined ||
     element.role === 'menuitem'
   );
+}
+
+/**
+ * A field whose activation commits application state beyond its own value.
+ *
+ * Discovery records a select's options and a checkbox's checked state, and a
+ * search box exists to filter; none of their post-activation DOM is modeled,
+ * so a target planned after one could be an element it removed. Plain text
+ * entry is deliberately not included: it accumulates a value without by
+ * itself restructuring the page's controls. A live filter typed into a plain
+ * textbox is still covered by the Actor's bounded recovery and its explicit
+ * error.
+ */
+function commitsState(element: DiscoveredElement): boolean {
+  if (element.role === 'combobox' || element.tag === 'select') return true;
+  if (element.role === 'checkbox' || element.role === 'radio' || element.role === 'switch') {
+    return true;
+  }
+  return element.role === 'searchbox' || element.inputType === 'search';
 }
 
 function isDemonstrableField(element: DiscoveredElement): boolean {
