@@ -80,12 +80,18 @@ export async function runAgentSession(options: RunAgentSessionOptions): Promise<
   for (let index = 0; index < maxActions; index++) {
     const front = await surface.frontWindow();
     const windows = await surface.listWindows();
-    const proposed = await planner.propose({
-      instruction,
-      frontWindow: front,
-      windows,
-      history: [...entries],
-    });
+    let proposed: unknown;
+    try {
+      proposed = await planner.propose({
+        instruction,
+        frontWindow: front,
+        windows,
+        history: [...entries],
+      });
+    } catch {
+      outcome = 'failed';
+      break;
+    }
     if (proposed === undefined) break;
 
     const parsed = agentActionSchema.safeParse(proposed);

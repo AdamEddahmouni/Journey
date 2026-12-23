@@ -1,0 +1,150 @@
+import { agentActionSchema, type AgentAction, type JournalEntry } from '@journey/protocol';
+import type { AgentPlanner, PlannerInput } from '../desktop/loop.js';
+import type { DesktopWindow } from '../desktop/surface.js';
+import type { ChatMessage, ContentPart, ModelProvider } from './gateway.js';
+
+export interface ComputerUseRequest {
+  instruction: string;
+  frontWindow?: DesktopWindow;
+  windows: DesktopWindow[];
+  history: JournalEntry[];
+  /** One PNG frame of the screen, when the provider can see. */
+  frame?: Buffer;
+}
+
+const ACTION_SET = `Allowed actions (JSON):
+- {"kind":"pointer","id":"a1","gesture":{"type":"move|click|doubleClick","point":{"x":0,"y":0}}}
+- {"kind":"pointer","id":"a2","gesture":{"type":"drag","from":{"x":0,"y":0},"to":{"x":0,"y":0}}}
+- {"kind":"pointer","id":"a3","gesture":{"type":"scroll","point":{"x":0,"y":0},"deltaX":0,"deltaY":-300}}
+- {"kind":"keys","id":"k1","input":{"type":"text","text":"..."}}
+- {"kind":"keys","id":"k2","input":{"type":"chord","chord":"Ctrl+S"}}
+- {"kind":"window","id":"w1","operation":"focus|launch|close","app":"notepad.exe"}
+- {"kind":"waitFor","id":"p1","condition":{"type":"window","app":"notepad.exe"},"timeoutMs":5000}
+Coordinates are pixels in the screenshot. Never invent an action outside this list.`;
+
+/** Build the messages for one computer-use proposal. */
+export function buildComputerUseMessages(request: ComputerUseRequest): ChatMessage[] {
+  const windows =
+    request.windows.map((window) => `- ${window.app}: ${window.title}`).join('\n') || 'none';
+  const history =
+    request.history
+      .slice(-10)
+      .map((entry) => `- ${entry.action.kind} -> ${entry.result}`)
+      .join('\n') || 'none';
+  const front = request.frontWindow
+    ? `${request.frontWindow.app} (${request.frontWindow.title})`
+    : 'none';
+
+  const content: ContentPart[] = [
+    {
+      type: 'text',
+      text: `You control a desktop one action at a time.
+Instruction: ${request.instruction}
+Front window: ${front}
+Open windows:
+${windows}
+Recent actions:
+${history}
+
+Reply with JSON only: {"action": {...}} for the next action, or {"done": true, "summary": "..."} when the instruction is complete.
+${ACTION_SET}`,
+    },
+  ];
+  if (request.frame) {
+    content.push({ type: 'image', mimeType: 'image/png', data: request.frame.toString('base64') });
+  }
+
+  return [
+    { role: 'system', content: 'You are a careful desktop agent. Propose exactly one action.' },
+    { role: 'user', content },
+  ];
+}
+
+export interface ParsedComputerUseReply {
+  /** Set when the model says the task is complete. */
+  done?: string;
+  action?: AgentAction;
+  error?: string;
+}
+
+/** Extract and validate the model's reply. Model output is untrusted. */
+export function parseComputerUseReply(text: string): ParsedComputerUseReply {
+  const match = text.match(/\{[\s\S]*\}/);
+  if (!match) return { error: 'No JSON object in the reply.' };
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(match[0]);
+  } catch {
+    return { error: 'The reply was not valid JSON.' };
+  }
+  if (typeof parsed !== 'object' || parsed === null)
+    return { error: 'The reply was not an object.' };
+  if ('done' in parsed && parsed.done === true) {
+    const summary = 'summary' in parsed && typeof parsed.summary === 'string' ? parsed.summary : '';
+    return { done: summary };
+  }
+  if (!('action' in parsed)) return { error: 'The reply had neither an action nor done.' };
+  const validated = agentActionSchema.safeParse(parsed.action);
+  if (!validated.success) {
+    return { error: `Invalid action: ${validated.error.issues.map((i) => i.message).join('; ')}` };
+  }
+  return { action: validated.data };
+}
+
+export interface ProposeOptions {
+  /** Ask the model once more with the validation error. Default true. */
+  repair?: boolean;
+  maxTokens?: number;
+}
+
+/**
+ * One proposal with at most one repair. The repair is a validation error fed
+ * back to the model, never a free-form retry loop.
+ */
+export async function proposeComputerUseAction(
+  provider: ModelProvider,
+  request: ComputerUseRequest,
+  options: ProposeOptions = {},
+): Promise<ParsedComputerUseReply & { text: string }> {
+  const messages = buildComputerUseMessages(request);
+  const first = await provider.complete(messages, {
+    maxTokens: options.maxTokens ?? 300,
+    temperature: 0,
+  });
+  const parsed = parseComputerUseReply(first.text);
+  if (!parsed.error || options.repair === false) return { ...parsed, text: first.text };
+
+  const repairMessages: ChatMessage[] = [
+    ...messages,
+    { role: 'assistant', content: first.text },
+    {
+      role: 'user',
+      content: `That reply was rejected: ${parsed.error} Reply again with JSON only.`,
+    },
+  ];
+  const second = await provider.complete(repairMessages, {
+    maxTokens: options.maxTokens ?? 300,
+    temperature: 0,
+  });
+  return { ...parseComputerUseReply(second.text), text: second.text };
+}
+
+/** Adapt the model adapter to the loop's planner interface. */
+export function createModelPlanner(
+  provider: ModelProvider,
+  options: { capture?: () => Promise<Buffer>; repair?: boolean } = {},
+): AgentPlanner {
+  return {
+    async propose(input: PlannerInput) {
+      const frame = options.capture ? await options.capture() : undefined;
+      const reply = await proposeComputerUseAction(
+        provider,
+        { ...input, ...(frame ? { frame } : {}) },
+        options.repair === undefined ? {} : { repair: options.repair },
+      );
+      if (reply.done !== undefined) return undefined;
+      if (reply.action) return reply.action;
+      throw new Error(reply.error ?? 'The model proposed nothing.');
+    },
+  };
+}

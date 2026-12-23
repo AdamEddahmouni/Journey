@@ -27,3 +27,8 @@ export * from './session.js';
 export * from './storage-state.js';
 export * from './validation/index.js';
 export * from './desktop/policy.js';
+export * from './desktop/surface.js';
+export * from './desktop/fake.js';
+export * from './desktop/loop.js';
+export * from './agent/gateway.js';
+export * from './agent/computer-use.js';
