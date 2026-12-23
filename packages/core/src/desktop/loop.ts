@@ -6,6 +6,7 @@ import {
   type AgentSession,
   type JournalEntry,
 } from '@journey/protocol';
+import type { AxExcerpt } from '../agent/context.js';
 import {
   InputArbiter,
   decidePolicy,
@@ -21,6 +22,8 @@ export interface PlannerInput {
   frontWindow?: DesktopWindow;
   windows: DesktopWindow[];
   history: JournalEntry[];
+  /** A bounded, untrusted accessibility excerpt of the front window, when available. */
+  ax?: AxExcerpt;
 }
 
 /**

@@ -38,6 +38,7 @@ export * from './desktop/windows.js';
 export * from './desktop/macos.js';
 export * from './desktop/linux.js';
 export * from './agent/gateway.js';
+export * from './agent/context.js';
 export * from './agent/computer-use.js';
 export * from './agent/frame-stream.js';
 export * from './agent/context.js';
