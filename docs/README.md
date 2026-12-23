@@ -105,6 +105,7 @@ Start where you are:
 | release      | [v0.2.0 founder launch package](release/v0.2.0-launch-package.md)                                         |
 | release      | [Journey v0.2.0-rc - release candidate notes](release/v0.2.0-rc.md)                                       |
 | release      | [Journey v0.2.0 - Intelligent Demonstrations](release/v0.2.0.md)                                          |
+| usage        | [Desktop agent (`journey agent`)](usage/agent.md)                                                         |
 | usage        | [Public API and package entry points](usage/api.md)                                                       |
 | usage        | [CLI reference](usage/cli-reference.md)                                                                   |
 | usage        | [MCP adapter](usage/mcp.md)                                                                               |

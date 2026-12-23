@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { formatConfirmation } from './commands.js';
 import { createProgram } from './index.js';
 
 /**
@@ -209,5 +210,38 @@ describe('journey CLI', () => {
     vi.stubEnv('JOURNEY_AI_BASE_URL', '');
     vi.stubEnv('JOURNEY_AI_MODEL', '');
     await expect(run(['agent', 'do something', '--fake'])).rejects.toThrow(/needs a model/);
+  });
+
+  it('agent confirmation names the action and bounds its JSON', () => {
+    expect(
+      formatConfirmation({ kind: 'window', id: 'a1', operation: 'focus', app: 'notepad.exe' }, [
+        'window focus',
+      ]),
+    ).toBe(
+      'Allow window (window focus): {"kind":"window","id":"a1","operation":"focus","app":"notepad.exe"}',
+    );
+
+    const action = { kind: 'keys', id: 'a2', input: { type: 'text', text: 'x'.repeat(300) } };
+    const json = JSON.stringify(action);
+    expect(json.length).toBeGreaterThan(200);
+    expect(formatConfirmation(action, ['typed text is editable'])).toBe(
+      `Allow keys (typed text is editable): ${json.slice(0, 200)}...`,
+    );
+  });
+
+  it('agent accepts --no-frames', async () => {
+    const dir = tempDir();
+    const script = join(dir, 'actions.json');
+    writeFileSync(
+      script,
+      JSON.stringify([{ kind: 'window', id: 'x', operation: 'launch', app: 'notepad.exe' }]),
+    );
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      await run(['agent', 'open notepad', '--fake', '--script', script, '--no-frames']);
+      expect(log.mock.calls.flat().join('\n')).toMatch(/completed \(1 action\(s\)\)/);
+    } finally {
+      log.mockRestore();
+    }
   });
 });
