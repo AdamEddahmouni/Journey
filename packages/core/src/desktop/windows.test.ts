@@ -320,6 +320,36 @@ describe('WindowsDesktop', () => {
     const frame = await new WindowsDesktop({ runner }).capture();
     expect([...frame]).toEqual([1, 2, 3]);
   });
+
+  it('reuses one window listing within the cache window', async () => {
+    const clock = { now: 0 };
+    const runner = new FakeRunner();
+    runner.outputs = [windowsJson, windowsJson];
+    const desktop = new WindowsDesktop({ runner, now: () => clock.now });
+    await desktop.listWindows();
+    await desktop.frontWindow();
+    expect(runner.calls.filter((call) => call[0] === 'windows')).toHaveLength(1);
+    clock.now += 101;
+    await desktop.listWindows();
+    expect(runner.calls.filter((call) => call[0] === 'windows')).toHaveLength(2);
+  });
+
+  it('invalidates the listing after a performed action', async () => {
+    const clock = { now: 0 };
+    const runner = new FakeRunner();
+    runner.outputs = [windowsJson, JSON.stringify({ moved: {} }), windowsJson];
+    const desktop = new WindowsDesktop({ runner, now: () => clock.now });
+    await desktop.listWindows();
+    await desktop.perform(
+      action({
+        kind: 'pointer',
+        id: 'p1',
+        gesture: { type: 'move', point: { x: 1, y: 1 } },
+      }),
+    );
+    await desktop.listWindows();
+    expect(runner.calls.filter((call) => call[0] === 'windows')).toHaveLength(2);
+  });
 });
 
 describe('createPowerShellRunner', () => {

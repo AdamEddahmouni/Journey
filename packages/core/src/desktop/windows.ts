@@ -325,6 +325,8 @@ export interface WindowsDesktopOptions {
   pollIntervalMs?: number;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
+  /** How long one window listing is reused. Default 100 ms. */
+  cacheTtlMs?: number;
 }
 
 /**
@@ -336,18 +338,27 @@ export class WindowsDesktop implements DesktopSurface {
   private readonly pollIntervalMs: number;
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly now: () => number;
+  private readonly cacheTtlMs: number;
+  private cachedWindows: { at: number; windows: RawWindow[] } | undefined;
 
   constructor(options: WindowsDesktopOptions) {
     this.runner = options.runner;
     this.pollIntervalMs = options.pollIntervalMs ?? 250;
     this.sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
     this.now = options.now ?? Date.now;
+    this.cacheTtlMs = options.cacheTtlMs ?? 100;
   }
 
   private async rawWindows(): Promise<RawWindow[]> {
+    const now = this.now();
+    if (this.cachedWindows !== undefined && now - this.cachedWindows.at < this.cacheTtlMs) {
+      return this.cachedWindows.windows;
+    }
     const { stdout } = await this.runner.run('windows');
     const parsed = JSON.parse(stdout.trim() || '[]') as RawWindow[] | RawWindow;
-    return Array.isArray(parsed) ? parsed : [parsed];
+    const windows = Array.isArray(parsed) ? parsed : [parsed];
+    this.cachedWindows = { at: now, windows };
+    return windows;
   }
 
   async listWindows(): Promise<DesktopWindow[]> {
@@ -402,6 +413,15 @@ export class WindowsDesktop implements DesktopSurface {
   }
 
   async perform(action: AgentAction): Promise<PerformResult> {
+    try {
+      return await this.performAction(action);
+    } finally {
+      // Any action can change the screen: never serve a stale listing afterwards.
+      this.cachedWindows = undefined;
+    }
+  }
+
+  private async performAction(action: AgentAction): Promise<PerformResult> {
     switch (action.kind) {
       case 'window': {
         if (action.operation === 'launch') {
