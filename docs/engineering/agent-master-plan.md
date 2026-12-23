@@ -60,6 +60,10 @@ audited, repeated and shared - on the user's own machine, with the user's own mo
 10. **The closed protocol is revised deliberately.** Invariant 1 in the architecture overview ("no
     OS automation") changes only through an accepted decision record, and OS automation exists only
     inside the agent action set with centralized validation and policy.
+11. **Reuse before rewrite, with provenance.** Existing work in the founder's portfolio (over 130
+    GitHub repositories and local projects) is inventoried before new infrastructure is written.
+    Reused code keeps its license and a provenance record, is reviewed like any other
+    contribution, and never carries secrets.
 
 ## 3. Baseline and gap
 
@@ -536,6 +540,46 @@ until it passes.
 
 **Size.** L across environments.
 
+### A16 - Portfolio reuse
+
+**Goal.** Find and salvage what already exists across the founder's repositories and local
+projects before building the same thing again.
+
+**Foundation.** More than 130 GitHub repositories plus local projects exist under the founder's
+account. Their contents are not inventoried in this plan; this workstream is how they enter it.
+Reuse is also a Journey principle: ADR 0001 keeps the engine in one package rather than adding
+new ones.
+
+**Design.**
+
+- **Enumerate.** `gh repo list` for metadata only (name, description, language, fork, last
+  update), plus local project roots named by the user, scanned with a bounded depth. Nothing is
+  uploaded, and repository content stays on the machine.
+- **Inventory.** For each candidate: language, license, size, last commit, tests, dependency list,
+  and whether it is a fork (forked code is upstream code until proven otherwise).
+- **Triage against the workstreams.** Priority matches: overlay UI, screen capture, input
+  injection, accessibility, voice, model clients and gateways, MCP servers, policy engines,
+  Electron packaging, React components, test harnesses, prompts and skills.
+- **Deep read the shortlist.** Does it run, is it tested, what does it depend on, what is the
+  actual quality? A good README is not evidence.
+- **License and provenance audit.** Only code the founder can relicense enters Journey
+  (Apache-2.0). Vendored third-party code keeps its own license and attribution. Each reused piece
+  records source repository, commit, license and where it landed.
+- **Extraction protocol.** Prefer depending on a published package or a workspace package over
+  copy-paste. Vendored code arrives with its tests (or new ones) and a review of its dependencies.
+- **Never reuse** secrets, credentials, generated binaries, or code whose license is unclear.
+- Rejected candidates are recorded with the reason, not silently dropped.
+
+**Protocol impact.** None.
+
+**Qualification.** Every salvaged piece has a provenance entry and passing tests; the inventory
+and the shortlist are committed as evidence.
+
+**Dependencies.** None. It starts before the M0 spike so prototypes can reuse existing overlay,
+capture or model-client code instead of rewriting it.
+
+**Size.** M to start, then ongoing as new repositories are checked.
+
 ### A15 - Hosted service and paid tiers (future, gated)
 
 **Goal.** If and when the project wants to fund itself: an optional hosted model tier.
@@ -572,6 +616,10 @@ milestones define the post-v0.3 release direction; the roadmap page is reconcile
 
 M1 is the first point at which Journey can honestly say it operates a computer. Everything before
 it is the foundation.
+
+The task-level inventory for every milestone is
+[agent-implementation-roadmap.md](agent-implementation-roadmap.md); the first executable slice is
+[agent-m0-spike-plan.md](agent-m0-spike-plan.md).
 
 ## 7. Protocol impact summary
 
