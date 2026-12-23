@@ -577,6 +577,13 @@ export function registerCommands(program: Command): void {
             `\nSession ${session.id}: ${session.outcome} (${session.entries.length} action(s))`,
           );
           for (const entry of session.entries) {
+            if (!('action' in entry)) {
+              const { gesture, query, refusal } = entry.refused;
+              runtime.info(
+                `  ${'grounding'.padEnd(13)} ${'refused'.padEnd(7)} ${entry.result.padEnd(10)} ${gesture} "${query.name}" (${refusal.kind})`,
+              );
+              continue;
+            }
             runtime.info(
               `  ${entry.risk.padEnd(13)} ${entry.decision.padEnd(7)} ${entry.result.padEnd(10)} ${entry.action.kind}`,
             );

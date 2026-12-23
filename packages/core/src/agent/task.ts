@@ -1,5 +1,6 @@
 import {
   agentActionSchema,
+  type ActionJournalEntry,
   type AgentAction,
   type AgentSession,
   type AgentTask,
@@ -55,7 +56,9 @@ export function resolveTask(task: AgentTask, values: TaskValues): AgentAction[] 
  * task, because a task needs at least one step.
  */
 export function recordTask(session: AgentSession, meta: { name: string }): AgentTask {
-  const executed = session.entries.filter((entry) => entry.result === 'executed');
+  const executed = session.entries.filter(
+    (entry): entry is ActionJournalEntry => entry.result === 'executed' && 'action' in entry,
+  );
   if (executed.length === 0) {
     throw new Error('Cannot record a task from a session with no executed actions');
   }

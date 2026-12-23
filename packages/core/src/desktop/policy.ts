@@ -173,6 +173,8 @@ export function redactJournalEntry(
   entry: JournalEntry,
   options: RedactionOptions = {},
 ): JournalEntry {
+  // A refused proposal never carries typed text or a window action to redact.
+  if (!('action' in entry)) return entry;
   const extraSensitive = (options.sensitiveApps ?? []).some(
     (pattern) => entry.app !== undefined && pattern.test(entry.app),
   );

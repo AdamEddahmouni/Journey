@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { agentActionSchema } from './actions.js';
 import { agentActionSchema as fromEntry } from '../index.js';
-import { agentSessionSchema, journalEntrySchema, parseAgentSession } from './session.js';
+import {
+  agentSessionSchema,
+  journaledAction,
+  journalEntrySchema,
+  parseAgentSession,
+} from './session.js';
 
 const action = { kind: 'pointer', id: 'a1', gesture: { type: 'move', point: { x: 0, y: 0 } } };
 
@@ -135,6 +140,64 @@ describe('journalEntrySchema grounding evidence', () => {
   });
 });
 
+const refused = {
+  refused: {
+    query: { app: 'notepad.exe', role: 'Button', name: 'Save' },
+    gesture: 'click',
+    refusal: { kind: 'ambiguous', detail: '2 nodes matched; refusing to pick one.' },
+  },
+  app: 'notepad.exe',
+  result: 'refused',
+};
+
+describe('journalEntrySchema refused proposals', () => {
+  it('accepts a refused element proposal with its reason', () => {
+    const parsed = journalEntrySchema.parse(refused);
+    expect(parsed).toMatchObject({ result: 'refused', refused: { gesture: 'click' } });
+    expect(journaledAction(parsed)).toBeUndefined();
+  });
+
+  it('requires a refused proposal to be recorded as refused', () => {
+    expect(journalEntrySchema.safeParse({ ...refused, result: 'executed' }).success).toBe(false);
+  });
+
+  it('rejects an unknown refusal kind, an empty detail or an unknown gesture', () => {
+    for (const override of [
+      { refusal: { kind: 'vibes', detail: 'no' } },
+      { refusal: { kind: 'ambiguous', detail: '' } },
+      { gesture: 'drag' },
+    ]) {
+      expect(
+        journalEntrySchema.safeParse({
+          ...refused,
+          refused: { ...refused.refused, ...override },
+        }).success,
+      ).toBe(false);
+    }
+  });
+
+  it('never lets policy fields or an action ride along with a refusal', () => {
+    expect(
+      journalEntrySchema.safeParse({
+        ...refused,
+        action,
+        risk: 'reversible',
+        decision: 'allow',
+      }).success,
+    ).toBe(false);
+  });
+
+  it('returns the action of an action entry through journaledAction', () => {
+    const parsed = journalEntrySchema.parse({
+      action,
+      risk: 'reversible',
+      decision: 'allow',
+      result: 'executed',
+    });
+    expect(journaledAction(parsed)).toEqual(action);
+  });
+});
+
 const session = {
   schemaVersion: 1,
   kind: 'agent.session',
@@ -211,7 +274,22 @@ describe('agentSessionSchema', () => {
         },
       ],
     };
-    expect(parseAgentSession(grounded).entries[0]?.grounding?.strategy).toBe('ax-exact');
+    const entry = parseAgentSession(grounded).entries[0];
+    expect(
+      entry !== undefined && 'grounding' in entry ? entry.grounding?.strategy : undefined,
+    ).toBe('ax-exact');
+  });
+
+  it('parses a session that journals a refused proposal', () => {
+    const mixed = { ...session, entries: [session.entries[0], refused] };
+    const parsed = parseAgentSession(mixed);
+    expect(parsed.entries.map((entry) => entry.result)).toEqual(['executed', 'refused']);
+    expect(agentSessionSchema.parse(JSON.parse(JSON.stringify(parsed)))).toEqual(parsed);
+  });
+
+  it('does not count refusal entries toward duplicate action ids', () => {
+    const entries = [session.entries[0], refused, refused];
+    expect(agentSessionSchema.safeParse({ ...session, entries }).success).toBe(true);
   });
 
   it('is exported from the package entry point', () => {
