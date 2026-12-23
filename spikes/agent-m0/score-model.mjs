@@ -1,12 +1,15 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { askModel } from './model-client.mjs';
 
-const manifest = JSON.parse(readFileSync('fixtures/manifest.json', 'utf8'));
+const fixtureDir = process.env.FIXTURE_DIR ?? 'fixtures';
+const manifest = JSON.parse(
+  readFileSync(process.env.MANIFEST_PATH ?? 'fixtures/manifest.json', 'utf8'),
+);
 const results = [];
 
 for (const row of manifest) {
   const reply = await askModel({
-    imagePath: `fixtures/${row.file}`,
+    imagePath: `${fixtureDir}/${row.file}`,
     instruction: row.instruction,
   });
   const match = reply.text.match(/\{[\s\S]*?\}/);
