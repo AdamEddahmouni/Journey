@@ -12,7 +12,7 @@ uploads or OS automation", and that destructive and purchase actions are blocked
 Those invariants made the browser pipeline trustworthy: the worst a plan can do is navigate
 approved origins and interact with a page.
 
-The agent program ([agent-master-plan.md](../engineering/agent-master-plan.md)) requires the
+The agent program (`docs/engineering/agent-master-plan.md`) requires the
 opposite surface: real mouse, keyboard and window actions in any application. Unlike a browser,
 the operating system gives no origin boundary around the actions, so the safety has to come from
 the action model, the policy and the user's confirmation instead of from a sandbox.

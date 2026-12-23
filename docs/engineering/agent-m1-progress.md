@@ -1,8 +1,8 @@
 # Agent M1 progress
 
 Status: engine, shell and CLI slices landed, 2026-12-22. Branch `feat/agent-m1`. The plan is
-[agent-m1-protocol-plan.md](agent-m1-protocol-plan.md) and the program is
-[agent-master-plan.md](agent-master-plan.md).
+`docs/engineering/agent-m1-protocol-plan.md` and the program is
+`docs/engineering/agent-master-plan.md` (both on the planning branch).
 
 ## Landed
 
