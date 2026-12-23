@@ -173,6 +173,93 @@ describe('WindowsDesktop', () => {
     expect(result).toMatchObject({ ok: false, detail: 'Timed out waiting' });
   });
 
+  it('waits for an element and succeeds after a uia miss', async () => {
+    const clock = { now: 0 };
+    const runner = new FakeRunner();
+    runner.outputs = [
+      JSON.stringify({ found: false }),
+      JSON.stringify({
+        found: true,
+        name: 'Save',
+        role: 'Button',
+        x: 1,
+        y: 2,
+        width: 3,
+        height: 4,
+      }),
+    ];
+    const desktop = new WindowsDesktop({
+      runner,
+      now: () => clock.now,
+      sleep: async (ms) => {
+        clock.now += ms;
+      },
+    });
+    const result = await desktop.perform(
+      action({
+        kind: 'waitFor',
+        id: 'p1',
+        condition: { type: 'element', app: 'notepad.exe', name: 'Save', role: 'button' },
+        timeoutMs: 1000,
+      }),
+    );
+    expect(result).toEqual({ ok: true });
+    expect(runner.calls).toEqual([
+      ['uia', 'Save', 'button', 'notepad.exe'],
+      ['uia', 'Save', 'button', 'notepad.exe'],
+    ]);
+  });
+
+  it('times out waiting for an element that never appears', async () => {
+    const clock = { now: 0 };
+    const runner = new FakeRunner();
+    runner.outputs = Array.from({ length: 5 }, () => JSON.stringify({ found: false }));
+    const desktop = new WindowsDesktop({
+      runner,
+      now: () => clock.now,
+      sleep: async (ms) => {
+        clock.now += ms;
+      },
+    });
+    const result = await desktop.perform(
+      action({
+        kind: 'waitFor',
+        id: 'p1',
+        condition: { type: 'element', app: 'notepad.exe', name: 'Save' },
+        timeoutMs: 500,
+      }),
+    );
+    expect(result).toMatchObject({ ok: false, detail: 'Timed out waiting' });
+    expect(runner.calls).toHaveLength(3);
+    expect(runner.calls[0]).toEqual(['uia', 'Save', '', 'notepad.exe']);
+  });
+
+  it('treats a uia error reply as not found and keeps polling', async () => {
+    const clock = { now: 0 };
+    const runner = new FakeRunner();
+    runner.outputs = [
+      JSON.stringify({ found: false, error: 'ElementNotAvailable' }),
+      JSON.stringify({ found: true, name: 'Save', role: 'Button' }),
+    ];
+    const desktop = new WindowsDesktop({
+      runner,
+      now: () => clock.now,
+      sleep: async (ms) => {
+        clock.now += ms;
+      },
+    });
+    const result = await desktop.perform(
+      action({
+        kind: 'waitFor',
+        id: 'p1',
+        condition: { type: 'element', app: 'notepad.exe', name: 'Save', role: 'button' },
+        timeoutMs: 1000,
+      }),
+    );
+    expect(result).toEqual({ ok: true });
+    expect(runner.calls).toHaveLength(2);
+  });
+
   it('captures a frame through the helper', async () => {
     const runner = new FakeRunner();
     runner.outputs = [JSON.stringify({ captured: 'x' })];

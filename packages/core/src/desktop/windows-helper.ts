@@ -47,6 +47,101 @@ switch ($Command) {
     }
     Emit @($list)
   }
+  'uia' {
+    # uia <name> [role] [app]: find a UI Automation element by name and role.
+    try {
+      Add-Type -AssemblyName UIAutomationClient
+      Add-Type -AssemblyName UIAutomationTypes
+      $name = $P1
+      $role = $P2
+      $app = $P3
+      $desktop = [System.Windows.Automation.AutomationElement]::RootElement
+      $roots = @()
+      if ($app) {
+        $processName = [System.IO.Path]::GetFileNameWithoutExtension($app)
+        foreach ($process in @(Get-Process -Name $processName -ErrorAction SilentlyContinue)) {
+          $byProcess = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ProcessIdProperty, $process.Id)
+          foreach ($window in $desktop.FindAll([System.Windows.Automation.TreeScope]::Children, $byProcess)) {
+            $roots += $window
+          }
+        }
+        if ($roots.Count -eq 0) {
+          Emit @{ found = $false }
+          return
+        }
+      } else {
+        $foreground = [AgentWin32]::GetForegroundWindow()
+        if ($foreground.ToInt64() -ne 0) {
+          $roots += [System.Windows.Automation.AutomationElement]::FromHandle($foreground)
+        } else {
+          $roots += $desktop
+        }
+      }
+      $roleMap = @{
+        'button'      = [System.Windows.Automation.ControlType]::Button
+        'checkbox'    = [System.Windows.Automation.ControlType]::CheckBox
+        'combobox'    = [System.Windows.Automation.ControlType]::ComboBox
+        'edit'        = [System.Windows.Automation.ControlType]::Edit
+        'hyperlink'   = [System.Windows.Automation.ControlType]::Hyperlink
+        'link'        = [System.Windows.Automation.ControlType]::Hyperlink
+        'list'        = [System.Windows.Automation.ControlType]::List
+        'listitem'    = [System.Windows.Automation.ControlType]::ListItem
+        'menu'        = [System.Windows.Automation.ControlType]::Menu
+        'menuitem'    = [System.Windows.Automation.ControlType]::MenuItem
+        'radio'       = [System.Windows.Automation.ControlType]::RadioButton
+        'radiobutton' = [System.Windows.Automation.ControlType]::RadioButton
+        'slider'      = [System.Windows.Automation.ControlType]::Slider
+        'spinner'     = [System.Windows.Automation.ControlType]::Spinner
+        'tab'         = [System.Windows.Automation.ControlType]::Tab
+        'tabitem'     = [System.Windows.Automation.ControlType]::TabItem
+        'text'        = [System.Windows.Automation.ControlType]::Text
+        'textbox'     = [System.Windows.Automation.ControlType]::Edit
+        'toolbar'     = [System.Windows.Automation.ControlType]::ToolBar
+        'tree'        = [System.Windows.Automation.ControlType]::Tree
+        'treeitem'    = [System.Windows.Automation.ControlType]::TreeItem
+        'window'      = [System.Windows.Automation.ControlType]::Window
+      }
+      $conditions = @()
+      $conditions += [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty, $name)
+      if ($role) {
+        $controlType = $roleMap[$role.ToLowerInvariant()]
+        if ($controlType) {
+          $conditions += [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty, $controlType)
+        }
+      }
+      $condition = if ($conditions.Count -eq 1) {
+        $conditions[0]
+      } else {
+        [System.Windows.Automation.AndCondition]::new([System.Windows.Automation.Condition[]]$conditions)
+      }
+      $hit = $null
+      foreach ($root in $roots) {
+        $hit = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
+        if ($hit) { break }
+      }
+      if ($hit) {
+        $rect = $hit.Current.BoundingRectangle
+        $x = 0; $y = 0; $width = 0; $height = 0
+        if (-not $rect.IsEmpty) {
+          $x = [int]$rect.X; $y = [int]$rect.Y
+          $width = [int]$rect.Width; $height = [int]$rect.Height
+        }
+        Emit @{
+          found  = $true
+          name   = $hit.Current.Name
+          role   = ($hit.Current.ControlType.ProgrammaticName -replace '^ControlType\.', '')
+          x      = $x
+          y      = $y
+          width  = $width
+          height = $height
+        }
+      } else {
+        Emit @{ found = $false }
+      }
+    } catch {
+      Emit @{ found = $false; error = "$($_.Exception.Message)" }
+    }
+  }
   'focus' {
     $hwnd = [IntPtr]([long]$P1)
     $ok = [AgentWin32]::Focus($hwnd)
