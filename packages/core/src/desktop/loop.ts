@@ -42,7 +42,7 @@ export interface RunAgentSessionOptions {
   /** Present a consequential action to the user. Absent means unattended. */
   confirm?: (action: AgentAction, reasons: string[]) => Promise<boolean>;
   arbiter?: InputArbiter;
-  /** Aborts the session before the next action is dispatched. */
+  /** Cooperative cancellation, checked before proposing and before dispatch. */
   signal?: AbortSignal;
   now?: () => Date;
 }
@@ -54,11 +54,13 @@ function journalEntry(
   front: DesktopWindow | undefined,
   policy: PolicyResult,
   result: ActionResult,
+  startedAt: Date,
   durationMs?: number,
 ): JournalEntry {
   return redactJournalEntry({
     action,
     ...(front?.app ? { app: front.app } : {}),
+    startedAt: startedAt.toISOString(),
     risk: policy.risk,
     decision: policy.decision,
     result,
@@ -78,10 +80,12 @@ export async function runAgentSession(options: RunAgentSessionOptions): Promise<
   const now = options.now ?? (() => new Date());
   const entries: JournalEntry[] = [];
   let outcome: 'completed' | 'stopped' | 'failed' = 'completed';
+  let outcomeDetail: string | undefined;
 
   for (let index = 0; index < maxActions; index++) {
     if (options.signal?.aborted) {
       outcome = 'stopped';
+      outcomeDetail = 'Stopped before dispatch.';
       break;
     }
     const front = await surface.frontWindow();
@@ -96,6 +100,7 @@ export async function runAgentSession(options: RunAgentSessionOptions): Promise<
       });
     } catch {
       outcome = 'failed';
+      outcomeDetail = 'The planner failed.';
       break;
     }
     if (proposed === undefined) break;
@@ -103,6 +108,7 @@ export async function runAgentSession(options: RunAgentSessionOptions): Promise<
     const parsed = agentActionSchema.safeParse(proposed);
     if (!parsed.success) {
       outcome = 'failed';
+      outcomeDetail = 'The model proposed an invalid action.';
       break;
     }
     // The loop owns ids so a model cannot create duplicates or reuse one.
@@ -114,21 +120,22 @@ export async function runAgentSession(options: RunAgentSessionOptions): Promise<
     };
     const policy = decidePolicy(action, context);
 
-    if (arbiter.isEngaged || !arbiter.canDispatch()) {
-      entries.push(journalEntry(action, front, policy, 'cancelled'));
+    if (options.signal?.aborted || arbiter.isEngaged || !arbiter.canDispatch()) {
+      entries.push(journalEntry(action, front, policy, 'cancelled', now()));
       outcome = 'stopped';
+      outcomeDetail = 'Stopped before dispatch.';
       break;
     }
 
     if (policy.decision === 'deny') {
-      entries.push(journalEntry(action, front, policy, 'refused'));
+      entries.push(journalEntry(action, front, policy, 'refused', now()));
       continue;
     }
 
     if (policy.decision === 'confirm') {
       const confirmed = options.confirm ? await options.confirm(action, policy.reasons) : false;
       if (!confirmed) {
-        entries.push(journalEntry(action, front, policy, 'refused'));
+        entries.push(journalEntry(action, front, policy, 'refused', now()));
         continue;
       }
     }
@@ -142,9 +149,19 @@ export async function runAgentSession(options: RunAgentSessionOptions): Promise<
     const started = Date.now();
     const result = await surface.perform(action);
     entries.push(
-      journalEntry(action, front, policy, result.ok ? 'executed' : 'failed', Date.now() - started),
+      journalEntry(
+        action,
+        front,
+        policy,
+        result.ok ? 'executed' : 'failed',
+        now(),
+        Date.now() - started,
+      ),
     );
-    if (index === maxActions - 1) outcome = 'stopped';
+    if (index === maxActions - 1) {
+      outcome = 'stopped';
+      outcomeDetail = 'The action bound was reached.';
+    }
   }
 
   return agentSessionSchema.parse({
@@ -157,5 +174,6 @@ export async function runAgentSession(options: RunAgentSessionOptions): Promise<
     model: options.model,
     entries,
     outcome,
+    ...(outcomeDetail === undefined ? {} : { outcomeDetail }),
   });
 }
