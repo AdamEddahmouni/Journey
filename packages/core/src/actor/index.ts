@@ -12,7 +12,7 @@ import {
   type ElementTarget,
   type JourneyStep,
 } from '@journey/protocol';
-import type { Locator, Page } from 'playwright';
+import type { ElementHandle, Locator, Page } from 'playwright';
 import { equivalentName, normalizeName, normalizeWhitespace } from '../identity.js';
 import { clamp, motionProfileForPace, type Pace } from '../motion/index.js';
 import {
@@ -30,9 +30,19 @@ import {
   type PointerMotion,
   type TimelineEvent,
 } from '../timeline.js';
+import { findVisibleLabel, inspectClickTarget } from './activation.js';
 
 export class ActorAbortError extends Error {
   override name = 'ActorAbortError';
+}
+
+/**
+ * A click target that cannot be activated as resolved: it is disabled, hidden
+ * from the user, or visually hidden with no visible label to activate. This is
+ * a specific refusal with the reason, never a forced click or a bare timeout.
+ */
+export class HiddenControlError extends Error {
+  override name = 'HiddenControlError';
 }
 
 export interface ActorOptions {
@@ -157,16 +167,74 @@ export class Actor {
 
   private async click(target: ElementTarget, motion?: PointerMotion): Promise<void> {
     const beforeUrl = this.page.url();
-    const locator = await this.prepare(target, 'click');
-    const label = await this.describe(locator);
+    const resolved = await this.resolve(target, 'click');
+    const label = await this.describe(resolved);
     assertActionAllowed(label, this.options.policy);
-    const event = await this.recordPointer('click', locator, label, motion);
-    await this.armDispatchProbe();
-    await locator.click({ timeout: this.timeout });
-    await this.readDispatchProbe(event);
+    const clickTarget = await this.activateTarget(resolved, label);
+    try {
+      await clickTarget.scrollIntoViewIfNeeded({ timeout: this.timeout });
+      const event = await this.recordPointer('click', clickTarget, label, motion);
+      await this.armDispatchProbe();
+      await clickTarget.click({ timeout: this.timeout });
+      await this.readDispatchProbe(event);
+    } finally {
+      // A label handle discovered in the page is ours to release; a plain
+      // locator has nothing to dispose.
+      if ('dispose' in clickTarget) await clickTarget.dispose().catch(() => {});
+    }
     await this.page.waitForLoadState('domcontentloaded', { timeout: 3_000 }).catch(() => {});
     await this.settle();
     this.recordNavigation(beforeUrl);
+  }
+
+  /**
+   * The element a click step should actually click.
+   *
+   * A visually hidden control (the sr-only checkbox pattern) is activated
+   * through its visible label: a real click on something the user can see.
+   * Without a visible label the step fails with HiddenControlError naming the
+   * hidden-control reason instead of a generic click timeout. A disabled or
+   * genuinely hidden control is always refused; Journey never forces a click.
+   */
+  private async activateTarget(locator: Locator, label: string): Promise<Locator | ElementHandle> {
+    const inspection = await locator.evaluate(inspectClickTarget);
+    if (inspection.disabled) {
+      throw new HiddenControlError(
+        `Refusing to click "${label}": the control is disabled, so a click could not activate it.`,
+      );
+    }
+    if (inspection.notRendered) {
+      throw new HiddenControlError(
+        `Refusing to click "${label}": the control is hidden from the user (display:none, visibility:hidden or zero opacity).`,
+      );
+    }
+    if (!inspection.visuallyHidden) return locator;
+
+    const labelHandle = await locator.evaluateHandle(findVisibleLabel);
+    const activator = labelHandle.asElement();
+    if (!activator) {
+      await labelHandle.dispose().catch(() => {});
+      const aria = inspection.ariaHidden ? ' It is also aria-hidden.' : '';
+      throw new HiddenControlError(
+        `Refusing to click "${label}": the control is visually hidden (${inspection.hiddenReason}) and has no visible label or associated element to activate.${aria}`,
+      );
+    }
+    const text = await activator
+      .evaluate((el) => ((el as HTMLElement).innerText ?? '').replace(/\s+/g, ' ').trim())
+      .catch(() => '');
+    // The label is the user-facing description of the same action, so the
+    // safety policy must see it too - activating through the label must not
+    // bypass the check made on the control's own accessible name.
+    try {
+      assertActionAllowed(`${label} ${text}`, this.options.policy);
+    } catch (error) {
+      await activator.dispose().catch(() => {});
+      throw error;
+    }
+    this.options.onProgress?.(
+      `Activated hidden control ${label} through its visible label${text ? ` "${text}"` : ''}.`,
+    );
+    return activator;
   }
 
   private async hover(target: ElementTarget, motion?: PointerMotion): Promise<void> {
@@ -604,11 +672,11 @@ export class Actor {
 
   private async recordPointer(
     type: 'click' | 'hover' | 'type' | 'select' | 'focus',
-    locator: Locator,
+    target: Locator | ElementHandle,
     label: string,
     motion?: PointerMotion,
   ): Promise<PointerActionEvent> {
-    const box: Box | null = await locator.boundingBox();
+    const box: Box | null = await target.boundingBox();
     const point = box ? centerOf(box) : { x: 0, y: 0 };
     // The safety policy checked the full label; the timeline keeps a short one.
     const event: PointerActionEvent = {
