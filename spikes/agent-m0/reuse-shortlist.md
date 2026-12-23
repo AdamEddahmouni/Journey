@@ -41,6 +41,13 @@ Paths inspected: `package.json`, `electron/`, `native/capture-helper/`.
 - `native/capture-helper/`: a Windows C# helper - `ProcessLoopback.cs` (per-app audio),
   `Cursor.cs`, `Focus.cs`, `Windows.cs`, `Interop.cs`, `Output.cs`, `Timers.cs`, plus a manifest
   and a detailed README.
+  - C# 5 against .NET Framework 4.8 (ships with Windows), compiled by the built-in `csc.exe` in
+    under a second, x64, no admin, no third-party code, per-monitor-v2 DPI aware.
+  - Provides what Chromium cannot: WASAPI process-loopback audio, cursor position/buttons/shape,
+    top-level window facts, `focus` (with `AttachThreadInput` when the foreground lock refuses),
+    and timer resolution.
+  - This is the direct answer to the M0 finding that a background process cannot steal focus on
+    Windows: the helper's `focus` command is the documented mechanism.
 - `electron/ocr.ts`: local OCR through Windows' built-in OCR via PowerShell - no model download,
   cancelable, bounded input.
 - `electron/offscreen.ts`, `trusted-url.ts`, `profile-paths.ts`: reusable Electron patterns.

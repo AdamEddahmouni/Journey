@@ -56,6 +56,18 @@ Executed 2026-12-22 on Windows 11 x64, 1440x900 display. Electron 45.8.2, Rust 1
 - One slow app already costs 121 ms per full tree walk; a hung provider is the real risk, which
   is why the production reader needs an out-of-process timeout.
 
+## Task 6 - input injection
+
+- Attempted twice with a foreground guard: the script refuses to type unless its own Notepad window
+  is in front. Both runs aborted, the second with the user's active window in front.
+- **Finding:** Windows' foreground lock prevents a background process from activating another
+  window, so synthetic input cannot be aimed reliably without a focus mechanism.
+- The reuse deep read found the mechanism: Lumen's capture helper has a `focus` command that
+  retries with `AttachThreadInput` (see [reuse-shortlist.md](reuse-shortlist.md)).
+- The user-priority check (move the real mouse while the agent moves it) still needs a human and
+  was not run.
+- No text was typed and no window was changed in either attempt.
+
 ## Blocked tasks
 
 | Task                        | Blocked by                                                                           |
