@@ -6,18 +6,25 @@ import {
   aiEndpointIssue,
   aiProviderFromEnv,
   checkChromium,
+  createModelPlanner,
+  createOpenAiCompatibleProvider,
+  createPowerShellRunner,
   DEFAULT_EXPLORER_OPTIONS,
   describeAiEndpoint,
   discover,
   exportRun,
+  FakeDesktop,
   MINIMUM_NODE_VERSION,
   plan,
   presentProject,
   previewProject,
   recordProject,
+  runAgentSession,
   saveAuthorizedSession,
   supportsNodeVersion,
   validateProject,
+  WindowsDesktop,
+  type AgentPlanner,
   type AiProviderConfig,
   type PlannerMode,
   type Pace,
@@ -347,6 +354,45 @@ export function registerCommands(program: Command): void {
       });
       await handle.close();
     });
+
+  program
+    .command('agent <instruction>')
+    .description('Run a bounded desktop agent session (experimental)')
+    .option('--max-actions <count>', 'maximum dispatched actions', '10')
+    .option('--script <file>', 'JSON array of proposed actions instead of a model')
+    .option('--fake', 'run against the in-memory fake desktop')
+    .option('--out <file>', 'write the session journal')
+    .option('--json', 'print the session document')
+    .action(
+      async (
+        instruction: string,
+        options: {
+          maxActions: string;
+          script?: string;
+          fake?: boolean;
+          out?: string;
+          json?: boolean;
+        },
+      ) => {
+        const session = await runAgentCommand(instruction, options);
+        if (options.json) {
+          console.log(JSON.stringify(session, null, 2));
+        } else {
+          console.log(
+            `\nSession ${session.id}: ${session.outcome} (${session.entries.length} action(s))`,
+          );
+          for (const entry of session.entries) {
+            console.log(
+              `  ${entry.risk.padEnd(13)} ${entry.decision.padEnd(7)} ${entry.result.padEnd(10)} ${entry.action.kind}`,
+            );
+          }
+        }
+        if (options.out) {
+          writeFileSync(resolve(options.out), `${JSON.stringify(session, null, 2)}\n`);
+          console.log(`Wrote ${options.out}`);
+        }
+      },
+    );
 
   program
     .command('doctor [project]')
@@ -809,6 +855,76 @@ function formatError(error: unknown): string {
       .join('; ');
   }
   return error instanceof Error ? error.message : String(error);
+}
+
+interface AgentCommandOptions {
+  maxActions: string;
+  script?: string | undefined;
+  fake?: boolean | undefined;
+  out?: string | undefined;
+  json?: boolean | undefined;
+}
+
+/**
+ * Run one bounded session from the CLI. With `--script` it replays a JSON array
+ * of proposed actions, so the loop and the policy can be exercised without a
+ * model; otherwise it uses the configured OpenAI-compatible endpoint.
+ */
+export async function runAgentCommand(instruction: string, options: AgentCommandOptions) {
+  let planner: AgentPlanner;
+  let model = { provider: 'script', name: 'scripted' };
+
+  if (options.script) {
+    const proposed = JSON.parse(readFileSync(resolve(options.script), 'utf8')) as unknown;
+    if (!Array.isArray(proposed)) fail('The script must be a JSON array of actions.');
+    const queue = [...proposed];
+    planner = { propose: async () => queue.shift() };
+  } else {
+    const ai = aiProviderFromEnv();
+    if (!ai) {
+      fail(
+        'The agent needs a model. Configure an OpenAI-compatible endpoint (JOURNEY_AI_*) or pass --script.',
+      );
+    }
+    discloseAi(ai);
+    const provider = createOpenAiCompatibleProvider({
+      id: 'agent',
+      ai,
+      capabilities: { vision: true },
+    });
+    model = { provider: 'agent', name: ai.model };
+    planner = createModelPlanner(provider);
+  }
+
+  const surface = options.fake
+    ? new FakeDesktop()
+    : new WindowsDesktop({ runner: await createPowerShellRunner() });
+  const readline = process.stdin.isTTY
+    ? createInterface({ input: process.stdin, output: process.stdout })
+    : undefined;
+
+  try {
+    return await runAgentSession({
+      sessionId: `session-${Date.now().toString(36)}`,
+      instruction,
+      surface,
+      planner,
+      model,
+      maxActions: parseInteger(options.maxActions, 'max-actions', 1),
+      ...(readline
+        ? {
+            confirm: async (action: { kind: string }, reasons: string[]) => {
+              const answer = await readline.question(
+                `Allow ${action.kind} (${reasons.join('; ')})? [y/N] `,
+              );
+              return /^y(es)?$/i.test(answer.trim());
+            },
+          }
+        : {}),
+    });
+  } finally {
+    readline?.close();
+  }
 }
 
 /**

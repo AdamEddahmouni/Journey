@@ -1,0 +1,170 @@
+:root {
+  color-scheme: dark;
+  --surface: rgba(16, 19, 23, 0.94);
+  --surface-raised: rgba(255, 255, 255, 0.06);
+  --border: rgba(255, 255, 255, 0.14);
+  --text: #f5f6f7;
+  --muted: #9aa4af;
+  --accent: #f97316;
+  --allow: #2f9e63;
+  --deny: #cf4444;
+  font-family:
+    'Segoe UI',
+    system-ui,
+    -apple-system,
+    sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  overflow: hidden;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+body[data-surface='control'] {
+  background: #0d1014;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 100%;
+  padding: 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+body[data-surface='control'] .panel {
+  border: 0;
+  border-radius: 0;
+}
+
+.panel__header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mark {
+  width: 12px;
+  height: 12px;
+  background: radial-gradient(circle, #ffffff 0 25%, var(--accent) 26% 100%);
+  border-radius: 50%;
+}
+
+.panel__title {
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.status {
+  margin: 0;
+  padding: 8px 10px;
+  background: var(--surface-raised);
+  border-radius: 8px;
+  border-left: 2px solid var(--accent);
+  word-break: break-word;
+}
+
+.confirmations {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.card__action {
+  margin: 0;
+  font-weight: 600;
+  word-break: break-word;
+}
+
+.card__reasons {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--muted);
+}
+
+.card__reasons:empty {
+  display: none;
+}
+
+.card__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.button {
+  padding: 6px 12px;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.button:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.button--allow {
+  background: var(--allow);
+  border-color: transparent;
+}
+
+.button--deny {
+  background: var(--deny);
+  border-color: transparent;
+}
+
+.button--stop {
+  width: 100%;
+  color: var(--muted);
+  background: transparent;
+}
+
+.button--stop:hover {
+  color: var(--text);
+  border-color: var(--deny);
+}
+
+.panel__footer {
+  display: flex;
+}

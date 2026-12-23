@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self'"
+    />
+    <title>Journey Desktop</title>
+    <link rel="stylesheet" href="./renderer.css" />
+  </head>
+  <body data-surface="overlay">
+    <main class="panel">
+      <header class="panel__header">
+        <span class="mark" aria-hidden="true"></span>
+        <span class="panel__title">Journey</span>
+      </header>
+
+      <p id="status" class="status" role="status" aria-live="polite">Idle</p>
+
+      <section
+        id="confirmations"
+        class="confirmations"
+        aria-label="Pending confirmations"
+      ></section>
+
+      <footer class="panel__footer">
+        <button id="stop" class="button button--stop" type="button">Stop</button>
+      </footer>
+    </main>
+
+    <!-- Classic script: the compiled renderer has no module syntax, and file://
+         module scripts are blocked by Chromium. -->
+    <script defer src="../../dist/renderer/renderer.js"></script>
+  </body>
+</html>

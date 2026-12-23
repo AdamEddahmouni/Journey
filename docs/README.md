@@ -54,11 +54,14 @@ Start where you are:
 | decisions    | [0001 - Monorepo workspaces and the initial stack](decisions/0001-initial-stack.md)                       |
 | decisions    | [0002 - Capture method for the MVP](decisions/0002-capture-method.md)                                     |
 | decisions    | [0003 - Presentation stage and run manifest semantics](decisions/0003-presentation-stage-and-manifest.md) |
+| decisions    | [0007 - Desktop agent OS automation](decisions/0007-desktop-agent-os-automation.md)                       |
+| decisions    | [0008 - Second capture method for desktop perception](decisions/0008-desktop-capture-method.md)           |
 | decisions    | [Decision records](decisions/README.md)                                                                   |
 | decisions    | [NNNN - Short decision title](decisions/template.md)                                                      |
 | engineering  | [Engineering](engineering/README.md)                                                                      |
 | engineering  | [Journey agent implementation roadmap](engineering/agent-implementation-roadmap.md)                       |
 | engineering  | [Agent M0 spike implementation plan](engineering/agent-m0-spike-plan.md)                                  |
+| engineering  | [Agent M1 progress](engineering/agent-m1-progress.md)                                                     |
 | engineering  | [Agent protocol slice implementation plan (M1 part 1)](engineering/agent-m1-protocol-plan.md)             |
 | engineering  | [Journey desktop agent master plan](engineering/agent-master-plan.md)                                     |
 | engineering  | [Local AI planning qualification (U03)](engineering/ai-qualification.md)                                  |
@@ -110,5 +113,5 @@ Start where you are:
 | usage        | [Studio guide](usage/studio.md)                                                                           |
 | usage        | [Troubleshooting](usage/troubleshooting.md)                                                               |
 
-_59 documents, generated from the tree._
+_62 documents, generated from the tree._
 <!-- docs-catalog:end -->

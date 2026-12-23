@@ -26,6 +26,7 @@ command supports `-h, --help`.
 | `present <file>`       | Present a project step by step in a real browser           |
 | `mcp`                  | Serve bounded Journey operations over MCP stdio            |
 | `studio`               | Launch Studio                                              |
+| `agent <instruction>`  | Run a bounded desktop agent session (experimental)         |
 | `doctor [project]`     | Diagnose dependencies and optionally validate a project    |
 | `session save <url>`   | Sign in and save authorized browser session state          |
 | `session clear <file>` | Delete a saved session file (does not sign out the app)    |
@@ -239,6 +240,28 @@ Starts Studio, the local web UI and API.
 | `--no-open` | open    | Do not open the browser |
 
 The server binds to loopback. Ctrl+C stops it. See [Studio guide](studio.md).
+
+## `agent <instruction>`
+
+```text
+journey agent <instruction> [options]
+```
+
+Runs one bounded desktop agent session (experimental) and prints the journal, or writes it to a
+file. Every proposed action is validated against the protocol and classified by the policy before
+anything happens; consequential actions ask for confirmation, and an unattended run refuses them.
+
+| Option              | Default | Meaning                                           |
+| ------------------- | ------- | ------------------------------------------------- |
+| `--max-actions <n>` | `10`    | Hard bound on dispatched actions                  |
+| `--script <file>`   | -       | JSON array of proposed actions instead of a model |
+| `--fake`            | -       | Run against the in-memory fake desktop            |
+| `--out <file>`      | -       | Write the `agent.session` journal                 |
+| `--json`            | -       | Print the session document instead of a summary   |
+
+Without `--script`, the session needs a model: the same `JOURNEY_AI_*` OpenAI-compatible endpoint
+the planner uses. `--fake --script` exercises the loop and the policy with no model and no real
+desktop. See [agent session documents](../product/compatibility.md).
 
 ## `doctor [project]`
 
