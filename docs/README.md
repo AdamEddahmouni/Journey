@@ -57,6 +57,7 @@ Start where you are:
 | decisions    | [Decision records](decisions/README.md)                                                                   |
 | decisions    | [NNNN - Short decision title](decisions/template.md)                                                      |
 | engineering  | [Engineering](engineering/README.md)                                                                      |
+| engineering  | [Journey desktop agent master plan](engineering/agent-master-plan.md)                                     |
 | engineering  | [Local AI planning qualification (U03)](engineering/ai-qualification.md)                                  |
 | engineering  | [Independent application qualification - TodoMVC (U04)](engineering/application-qualification.md)         |
 | engineering  | [Development workflow](engineering/development-workflow.md)                                               |
@@ -106,5 +107,5 @@ Start where you are:
 | usage        | [Studio guide](usage/studio.md)                                                                           |
 | usage        | [Troubleshooting](usage/troubleshooting.md)                                                               |
 
-_55 documents, generated from the tree._
+_56 documents, generated from the tree._
 <!-- docs-catalog:end -->
