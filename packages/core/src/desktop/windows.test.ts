@@ -330,13 +330,50 @@ describe('WindowsDesktop', () => {
 
   it('captures a frame through the helper', async () => {
     const runner = new FakeRunner();
-    runner.outputs = [JSON.stringify({ captured: 'x' })];
+    runner.outputs = [
+      JSON.stringify({
+        captured: 'x',
+        method: 'gdi',
+        bounds: { x: 0, y: 0, width: 4, height: 3 },
+        frame: { width: 4, height: 3 },
+      }),
+    ];
     runner.onRun = (command, args) => {
       const file = args[0];
       if (command === 'capture' && file !== undefined) writeFileSync(file, Buffer.from([1, 2, 3]));
     };
     const frame = await new WindowsDesktop({ runner }).capture();
     expect([...frame]).toEqual([1, 2, 3]);
+  });
+
+  it('reports the geometry of a capture on an offset, scaled desktop', async () => {
+    const runner = new FakeRunner();
+    runner.outputs = [
+      JSON.stringify({
+        captured: 'x',
+        method: 'ddagrab',
+        bounds: { x: -1920, y: -120, width: 3840, height: 2160 },
+        frame: { width: 1920, height: 1080 },
+      }),
+    ];
+    runner.onRun = (command, args) => {
+      if (command === 'capture') writeFileSync(args[0], Buffer.from([1, 2, 3]));
+    };
+    const captured = await new WindowsDesktop({ runner }).captureFrame();
+    expect(captured.geometry).toEqual({
+      bounds: { x: -1920, y: -120, width: 3840, height: 2160 },
+      frame: { width: 1920, height: 1080 },
+      scale: 2,
+    });
+  });
+
+  it('refuses a capture whose helper reported no geometry', async () => {
+    const runner = new FakeRunner();
+    runner.outputs = [JSON.stringify({ captured: 'x' })];
+    runner.onRun = (command, args) => {
+      if (command === 'capture') writeFileSync(args[0], Buffer.from([1, 2, 3]));
+    };
+    await expect(new WindowsDesktop({ runner }).captureFrame()).rejects.toThrow('geometry');
   });
 
   it('reuses one window listing within the cache window', async () => {

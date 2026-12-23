@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FakeDesktop } from './fake.js';
 import type { AxNode, AxSnapshot } from './perception/ax.js';
+import { frameGeometryOf } from './surface.js';
 
 const window = { app: 'notepad.exe', title: 'Untitled - Notepad', handle: '42' };
 
@@ -104,5 +105,25 @@ describe('FakeDesktop AX provider', () => {
       await desktop.perform({ kind: 'window', id: 'a1', operation: 'focus', app: 'notepad.exe' }),
     ).toEqual({ ok: true });
     expect(desktop.performed).toHaveLength(1);
+  });
+
+  it('reports the configured frame geometry with the frame', async () => {
+    const geometry = frameGeometryOf(
+      { x: -100, y: 50, width: 200, height: 100 },
+      { width: 100, height: 50 },
+    );
+    const desktop = new FakeDesktop([window], { frameGeometry: geometry });
+    const captured = await desktop.captureFrame();
+    expect(captured.geometry).toEqual(geometry);
+    expect(captured.png).toEqual(await desktop.capture());
+  });
+
+  it('defaults to a one-pixel frame at the origin', async () => {
+    const desktop = new FakeDesktop([window]);
+    expect((await desktop.captureFrame()).geometry).toEqual({
+      bounds: { x: 0, y: 0, width: 1, height: 1 },
+      frame: { width: 1, height: 1 },
+      scale: 1,
+    });
   });
 });

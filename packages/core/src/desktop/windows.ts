@@ -4,7 +4,14 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AgentAction } from '@journey/protocol';
-import type { DesktopSurface, DesktopWindow, PerformResult } from './surface.js';
+import {
+  frameGeometryOf,
+  type ScreenFrame,
+  type DesktopSurface,
+  type DesktopWindow,
+  type PerformResult,
+  type ScreenRectangle,
+} from './surface.js';
 import { WINDOWS_HELPER } from './windows-helper.js';
 
 export interface HelperOutput {
@@ -170,6 +177,14 @@ function uiaFound(stdout: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** The capture helper's reply: where the frame came from and what it covers. */
+interface RawCapture {
+  captured?: string;
+  method?: string;
+  bounds?: ScreenRectangle;
+  frame?: { width: number; height: number };
 }
 
 /**
@@ -498,10 +513,26 @@ export class WindowsDesktop implements DesktopSurface {
   }
 
   async capture(): Promise<Buffer> {
+    return (await this.captureFrame()).png;
+  }
+
+  /**
+   * Capture one frame and the geometry the helper reports for it. The helper
+   * runs DPI-aware, so its bounds are physical pixels; a downscale by a future
+   * adapter is folded into the scale by frameGeometryOf.
+   */
+  async captureFrame(): Promise<ScreenFrame> {
     const file = join(tmpdir(), `journey-frame-${process.pid}-${Date.now()}.png`);
-    await this.runner.run('capture', file);
-    const frame = await readFile(file);
-    await rm(file, { force: true });
-    return frame;
+    try {
+      const { stdout } = await this.runner.run('capture', file);
+      const png = await readFile(file);
+      const parsed = JSON.parse(stdout.trim() || '{}') as RawCapture;
+      if (parsed.bounds === undefined || parsed.frame === undefined) {
+        throw new Error('The capture helper did not report the frame geometry');
+      }
+      return { png, geometry: frameGeometryOf(parsed.bounds, parsed.frame) };
+    } finally {
+      await rm(file, { force: true });
+    }
   }
 }
