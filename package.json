@@ -25,6 +25,7 @@
     "record:e2e:keep": "node scripts/run-e2e.mjs --keep",
     "replay:fidelity": "node scripts/run-replay-fidelity.mjs",
     "replay:fidelity:keep": "node scripts/run-replay-fidelity.mjs --keep",
+    "benchmark:capture": "node scripts/benchmark-capture.mjs",
     "check:links": "node scripts/check-links.mjs",
     "check:docs": "node scripts/docs.mjs check",
     "check:overlay-capture": "node scripts/check-overlay-capture.mjs",
