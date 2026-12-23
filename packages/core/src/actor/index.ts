@@ -13,6 +13,7 @@ import {
   type JourneyStep,
 } from '@journey/protocol';
 import type { Locator, Page } from 'playwright';
+import { equivalentName, normalizeName, normalizeWhitespace } from '../identity.js';
 import { clamp, motionProfileForPace, type Pace } from '../motion/index.js';
 import {
   assertActionAllowed,
@@ -596,7 +597,7 @@ export class Actor {
     const accessibleName =
       snapshot.match(/^\s*-\s*[^\n"]*"((?:[^"\\]|\\.)*)"/)?.[1]?.replace(/\\"/g, '"') ?? '';
     const parts = [ariaLabel ?? '', accessibleName, text]
-      .map((part) => part.replace(/\s+/g, ' ').trim())
+      .map((part) => normalizeWhitespace(part))
       .filter((part) => part.length > 0);
     return [...new Set(parts)].join(' ') || '(unlabeled element)';
   }
@@ -810,46 +811,4 @@ function holdForAction(action: JourneyStep['action'], pace?: Pace): number {
 
 /** Human-readable form of a target, used in errors and recovery reports. */
 export { describeTarget };
-
-/** Case, whitespace and punctuation do not identify a control. */
-export function normalizeName(value: string): string {
-  return value
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim();
-}
-
-/**
- * Whether two normalized accessible names identify the same control. Exact
- * equality, or one name extending the other with a small edit distance (a
- * plural, a suffix, a typo) - never two different words of similar length.
- */
-export function equivalentName(a: string, b: string): boolean {
-  if (a.length === 0 || b.length === 0) return false;
-  if (a === b) return true;
-  const shortest = Math.min(a.length, b.length);
-  const longest = Math.max(a.length, b.length);
-  if (shortest < 4) return false;
-  const [shorter, longer] = a.length <= b.length ? [a, b] : [b, a];
-  // "Save changes" extends "Save change"; "Edit" does not extend "Exit".
-  if (!longer.startsWith(shorter)) return false;
-  return editDistance(a, b) <= Math.max(1, Math.floor(longest * 0.2));
-}
-
-function editDistance(a: string, b: string): number {
-  const rows = a.length + 1;
-  const cols = b.length + 1;
-  let previous = Array.from({ length: cols }, (_, index) => index);
-  for (let row = 1; row < rows; row += 1) {
-    const current = [row];
-    for (let col = 1; col < cols; col += 1) {
-      current[col] = Math.min(
-        (previous[col] ?? 0) + 1,
-        (current[col - 1] ?? 0) + 1,
-        (previous[col - 1] ?? 0) + (a[row - 1] === b[col - 1] ? 0 : 1),
-      );
-    }
-    previous = current;
-  }
-  return previous[cols - 1] ?? 0;
-}
+export { equivalentName, normalizeName };
