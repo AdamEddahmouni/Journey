@@ -1,11 +1,13 @@
 import { writeFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { agentActionSchema } from '@journey/protocol';
 import {
   WindowsDesktop,
   chordToSendKeys,
+  createPowerShellRunner,
   escapeSendKeys,
   type HelperOutput,
+  type HelperProcess,
   type HelperRunner,
 } from './windows.js';
 
@@ -18,6 +20,54 @@ class FakeRunner implements HelperRunner {
     this.calls.push([command, ...args]);
     this.onRun?.(command, args);
     return { stdout: this.outputs.shift() ?? '', stderr: '' };
+  }
+}
+
+interface HelperRequest {
+  id: string;
+  command: string;
+  args: string[];
+}
+
+/** Scripted stand-in for the powershell process behind the persistent runner. */
+class FakeHelperProcess implements HelperProcess {
+  readonly written: string[] = [];
+  ended = 0;
+  killed = 0;
+  private readonly lineListeners: Array<(line: string) => void> = [];
+  private readonly exitListeners: Array<(code: number | null) => void> = [];
+
+  write(line: string): void {
+    this.written.push(line);
+  }
+
+  end(): void {
+    this.ended += 1;
+  }
+
+  kill(): void {
+    this.killed += 1;
+  }
+
+  onLine(listener: (line: string) => void): void {
+    this.lineListeners.push(listener);
+  }
+
+  onExit(listener: (code: number | null) => void): void {
+    this.exitListeners.push(listener);
+  }
+
+  requests(): HelperRequest[] {
+    return this.written.map((line) => JSON.parse(line) as HelperRequest);
+  }
+
+  reply(id: string, output: unknown): void {
+    const line = JSON.stringify({ id, ok: true, output });
+    for (const listener of this.lineListeners) listener(line);
+  }
+
+  exit(): void {
+    for (const listener of this.exitListeners) listener(0);
   }
 }
 
@@ -264,9 +314,78 @@ describe('WindowsDesktop', () => {
     const runner = new FakeRunner();
     runner.outputs = [JSON.stringify({ captured: 'x' })];
     runner.onRun = (command, args) => {
-      if (command === 'capture') writeFileSync(args[0], Buffer.from([1, 2, 3]));
+      const file = args[0];
+      if (command === 'capture' && file !== undefined) writeFileSync(file, Buffer.from([1, 2, 3]));
     };
     const frame = await new WindowsDesktop({ runner }).capture();
     expect([...frame]).toEqual([1, 2, 3]);
+  });
+});
+
+describe('createPowerShellRunner', () => {
+  it('routes overlapping replies by id without cross-talk', async () => {
+    const helper = new FakeHelperProcess();
+    const runner = await createPowerShellRunner({ spawn: () => helper });
+    try {
+      const listing = runner.run('windows');
+      const focusing = runner.run('focus', '20');
+      const requests = helper.requests();
+      expect(requests).toHaveLength(2);
+      const first = requests[0];
+      const second = requests[1];
+      if (first === undefined || second === undefined) throw new Error('missing requests');
+      expect(first.command).toBe('windows');
+      expect(second.command).toBe('focus');
+      expect(first.id).not.toBe(second.id);
+
+      // Answer in reverse order: each caller must still get its own reply.
+      helper.reply(second.id, { focused: true, hwnd: 20, foreground: 20 });
+      helper.reply(first.id, [{ hwnd: 20, app: 'notepad.exe', title: 'x', foreground: true }]);
+
+      await expect(focusing).resolves.toEqual({
+        stdout: '{"focused":true,"hwnd":20,"foreground":20}',
+        stderr: '',
+      });
+      await expect(listing).resolves.toEqual({
+        stdout: '[{"hwnd":20,"app":"notepad.exe","title":"x","foreground":true}]',
+        stderr: '',
+      });
+    } finally {
+      runner.dispose();
+    }
+  });
+
+  it('times out a missing reply and kills the helper', async () => {
+    vi.useFakeTimers();
+    try {
+      const helper = new FakeHelperProcess();
+      const runner = await createPowerShellRunner({ spawn: () => helper, timeoutMs: 25 });
+      try {
+        const pending = runner.run('windows');
+        const failure = expect(pending).rejects.toThrow(
+          'The Windows helper did not answer windows within 25 ms',
+        );
+        await vi.advanceTimersByTimeAsync(25);
+        await failure;
+        expect(helper.killed).toBe(1);
+      } finally {
+        runner.dispose();
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('disposes twice safely and refuses later work', async () => {
+    const helper = new FakeHelperProcess();
+    const runner = await createPowerShellRunner({ spawn: () => helper });
+    const pending = runner.run('windows');
+    const failure = expect(pending).rejects.toThrow('The Windows helper was disposed');
+    runner.dispose();
+    runner.dispose();
+    await failure;
+    expect(helper.ended).toBe(1);
+    expect(helper.killed).toBe(1);
+    await expect(runner.run('windows')).rejects.toThrow('The Windows helper was disposed');
   });
 });
