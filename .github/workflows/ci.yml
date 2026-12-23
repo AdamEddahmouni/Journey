@@ -65,10 +65,21 @@ jobs:
       - run: ffmpeg -version
       - run: pnpm build
       - run: pnpm record:e2e:keep
+      # Capture cadence benchmark (scripted scroll, fps/dropped-frame budgets).
+      # Same browser-qualified job as the recording suite: pull requests do not
+      # run it, so the budgets are enforced on main and manual dispatches only.
+      - run: pnpm benchmark:capture
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: recording-qualification
           path: artifacts/e2e
+          retention-days: 7
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: capture-benchmark
+          path: artifacts/capture-benchmark
           retention-days: 7
           if-no-files-found: ignore
