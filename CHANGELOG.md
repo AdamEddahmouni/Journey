@@ -95,6 +95,8 @@ own branch and are not part of this line.
 - Behavioral regression tests for the shared browser context: service workers never install or intercept, downloads never reach disk, contexts share no storage, a session file is the only storage input, and closing releases the context.
 - Studio Origin enforcement tests for missing, empty, `null`, malformed, non-HTTP, duplicated and unapproved origins.
 - Unit tests for the Node.js support floor and for atomic, owner-only session-file writes.
+- A replay fidelity measurement (`pnpm replay:fidelity`) that re-exports a small recorded run and compares it
+  frame by frame against the original recording with a documented metric and tolerance.
 
 ### Changed
 
