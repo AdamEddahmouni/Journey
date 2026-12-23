@@ -13,6 +13,7 @@ import {
   type PolicyContext,
   type PolicyResult,
 } from './policy.js';
+import { agentPlatform, type AgentPlatform } from './platform.js';
 import type { DesktopSurface, DesktopWindow } from './surface.js';
 
 export interface PlannerInput {
@@ -36,7 +37,7 @@ export interface RunAgentSessionOptions {
   surface: DesktopSurface;
   planner: AgentPlanner;
   model: { provider: string; name: string };
-  platform?: 'windows' | 'macos' | 'linux';
+  platform?: AgentPlatform;
   /** Hard bound on dispatched actions; the default is 25. */
   maxActions?: number;
   /** Present a consequential action to the user. Absent means unattended. */
@@ -169,7 +170,7 @@ export async function runAgentSession(options: RunAgentSessionOptions): Promise<
     kind: 'agent.session',
     id: options.sessionId,
     createdAt: now().toISOString(),
-    platform: options.platform ?? 'windows',
+    platform: options.platform ?? agentPlatform(),
     instruction,
     model: options.model,
     entries,

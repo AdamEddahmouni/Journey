@@ -5,6 +5,7 @@ import {
   REAL_INPUT_COOLDOWN_MS,
   classifyRisk,
   decidePolicy,
+  isHighRiskApp,
   redactJournalEntry,
 } from './policy.js';
 
@@ -49,6 +50,42 @@ describe('classifyRisk', () => {
   it('treats waiting as observation', () => {
     expect(classifyRisk(wait).risk).toBe('observe');
   });
+});
+
+describe('isHighRiskApp', () => {
+  it.each([
+    // Windows: shells, terminals and credential stores.
+    'cmd.exe',
+    'wt.exe',
+    'powershell.exe',
+    '1Password.exe',
+    'Bitwarden.exe',
+    'KeePassXC.exe',
+    // macOS.
+    'Terminal',
+    'iTerm2',
+    'Keychain Access',
+    'Passwords',
+    'System Settings',
+    // Linux.
+    'gnome-terminal',
+    'konsole',
+    'xterm',
+    'Alacritty',
+    'kitty',
+    'WezTerm',
+    'seahorse',
+    'kwalletmanager',
+  ])('treats %s as high risk', (app) => {
+    expect(isHighRiskApp(app)).toBe(true);
+  });
+
+  it.each(['notepad.exe', 'Finder', 'Safari', 'Code.exe', 'explorer.exe', 'Slack'])(
+    'leaves %s alone',
+    (app) => {
+      expect(isHighRiskApp(app)).toBe(false);
+    },
+  );
 });
 
 describe('decidePolicy', () => {

@@ -24,14 +24,25 @@ export interface PolicyResult {
  * credentials, code execution, money and system configuration.
  */
 const HIGH_RISK_APPS: RegExp[] = [
+  // Credential stores, on every platform Journey targets.
   /password/i,
   /1password/i,
   /bitwarden/i,
   /keepass/i,
+  /keychain/i, // macOS Keychain Access
+  /seahorse/i, // GNOME Passwords and Keys
+  // Terminals run arbitrary commands from a click or a keystroke.
   /terminal/i,
+  /iterm/i, // iTerm2
+  /kitty/i,
+  /konsole/i,
+  /xterm/i,
+  /alacritty/i,
+  /wezterm/i,
   /powershell/i,
   /^cmd\.exe$/i,
   /^wt\.exe$/i,
+  // Money and system configuration.
   /bank/i,
   /wallet/i,
   /settings/i,

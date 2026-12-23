@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { agentSessionSchema } from '@journey/protocol';
 import { FakeDesktop } from './fake.js';
 import { InputArbiter } from './policy.js';
+import { agentPlatform } from './platform.js';
 import { runAgentSession, type AgentPlanner, type PlannerInput } from './loop.js';
 
 class ScriptedPlanner implements AgentPlanner {
@@ -53,6 +54,11 @@ describe('runAgentSession', () => {
       '2026-12-22T10:00:00.000Z',
       '2026-12-22T10:00:00.000Z',
     ]);
+  });
+
+  it('records the platform explicitly or from the host', async () => {
+    expect((await run(new ScriptedPlanner([]), { platform: 'macos' })).platform).toBe('macos');
+    expect((await run(new ScriptedPlanner([]))).platform).toBe(agentPlatform());
   });
 
   it('stops at the action bound', async () => {

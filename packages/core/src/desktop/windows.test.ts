@@ -105,6 +105,11 @@ describe('escapeSendKeys and chordToSendKeys', () => {
   it('refuses the Win modifier instead of sending something wrong', () => {
     expect(chordToSendKeys('Win+R')).toBeUndefined();
   });
+
+  it('refuses Meta and Cmd because Windows has no meta key', () => {
+    expect(chordToSendKeys('Meta+R')).toBeUndefined();
+    expect(chordToSendKeys('Cmd+R')).toBeUndefined();
+  });
 });
 
 describe('WindowsDesktop', () => {

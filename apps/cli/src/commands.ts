@@ -3,12 +3,13 @@ import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import {
+  agentPlatform,
   aiEndpointIssue,
   aiProviderFromEnv,
   checkChromium,
+  createDesktopSurface,
   createModelPlanner,
   createOpenAiCompatibleProvider,
-  createPowerShellRunner,
   DEFAULT_EXPLORER_OPTIONS,
   describeAiEndpoint,
   discover,
@@ -24,7 +25,6 @@ import {
   saveAuthorizedSession,
   supportsNodeVersion,
   validateProject,
-  WindowsDesktop,
   type AgentPlanner,
   type AiProviderConfig,
   type DesktopSurface,
@@ -1054,13 +1054,10 @@ export async function runAgentCommand(instruction: string, options: AgentCommand
   let planner: AgentPlanner;
   let model = { provider: 'script', name: 'scripted' };
   let runner: PersistentHelperRunner | undefined;
-  let surface: DesktopSurface;
-  if (options.fake) {
-    surface = new FakeDesktop();
-  } else {
-    runner = await createPowerShellRunner();
-    surface = new WindowsDesktop({ runner });
-  }
+  const platform = process.platform;
+  const surface = options.fake
+    ? new FakeDesktop()
+    : await createDesktopSurface(platform, (created) => (runner = created));
 
   if (options.script) {
     const proposed = JSON.parse(readFileSync(resolve(options.script), 'utf8')) as unknown;
@@ -1098,6 +1095,7 @@ export async function runAgentCommand(instruction: string, options: AgentCommand
       surface,
       planner,
       model,
+      platform: agentPlatform(platform),
       maxActions: parseInteger(options.maxActions, 'max-actions', 1),
       ...(readline
         ? {
