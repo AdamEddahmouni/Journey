@@ -56,7 +56,7 @@ function journalEntry(
 ): JournalEntry {
   return redactJournalEntry({
     action,
-    app: front?.app,
+    ...(front?.app ? { app: front.app } : {}),
     risk: policy.risk,
     decision: policy.decision,
     result,
@@ -84,7 +84,7 @@ export async function runAgentSession(options: RunAgentSessionOptions): Promise<
     try {
       proposed = await planner.propose({
         instruction,
-        frontWindow: front,
+        ...(front ? { frontWindow: front } : {}),
         windows,
         history: [...entries],
       });
@@ -103,7 +103,7 @@ export async function runAgentSession(options: RunAgentSessionOptions): Promise<
     const action: AgentAction = { ...parsed.data, id: `a${index + 1}` };
 
     const context: PolicyContext = {
-      app: front?.app,
+      ...(front?.app ? { app: front.app } : {}),
       unattended: options.confirm === undefined,
     };
     const policy = decidePolicy(action, context);

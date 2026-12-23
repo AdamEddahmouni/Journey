@@ -167,16 +167,14 @@ export function createOpenAiCompatibleProvider(options: OpenAiCompatibleOptions)
       };
       const text = payload.choices?.[0]?.message?.content;
       if (!text) throw new Error('AI provider returned an empty response');
-      return {
-        text,
-        usage:
-          payload.usage === undefined
-            ? undefined
-            : {
-                promptTokens: payload.usage.prompt_tokens ?? 0,
-                completionTokens: payload.usage.completion_tokens ?? 0,
-              },
-      };
+      const usage =
+        payload.usage === undefined
+          ? undefined
+          : {
+              promptTokens: payload.usage.prompt_tokens ?? 0,
+              completionTokens: payload.usage.completion_tokens ?? 0,
+            };
+      return { text, ...(usage ? { usage } : {}) };
     },
   };
 }
