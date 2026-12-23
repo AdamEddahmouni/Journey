@@ -122,6 +122,49 @@ describe('waitForActionSchema', () => {
       }).success,
     ).toBe(false);
   });
+
+  it('accepts the shared element query fields', () => {
+    const parsed = waitForActionSchema.parse({
+      kind: 'waitFor',
+      id: 'p1',
+      condition: {
+        type: 'element',
+        app: 'notepad.exe',
+        windowTitleMatch: 'Untitled',
+        role: 'button',
+        name: 'Save',
+        automationId: 'saveButton',
+      },
+      timeoutMs: 5000,
+    });
+    expect(parsed.condition).toMatchObject({
+      type: 'element',
+      name: 'Save',
+      automationId: 'saveButton',
+    });
+  });
+
+  it('keeps an element condition written before the shared query', () => {
+    expect(
+      waitForActionSchema.safeParse({
+        kind: 'waitFor',
+        id: 'p1',
+        condition: { type: 'element', app: 'notepad.exe', name: 'Save', role: 'button' },
+        timeoutMs: 5000,
+      }).success,
+    ).toBe(true);
+  });
+
+  it('requires a name for an element condition', () => {
+    expect(
+      waitForActionSchema.safeParse({
+        kind: 'waitFor',
+        id: 'p1',
+        condition: { type: 'element', app: 'notepad.exe', role: 'button' },
+        timeoutMs: 5000,
+      }).success,
+    ).toBe(false);
+  });
 });
 
 describe('agentActionSchema', () => {

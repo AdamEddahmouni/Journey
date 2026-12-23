@@ -40,6 +40,101 @@ describe('journalEntrySchema', () => {
   });
 });
 
+const grounding = {
+  strategy: 'ax-normalized',
+  role: 'button',
+  name: 'Save',
+  bounds: { x: 10, y: 20, width: 80, height: 24 },
+  confidence: 'high',
+};
+
+describe('journalEntrySchema grounding evidence', () => {
+  it('accepts an entry with grounding evidence', () => {
+    const parsed = journalEntrySchema.parse({
+      action,
+      risk: 'reversible',
+      decision: 'allow',
+      result: 'executed',
+      grounding,
+    });
+    expect(parsed.grounding).toMatchObject({ strategy: 'ax-normalized', confidence: 'high' });
+  });
+
+  it('accepts every documented strategy', () => {
+    for (const strategy of [
+      'ax-exact',
+      'ax-normalized',
+      'ax-unique-name',
+      'vision-verified',
+      'vision-unverified',
+    ]) {
+      expect(
+        journalEntrySchema.safeParse({
+          action,
+          risk: 'reversible',
+          decision: 'allow',
+          result: 'executed',
+          grounding: { ...grounding, strategy },
+        }).success,
+      ).toBe(true);
+    }
+  });
+
+  it('accepts an entry without grounding evidence', () => {
+    expect(
+      journalEntrySchema.safeParse({
+        action,
+        risk: 'reversible',
+        decision: 'allow',
+        result: 'executed',
+      }).success,
+    ).toBe(true);
+  });
+
+  it('bounds the optional element rectangle', () => {
+    for (const bounds of [
+      { x: 0, y: 0, width: -1, height: 10 },
+      { x: 0, y: 0, width: 10, height: 1.5 },
+    ]) {
+      expect(
+        journalEntrySchema.safeParse({
+          action,
+          risk: 'reversible',
+          decision: 'allow',
+          result: 'executed',
+          grounding: { ...grounding, bounds },
+        }).success,
+      ).toBe(false);
+    }
+  });
+
+  it('rejects an unknown strategy, confidence or empty name', () => {
+    for (const override of [{ strategy: 'vibes' }, { confidence: 'certain' }, { name: '' }]) {
+      expect(
+        journalEntrySchema.safeParse({
+          action,
+          risk: 'reversible',
+          decision: 'allow',
+          result: 'executed',
+          grounding: { ...grounding, ...override },
+        }).success,
+      ).toBe(false);
+    }
+  });
+
+  it('strips policy fields smuggled into grounding', () => {
+    const parsed = journalEntrySchema.parse({
+      action,
+      risk: 'reversible',
+      decision: 'allow',
+      result: 'executed',
+      grounding: { ...grounding, risk: 'observe', decision: 'allow' },
+    });
+    expect(parsed.grounding).not.toHaveProperty('risk');
+    expect(parsed.grounding).not.toHaveProperty('decision');
+  });
+});
+
 const session = {
   schemaVersion: 1,
   kind: 'agent.session',
@@ -98,6 +193,25 @@ describe('agentSessionSchema', () => {
 
   it('rejects a document that is not an agent session', () => {
     expect(agentSessionSchema.safeParse({ ...session, kind: 'agent.task' }).success).toBe(false);
+  });
+
+  it('still parses a document written before grounding evidence existed', () => {
+    const legacy = JSON.parse(JSON.stringify(session));
+    const parsed = parseAgentSession(legacy);
+    expect(parsed.entries[0]).not.toHaveProperty('grounding');
+  });
+
+  it('parses a session whose entries carry grounding evidence', () => {
+    const grounded = {
+      ...session,
+      entries: [
+        {
+          ...session.entries[0],
+          grounding: { strategy: 'ax-exact', role: 'button', name: 'Save', confidence: 'high' },
+        },
+      ],
+    };
+    expect(parseAgentSession(grounded).entries[0]?.grounding?.strategy).toBe('ax-exact');
   });
 
   it('is exported from the package entry point', () => {
