@@ -26,6 +26,48 @@ Documents. No repository was cloned or fully read; this pass ranks candidates fo
 | `journey-pro`                       | Commercial planning documents only (campaigns, decision register, commercial plan). No code. Useful as product context, not as reuse. |
 | `archive0`, game and research repos | Unrelated domain.                                                                                                                     |
 
+## Deep read (first pass)
+
+Both top candidates are MIT-licensed, so their code can enter Apache-2.0 Journey with attribution in
+the third-party notices (a provenance entry is still required).
+
+### Lumen - Electron desktop layer
+
+Paths inspected: `package.json`, `electron/`, `native/capture-helper/`.
+
+- Electron main-process architecture (`electron/main.ts`) with a typed preload and IPC modules.
+- `electron/capture.ts`: screen and window capture through `desktopCapturer`, hotkeys, recording
+  files and a helper that watches the cursor and hears one app. Uses `mediabunny` for MP4 output.
+- `native/capture-helper/`: a Windows C# helper - `ProcessLoopback.cs` (per-app audio),
+  `Cursor.cs`, `Focus.cs`, `Windows.cs`, `Interop.cs`, `Output.cs`, `Timers.cs`, plus a manifest
+  and a detailed README.
+- `electron/ocr.ts`: local OCR through Windows' built-in OCR via PowerShell - no model download,
+  cancelable, bounded input.
+- `electron/offscreen.ts`, `trusted-url.ts`, `profile-paths.ts`: reusable Electron patterns.
+- Directly serves A1 (capture), A2 (cursor/focus), A6 (loopback audio), A7 (shell/IPC).
+
+### PersonalCopilot - Tauri and Rust layers
+
+Paths inspected: `app/package.json`, `app/src-tauri/Cargo.toml`, `app/src-tauri/src/`.
+
+- Tauri v2 + Svelte 5, MIT (`Cargo.toml` and `package.json` both declare it).
+- Rust modules: `agents`, `ai`, `config`, `intelligence`, `mcp`, `memory`, `platform`, `security`,
+  `server`, `skills`, `stt`.
+- `pipeline.rs` (~97 KB) is the agent pipeline; `window_coordinator.rs` (~36 KB) manages overlay and
+  window placement; `projects.rs`, `devgrid.rs`, `conversations.rs` round it out.
+- Dependencies of note: `whisper-rs` (local STT), `axum` (local server), `rusqlite`, streaming
+  `reqwest` + `eventsource-stream`, `image`.
+- Directly serves A5 (routing), A6 (STT), A7 (overlay coordination), A11 (skills), A12 (server).
+
+### What this changes
+
+- The Electron-vs-Tauri comparison is no longer abstract: Lumen is a working Electron desktop app
+  and PersonalCopilot a working Tauri one, both on this machine.
+- Lumen's C# capture helper is the strongest argument for Electron on Windows: capture, cursor and
+  process-loopback audio already exist in a form Journey can adapt.
+- PersonalCopilot's Rust side is the strongest argument for Tauri, and its STT and routing modules
+  are portable regardless of the shell choice.
+
 ## Notes and limits
 
 - 110 of 131 repositories have no description, so metadata-only triage cannot rank them. The deep
