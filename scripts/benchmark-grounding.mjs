@@ -292,8 +292,8 @@ async function main() {
   const results = [];
   for (const [index, row] of rows.entries()) {
     const file = join(options.fixtures, row.file);
-    let imageBase64 = '';
-    let size = null;
+    let imageBase64;
+    let size;
     try {
       const image = readFileSync(file);
       imageBase64 = image.toString('base64');
