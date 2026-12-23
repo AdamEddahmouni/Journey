@@ -65,7 +65,17 @@ function userText(messages: ChatMessage[]): string {
 describe('parseComputerUseReply', () => {
   it('extracts an action from a fenced reply', () => {
     const parsed = parseComputerUseReply('```json\n' + launchReply + '\n```');
-    expect(parsed.action).toMatchObject({ kind: 'window', operation: 'launch' });
+    expect(parsed.proposal).toMatchObject({ kind: 'window', operation: 'launch' });
+  });
+
+  it('accepts an element target that still needs grounding', () => {
+    const parsed = parseComputerUseReply(
+      '{"action": {"kind": "pointer", "id": "a1", "gesture": {"type": "click", "element": {"app": "notepad.exe", "name": "Save"}}}}',
+    );
+    expect(parsed.proposal).toMatchObject({
+      kind: 'pointer',
+      gesture: { element: { name: 'Save' } },
+    });
   });
 
   it('reads a done reply', () => {
@@ -76,7 +86,7 @@ describe('parseComputerUseReply', () => {
 
   it('rejects an action outside the closed set', () => {
     const parsed = parseComputerUseReply('{"action": {"kind": "shell", "id": "x"}}');
-    expect(parsed.error).toMatch(/Invalid action/);
+    expect(parsed.error).toMatch(/Invalid proposal/);
   });
 
   it('reports a non-JSON reply', () => {
@@ -88,9 +98,9 @@ describe('proposeComputerUseAction', () => {
   it('repairs once using the validation error', async () => {
     const provider = new StubProvider(['{"action": {"kind": "shell"}}', launchReply]);
     const reply = await proposeComputerUseAction(provider, request);
-    expect(reply.action).toMatchObject({ kind: 'window' });
+    expect(reply.proposal).toMatchObject({ kind: 'window' });
     expect(provider.requests).toHaveLength(2);
-    expect(JSON.stringify(provider.requests[1])).toMatch(/Invalid action/);
+    expect(JSON.stringify(provider.requests[1])).toMatch(/Invalid proposal/);
   });
 
   it('does not repair when disabled', async () => {
@@ -117,6 +127,61 @@ describe('buildComputerUseMessages', () => {
     );
     expect(userText(messages)).not.toContain('screen_content');
   });
+
+  it('advertises element targets in the action set', () => {
+    const user = userText(buildComputerUseMessages(request));
+    expect(user).toContain('"element":{"app":"notepad.exe","role":"Button","name":"Save"}');
+  });
+
+  it('renders a refused target and its candidates on the repair call', () => {
+    const messages = buildComputerUseMessages({
+      ...request,
+      repair: {
+        query: { app: 'notepad.exe', role: 'Button', name: 'Save' },
+        refusal: {
+          ok: false,
+          kind: 'ambiguous',
+          detail: '2 nodes matched; refusing to pick one.',
+          candidates: [
+            {
+              role: 'Button',
+              name: 'Save',
+              bounds: { x: 0, y: 0, width: 10, height: 10 },
+              automationId: 'FileSave',
+            },
+            {
+              role: 'Button',
+              name: 'Save',
+              bounds: { x: 50, y: 50, width: 10, height: 10 },
+            },
+          ],
+        },
+      },
+    });
+    const user = userText(messages);
+    expect(user).toContain('refused (ambiguous): 2 nodes matched');
+    expect(user).toContain('Button "Save" at 0,0 10x10 (automationId FileSave)');
+    expect(user).toContain('Button "Save" at 50,50 10x10');
+  });
+
+  it('renders a journaled refusal in the history', () => {
+    const user = userText(
+      buildComputerUseMessages({
+        ...request,
+        history: [
+          {
+            refused: {
+              query: { app: 'notepad.exe', name: 'Save' },
+              gesture: 'click',
+              refusal: { kind: 'not-found', detail: 'No accessibility node matched the query.' },
+            },
+            result: 'refused',
+          },
+        ],
+      }),
+    );
+    expect(user).toContain('- refused click on "Save" -> refused');
+  });
 });
 
 describe('createModelPlanner', () => {
@@ -129,6 +194,65 @@ describe('createModelPlanner', () => {
       ax: screenExcerpt(),
     });
     expect(JSON.stringify(provider.requests[0])).toContain('<screen_content');
+  });
+
+  it('passes a repair through to the provider prompt', async () => {
+    const provider = new StubProvider([launchReply]);
+    await createModelPlanner(provider).propose({
+      instruction: 'open notepad',
+      windows: [],
+      history: [],
+      repair: {
+        query: { app: 'notepad.exe', name: 'Save' },
+        refusal: { ok: false, kind: 'ambiguous', detail: 'two nodes matched' },
+      },
+    });
+    expect(JSON.stringify(provider.requests[0])).toContain('refused (ambiguous)');
+  });
+
+  it('grounds an element reply through the loop', async () => {
+    const provider = new StubProvider([
+      JSON.stringify({
+        action: {
+          kind: 'pointer',
+          id: 'a1',
+          gesture: {
+            type: 'click',
+            element: { app: 'notepad.exe', role: 'Button', name: 'Save' },
+          },
+        },
+      }),
+      '{"done": true, "summary": "clicked"}',
+    ]);
+    const surface = new FakeDesktop([{ app: 'notepad.exe', title: 'Untitled - Notepad' }], {
+      axTrees: {
+        'notepad.exe': {
+          window: { app: 'notepad.exe', title: 'Untitled - Notepad' },
+          capturedAt: 1,
+          nodes: [
+            {
+              role: 'Button',
+              name: 'Save',
+              bounds: { x: 0, y: 0, width: 10, height: 10 },
+              enabled: true,
+              focused: false,
+              offscreen: false,
+              children: [],
+            },
+          ],
+        },
+      },
+    });
+    const session = await runAgentSession({
+      sessionId: 's1',
+      instruction: 'click save',
+      surface,
+      ax: surface,
+      planner: createModelPlanner(provider),
+      model: { provider: 'stub', name: 'stub' },
+    });
+    expect(session.entries[0]).toMatchObject({ result: 'executed', grounding: { name: 'Save' } });
+    expect(surface.performed).toHaveLength(1);
   });
 
   it('drives the loop end to end and stops on done', async () => {
