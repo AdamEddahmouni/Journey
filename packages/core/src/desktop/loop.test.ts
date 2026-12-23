@@ -105,4 +105,21 @@ describe('runAgentSession', () => {
       input: { type: 'text', text: '[redacted 5 chars]' },
     });
   });
+
+  it('stops before the next action when the signal aborts', async () => {
+    const controller = new AbortController();
+    const surface = new FakeDesktop();
+    const perform = surface.perform.bind(surface);
+    surface.perform = async (action) => {
+      const result = await perform(action);
+      controller.abort();
+      return result;
+    };
+    const session = await run(new ScriptedPlanner([text, text]), {
+      surface,
+      signal: controller.signal,
+    });
+    expect(session.entries).toHaveLength(1);
+    expect(session.outcome).toBe('stopped');
+  });
 });

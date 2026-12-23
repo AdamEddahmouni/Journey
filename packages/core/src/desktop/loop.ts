@@ -42,6 +42,8 @@ export interface RunAgentSessionOptions {
   /** Present a consequential action to the user. Absent means unattended. */
   confirm?: (action: AgentAction, reasons: string[]) => Promise<boolean>;
   arbiter?: InputArbiter;
+  /** Aborts the session before the next action is dispatched. */
+  signal?: AbortSignal;
   now?: () => Date;
 }
 
@@ -78,6 +80,10 @@ export async function runAgentSession(options: RunAgentSessionOptions): Promise<
   let outcome: 'completed' | 'stopped' | 'failed' = 'completed';
 
   for (let index = 0; index < maxActions; index++) {
+    if (options.signal?.aborted) {
+      outcome = 'stopped';
+      break;
+    }
     const front = await surface.frontWindow();
     const windows = await surface.listWindows();
     let proposed: unknown;
@@ -125,6 +131,12 @@ export async function runAgentSession(options: RunAgentSessionOptions): Promise<
         entries.push(journalEntry(action, front, policy, 'refused'));
         continue;
       }
+    }
+
+    if (options.signal?.aborted) {
+      entries.push(journalEntry(action, front, policy, 'cancelled'));
+      outcome = 'stopped';
+      break;
     }
 
     const started = Date.now();
