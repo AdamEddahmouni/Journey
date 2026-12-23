@@ -36,6 +36,24 @@ audited, repeated and shared - on the user's own machine, with the user's own mo
 
 "Journey agent" is a working label. No product name is decided here.
 
+### 1.1 How this fits the existing direction
+
+The program changes the release line, not the foundation:
+
+- **MVP specification.** It stays the contract for the demonstration pipeline. The agent is a
+  post-MVP expansion: it adds a surface and a loop, and it does not rewrite the browser path.
+- **Roadmap.** The v0.4+ line becomes this program (decision D6); the roadmap page now carries the
+  proposed release mapping, and the v0.3 line keeps its own release train.
+- **v0.3.0 release candidate.** It lands on its own branch first. The agent does not compete with
+  it for branches or acceptance gates.
+- **Decision records.** ADR 0001 still governs the stack. ADR 0002 is extended by 0008 for desktop
+  capture. ADR 0007 revises the OS-automation invariant. The v0.3 line's records (motion
+  keyframes, keyboard actions, multi-clip) feed A4 and A9 once they land.
+- **Compatibility.** `schemaVersion` 1 stays valid for projects; agent documents are separate
+  ([compatibility and migration](../product/compatibility.md)).
+- **Product direction.** Journey is still a presentation engine. The agent is a new front end, and
+  the demonstration pipeline stays the differentiator.
+
 ## 2. Principles and constraints
 
 1. **The protocol is the compatibility boundary.** Desktop actions are typed protocol actions,

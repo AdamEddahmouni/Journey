@@ -44,12 +44,30 @@ Three other paths reuse the same engine:
 - `journey mcp` exposes four bounded operations (inspect, validate, plan, export) over MCP stdio.
   It has no raw browser control, arbitrary shell or filesystem access, or credentials.
 
+A desktop agent path reuses the same engine around a second surface:
+
+```
+ instruction (text or voice)
+        │
+        ▼
+   Agent loop ──► model gateway ──► protocol validation ──► safety policy (confirm/deny)
+        ▲                                                        │
+        │                                                        ▼
+   perception (screen, accessibility tree, windows, mic)   desktop actuator (pointer, keys, window)
+        │
+        ▼
+   session journal ──► Journey project (editable demo) · agent.task (automation) · audit
+```
+
+It is experimental; see the [desktop agent master plan](../engineering/agent-master-plan.md).
+
 ## Packages
 
 - `packages/protocol` - Zod schema for `demo.journey.json`: project metadata, presentation
   settings, optional scene names and per-step motion, and the closed action set (`navigate`,
   `click`, `hover`, `scroll`, `type`, `select`, `wait`, `focus`, `assert`). Every interface
-  consumes it; it is the compatibility boundary.
+  consumes it; it is the compatibility boundary. Its `agent` module holds the desktop action set
+  and the separate `agent.session` and `agent.task` documents, versioned on their own.
 - `packages/core` - the engine:
   - `explorer` - bounded same-origin discovery from DOM and accessibility data; never clicks or
     submits. It models sections, views (tab panels, dialogs, regions), declared transitions and
@@ -69,6 +87,10 @@ Three other paths reuse the same engine:
   - `session` - validated, local, revocable browser storage state.
   - `safety` - action policy, origin allow-list, blocked consequential actions.
   - `validation` - shared semantic checks for plans and projects.
+  - `desktop` - the desktop surface contract, the safety policy and the bounded agent loop, with
+    Windows, macOS and Linux adapters.
+  - `agent` - the model gateway, computer-use adapter, voice sessions, tasks, sharing, session
+    manager and skill packs.
 
 ## Apps
 
@@ -77,15 +99,19 @@ Three other paths reuse the same engine:
 - `apps/studio` - Studio: React/Vite UI plus a loopback-bound Fastify API (jobs with SSE
   progress, cancellation, project persistence, video range streaming). The API requires a
   per-process session token for mutations and validates Host/Origin headers.
+- `apps/desktop` - the Electron shell for the desktop agent: overlay, confirmation cards, status
+  and session control.
 
 ## Key invariants
 
-1. The protocol is closed: no arbitrary code execution, uploads or OS automation.
+1. The protocol is closed: no arbitrary code execution, uploads or shell. OS automation exists
+   only as the typed, validated agent action set (ADR 0007).
 2. Navigation is limited to approved origins; private addresses require explicit target
    authorization.
 3. Destructive and purchase actions are blocked by default.
 4. Raw footage and motion metadata are stored separately so exports can be re-composed.
-5. One production capture method: Playwright's screencast API (see ADR 0002).
+5. One production capture method for demonstrations: Playwright's screencast API (see ADR 0002).
+   Desktop agent perception uses its own platform capture path (ADR 0008).
 6. Session state is a local secret: never written into a project, logged or sent to an AI
    provider, and revocable by deleting the file.
 7. Interfaces are thin: the CLI, Studio and MCP adapter call the same validated engine operations.
@@ -95,5 +121,6 @@ Three other paths reuse the same engine:
 - [Project format](../usage/project-format.md)
 - [CLI reference](../usage/cli-reference.md)
 - [Compatibility and migration](../product/compatibility.md)
+- [Desktop agent master plan](../engineering/agent-master-plan.md)
 - [Decision records](../decisions)
 - [v0.2.0-rc release notes](../release/v0.2.0-rc.md)
