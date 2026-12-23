@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { agentActionSchema } from './actions.js';
-import { agentIdSchema, timestampSchema } from './primitives.js';
+import { agentIdSchema, appIdentitySchema, timestampSchema } from './primitives.js';
 
 /** Risk classes, computed by the policy engine from the action and its context. */
 export const riskClassSchema = z.enum(['observe', 'navigate', 'reversible', 'consequential']);
@@ -9,6 +9,10 @@ export const policyDecisionSchema = z.enum(['allow', 'confirm', 'deny']);
 
 export const actionResultSchema = z.enum(['executed', 'refused', 'failed', 'cancelled']);
 
+export type RiskClass = z.infer<typeof riskClassSchema>;
+export type PolicyDecision = z.infer<typeof policyDecisionSchema>;
+export type ActionResult = z.infer<typeof actionResultSchema>;
+
 /**
  * One journal entry: what was proposed, how it was classified, what the policy
  * decided and what happened. The model never supplies the risk or the decision.
@@ -16,6 +20,8 @@ export const actionResultSchema = z.enum(['executed', 'refused', 'failed', 'canc
 export const journalEntrySchema = z
   .object({
     action: agentActionSchema,
+    /** The application that was in front, recorded by the agent, not the model. */
+    app: appIdentitySchema.optional(),
     risk: riskClassSchema,
     decision: policyDecisionSchema,
     result: actionResultSchema,

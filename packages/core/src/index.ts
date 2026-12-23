@@ -26,3 +26,4 @@ export * from './safety/index.js';
 export * from './session.js';
 export * from './storage-state.js';
 export * from './validation/index.js';
+export * from './desktop/policy.js';
