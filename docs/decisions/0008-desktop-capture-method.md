@@ -1,6 +1,6 @@
 # 0008 - Second capture method for desktop perception
 
-- Status: proposed
+- Status: accepted
 - Date: 2026-12-22
 - Supersedes: none (extends 0002)
 - Superseded by: none
@@ -27,6 +27,9 @@ interface:
 - macOS: ScreenCaptureKit.
 - Linux: PipeWire on Wayland, XShm on X11.
 
+The Windows CLI stopgap uses FFmpeg's `ddagrab` filter (DXGI Desktop Duplication) with a GDI
+fallback only when `ddagrab` is unavailable; Windows Graphics Capture remains the target.
+
 ADR 0002 remains authoritative for the browser and demonstration pipeline. The two paths never
 replace each other: the agent captures the desktop, the demo pipeline captures the browser.
 
@@ -39,3 +42,6 @@ rather than byte equality, because the spike showed exact-match hashing marks ev
 - Harder: platform-specific capture code, permissions (TCC on macOS, portals on Linux) and a
   shared frame budget. Capture must exclude the agent's own overlay.
 - Revisit: when the desktop shell ships and each platform's capture is qualified with evidence.
+- Capture exclusion is verified per method: it is proven for DWM-based capture (control:
+  visible unprotected, absent protected) and was **not established** for DXGI duplication. The
+  overlay must be verified against every capture method before that method is qualified.

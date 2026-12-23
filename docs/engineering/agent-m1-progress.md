@@ -19,7 +19,7 @@ Status: engine, shell and CLI slices landed, 2026-12-22. Branch `feat/agent-m1`.
 | Automations (A10)              | Parameterized `agent.task` resolution, recording executed actions from a session, and a task planner that drives the bounded loop                                                                                                                                          | 20    |
 | Desktop shell (A7)             | `apps/desktop`: Electron overlay (click-through, content-protected, excluded from capture), control window, tray, global shortcut, typed preload IPC, and the confirmation queue that is the only path to an answer                                                        | 4     |
 | CLI (M1-42)                    | `journey agent <instruction>` with `--fake`, `--script`, `--max-actions`, `--out` and `--json`, so the loop and policy run without a model                                                                                                                                 | 2     |
-| ADRs (M1-43, M1-44)            | [0007 OS automation](../decisions/0007-desktop-agent-os-automation.md) and [0008 desktop capture](../decisions/0008-desktop-capture-method.md), both proposed                                                                                                              | docs  |
+| ADRs (M1-43, M1-44)            | [0007 OS automation](../decisions/0007-desktop-agent-os-automation.md) and [0008 desktop capture](../decisions/0008-desktop-capture-method.md), both accepted                                                                                                              | docs  |
 
 `pnpm verify` passes on the branch: 451 tests passed, 11 skipped across 51 test files. That is 73
 more tests than the first M1 commit.
@@ -33,9 +33,11 @@ rediscovered.
 
 ## Known limits
 
-- The Windows capture command still uses GDI. It works for ordinary applications but misses
-  layered windows, and ADR 0008 requires WGC or DXGI through a native helper. It is a stopgap, not
-  a qualified real-time path.
+- The Windows capture command prefers FFmpeg's `ddagrab` (DXGI Desktop Duplication) and falls back
+  to GDI only when `ddagrab` is unavailable. A live run on this machine listed 9 windows, found the
+  front window and captured a 680 KB frame. Whether DXGI honors the overlay's capture exclusion was
+  not established; exclusion is verified for DWM-based capture only, so the overlay must be
+  verified against each capture method before that method is qualified.
 - The Windows input adapter is covered by unit tests with a fake runner; it has not been exercised
   end to end on a live desktop in this environment.
 - The desktop shell compiles and its confirmation queue is tested, but it has not been launched on

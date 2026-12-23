@@ -1,6 +1,6 @@
 # 0007 - Desktop agent OS automation
 
-- Status: proposed
+- Status: accepted
 - Date: 2026-12-22
 - Supersedes: none (revises invariant 1 of the architecture overview)
 - Superseded by: none

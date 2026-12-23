@@ -93,15 +93,22 @@ switch ($Command) {
     Emit @{ typed = $true }
   }
   'capture' {
+    $out = $P1
+    $hasDdagrab = $false
+    try { $hasDdagrab = ((& ffmpeg -hide_banner -filters 2>$null | Out-String) -match 'ddagrab') } catch { $hasDdagrab = $false }
+    if ($hasDdagrab) {
+      & ffmpeg -hide_banner -loglevel error -f lavfi -i "ddagrab=framerate=5" -vf "hwdownload,format=bgra" -frames:v 1 -update 1 -y $out
+      if ($LASTEXITCODE -eq 0 -and (Test-Path $out)) { Emit @{ captured = $out; method = 'ddagrab' }; break }
+    }
     Add-Type -AssemblyName System.Drawing
     Add-Type -AssemblyName System.Windows.Forms
     $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
     $bmp = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
     $g = [System.Drawing.Graphics]::FromImage($bmp)
     $g.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
-    $bmp.Save($P1, [System.Drawing.Imaging.ImageFormat]::Png)
+    $bmp.Save($out, [System.Drawing.Imaging.ImageFormat]::Png)
     $g.Dispose(); $bmp.Dispose()
-    Emit @{ captured = $P1 }
+    Emit @{ captured = $out; method = 'gdi' }
   }
   'launch' {
     $p = Start-Process $P1 -PassThru
