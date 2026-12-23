@@ -9,6 +9,12 @@ export interface PolicyContext {
    * never used for classification: on-screen text is untrusted data.
    */
   windowTitle?: string;
+  /**
+   * The accessible name of the grounded target, when the proposal named an
+   * element. It is context for the journal and the confirmation only, never a
+   * classification input: an application controls its own accessible names.
+   */
+  elementName?: string;
   /** True when no human is present to answer a confirmation. */
   unattended?: boolean;
 }
