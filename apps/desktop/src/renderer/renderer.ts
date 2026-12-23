@@ -12,6 +12,9 @@ interface JourneyWindow extends Window {
 
 const journey = (window as Window as JourneyWindow).journey;
 
+const surface = new URLSearchParams(window.location.search).get('surface') ?? 'overlay';
+document.body.dataset.surface = surface;
+
 /** How much of an action payload a card shows before it is cut off. */
 const MAX_ACTION_LENGTH = 1200;
 
@@ -112,7 +115,23 @@ function renderConfirmation(confirmation: PendingConfirmation): HTMLElement {
 
 function renderPending(pending: PendingConfirmation[]): void {
   confirmationsElement.replaceChildren(...pending.map(renderConfirmation));
+  // Keyboard users must be able to answer without reaching for the mouse.
+  if (surface === 'overlay' && pending.length > 0) {
+    confirmationsElement.querySelector<HTMLButtonElement>('.button--allow')?.focus();
+  }
 }
+
+document.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape' || surface !== 'overlay') {
+    return;
+  }
+  const id = confirmationsElement
+    .querySelector<HTMLElement>('[data-confirmation-id]')
+    ?.getAttribute('data-confirmation-id');
+  if (id !== null && id !== undefined) {
+    journey.respond(id, false);
+  }
+});
 
 function showStatus(status: SessionStatus): void {
   statusElement.textContent = status.caption;
@@ -149,6 +168,3 @@ startForm.addEventListener('submit', (event) => {
       });
     });
 });
-
-const surface = new URLSearchParams(window.location.search).get('surface') ?? 'overlay';
-document.body.dataset.surface = surface;

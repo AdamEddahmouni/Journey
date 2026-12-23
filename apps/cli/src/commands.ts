@@ -26,9 +26,11 @@ import {
   WindowsDesktop,
   type AgentPlanner,
   type AiProviderConfig,
+  type DesktopSurface,
   type PlannerMode,
   type Pace,
   type PlanResult,
+  type PersistentHelperRunner,
   type ThemeName,
   type VideoFormat,
 } from '@journey/core';
@@ -37,6 +39,7 @@ import {
   parseProject,
   projectSchema,
   stepSchema,
+  type AgentAction,
   type ElementTarget,
   type JourneyProject,
   type JourneyStep,
@@ -910,16 +913,20 @@ function compactJson(value: unknown): string {
 export async function runAgentCommand(instruction: string, options: AgentCommandOptions) {
   let planner: AgentPlanner;
   let model = { provider: 'script', name: 'scripted' };
-  let surface: FakeDesktop | WindowsDesktop;
+  let runner: PersistentHelperRunner | undefined;
+  let surface: DesktopSurface;
+  if (options.fake) {
+    surface = new FakeDesktop();
+  } else {
+    runner = await createPowerShellRunner();
+    surface = new WindowsDesktop({ runner });
+  }
 
   if (options.script) {
     const proposed = JSON.parse(readFileSync(resolve(options.script), 'utf8')) as unknown;
     if (!Array.isArray(proposed)) fail('The script must be a JSON array of actions.');
     const queue = [...proposed];
     planner = { propose: async () => queue.shift() };
-    surface = options.fake
-      ? new FakeDesktop()
-      : new WindowsDesktop({ runner: await createPowerShellRunner() });
   } else {
     const ai = aiProviderFromEnv();
     if (!ai) {
@@ -934,9 +941,6 @@ export async function runAgentCommand(instruction: string, options: AgentCommand
       capabilities: { vision: true },
     });
     model = { provider: 'agent', name: ai.model };
-    surface = options.fake
-      ? new FakeDesktop()
-      : new WindowsDesktop({ runner: await createPowerShellRunner() });
     planner = createModelPlanner(
       provider,
       options.frames === false ? {} : { capture: () => surface.capture() },
@@ -957,7 +961,7 @@ export async function runAgentCommand(instruction: string, options: AgentCommand
       maxActions: parseInteger(options.maxActions, 'max-actions', 1),
       ...(readline
         ? {
-            confirm: async (action: { kind: string }, reasons: string[]) => {
+            confirm: async (action: AgentAction, reasons: string[]) => {
               const answer = await readline.question(
                 `${formatConfirmation(action, reasons)} [y/N] `,
               );
@@ -968,6 +972,7 @@ export async function runAgentCommand(instruction: string, options: AgentCommand
     });
   } finally {
     readline?.close();
+    runner?.dispose();
   }
 }
 
