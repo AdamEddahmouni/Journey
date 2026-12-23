@@ -31,7 +31,7 @@ export class FrameStream {
     this.windowStart = this.now();
   }
 
-  /** Returns false when the frame was dropped for the budget. */
+  /** Returns false when the newest frame itself was too large for the budget. */
   push(frame: StreamFrame): boolean {
     this.received++;
     const now = this.now();
@@ -39,8 +39,15 @@ export class FrameStream {
       this.windowStart = now;
       this.bytesInWindow = 0;
     }
+    // A kept but untaken frame was never sent: replacing it refunds its bytes,
+    // so the newest frame always wins over an older pending one.
+    if (this.latest !== undefined) {
+      this.bytesInWindow -= this.latest.data.length;
+      this.dropped++;
+    }
     if (this.bytesInWindow + frame.data.length > this.maxBytesPerSecond) {
       this.dropped++;
+      this.latest = undefined;
       return false;
     }
     this.bytesInWindow += frame.data.length;
