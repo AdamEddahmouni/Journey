@@ -65,6 +65,15 @@ describe('application frame filtering', () => {
     ).toEqual(['app.jpg', 'later.jpg']);
   });
 
+  it('compares the presentation time, not the late arrival time', () => {
+    // Captured on the blank page at 60 ms, delivered after the navigation:
+    // its arrival time is late but it must still be dropped.
+    const frames = [frame('blank.jpg', 800, 60), frame('app.jpg', 450)];
+    expect(
+      applicationFrames(orderFramesForComposition(frames), timeline).map((f) => f.file),
+    ).toEqual(['app.jpg']);
+  });
+
   it('keeps every frame when there is no navigation to compare with', () => {
     const frames = [frame('a.jpg', 0), frame('b.jpg', 100)];
     expect(applicationFrames(frames, { events: [] })).toHaveLength(2);
