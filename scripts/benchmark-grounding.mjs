@@ -46,9 +46,10 @@ function parseArgs(argv) {
     else if (arg === '--slack') options.slack = Number(next());
     else if (arg === '--timeout-ms') options.timeoutMs = Number(next());
     else if (arg === '--limit') options.limit = Number(next());
+    else if (arg === '--repair') options.repair = true;
     else if (arg === '--help' || arg === '-h') {
       console.log(
-        'Usage: node scripts/benchmark-grounding.mjs [--endpoint URL] [--model ID] [--fixtures DIR] [--out FILE] [--slack PX] [--timeout-ms MS] [--limit N]',
+        'Usage: node scripts/benchmark-grounding.mjs [--endpoint URL] [--model ID] [--fixtures DIR] [--out FILE] [--slack PX] [--timeout-ms MS] [--limit N] [--repair]',
       );
       process.exit(0);
     } else {
@@ -133,6 +134,22 @@ function inside(point, target, slack) {
     point.y >= target.y - slack &&
     point.y <= target.y + target.h + slack
   );
+}
+
+/** Turn one model reply into a point, a reason and a hit. */
+function evaluate(response, target, slack) {
+  let reason = response.httpError;
+  let point = null;
+  if (!reason) {
+    const json = extractFirstJsonObject(response.text);
+    if (!json) reason = 'non-json';
+    else {
+      point = pointFrom(json);
+      if (!point) reason = 'missing-point';
+    }
+  }
+  const hit = point !== null && inside(point, target, slack);
+  return { point, reason: hit ? null : (reason ?? 'outside-target'), hit };
 }
 
 function promptFor(row, size) {
@@ -314,25 +331,31 @@ async function main() {
     }
 
     const prompt = promptFor(row, size);
-    const response = await complete({
+    let response = await complete({
       endpoint: options.endpoint,
       model,
       prompt,
       imageBase64,
       timeoutMs: options.timeoutMs,
     });
+    let outcome = evaluate(response, row.target, options.slack);
 
-    let reason = response.httpError;
-    let point = null;
-    if (!reason) {
-      const json = extractFirstJsonObject(response.text);
-      if (!json) reason = 'non-json';
-      else {
-        point = pointFrom(json);
-        if (!point) reason = 'missing-point';
+    if (options.repair && !outcome.hit) {
+      const repairPrompt = `${prompt}\n\nYour previous answer was rejected: ${outcome.reason}. Reply again with exactly one JSON object: {"x": <number>, "y": <number>}.`;
+      const retry = await complete({
+        endpoint: options.endpoint,
+        model,
+        prompt: repairPrompt,
+        imageBase64,
+        timeoutMs: options.timeoutMs,
+      });
+      const retried = evaluate(retry, row.target, options.slack);
+      if (retried.hit || retried.point !== null) {
+        response = retry;
+        outcome = retried;
       }
     }
-    const hit = point !== null && inside(point, row.target, options.slack);
+    const { point, reason, hit } = outcome;
 
     results.push({
       file: row.file,

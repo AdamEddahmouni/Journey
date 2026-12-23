@@ -141,7 +141,7 @@ export async function runAgentSession(options: RunAgentSessionOptions): Promise<
     }
 
     if (options.signal?.aborted) {
-      entries.push(journalEntry(action, front, policy, 'cancelled'));
+      entries.push(journalEntry(action, front, policy, 'cancelled', now()));
       outcome = 'stopped';
       break;
     }

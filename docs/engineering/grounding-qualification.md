@@ -92,10 +92,15 @@ download cap. UI-TARS-1.5-7B was the runner-up.
 
 Both models on the same 24 fixtures, one run each:
 
-| Model                  | Params | Quant  | mmproj | Hits | Accuracy | firstTokenP50 | totalP50 |
-| ---------------------- | ------ | ------ | ------ | ---- | -------- | ------------- | -------- |
-| Qwen2.5-VL-3B-Instruct | 3B     | Q4_K_M | Q8_0   | 0/24 | 0%       | 2798 ms       | 3419 ms  |
-| Holo1.5-7B             | 7B     | Q4_K_M | Q8_0   | 5/24 | 20.8%    | 3263 ms       | 4875 ms  |
+| Model                   | Params | Quant  | mmproj | Hits | Accuracy | firstTokenP50 | totalP50 |
+| ----------------------- | ------ | ------ | ------ | ---- | -------- | ------------- | -------- |
+| Qwen2.5-VL-3B-Instruct  | 3B     | Q4_K_M | Q8_0   | 0/24 | 0%       | 2798 ms       | 3419 ms  |
+| Holo1.5-7B              | 7B     | Q4_K_M | Q8_0   | 5/24 | 20.8%    | 3263 ms       | 4875 ms  |
+| Holo1.5-7B + one repair | 7B     | Q4_K_M | Q8_0   | 6/24 | 25.0%    | 3336 ms       | 4387 ms  |
+
+One repair pass (`--repair`, which re-asks with the rejection reason) moves Holo1.5-7B from 5 to 6
+hits. That is one sample - inside the noise band described under Limits - so it does not change the
+verdict; a repair prompt is not a substitute for an accessibility-tree cross-check.
 
 Per window:
 
@@ -176,6 +181,8 @@ Reports land in `artifacts/grounding/` (gitignored).
   not answer in JSON is scored as a miss (`non-json`), even if the coordinates are in the text.
 - Holo1.5-7B ran with 20 of 28 layers offloaded, 4096 context and 1024 image tokens, because full
   offload at 8192 context lost the Vulkan device on the 8 GB iGPU. Its latency is therefore not
-  representative of a fully offloaded setup, and image detail is capped at 1024 tokens.
+  representative of a fully offloaded setup, and image detail is capped at 1024 tokens. The
+  recommended default profile on this class of machine is `-c 4096 --image-max-tokens 1024 -ngl 20`;
+  a larger context needs more memory than the iGPU can hold.
 - Accuracy here says nothing about planning, multi-step tasks or acting on the real desktop; it only
   covers single-element localization on static screenshots.
