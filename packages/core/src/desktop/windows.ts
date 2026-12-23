@@ -1,14 +1,11 @@
-import { execFile } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { rmSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
 import type { AgentAction } from '@journey/protocol';
 import type { DesktopSurface, DesktopWindow, PerformResult } from './surface.js';
 import { WINDOWS_HELPER } from './windows-helper.js';
-
-const execFileAsync = promisify(execFile);
 
 export interface HelperOutput {
   stdout: string;
@@ -20,6 +17,122 @@ export interface HelperRunner {
   run(command: string, ...args: string[]): Promise<HelperOutput>;
 }
 
+/**
+ * A line-oriented helper process. The persistent runner only needs these five
+ * operations, so tests can script replies without a real PowerShell.
+ */
+export interface HelperProcess {
+  write(line: string): void;
+  end(): void;
+  kill(): void;
+  onLine(listener: (line: string) => void): void;
+  onExit(listener: (code: number | null) => void): void;
+}
+
+export interface PersistentRunnerOptions {
+  /** How long one request may wait for its reply before the helper is killed. Default 10 s. */
+  timeoutMs?: number;
+  /**
+   * How long the first request after a spawn may wait: it pays PowerShell start
+   * and the one-time C# compile, which can exceed the normal timeout on a loaded
+   * machine. Default 60 s.
+   */
+  startupTimeoutMs?: number;
+  /** Spawns the helper process for a script path. Defaults to powershell reading the script. */
+  spawn?: (scriptPath: string) => HelperProcess;
+}
+
+/** The runner plus the lifecycle handle callers use when they own the helper. */
+export type PersistentHelperRunner = HelperRunner & { dispose(): void };
+
+interface PendingRequest {
+  command: string;
+  resolve: (output: HelperOutput) => void;
+  reject: (error: Error) => void;
+  timer: ReturnType<typeof setTimeout>;
+}
+
+interface HelperReply {
+  id?: unknown;
+  ok?: unknown;
+  output?: unknown;
+  error?: unknown;
+}
+
+/** Spawns powershell with the helper script; stdin and stdout carry the protocol. */
+function spawnPowerShell(scriptPath: string): HelperProcess {
+  const child = spawn(
+    'powershell',
+    ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', scriptPath],
+    {
+      windowsHide: true,
+    },
+  );
+
+  // The helper must not keep its parent's event loop alive: commands are
+  // expected to exit on their own once they stop waiting for a reply, and the
+  // helper exits when the parent's stdin pipe closes.
+  child.unref();
+  for (const stream of [child.stdin, child.stdout, child.stderr]) {
+    (stream as unknown as { unref?: () => void }).unref?.();
+  }
+
+  const lineListeners: Array<(line: string) => void> = [];
+  const exitListeners: Array<(code: number | null) => void> = [];
+  let buffer = '';
+
+  child.stdout.setEncoding('utf8');
+  child.stdout.on('data', (chunk: string) => {
+    buffer += chunk;
+    let index = buffer.indexOf('\n');
+    while (index >= 0) {
+      const line = buffer.slice(0, index).replace(/\r$/, '');
+      buffer = buffer.slice(index + 1);
+      if (line.trim() !== '') {
+        for (const listener of lineListeners) listener(line);
+      }
+      index = buffer.indexOf('\n');
+    }
+  });
+
+  // Failures travel on stdout lines; stderr is drained so a full pipe cannot block.
+  child.stderr.setEncoding('utf8');
+  child.stderr.on('data', () => {});
+
+  // A closed pipe surfaces as an exit; pending requests are rejected there.
+  child.stdin.on('error', () => {});
+
+  const notifyExit = (code: number | null): void => {
+    for (const listener of exitListeners) listener(code);
+  };
+  child.on('error', () => notifyExit(null));
+  child.on('exit', (code) => notifyExit(code));
+
+  return {
+    write(line) {
+      child.stdin.write(line);
+    },
+    end() {
+      child.stdin.end();
+    },
+    kill() {
+      child.kill();
+    },
+    onLine(listener) {
+      lineListeners.push(listener);
+    },
+    onExit(listener) {
+      exitListeners.push(listener);
+    },
+  };
+}
+
+/** What the helper's output field becomes on the stdout the desktop adapter parses. */
+function replyStdout(output: unknown): string {
+  if (output === undefined || output === null) return '';
+  return JSON.stringify(output);
+}
+
 interface RawWindow {
   hwnd: number;
   app: string;
@@ -27,23 +140,140 @@ interface RawWindow {
   foreground: boolean;
 }
 
+/** One reply from the helper's uia command. */
+interface UiaReply {
+  found?: unknown;
+  error?: unknown;
+  name?: unknown;
+  role?: unknown;
+  x?: unknown;
+  y?: unknown;
+  width?: unknown;
+  height?: unknown;
+}
+
+type WaitCondition = Extract<AgentAction, { kind: 'waitFor' }>['condition'];
+type WindowCondition = Extract<WaitCondition, { type: 'window' }>;
+type ElementCondition = Extract<WaitCondition, { type: 'element' }>;
+
+/**
+ * Reads a uia reply. Anything unreadable, empty or incomplete counts as not
+ * found: a poll that cannot answer is a miss, never a success.
+ */
+function uiaFound(stdout: string): boolean {
+  const text = stdout.trim();
+  if (text === '') return false;
+  try {
+    const parsed = JSON.parse(text) as UiaReply | null;
+    if (parsed === null || typeof parsed !== 'object') return false;
+    return parsed.found === true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Writes the embedded helper to a temp file once and returns a runner backed by
- * it. The helper is a string so the packaged CLI does not depend on an asset copy.
+ * one persistent helper process, spawned lazily on the first request. Requests
+ * and replies are correlated by id, so overlapping calls cannot cross. A reply
+ * that misses the timeout rejects its request and kills the process; the next
+ * request starts a fresh one. The helper is a string so the packaged CLI does
+ * not depend on an asset copy.
  */
-export async function createPowerShellRunner(): Promise<HelperRunner> {
+export async function createPowerShellRunner(
+  options: PersistentRunnerOptions = {},
+): Promise<PersistentHelperRunner> {
   const dir = await mkdtemp(join(tmpdir(), 'journey-agent-'));
   const scriptPath = join(dir, 'windows-helper.ps1');
   await writeFile(scriptPath, WINDOWS_HELPER, 'utf8');
   process.once('exit', () => rmSync(dir, { recursive: true, force: true }));
-  return {
-    async run(command, ...args) {
-      const { stdout, stderr } = await execFileAsync(
-        'powershell',
-        ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', scriptPath, command, ...args],
-        { windowsHide: true, maxBuffer: 10 * 1024 * 1024 },
+
+  const timeoutMs = options.timeoutMs ?? 10_000;
+  const startupTimeoutMs = options.startupTimeoutMs ?? 60_000;
+  const spawnHelper = options.spawn ?? spawnPowerShell;
+  const pending = new Map<string, PendingRequest>();
+  let nextId = 0;
+  let helper: HelperProcess | undefined;
+  let disposed = false;
+
+  const failAll = (message: string): void => {
+    for (const request of pending.values()) {
+      clearTimeout(request.timer);
+      request.reject(new Error(message));
+    }
+    pending.clear();
+  };
+
+  const handleLine = (line: string): void => {
+    let reply: HelperReply;
+    try {
+      reply = JSON.parse(line) as HelperReply;
+    } catch {
+      return;
+    }
+    if (reply === null || typeof reply !== 'object' || typeof reply.id !== 'string') return;
+    const request = pending.get(reply.id);
+    if (request === undefined) return;
+    pending.delete(reply.id);
+    clearTimeout(request.timer);
+    if (reply.ok === true) {
+      request.resolve({ stdout: replyStdout(reply.output), stderr: '' });
+    } else {
+      request.reject(
+        new Error(typeof reply.error === 'string' ? reply.error : `${request.command} failed`),
       );
-      return { stdout: String(stdout), stderr: String(stderr) };
+    }
+  };
+
+  const start = (): HelperProcess => {
+    const started = spawnHelper(scriptPath);
+    started.onLine(handleLine);
+    started.onExit(() => {
+      if (helper !== started) return;
+      helper = undefined;
+      failAll('The Windows helper exited');
+    });
+    return started;
+  };
+
+  return {
+    run(command, ...args) {
+      if (disposed) return Promise.reject(new Error('The Windows helper was disposed'));
+      const starting = helper === undefined;
+      if (helper === undefined) helper = start();
+      const target = helper;
+      const id = String(++nextId);
+      const effectiveTimeout = starting ? startupTimeoutMs : timeoutMs;
+      return new Promise<HelperOutput>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          pending.delete(id);
+          reject(
+            new Error(`The Windows helper did not answer ${command} within ${effectiveTimeout} ms`),
+          );
+          failAll('The Windows helper was killed after a timeout');
+          if (helper === target) helper = undefined;
+          target.kill();
+        }, effectiveTimeout);
+        pending.set(id, { command, resolve, reject, timer });
+        try {
+          target.write(`${JSON.stringify({ id, command, args })}\n`);
+        } catch (error) {
+          pending.delete(id);
+          clearTimeout(timer);
+          reject(error instanceof Error ? error : new Error(String(error)));
+        }
+      });
+    },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      failAll('The Windows helper was disposed');
+      const target = helper;
+      helper = undefined;
+      if (target !== undefined) {
+        target.end();
+        target.kill();
+      }
     },
   };
 }
@@ -95,6 +325,8 @@ export interface WindowsDesktopOptions {
   pollIntervalMs?: number;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
+  /** How long one window listing is reused. Default 100 ms. */
+  cacheTtlMs?: number;
 }
 
 /**
@@ -106,18 +338,27 @@ export class WindowsDesktop implements DesktopSurface {
   private readonly pollIntervalMs: number;
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly now: () => number;
+  private readonly cacheTtlMs: number;
+  private cachedWindows: { at: number; windows: RawWindow[] } | undefined;
 
   constructor(options: WindowsDesktopOptions) {
     this.runner = options.runner;
     this.pollIntervalMs = options.pollIntervalMs ?? 250;
     this.sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
     this.now = options.now ?? Date.now;
+    this.cacheTtlMs = options.cacheTtlMs ?? 100;
   }
 
   private async rawWindows(): Promise<RawWindow[]> {
+    const now = this.now();
+    if (this.cachedWindows !== undefined && now - this.cachedWindows.at < this.cacheTtlMs) {
+      return this.cachedWindows.windows;
+    }
     const { stdout } = await this.runner.run('windows');
     const parsed = JSON.parse(stdout.trim() || '[]') as RawWindow[] | RawWindow;
-    return Array.isArray(parsed) ? parsed : [parsed];
+    const windows = Array.isArray(parsed) ? parsed : [parsed];
+    this.cachedWindows = { at: now, windows };
+    return windows;
   }
 
   async listWindows(): Promise<DesktopWindow[]> {
@@ -143,7 +384,44 @@ export class WindowsDesktop implements DesktopSurface {
     );
   }
 
+  private async windowFound(condition: WindowCondition): Promise<boolean> {
+    const windows = await this.rawWindows();
+    return windows.some((window) => {
+      if (window.app !== condition.app) return false;
+      if (condition.titleMatch !== undefined) return window.title.includes(condition.titleMatch);
+      return true;
+    });
+  }
+
+  /**
+   * Asks the helper's UI Automation search whether the element exists in the
+   * app's windows. A helper error, an unreadable reply or a missing element all
+   * mean "not yet"; only an explicit found:true counts.
+   */
+  private async elementFound(condition: ElementCondition): Promise<boolean> {
+    try {
+      const { stdout } = await this.runner.run(
+        'uia',
+        condition.name,
+        condition.role ?? '',
+        condition.app,
+      );
+      return uiaFound(stdout);
+    } catch {
+      return false;
+    }
+  }
+
   async perform(action: AgentAction): Promise<PerformResult> {
+    try {
+      return await this.performAction(action);
+    } finally {
+      // Any action can change the screen: never serve a stale listing afterwards.
+      this.cachedWindows = undefined;
+    }
+  }
+
+  private async performAction(action: AgentAction): Promise<PerformResult> {
     switch (action.kind) {
       case 'window': {
         if (action.operation === 'launch') {
@@ -207,14 +485,10 @@ export class WindowsDesktop implements DesktopSurface {
       case 'waitFor': {
         const deadline = this.now() + action.timeoutMs;
         for (;;) {
-          const windows = await this.rawWindows();
-          const found = windows.some((window) => {
-            if (window.app !== action.condition.app) return false;
-            if (action.condition.type === 'window' && action.condition.titleMatch !== undefined) {
-              return window.title.includes(action.condition.titleMatch);
-            }
-            return true;
-          });
+          const found =
+            action.condition.type === 'element'
+              ? await this.elementFound(action.condition)
+              : await this.windowFound(action.condition);
           if (found) return { ok: true };
           if (this.now() >= deadline) return { ok: false, detail: 'Timed out waiting' };
           await this.sleep(this.pollIntervalMs);

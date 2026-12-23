@@ -2,10 +2,20 @@
  * The Windows helper, kept as a string so it ships with the package without a
  * build-time asset copy. It is plain PowerShell plus Add-Type C#: no third
  * party code, no admin rights, and it never touches the secure desktop.
+ *
+ * It runs as a line-oriented server: the C# block compiles once at startup,
+ * then each stdin line is one JSON request and each reply is one JSON line on
+ * stdout, flushed immediately. That keeps the per-call cost to the command
+ * itself instead of a PowerShell start plus a compile.
  */
 export const WINDOWS_HELPER = String.raw`
-param([string]$Command, [string]$P1, [string]$P2, [string]$P3)
 $ErrorActionPreference = 'Stop'
+try {
+  [Console]::InputEncoding = [System.Text.UTF8Encoding]::new($false)
+  [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+} catch {
+  # Keep the host's default encoding if it refuses the change.
+}
 Add-Type @"
 using System;
 using System.Runtime.InteropServices;
@@ -33,87 +43,206 @@ public class AgentWin32 {
   }
 }
 "@
-function Emit($obj) { $obj | ConvertTo-Json -Compress }
-switch ($Command) {
-  'windows' {
-    $foreground = [AgentWin32]::GetForegroundWindow().ToInt64()
-    $list = Get-Process | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object {
-      [pscustomobject]@{
-        hwnd       = $_.MainWindowHandle.ToInt64()
-        app        = "$($_.ProcessName).exe"
-        title      = $_.MainWindowTitle
-        foreground = ($_.MainWindowHandle.ToInt64() -eq $foreground)
+
+# Dispatch one request. Every command keeps the behaviour of the one-shot
+# script this replaced; only how it is invoked has changed.
+function Invoke-Helper([string]$Command, [string[]]$HelperArgs) {
+  switch ($Command) {
+    'windows' {
+      $foreground = [AgentWin32]::GetForegroundWindow().ToInt64()
+      $list = Get-Process | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object {
+        [pscustomobject]@{
+          hwnd       = $_.MainWindowHandle.ToInt64()
+          app        = "$($_.ProcessName).exe"
+          title      = $_.MainWindowTitle
+          foreground = ($_.MainWindowHandle.ToInt64() -eq $foreground)
+        }
+      }
+      return @($list)
+    }
+    'uia' {
+      # uia <name> [role] [app]: find a UI Automation element by name and role.
+      try {
+        Add-Type -AssemblyName UIAutomationClient
+        Add-Type -AssemblyName UIAutomationTypes
+        $name = $HelperArgs[0]
+        $role = $HelperArgs[1]
+        $app = $HelperArgs[2]
+        $desktop = [System.Windows.Automation.AutomationElement]::RootElement
+        $roots = @()
+        if ($app) {
+          $processName = [System.IO.Path]::GetFileNameWithoutExtension($app)
+          foreach ($process in @(Get-Process -Name $processName -ErrorAction SilentlyContinue)) {
+            $byProcess = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ProcessIdProperty, $process.Id)
+            foreach ($window in $desktop.FindAll([System.Windows.Automation.TreeScope]::Children, $byProcess)) {
+              $roots += $window
+            }
+          }
+          if ($roots.Count -eq 0) {
+            return @{ found = $false }
+          }
+        } else {
+          $foreground = [AgentWin32]::GetForegroundWindow()
+          if ($foreground.ToInt64() -ne 0) {
+            $roots += [System.Windows.Automation.AutomationElement]::FromHandle($foreground)
+          } else {
+            $roots += $desktop
+          }
+        }
+        $roleMap = @{
+          'button'      = [System.Windows.Automation.ControlType]::Button
+          'checkbox'    = [System.Windows.Automation.ControlType]::CheckBox
+          'combobox'    = [System.Windows.Automation.ControlType]::ComboBox
+          'edit'        = [System.Windows.Automation.ControlType]::Edit
+          'hyperlink'   = [System.Windows.Automation.ControlType]::Hyperlink
+          'link'        = [System.Windows.Automation.ControlType]::Hyperlink
+          'list'        = [System.Windows.Automation.ControlType]::List
+          'listitem'    = [System.Windows.Automation.ControlType]::ListItem
+          'menu'        = [System.Windows.Automation.ControlType]::Menu
+          'menuitem'    = [System.Windows.Automation.ControlType]::MenuItem
+          'radio'       = [System.Windows.Automation.ControlType]::RadioButton
+          'radiobutton' = [System.Windows.Automation.ControlType]::RadioButton
+          'slider'      = [System.Windows.Automation.ControlType]::Slider
+          'spinner'     = [System.Windows.Automation.ControlType]::Spinner
+          'tab'         = [System.Windows.Automation.ControlType]::Tab
+          'tabitem'     = [System.Windows.Automation.ControlType]::TabItem
+          'text'        = [System.Windows.Automation.ControlType]::Text
+          'textbox'     = [System.Windows.Automation.ControlType]::Edit
+          'toolbar'     = [System.Windows.Automation.ControlType]::ToolBar
+          'tree'        = [System.Windows.Automation.ControlType]::Tree
+          'treeitem'    = [System.Windows.Automation.ControlType]::TreeItem
+          'window'      = [System.Windows.Automation.ControlType]::Window
+        }
+        $conditions = @()
+        $conditions += [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty, $name)
+        if ($role) {
+          $controlType = $roleMap[$role.ToLowerInvariant()]
+          if ($controlType) {
+            $conditions += [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty, $controlType)
+          }
+        }
+        $condition = if ($conditions.Count -eq 1) {
+          $conditions[0]
+        } else {
+          [System.Windows.Automation.AndCondition]::new([System.Windows.Automation.Condition[]]$conditions)
+        }
+        $hit = $null
+        foreach ($root in $roots) {
+          $hit = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
+          if ($hit) { break }
+        }
+        if ($hit) {
+          $rect = $hit.Current.BoundingRectangle
+          $x = 0; $y = 0; $width = 0; $height = 0
+          if (-not $rect.IsEmpty) {
+            $x = [int]$rect.X; $y = [int]$rect.Y
+            $width = [int]$rect.Width; $height = [int]$rect.Height
+          }
+          return @{
+            found  = $true
+            name   = $hit.Current.Name
+            role   = ($hit.Current.ControlType.ProgrammaticName -replace '^ControlType\.', '')
+            x      = $x
+            y      = $y
+            width  = $width
+            height = $height
+          }
+        } else {
+          return @{ found = $false }
+        }
+      } catch {
+        return @{ found = $false; error = "$($_.Exception.Message)" }
       }
     }
-    Emit @($list)
-  }
-  'focus' {
-    $hwnd = [IntPtr]([long]$P1)
-    $ok = [AgentWin32]::Focus($hwnd)
-    Emit @{ focused = $ok; hwnd = $hwnd.ToInt64(); foreground = [AgentWin32]::GetForegroundWindow().ToInt64() }
-  }
-  'close' {
-    $hwnd = [IntPtr]([long]$P1)
-    $ok = [AgentWin32]::PostMessage($hwnd, [AgentWin32]::WM_CLOSE, [IntPtr]::Zero, [IntPtr]::Zero)
-    Emit @{ closed = $ok }
-  }
-  'click' {
-    $x = [int]$P1; $y = [int]$P2
-    $button = if ($P3) { $P3 } else { 'left' }
-    [AgentWin32]::SetCursorPos($x, $y) | Out-Null
-    switch ($button) {
-      'right'  { $down = [AgentWin32]::RIGHTDOWN; $up = [AgentWin32]::RIGHTUP }
-      'middle' { $down = [AgentWin32]::MIDDLEDOWN; $up = [AgentWin32]::MIDDLEUP }
-      default  { $down = [AgentWin32]::LEFTDOWN; $up = [AgentWin32]::LEFTUP }
+    'focus' {
+      $hwnd = [IntPtr]([long]$HelperArgs[0])
+      $ok = [AgentWin32]::Focus($hwnd)
+      return @{ focused = $ok; hwnd = $hwnd.ToInt64(); foreground = [AgentWin32]::GetForegroundWindow().ToInt64() }
     }
-    [AgentWin32]::mouse_event($down, 0, 0, 0, [UIntPtr]::Zero)
-    [AgentWin32]::mouse_event($up, 0, 0, 0, [UIntPtr]::Zero)
-    Emit @{ clicked = @{ x = $x; y = $y; button = $button } }
-  }
-  'move' {
-    [AgentWin32]::SetCursorPos([int]$P1, [int]$P2) | Out-Null
-    Emit @{ moved = @{ x = [int]$P1; y = [int]$P2 } }
-  }
-  'drag' {
-    [AgentWin32]::SetCursorPos([int]$P1, [int]$P2) | Out-Null
-    [AgentWin32]::mouse_event([AgentWin32]::LEFTDOWN, 0, 0, 0, [UIntPtr]::Zero)
-    Start-Sleep -Milliseconds 100
-    [AgentWin32]::SetCursorPos([int]$P3, [int]$P2) | Out-Null
-    [AgentWin32]::mouse_event([AgentWin32]::LEFTUP, 0, 0, 0, [UIntPtr]::Zero)
-    Emit @{ dragged = $true }
-  }
-  'scroll' {
-    [AgentWin32]::SetCursorPos([int]$P1, [int]$P2) | Out-Null
-    [AgentWin32]::mouse_event([AgentWin32]::WHEEL, 0, 0, [uint32]([int]$P3 -band 0xffffffff), [UIntPtr]::Zero)
-    Emit @{ scrolled = [int]$P3 }
-  }
-  'type' {
-    Add-Type -AssemblyName System.Windows.Forms
-    [System.Windows.Forms.SendKeys]::SendWait($P1)
-    Emit @{ typed = $true }
-  }
-  'capture' {
-    $out = $P1
-    $hasDdagrab = $false
-    try { $hasDdagrab = ((& ffmpeg -hide_banner -filters 2>$null | Out-String) -match 'ddagrab') } catch { $hasDdagrab = $false }
-    if ($hasDdagrab) {
-      & ffmpeg -hide_banner -loglevel error -f lavfi -i "ddagrab=framerate=5" -vf "hwdownload,format=bgra" -frames:v 1 -update 1 -y $out
-      if ($LASTEXITCODE -eq 0 -and (Test-Path $out)) { Emit @{ captured = $out; method = 'ddagrab' }; break }
+    'close' {
+      $hwnd = [IntPtr]([long]$HelperArgs[0])
+      $ok = [AgentWin32]::PostMessage($hwnd, [AgentWin32]::WM_CLOSE, [IntPtr]::Zero, [IntPtr]::Zero)
+      return @{ closed = $ok }
     }
-    Add-Type -AssemblyName System.Drawing
-    Add-Type -AssemblyName System.Windows.Forms
-    $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-    $bmp = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
-    $g = [System.Drawing.Graphics]::FromImage($bmp)
-    $g.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
-    $bmp.Save($out, [System.Drawing.Imaging.ImageFormat]::Png)
-    $g.Dispose(); $bmp.Dispose()
-    Emit @{ captured = $out; method = 'gdi' }
+    'click' {
+      $x = [int]$HelperArgs[0]; $y = [int]$HelperArgs[1]
+      $button = if ($HelperArgs[2]) { $HelperArgs[2] } else { 'left' }
+      [AgentWin32]::SetCursorPos($x, $y) | Out-Null
+      switch ($button) {
+        'right'  { $down = [AgentWin32]::RIGHTDOWN; $up = [AgentWin32]::RIGHTUP }
+        'middle' { $down = [AgentWin32]::MIDDLEDOWN; $up = [AgentWin32]::MIDDLEUP }
+        default  { $down = [AgentWin32]::LEFTDOWN; $up = [AgentWin32]::LEFTUP }
+      }
+      [AgentWin32]::mouse_event($down, 0, 0, 0, [UIntPtr]::Zero)
+      [AgentWin32]::mouse_event($up, 0, 0, 0, [UIntPtr]::Zero)
+      return @{ clicked = @{ x = $x; y = $y; button = $button } }
+    }
+    'move' {
+      [AgentWin32]::SetCursorPos([int]$HelperArgs[0], [int]$HelperArgs[1]) | Out-Null
+      return @{ moved = @{ x = [int]$HelperArgs[0]; y = [int]$HelperArgs[1] } }
+    }
+    'drag' {
+      [AgentWin32]::SetCursorPos([int]$HelperArgs[0], [int]$HelperArgs[1]) | Out-Null
+      [AgentWin32]::mouse_event([AgentWin32]::LEFTDOWN, 0, 0, 0, [UIntPtr]::Zero)
+      Start-Sleep -Milliseconds 100
+      [AgentWin32]::SetCursorPos([int]$HelperArgs[2], [int]$HelperArgs[1]) | Out-Null
+      [AgentWin32]::mouse_event([AgentWin32]::LEFTUP, 0, 0, 0, [UIntPtr]::Zero)
+      return @{ dragged = $true }
+    }
+    'scroll' {
+      [AgentWin32]::SetCursorPos([int]$HelperArgs[0], [int]$HelperArgs[1]) | Out-Null
+      [AgentWin32]::mouse_event([AgentWin32]::WHEEL, 0, 0, [uint32]([int]$HelperArgs[2] -band 0xffffffff), [UIntPtr]::Zero)
+      return @{ scrolled = [int]$HelperArgs[2] }
+    }
+    'type' {
+      Add-Type -AssemblyName System.Windows.Forms
+      [System.Windows.Forms.SendKeys]::SendWait($HelperArgs[0])
+      return @{ typed = $true }
+    }
+    'capture' {
+      $out = $HelperArgs[0]
+      $hasDdagrab = $false
+      try { $hasDdagrab = ((& ffmpeg -hide_banner -filters 2>$null | Out-String) -match 'ddagrab') } catch { $hasDdagrab = $false }
+      if ($hasDdagrab) {
+        & ffmpeg -hide_banner -loglevel error -f lavfi -i "ddagrab=framerate=5" -vf "hwdownload,format=bgra" -frames:v 1 -update 1 -y $out
+        if ($LASTEXITCODE -eq 0 -and (Test-Path $out)) { return @{ captured = $out; method = 'ddagrab' } }
+      }
+      Add-Type -AssemblyName System.Drawing
+      Add-Type -AssemblyName System.Windows.Forms
+      $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+      $bmp = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+      $g = [System.Drawing.Graphics]::FromImage($bmp)
+      $g.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+      $bmp.Save($out, [System.Drawing.Imaging.ImageFormat]::Png)
+      $g.Dispose(); $bmp.Dispose()
+      return @{ captured = $out; method = 'gdi' }
+    }
+    'launch' {
+      $p = Start-Process $HelperArgs[0] -PassThru
+      return @{ launched = $HelperArgs[0]; pid = $p.Id }
+    }
+    default { throw "Unknown command '$Command'" }
   }
-  'launch' {
-    $p = Start-Process $P1 -PassThru
-    Emit @{ launched = $P1; pid = $p.Id }
+}
+
+while (($line = [Console]::In.ReadLine()) -ne $null) {
+  if ([string]::IsNullOrWhiteSpace($line)) { continue }
+  $id = $null
+  try {
+    $request = $line | ConvertFrom-Json
+    $id = [string]$request.id
+    $command = [string]$request.command
+    $helperArgs = @()
+    if ($null -ne $request.args) {
+      $helperArgs = @($request.args | ForEach-Object { [string]$_ })
+    }
+    $output = Invoke-Helper $command $helperArgs
+    if ($null -eq $output) { $output = @() }
+    $reply = @{ id = $id; ok = $true; output = $output } | ConvertTo-Json -Compress -Depth 10
+  } catch {
+    $reply = @{ id = $id; ok = $false; error = "$($_.Exception.Message)" } | ConvertTo-Json -Compress -Depth 10
   }
-  default { throw "Unknown command '$Command'" }
+  [Console]::Out.WriteLine($reply)
+  [Console]::Out.Flush()
 }
 `;

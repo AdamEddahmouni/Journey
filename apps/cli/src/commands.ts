@@ -26,9 +26,11 @@ import {
   WindowsDesktop,
   type AgentPlanner,
   type AiProviderConfig,
+  type DesktopSurface,
   type PlannerMode,
   type Pace,
   type PlanResult,
+  type PersistentHelperRunner,
   type ThemeName,
   type VideoFormat,
 } from '@journey/core';
@@ -37,6 +39,7 @@ import {
   parseProject,
   projectSchema,
   stepSchema,
+  type AgentAction,
   type ElementTarget,
   type JourneyProject,
   type JourneyStep,
@@ -361,6 +364,7 @@ export function registerCommands(program: Command): void {
     .option('--max-actions <count>', 'maximum dispatched actions', '10')
     .option('--script <file>', 'JSON array of proposed actions instead of a model')
     .option('--fake', 'run against the in-memory fake desktop')
+    .option('--no-frames', 'do not send screen frames to the model')
     .option('--out <file>', 'write the session journal')
     .option('--json', 'print the session document')
     .action(
@@ -370,6 +374,7 @@ export function registerCommands(program: Command): void {
           maxActions: string;
           script?: string;
           fake?: boolean;
+          frames?: boolean;
           out?: string;
           json?: boolean;
         },
@@ -861,18 +866,61 @@ interface AgentCommandOptions {
   maxActions: string;
   script?: string | undefined;
   fake?: boolean | undefined;
+  /** False only when --no-frames was passed. */
+  frames?: boolean | undefined;
   out?: string | undefined;
   json?: boolean | undefined;
+}
+
+/** How much of the action JSON the confirmation line shows before cutting it. */
+const CONFIRMATION_ACTION_LIMIT = 200;
+
+/**
+ * One-line confirmation prompt: the policy's reasons, then the exact action as
+ * compact JSON. The action is untrusted model output, so the JSON is bounded
+ * and the kind is read defensively instead of assumed.
+ */
+export function formatConfirmation(action: unknown, reasons: string[]): string {
+  const kind =
+    typeof action === 'object' &&
+    action !== null &&
+    'kind' in action &&
+    typeof action.kind === 'string'
+      ? action.kind
+      : 'action';
+  const json = compactJson(action);
+  const bounded =
+    json.length > CONFIRMATION_ACTION_LIMIT
+      ? `${json.slice(0, CONFIRMATION_ACTION_LIMIT)}...`
+      : json;
+  return `Allow ${kind} (${reasons.join('; ')}): ${bounded}`;
+}
+
+function compactJson(value: unknown): string {
+  try {
+    return JSON.stringify(value) ?? String(value);
+  } catch {
+    return String(value);
+  }
 }
 
 /**
  * Run one bounded session from the CLI. With `--script` it replays a JSON array
  * of proposed actions, so the loop and the policy can be exercised without a
- * model; otherwise it uses the configured OpenAI-compatible endpoint.
+ * model; otherwise it uses the configured OpenAI-compatible endpoint, sending
+ * one screenshot per proposal unless `--no-frames` is passed.
  */
 export async function runAgentCommand(instruction: string, options: AgentCommandOptions) {
   let planner: AgentPlanner;
   let model = { provider: 'script', name: 'scripted' };
+  let runner: PersistentHelperRunner | undefined;
+  let surface: DesktopSurface;
+  if (options.fake) {
+    surface = new FakeDesktop();
+  } else {
+    runner = await createPowerShellRunner();
+    surface = new WindowsDesktop({ runner });
+  }
 
   if (options.script) {
     const proposed = JSON.parse(readFileSync(resolve(options.script), 'utf8')) as unknown;
@@ -893,12 +941,12 @@ export async function runAgentCommand(instruction: string, options: AgentCommand
       capabilities: { vision: true },
     });
     model = { provider: 'agent', name: ai.model };
-    planner = createModelPlanner(provider);
+    planner = createModelPlanner(
+      provider,
+      options.frames === false ? {} : { capture: () => surface.capture() },
+    );
   }
 
-  const surface = options.fake
-    ? new FakeDesktop()
-    : new WindowsDesktop({ runner: await createPowerShellRunner() });
   const readline = process.stdin.isTTY
     ? createInterface({ input: process.stdin, output: process.stdout })
     : undefined;
@@ -913,9 +961,9 @@ export async function runAgentCommand(instruction: string, options: AgentCommand
       maxActions: parseInteger(options.maxActions, 'max-actions', 1),
       ...(readline
         ? {
-            confirm: async (action: { kind: string }, reasons: string[]) => {
+            confirm: async (action: AgentAction, reasons: string[]) => {
               const answer = await readline.question(
-                `Allow ${action.kind} (${reasons.join('; ')})? [y/N] `,
+                `${formatConfirmation(action, reasons)} [y/N] `,
               );
               return /^y(es)?$/i.test(answer.trim());
             },
@@ -924,6 +972,7 @@ export async function runAgentCommand(instruction: string, options: AgentCommand
     });
   } finally {
     readline?.close();
+    runner?.dispose();
   }
 }
 

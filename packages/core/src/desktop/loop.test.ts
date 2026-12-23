@@ -41,14 +41,25 @@ describe('runAgentSession', () => {
     expect(session.entries).toHaveLength(2);
     expect(session.entries.every((entry) => entry.result === 'executed')).toBe(true);
     expect(session.outcome).toBe('completed');
+    expect(session.outcomeDetail).toBeUndefined();
     expect(agentSessionSchema.safeParse(session).success).toBe(true);
     expect(planner.calls[1].history).toHaveLength(1);
+  });
+
+  it('stamps every entry with the injected clock', async () => {
+    const fixed = new Date('2026-12-22T10:00:00.000Z');
+    const session = await run(new ScriptedPlanner([launch, text]), { now: () => fixed });
+    expect(session.entries.map((entry) => entry.startedAt)).toEqual([
+      '2026-12-22T10:00:00.000Z',
+      '2026-12-22T10:00:00.000Z',
+    ]);
   });
 
   it('stops at the action bound', async () => {
     const session = await run(new ScriptedPlanner([text, text, text]), { maxActions: 2 });
     expect(session.entries).toHaveLength(2);
     expect(session.outcome).toBe('stopped');
+    expect(session.outcomeDetail).toBe('The action bound was reached.');
   });
 
   it('executes a consequential action once confirmed', async () => {
@@ -73,6 +84,37 @@ describe('runAgentSession', () => {
     const session = await run(new ScriptedPlanner([text]), { arbiter, surface });
     expect(session.entries[0].result).toBe('cancelled');
     expect(session.outcome).toBe('stopped');
+    expect(session.outcomeDetail).toBe('Stopped before dispatch.');
+    expect(surface.performed).toHaveLength(0);
+  });
+
+  it('stops before dispatch when the signal is already aborted', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const surface = new FakeDesktop();
+    const session = await run(new ScriptedPlanner([text]), {
+      signal: controller.signal,
+      surface,
+    });
+    expect(session.entries).toHaveLength(0);
+    expect(session.outcome).toBe('stopped');
+    expect(session.outcomeDetail).toBe('Stopped before dispatch.');
+    expect(surface.performed).toHaveLength(0);
+  });
+
+  it('journals a proposed action as cancelled when the signal aborts before dispatch', async () => {
+    const controller = new AbortController();
+    const planner: AgentPlanner = {
+      async propose() {
+        controller.abort();
+        return text;
+      },
+    };
+    const surface = new FakeDesktop();
+    const session = await run(planner, { signal: controller.signal, surface });
+    expect(session.entries[0].result).toBe('cancelled');
+    expect(session.outcome).toBe('stopped');
+    expect(session.outcomeDetail).toBe('Stopped before dispatch.');
     expect(surface.performed).toHaveLength(0);
   });
 
@@ -89,8 +131,21 @@ describe('runAgentSession', () => {
       surface,
     });
     expect(session.outcome).toBe('failed');
+    expect(session.outcomeDetail).toBe('The model proposed an invalid action.');
     expect(session.entries).toHaveLength(0);
     expect(surface.performed).toHaveLength(0);
+  });
+
+  it('fails the session when the planner throws', async () => {
+    const planner: AgentPlanner = {
+      async propose() {
+        throw new Error('planner unavailable');
+      },
+    };
+    const session = await run(planner);
+    expect(session.outcome).toBe('failed');
+    expect(session.outcomeDetail).toBe('The planner failed.');
+    expect(session.entries).toHaveLength(0);
   });
 
   it('replaces model-supplied ids so entries stay unique', async () => {

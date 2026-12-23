@@ -36,6 +36,20 @@ reusable project file.
   purchase or destructive actions blocked by default. The containment limits are documented in
   [SECURITY.md](SECURITY.md#containment-boundaries).
 
+## Desktop agent (experimental)
+
+Journey can also drive a desktop application from a natural-language instruction:
+
+```sh
+journey agent "<instruction>"
+```
+
+The agent plans and runs desktop steps - pointer, keyboard, window and wait-for actions - under a
+safety policy: consequential actions ask for confirmation first, unattended runs refuse them, and
+a kill switch stops a run at any time. Platform support is honest rather than uniform: **Windows
+is qualified**; macOS and Linux adapters exist but are unqualified. See the
+[CLI reference](docs/usage/cli-reference.md) for `journey agent` and its options.
+
 ## Why Journey
 
 Most tooling for product demos stops at screen recording. Journey goes further:
@@ -48,7 +62,8 @@ Most tooling for product demos stops at screen recording. Journey goes further:
   recovers conservatively from delayed targets.
 
 It is a presentation engine, not a browser automation framework: it never executes arbitrary
-JavaScript, shell or OS automation, and it demonstrates only what the closed protocol allows.
+JavaScript or shell commands, and its OS automation exists only as the typed, validated agent
+action set (ADR 0007). It demonstrates only what the closed protocol allows.
 
 ## Get started
 

@@ -69,6 +69,33 @@ describe('agentSessionSchema', () => {
     expect(agentSessionSchema.safeParse(duplicate).success).toBe(false);
   });
 
+  it('accepts a session without startedAt and outcomeDetail', () => {
+    const parsed = parseAgentSession(session);
+    expect(parsed.entries[0].startedAt).toBeUndefined();
+    expect(parsed.outcomeDetail).toBeUndefined();
+  });
+
+  it('round-trips startedAt on an entry and outcomeDetail on the session', () => {
+    const detailed = {
+      ...session,
+      entries: [{ ...session.entries[0], startedAt: '2026-12-22T10:00:01.000Z' }],
+      outcome: 'stopped',
+      outcomeDetail: 'The action bound was reached.',
+    };
+    const parsed = parseAgentSession(detailed);
+    expect(parsed.entries[0].startedAt).toBe('2026-12-22T10:00:01.000Z');
+    expect(parsed.outcomeDetail).toBe('The action bound was reached.');
+    expect(agentSessionSchema.parse(JSON.parse(JSON.stringify(parsed)))).toEqual(parsed);
+  });
+
+  it('rejects an invalid startedAt', () => {
+    const invalid = {
+      ...session,
+      entries: [{ ...session.entries[0], startedAt: '2026-12-22 10:00' }],
+    };
+    expect(agentSessionSchema.safeParse(invalid).success).toBe(false);
+  });
+
   it('rejects a document that is not an agent session', () => {
     expect(agentSessionSchema.safeParse({ ...session, kind: 'agent.task' }).success).toBe(false);
   });

@@ -15,6 +15,11 @@ export interface PerformResult {
   detail?: string;
 }
 
+/** Runs an OS helper command. Injectable so adapters are testable without the OS. */
+export interface CommandRunner {
+  run(command: string, ...args: string[]): Promise<{ stdout: string; stderr: string }>;
+}
+
 /**
  * Everything the agent can do to a desktop, real or fake. The per-OS adapters
  * live behind this interface; the loop and the policy never touch an OS API.

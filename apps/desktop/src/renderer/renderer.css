@@ -83,6 +83,56 @@ body[data-surface='control'] .panel {
   word-break: break-word;
 }
 
+.status[data-state='acting'] {
+  border-left-color: var(--allow);
+}
+
+.status[data-state='waiting'] {
+  border-left-color: #e0a100;
+}
+
+.status[data-state='stopped'] {
+  border-left-color: var(--muted);
+}
+
+.starter {
+  display: flex;
+  gap: 8px;
+}
+
+.starter__input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 10px;
+  color: var(--text);
+  font: inherit;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+}
+
+.starter__input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* The overlay is a status surface; instructions are typed in the control window. */
+body[data-surface='overlay'] .starter {
+  display: none;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 .confirmations {
   display: flex;
   flex: 1;
@@ -116,6 +166,21 @@ body[data-surface='control'] .panel {
 
 .card__reasons:empty {
   display: none;
+}
+
+.card__payload {
+  margin: 0;
+  padding: 8px;
+  max-height: 140px;
+  overflow: auto;
+  font-family: 'Cascadia Code', Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--muted);
+  white-space: pre-wrap;
+  word-break: break-word;
+  background: rgba(0, 0, 0, 0.25);
+  border-radius: 6px;
 }
 
 .card__actions {

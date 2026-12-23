@@ -22,6 +22,8 @@ export const journalEntrySchema = z
     action: agentActionSchema,
     /** The application that was in front, recorded by the agent, not the model. */
     app: appIdentitySchema.optional(),
+    /** When the action was journaled, from the agent's clock. */
+    startedAt: timestampSchema.optional(),
     risk: riskClassSchema,
     decision: policyDecisionSchema,
     result: actionResultSchema,
@@ -60,6 +62,8 @@ export const agentSessionSchema = z
     }),
     entries: z.array(journalEntrySchema).max(10_000),
     outcome: z.enum(['completed', 'stopped', 'failed']).optional(),
+    /** Why the session ended this way, when it did not complete cleanly. */
+    outcomeDetail: z.string().min(1).max(500).optional(),
   })
   .superRefine((session, context) => {
     const seen = new Set<string>();
