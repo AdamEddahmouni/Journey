@@ -31,6 +31,7 @@ export * from './validation/index.js';
 export * from './desktop/policy.js';
 export * from './desktop/surface.js';
 export * from './desktop/platform.js';
+export * from './desktop/perception/ax.js';
 export * from './desktop/fake.js';
 export * from './desktop/loop.js';
 export * from './desktop/windows.js';
