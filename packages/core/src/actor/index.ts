@@ -85,6 +85,12 @@ export class Actor {
   private readonly options: ActorOptions;
   private readonly events: TimelineEvent[] = [];
   private readonly recoveryLog: RecoveryDecision[] = [];
+  /**
+   * The last completed step that may have changed the page (click, select,
+   * type). A later target that no longer resolves is reported against it
+   * instead of a generic "the application may have changed".
+   */
+  private lastStateChange: JourneyStep | null = null;
 
   constructor(page: Page, options: ActorOptions) {
     this.page = page;
@@ -146,6 +152,14 @@ export class Actor {
 
       this.assertApprovedPage();
       this.options.onStepComplete?.(step);
+
+      // Track the step a later failure can be attributed to. A navigation
+      // re-establishes the context, so the previous page's state change is
+      // no longer a plausible cause.
+      if (step.action === 'navigate') this.lastStateChange = null;
+      else if (step.action === 'click' || step.action === 'select' || step.action === 'type') {
+        this.lastStateChange = step;
+      }
 
       if (step.action !== 'wait' && effective) {
         // A step's explicit duration overrides the default hold; otherwise
@@ -528,8 +542,22 @@ export class Actor {
     throw new Error(
       `Timeout ${Math.round(
         (this.options.recoveryBudgetMs ?? 5_000) / 1_000,
-      )}s exceeded: could not resolve ${describeTarget(target)} for "${action}" and no unique equivalent control was found. The application may have changed; update the step target.`,
+      )}s exceeded: could not resolve ${describeTarget(target)} for "${action}" and no unique equivalent control was found.${this.stateChangeHint()}`,
     );
+  }
+
+  /**
+   * The closing sentence of a resolution failure. When an earlier step in
+   * this run changed the page, name it: a target that disappears is usually
+   * planned against the state before that step, and "the application may
+   * have changed" alone gives the author nothing to act on.
+   */
+  private stateChangeHint(): string {
+    const step = this.lastStateChange;
+    if (!step || !('target' in step)) {
+      return ' The application may have changed; update the step target.';
+    }
+    return ` The page changed after [${step.id}] ${step.action} on ${describeTarget(step.target)}; the target may have been removed by it. Update the step target or run the state change after the steps that depend on the old state.`;
   }
 
   /**
