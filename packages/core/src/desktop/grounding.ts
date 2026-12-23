@@ -108,7 +108,7 @@ function sameApp(left: string, right: string): boolean {
 }
 
 /** Two window records describe the same window: same app, and same handle when both know it. */
-function sameWindow(left: DesktopWindow, right: DesktopWindow): boolean {
+export function sameWindowIdentity(left: DesktopWindow, right: DesktopWindow): boolean {
   if (!sameApp(left.app, right.app)) return false;
   if (left.handle !== undefined && right.handle !== undefined && left.handle !== right.handle) {
     return false;
@@ -116,11 +116,13 @@ function sameWindow(left: DesktopWindow, right: DesktopWindow): boolean {
   return true;
 }
 
-function flatten(nodes: AxNode[]): AxNode[] {
-  return nodes.flatMap((node) => [node, ...flatten(node.children)]);
+/** Every node of a tree, parents before children. */
+export function flattenAxNodes(nodes: AxNode[]): AxNode[] {
+  return nodes.flatMap((node) => [node, ...flattenAxNodes(node.children)]);
 }
 
-function excerptOf(node: AxNode): AxNodeExcerpt {
+/** The part of a node safe to journal or show back to a model. */
+export function excerptOfNode(node: AxNode): AxNodeExcerpt {
   return {
     role: node.role,
     name: node.name,
@@ -136,7 +138,8 @@ function centerOf(bounds: AxNode['bounds']): GroundingPoint {
   };
 }
 
-function matchesQuery(node: AxNode, query: ElementQuery): boolean {
+/** Whether a node's role and normalized name agree with an element query. */
+export function matchesElementQuery(node: AxNode, query: ElementQuery): boolean {
   if (query.role !== undefined && node.role !== query.role) return false;
   return normalizeAxName(node.name) === normalizeAxName(query.name);
 }
@@ -170,7 +173,7 @@ async function readFreshSnapshot(source: AxSource, window: DesktopWindow): Promi
   for (let attempt = 0; attempt < MAX_SNAPSHOT_READS; attempt++) {
     const snapshot = await source.axSnapshot(window);
     if (snapshot === undefined) return { stale: false };
-    if (sameWindow(snapshot.window, window)) return { snapshot, stale: false };
+    if (sameWindowIdentity(snapshot.window, window)) return { snapshot, stale: false };
   }
   return { stale: true };
 }
@@ -250,7 +253,7 @@ export async function resolveElement(
     };
   }
 
-  const matches = flatten(snapshot.nodes).filter((node) => matchesQuery(node, query));
+  const matches = flattenAxNodes(snapshot.nodes).filter((node) => matchesElementQuery(node, query));
   const narrowed = breakTieByAutomationId(matches, query.automationId);
   if (narrowed.length === 0) {
     return { ok: false, kind: 'not-found', detail: 'No accessibility node matched the query.' };
@@ -262,7 +265,7 @@ export async function resolveElement(
       ok: false,
       kind: 'ambiguous',
       detail: `${candidates.length} nodes matched; refusing to pick one.`,
-      candidates: candidates.map(excerptOf),
+      candidates: candidates.map(excerptOfNode),
     };
   }
   const node = candidates[0];
@@ -274,7 +277,7 @@ export async function resolveElement(
   return {
     ok: true,
     point: centerOf(node.bounds),
-    node: excerptOf(node),
+    node: excerptOfNode(node),
     strategy,
     confidence: confidenceForStrategy(strategy),
   };
