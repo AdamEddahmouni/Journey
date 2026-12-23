@@ -30,6 +30,9 @@ capture -> encode -> model -> parse -> act chain and writes a latency report.
 - Every task ends with a commit on the spike branch, even when the result is negative.
 - Before writing any prototype, check the portfolio reuse shortlist (Task 0). Reused code keeps a
   provenance note.
+- Commit messages must use a type the repository's commitlint allows (`build`, `chore`, `ci`,
+  `docs`, `feat`, `fix`, `perf`, `refactor`, `revert`, `style`, `test`). The spike tasks use
+  `chore(agent): ...`.
 
 ---
 
@@ -93,7 +96,7 @@ the report draft).
 
 ```powershell
 git add spikes/agent-m0/reuse-shortlist.md
-git commit -m "spike(agent): inventory the portfolio for reuse"
+git commit -m "chore(agent): inventory the portfolio for reuse"
 ```
 
 ---
@@ -119,10 +122,12 @@ Run:
 New-Item -ItemType Directory -Force spikes/agent-m0
 Set-Location spikes/agent-m0
 pnpm init
-pnpm add -D electron
+pnpm --ignore-workspace add -D electron
 ```
 
 Expected: `electron` appears in `devDependencies` and `node_modules/.bin/electron` exists.
+`--ignore-workspace` keeps the install out of the repository's workspace and lockfile. Set
+`"main": "main.js"` in `package.json`: Electron launches the file named there.
 
 - [ ] **Step 2: Write the overlay entry**
 
@@ -202,7 +207,7 @@ Expected: a red "Journey overlay" badge in the top-right corner, on top of every
 
 ```powershell
 git add spikes/agent-m0
-git commit -m "spike(agent): add the overlay shell"
+git commit -m "chore(agent): add the overlay shell"
 ```
 
 ---
@@ -279,7 +284,7 @@ contain the window.
 
 ```powershell
 git add spikes/agent-m0
-git commit -m "spike(agent): measure overlay capture exclusion"
+git commit -m "chore(agent): measure overlay capture exclusion"
 ```
 
 ---
@@ -337,7 +342,7 @@ sidecar or a rewrite.
 
 ```powershell
 git add spikes/agent-m0/tauri
-git commit -m "spike(agent): scaffold the Tauri comparison"
+git commit -m "chore(agent): scaffold the Tauri comparison"
 ```
 
 ---
@@ -429,7 +434,7 @@ what the production path will hash.)
 
 ```powershell
 git add spikes/agent-m0
-git commit -m "spike(agent): measure capture and frame deltas"
+git commit -m "chore(agent): measure capture and frame deltas"
 ```
 
 ---
@@ -479,7 +484,7 @@ timeout".
 
 ```powershell
 git add spikes/agent-m0
-git commit -m "spike(agent): probe UI Automation cost"
+git commit -m "chore(agent): probe UI Automation cost"
 ```
 
 ---
@@ -540,7 +545,7 @@ recorded as a manual observation. This is the evidence for the input-arbitration
 
 ```powershell
 git add spikes/agent-m0
-git commit -m "spike(agent): probe input injection"
+git commit -m "chore(agent): probe input injection"
 ```
 
 ---
@@ -638,7 +643,7 @@ needs a repair step.
 
 ```powershell
 git add spikes/agent-m0
-git commit -m "spike(agent): measure a local model round trip"
+git commit -m "chore(agent): measure a local model round trip"
 ```
 
 ---
@@ -694,7 +699,7 @@ because the field changes quickly.
 
 ```powershell
 git add spikes/agent-m0
-git commit -m "spike(agent): score the model shortlist"
+git commit -m "chore(agent): score the model shortlist"
 ```
 
 ---
@@ -774,7 +779,7 @@ Expected: `latency.json` with ten runs and p50/p95 per stage. The GDI capture in
 
 ```powershell
 git add spikes/agent-m0
-git commit -m "spike(agent): measure end-to-end latency"
+git commit -m "chore(agent): measure end-to-end latency"
 ```
 
 ---
