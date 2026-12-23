@@ -45,7 +45,7 @@ foreach ($win in $wins) {
   $els = $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond)
   $picked = 0
   foreach ($el in $els) {
-    if ($picked -ge 3) { break }
+    if ($picked -ge 8) { break }
     $ename = $el.Current.Name
     if (-not $ename -or $ename.Length -gt 60) { continue }
     $type = $el.Current.ControlType.ProgrammaticName -replace 'ControlType\.', ''
