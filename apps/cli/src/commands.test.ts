@@ -167,7 +167,7 @@ describe('journey CLI', () => {
     }
   });
 
-  it('validate reports semantic errors and sets a failing exit code', async () => {
+  it('validate reports a safety refusal with the safety exit code', async () => {
     const dir = tempDir();
     const file = join(dir, 'project.json');
     writeFileSync(
@@ -193,7 +193,7 @@ describe('journey CLI', () => {
       await run(['validate', file]);
       expect(log.mock.calls.flat().join('\n')).toMatch(/Refusing consequential action/);
       expect(error.mock.calls.flat().join('\n')).toMatch(/Invalid project/);
-      expect(process.exitCode).toBe(1);
+      expect(process.exitCode).toBe(3);
     } finally {
       log.mockRestore();
       error.mockRestore();
