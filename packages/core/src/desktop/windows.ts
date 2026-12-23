@@ -32,6 +32,12 @@ export interface HelperProcess {
 export interface PersistentRunnerOptions {
   /** How long one request may wait for its reply before the helper is killed. Default 10 s. */
   timeoutMs?: number;
+  /**
+   * How long the first request after a spawn may wait: it pays PowerShell start
+   * and the one-time C# compile, which can exceed the normal timeout on a loaded
+   * machine. Default 60 s.
+   */
+  startupTimeoutMs?: number;
   /** Spawns the helper process for a script path. Defaults to powershell reading the script. */
   spawn?: (scriptPath: string) => HelperProcess;
 }
@@ -183,6 +189,7 @@ export async function createPowerShellRunner(
   process.once('exit', () => rmSync(dir, { recursive: true, force: true }));
 
   const timeoutMs = options.timeoutMs ?? 10_000;
+  const startupTimeoutMs = options.startupTimeoutMs ?? 60_000;
   const spawnHelper = options.spawn ?? spawnPowerShell;
   const pending = new Map<string, PendingRequest>();
   let nextId = 0;
@@ -232,17 +239,21 @@ export async function createPowerShellRunner(
   return {
     run(command, ...args) {
       if (disposed) return Promise.reject(new Error('The Windows helper was disposed'));
+      const starting = helper === undefined;
       if (helper === undefined) helper = start();
       const target = helper;
       const id = String(++nextId);
+      const effectiveTimeout = starting ? startupTimeoutMs : timeoutMs;
       return new Promise<HelperOutput>((resolve, reject) => {
         const timer = setTimeout(() => {
           pending.delete(id);
-          reject(new Error(`The Windows helper did not answer ${command} within ${timeoutMs} ms`));
+          reject(
+            new Error(`The Windows helper did not answer ${command} within ${effectiveTimeout} ms`),
+          );
           failAll('The Windows helper was killed after a timeout');
           if (helper === target) helper = undefined;
           target.kill();
-        }, timeoutMs);
+        }, effectiveTimeout);
         pending.set(id, { command, resolve, reject, timer });
         try {
           target.write(`${JSON.stringify({ id, command, args })}\n`);

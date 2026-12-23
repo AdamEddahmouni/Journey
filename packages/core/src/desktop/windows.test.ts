@@ -359,7 +359,11 @@ describe('createPowerShellRunner', () => {
     vi.useFakeTimers();
     try {
       const helper = new FakeHelperProcess();
-      const runner = await createPowerShellRunner({ spawn: () => helper, timeoutMs: 25 });
+      const runner = await createPowerShellRunner({
+        spawn: () => helper,
+        timeoutMs: 25,
+        startupTimeoutMs: 25,
+      });
       try {
         const pending = runner.run('windows');
         const failure = expect(pending).rejects.toThrow(
@@ -368,6 +372,30 @@ describe('createPowerShellRunner', () => {
         await vi.advanceTimersByTimeAsync(25);
         await failure;
         expect(helper.killed).toBe(1);
+      } finally {
+        runner.dispose();
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('gives the first request a longer startup timeout', async () => {
+    vi.useFakeTimers();
+    try {
+      const helper = new FakeHelperProcess();
+      const runner = await createPowerShellRunner({
+        spawn: () => helper,
+        timeoutMs: 25,
+        startupTimeoutMs: 100,
+      });
+      try {
+        const pending = runner.run('windows');
+        const failure = expect(pending).rejects.toThrow('within 100 ms');
+        await vi.advanceTimersByTimeAsync(50);
+        expect(helper.killed).toBe(0);
+        await vi.advanceTimersByTimeAsync(50);
+        await failure;
       } finally {
         runner.dispose();
       }
