@@ -1,0 +1,9 @@
+{
+  "name": "journey-agent-m0",
+  "private": true,
+  "version": "0.0.0",
+  "main": "main.js",
+  "devDependencies": {
+    "electron": "^45.8.2"
+  }
+}
