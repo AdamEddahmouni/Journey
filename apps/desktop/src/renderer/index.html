@@ -19,6 +19,18 @@
 
       <p id="status" class="status" role="status" aria-live="polite">Idle</p>
 
+      <form id="start-form" class="starter">
+        <label class="visually-hidden" for="instruction">Instruction</label>
+        <input
+          id="instruction"
+          class="starter__input"
+          type="text"
+          placeholder="What should Journey do?"
+          autocomplete="off"
+        />
+        <button class="button" type="submit">Start</button>
+      </form>
+
       <section
         id="confirmations"
         class="confirmations"

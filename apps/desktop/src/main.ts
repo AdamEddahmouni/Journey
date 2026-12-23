@@ -1,4 +1,3 @@
-import { EventEmitter } from 'node:events';
 import { join } from 'node:path';
 import {
   app,
@@ -10,7 +9,16 @@ import {
   screen,
   Tray,
 } from 'electron';
+import {
+  aiProviderFromEnv,
+  createModelPlanner,
+  createOpenAiCompatibleProvider,
+  createPowerShellRunner,
+  WindowsDesktop,
+} from '@journey/core';
 import { ConfirmationQueue } from './confirm.js';
+import type { StartResult } from './preload.js';
+import { runDesktopSession, type SessionStatus } from './session.js';
 
 const TOGGLE_SHORTCUT = 'CommandOrControl+Shift+Space';
 const OVERLAY_WIDTH = 420;
@@ -23,12 +31,10 @@ const TRAY_ICON =
 
 const confirmations = new ConfirmationQueue();
 
-// Main-process extension point: the agent runtime can subscribe to 'stop'.
-const agentEvents = new EventEmitter();
-
 let overlay: BrowserWindow | null = null;
 let control: BrowserWindow | null = null;
 let tray: Tray | null = null;
+let activeRun: AbortController | null = null;
 
 function rendererEntry(): string {
   return join(app.getAppPath(), 'src', 'renderer', 'index.html');
@@ -173,19 +179,79 @@ function publishPending(): void {
   }
 }
 
+function publishStatus(status: SessionStatus): void {
+  broadcast('agent:status', status);
+
+  // The session registers a confirmation before it announces the wait, so the
+  // card is already in the queue by the time this status arrives.
+  if (status.state === 'waiting') {
+    publishPending();
+  }
+}
+
 function stopAgent(): void {
+  const run = activeRun;
+  activeRun = null;
+  run?.abort();
   confirmations.denyAll();
   publishPending();
   overlay?.hide();
-  agentEvents.emit('stop');
 }
 
 function registerIpcHandlers(): void {
-  ipcMain.on('agent:status', (_event, caption: unknown) => {
-    if (typeof caption !== 'string') {
-      return;
+  ipcMain.handle('agent:start', async (_event, instruction: unknown): Promise<StartResult> => {
+    if (typeof instruction !== 'string' || instruction.trim().length === 0) {
+      return { ok: false, error: 'The instruction must be a non-empty string.' };
     }
-    broadcast('agent:status', caption);
+    if (instruction.length > 2000) {
+      return { ok: false, error: 'The instruction must be at most 2000 characters.' };
+    }
+    if (activeRun !== null) {
+      return { ok: false, error: 'An agent run is already in progress.' };
+    }
+
+    const ai = aiProviderFromEnv();
+    if (ai === undefined) {
+      const error =
+        'AI is not configured. Set JOURNEY_AI_BASE_URL, JOURNEY_AI_API_KEY and JOURNEY_AI_MODEL.';
+      publishStatus({ state: 'stopped', caption: error });
+      return { ok: false, error };
+    }
+
+    const controller = new AbortController();
+    activeRun = controller;
+
+    try {
+      publishStatus({ state: 'planning', caption: 'Starting the agent…' });
+
+      const runner = await createPowerShellRunner();
+      const surface = new WindowsDesktop({ runner });
+      const provider = createOpenAiCompatibleProvider({ id: 'desktop', ai });
+      const planner = createModelPlanner(provider);
+
+      await runDesktopSession(
+        {
+          surface,
+          planner,
+          confirmations,
+          onStatus: publishStatus,
+        },
+        instruction.trim(),
+        { signal: controller.signal },
+      );
+      return { ok: true };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      // An aborted session already published its final stopped status.
+      if (!controller.signal.aborted) {
+        publishStatus({ state: 'stopped', caption: message });
+      }
+      return { ok: false, error: message };
+    } finally {
+      if (activeRun === controller) {
+        activeRun = null;
+      }
+    }
   });
 
   ipcMain.handle('agent:confirm:request', async (_event, action: unknown, reasons: unknown) => {
@@ -246,6 +312,8 @@ app.on('window-all-closed', () => {
 });
 
 app.on('will-quit', () => {
+  activeRun?.abort();
+  activeRun = null;
   globalShortcut.unregisterAll();
   tray?.destroy();
 });

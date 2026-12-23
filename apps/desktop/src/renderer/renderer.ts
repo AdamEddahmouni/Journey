@@ -4,12 +4,16 @@
 
 type JourneyApi = import('../preload.js').JourneyApi;
 type PendingConfirmation = import('../confirm.js').PendingConfirmation;
+type SessionStatus = import('../session.js').SessionStatus;
 
 interface JourneyWindow extends Window {
   journey: JourneyApi;
 }
 
 const journey = (window as Window as JourneyWindow).journey;
+
+/** How much of an action payload a card shows before it is cut off. */
+const MAX_ACTION_LENGTH = 1200;
 
 function required<T extends Element>(selector: string): T {
   const element = document.querySelector<T>(selector);
@@ -22,6 +26,8 @@ function required<T extends Element>(selector: string): T {
 const statusElement = required<HTMLElement>('#status');
 const confirmationsElement = required<HTMLElement>('#confirmations');
 const stopElement = required<HTMLButtonElement>('#stop');
+const startForm = required<HTMLFormElement>('#start-form');
+const instructionElement = required<HTMLInputElement>('#instruction');
 
 function summarizeAction(action: unknown): string {
   if (typeof action === 'string') {
@@ -45,6 +51,18 @@ function summarizeAction(action: unknown): string {
   }
 
   return String(action);
+}
+
+/** The action as bounded, readable JSON; never the whole unbounded payload. */
+function actionJson(action: unknown): string {
+  let text: string;
+  try {
+    text = JSON.stringify(action, null, 2) ?? String(action);
+  } catch {
+    text = String(action);
+  }
+
+  return text.length > MAX_ACTION_LENGTH ? `${text.slice(0, MAX_ACTION_LENGTH)}…` : text;
 }
 
 function createButton(label: string, className: string, onClick: () => void): HTMLButtonElement {
@@ -73,6 +91,10 @@ function renderConfirmation(confirmation: PendingConfirmation): HTMLElement {
     reasons.append(item);
   }
 
+  const payload = document.createElement('pre');
+  payload.className = 'card__payload';
+  payload.textContent = actionJson(confirmation.action);
+
   const actions = document.createElement('div');
   actions.className = 'card__actions';
   actions.append(
@@ -84,7 +106,7 @@ function renderConfirmation(confirmation: PendingConfirmation): HTMLElement {
     }),
   );
 
-  card.append(action, reasons, actions);
+  card.append(action, reasons, payload, actions);
   return card;
 }
 
@@ -92,14 +114,40 @@ function renderPending(pending: PendingConfirmation[]): void {
   confirmationsElement.replaceChildren(...pending.map(renderConfirmation));
 }
 
-journey.onStatus((caption) => {
-  statusElement.textContent = caption;
-});
+function showStatus(status: SessionStatus): void {
+  statusElement.textContent = status.caption;
+  statusElement.dataset.state = status.state;
+}
+
+journey.onStatus(showStatus);
 
 journey.onConfirm(renderPending);
 
 stopElement.addEventListener('click', () => {
   journey.stop();
+});
+
+startForm.addEventListener('submit', (event) => {
+  event.preventDefault();
+  const instruction = instructionElement.value.trim();
+  if (instruction.length === 0) {
+    return;
+  }
+
+  instructionElement.value = '';
+  void journey
+    .start(instruction)
+    .then((result) => {
+      if (!result.ok) {
+        showStatus({ state: 'stopped', caption: result.error });
+      }
+    })
+    .catch((error: unknown) => {
+      showStatus({
+        state: 'stopped',
+        caption: error instanceof Error ? error.message : String(error),
+      });
+    });
 });
 
 const surface = new URLSearchParams(window.location.search).get('surface') ?? 'overlay';
