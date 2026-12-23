@@ -7,7 +7,7 @@ text - and still turn the result into an editable demonstration or a repeatable 
 This is not a release announcement. Nothing here is scheduled or promised until the corresponding
 slice is implemented and qualified. No dates are given.
 
-- Status: proposed, 2026-12-22.
+- Status: proposed; scoping decisions resolved 2026-12-22 (section 13).
 - Baseline: `main`, with the v0.3.0 release candidate qualified on its own branch and expected to
   land first.
 - Evidence base: the architecture overview, the roadmap, the MVP specification, the v0.2.0
@@ -118,8 +118,9 @@ Following the existing package structure rather than inventing a parallel one:
 - `packages/core/src/voice` - voice activity detection, speech-to-text and text-to-speech adapters.
 - `packages/protocol/src/agent` - the session journal and task documents, plus the desktop action
   kinds and risk annotations.
-- `apps/desktop` - the Electron shell: main process (engine, OS access), preload with a narrow
-  typed IPC surface, overlay renderer and control panel.
+- `apps/desktop` - the desktop shell (Electron by default; Tauri only if the M0 spike justifies a
+  Node sidecar or the engine moves): main process (engine, OS access), preload with a narrow typed
+  IPC surface, overlay renderer and control panel.
 - `apps/cli` - a `journey agent` command that runs the same engine headlessly.
 - Reused: `actor` (browser), `motion`, `capture`, `replay`, `director`, `explorer`, `validation`,
   `session`, `apps/studio`.
@@ -556,18 +557,18 @@ local sessions, no upload without the same per-provider privacy record.
 
 ## 6. Milestones
 
-Milestones are named, not versioned: the release mapping collides with the existing roadmap and is
-an open decision (D6).
+Milestones are named, not versioned. With D6 resolved (the agent program is the main line), these
+milestones define the post-v0.3 release direction; the roadmap page is reconciled in a follow-up.
 
-| Milestone                    | Contents                                                                              | Exit criteria                                                                                              |
-| ---------------------------- | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| M0 Spike                     | Electron shell, Windows capture, input injection, overlay, one local model round trip | A text request clicks and types in a disposable app through a local model; latency baseline recorded       |
-| M1 Desktop foundation        | A1-A3, A5, A7 basics, A8 session schema, A4 text-only loop                            | Five scripted desktop tasks pass; policy table green; kill switch and confirmation proven; journal replays |
-| M2 Real-time and voice       | A4 streaming, A6                                                                      | Latency budgets met on the reference machine; barge-in at every state; voice session recorded              |
-| M3 One application           | A9                                                                                    | A live session exported, edited and re-exported as a demo; Studio runs inside the desktop app              |
-| M4 All operating systems     | A14 for macOS and Linux                                                               | The platform matrix has evidence rows for each OS or an explicit unqualified cell with the reason          |
-| M5 Automations and ecosystem | A10, A11, A13                                                                         | A task replayed with parameters; a skill pack installed; MCP tools qualified                               |
-| M6 Scale                     | A12, A15 (if decided)                                                                 | Parallel sessions, a revocable share, and a funded-service decision                                        |
+| Milestone                    | Contents                                                                                                 | Exit criteria                                                                                              |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| M0 Spike                     | Desktop shell (Electron or Tauri), Windows capture, input injection, overlay, one local model round trip | A text request clicks and types in a disposable app through a local model; latency baseline recorded       |
+| M1 Desktop foundation        | A1-A3, A5, A7 basics, A8 session schema, A4 text-only loop                                               | Five scripted desktop tasks pass; policy table green; kill switch and confirmation proven; journal replays |
+| M2 Real-time and voice       | A4 streaming, A6                                                                                         | Latency budgets met on the reference machine; barge-in at every state; voice session recorded              |
+| M3 One application           | A9                                                                                                       | A live session exported, edited and re-exported as a demo; Studio runs inside the desktop app              |
+| M4 All operating systems     | A14 for macOS and Linux                                                                                  | The platform matrix has evidence rows for each OS or an explicit unqualified cell with the reason          |
+| M5 Automations and ecosystem | A10, A11, A13                                                                                            | A task replayed with parameters; a skill pack installed; MCP tools qualified                               |
+| M6 Scale                     | A12, A15 (if decided)                                                                                    | Parallel sessions, a revocable share, and a funded-service decision                                        |
 
 M1 is the first point at which Journey can honestly say it operates a computer. Everything before
 it is the foundation.
@@ -590,6 +591,10 @@ it is the foundation.
 | macOS 26+ arm64/x64 | 2    | ScreenCaptureKit         | CGEvent        | AX            | TCC: screen, AX, mic | None; no hardware              |
 | Linux x64 X11       | 3    | XShm                     | XTest          | AT-SPI2       | None typical         | CI possible with Xvfb          |
 | Linux x64 Wayland   | 3    | PipeWire portal          | uinput/ydotool | AT-SPI2       | Portal consent       | Limits documented, unqualified |
+
+Development targets all three platforms in parallel (D2), with cross-platform interfaces from day
+one; the tiers describe qualification evidence, not development order. macOS remains unqualified
+until a Mac device is available.
 
 Known hard edges to test explicitly: the secure desktop (UAC prompt, lock screen), DRM-protected
 and exclusive-fullscreen content, multi-monitor mixed DPI, and tray or overlay stacking.
@@ -654,60 +659,35 @@ to leave unattended. The documentation says that plainly.
 | Wayland input injection limits          | Documented as a platform limit; X11 qualified first                          |
 | Local model quality or speed is poor    | Provider-agnostic gateway; negative results recorded; hosted tier optional   |
 | Prompt injection                        | Closed action set, policy not model, consequential actions confirmed         |
-| Electron native modules per OS          | The M0 spike decides the architecture before any large investment            |
+| Native modules in the desktop shell     | The M0 spike decides the architecture before any large investment            |
 | Latency worse than screenshot loops     | Measured budgets from the spike onward, not claims                           |
 | Privacy incident through the journal    | Redaction at write time, retention off by default, denylist                  |
 | Maintenance across three platforms      | Tiered support with explicit evidence, not equal promises                    |
 
-## 13. Open decisions
+## 13. Decision register
 
-Each decision lists the options and a recommendation. They are discussed before the plan is
-finalized.
+Resolved by the founder on 2026-12-22. Each entry keeps the question for context and records the
+resolution.
 
-**D1 - Shell: Electron or Tauri?**
-Electron keeps the TypeScript engine in the same process and has mature capture/input;
-Tauri is lighter but would need a Node sidecar or a rewrite.
-_Recommendation: Electron, confirmed by the M0 spike._
-
-**D2 - Platform order.**
-Windows first is the only tier qualifiable here; macOS is the parity platform but hardware-bound;
-Linux is CI-friendly.
-_Recommendation: Windows -> macOS -> Linux, with cross-platform interfaces from day one._
-
-**D3 - Protocol sequencing.**
-Bump the Journey project schema now, or keep agent documents separate until export needs it?
-_Recommendation: separate `agent.session`/`agent.task` documents first; project `schemaVersion` 2
-only at A9._
-
-**D4 - Autonomy default.**
-Confirm every action, confirm only consequential ones, or full autonomy opt-in per app?
-_Recommendation: confirm consequential actions with a hard "never unattended" list; offer
-per-app autonomy only as an explicit opt-in._
-
-**D5 - Voice default.**
-Push-to-talk with optional wake word, or always listening?
-_Recommendation: push-to-talk first (privacy and predictability), wake word as an option._
-
-**D6 - Roadmap reconciliation.**
-The existing v0.4.0 direction (repository-aware demos, SDK, CI, MCP, Action) overlaps A13. Does the
-agent program become the v0.4+ line, or run as a parallel track?
-_Recommendation: the agent program becomes the main line, and the existing integration issues fold
-into A13._
-
-**D7 - Browser fast path.**
-Keep Playwright/DOM control for browser targets, or use pixels uniformly for one code path?
-_Recommendation: keep the fast path; it is more accurate and cheaper, and it is already qualified._
-
-**D8 - Local model baseline.**
-Which open computer-use or vision-language model is qualified first? This depends on the hardware
-of the reference machine and changes quickly.
-_Recommendation: decide at the M0 spike from a shortlist, and record the result as a qualification
-table rather than a commitment._
-
-**D9 - Hosted tier timing.**
-Build the hosted/paid tier now, later, or never?
-_Recommendation: later (A15), after the local product is usable; it needs a separate decision about
-funding and operations._
+- **D1 - Shell: Electron or Tauri?** Decided after the M0 spike. Electron stays the default until
+  then; the spike measures latency and memory and the choice follows the evidence.
+- **D2 - Platform order.** All three platforms are developed in parallel with cross-platform
+  interfaces from day one. No Mac device is available at the moment, so macOS qualification stays
+  blocked on hardware; Windows is qualified now and Linux can be exercised in CI.
+- **D3 - Protocol sequencing.** Separate `agent.session`/`agent.task` documents first; the Journey
+  project schema stays at 1 until export needs desktop actions (A9), then a documented
+  `schemaVersion` 2.
+- **D4 - Autonomy default.** Confirm consequential actions only, with a hard "never unattended"
+  list; per-app autonomy is an explicit opt-in.
+- **D5 - Voice default.** Push-to-talk first; the wake word is an option later.
+- **D6 - Roadmap reconciliation.** The agent program becomes the main line. Existing v0.4
+  integration issues (#10-#13, #20, #21) fold into A13 or later milestones; the roadmap page is
+  reconciled in a follow-up.
+- **D7 - Browser fast path.** Kept: Playwright/DOM remains the precise path for browser targets.
+- **D8 - Local model baseline.** Decided at the M0 spike from a shortlist, recorded as a
+  qualification table rather than a commitment.
+- **D9 - Hosted tier timing.** Later (A15), after the local product is usable, with a separate
+  decision about funding and operations.
 
 ## 14. Definition of done for a workstream
 
