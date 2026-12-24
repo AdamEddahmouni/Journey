@@ -18,6 +18,7 @@ import {
   FakeDesktop,
   MINIMUM_NODE_VERSION,
   plan,
+  PlanValidationError,
   presentProject,
   previewProject,
   recordProject,
@@ -32,6 +33,7 @@ import {
   type Pace,
   type PlanResult,
   type PersistentHelperRunner,
+  type RecordResult,
   type ThemeName,
   type VideoFormat,
 } from '@journey/core';
@@ -46,6 +48,7 @@ import {
   type JourneyStep,
 } from '@journey/protocol';
 import type { Command } from 'commander';
+import { askConfirmation, CliUsageError, createRuntime, type CliRuntime } from './ci.js';
 import { runMcpServer } from './mcp.js';
 
 /**
@@ -53,6 +56,9 @@ import { runMcpServer } from './mcp.js';
  * thin shells over the shared core engine.
  */
 export function registerCommands(program: Command): void {
+  // --ci is a global option; read it lazily because it is parsed after registration.
+  const runtime = createRuntime(() => program.opts().ci === true);
+
   program
     .command('init')
     .description('Initialize a demonstration project')
@@ -71,7 +77,11 @@ export function registerCommands(program: Command): void {
         ],
       });
       writeFileSync(resolve(options.out), `${JSON.stringify(project, null, 2)}\n`);
-      console.log(`Created ${options.out}`);
+      runtime.info(`Created ${options.out}`);
+      runtime.report('init', {
+        ok: true,
+        result: { out: resolve(options.out), name: project.name, steps: project.steps.length },
+      });
     });
 
   program
@@ -112,7 +122,7 @@ export function registerCommands(program: Command): void {
       ) => {
         // --json promises machine-readable output: the progress line would
         // corrupt it, so it is only printed for the human-readable form.
-        if (!options.json) progress(`Discovering ${url}`);
+        if (!options.json) runtime.progress(`Discovering ${url}`);
         const result = await discover(url, {
           ...DEFAULT_EXPLORER_OPTIONS,
           maxPages: parseInteger(options.maxPages, 'max-pages', 1),
@@ -122,54 +132,59 @@ export function registerCommands(program: Command): void {
           storageState: options.storageState,
         });
         if (options.json) {
-          console.log(JSON.stringify(result, null, 2));
-          return;
-        }
-        console.log(`\nDiscovered ${result.pages.length} page(s):`);
-        for (const page of result.pages) {
-          console.log(`\n  ${page.url}`);
-          console.log(`    title:    ${page.title}`);
-          if (page.headings.length > 0) {
-            console.log(`    headings: ${page.headings.slice(0, 5).join(' | ')}`);
+          // In CI mode the envelope is the only document on stdout.
+          if (!runtime.ci) {
+            console.log(JSON.stringify(result, null, 2));
+            return;
           }
-          const sensitive = page.elements.filter((element) => element.sensitive).length;
-          console.log(`    elements: ${page.elements.length} (${sensitive} sensitive)`);
-          if (page.views?.length) {
-            console.log(
-              `    views:    ${page.views.length} (${page.views.filter((view) => view.active).length} active)`,
+        } else {
+          runtime.info(`\nDiscovered ${result.pages.length} page(s):`);
+          for (const page of result.pages) {
+            runtime.info(`\n  ${page.url}`);
+            runtime.info(`    title:    ${page.title}`);
+            if (page.headings.length > 0) {
+              runtime.info(`    headings: ${page.headings.slice(0, 5).join(' | ')}`);
+            }
+            const sensitive = page.elements.filter((element) => element.sensitive).length;
+            runtime.info(`    elements: ${page.elements.length} (${sensitive} sensitive)`);
+            if (page.views?.length) {
+              runtime.info(
+                `    views:    ${page.views.length} (${page.views.filter((view) => view.active).length} active)`,
+              );
+            }
+            if (page.transitions?.length) {
+              const observed = page.transitions.filter((entry) => entry.observed).length;
+              runtime.info(`    transitions: ${page.transitions.length} (${observed} observed)`);
+            }
+            if (page.featureGroups?.length) {
+              runtime.info(`    feature groups: ${page.featureGroups.length}`);
+            }
+          }
+          const diagnostics = result.diagnostics;
+          if (diagnostics) {
+            runtime.info(
+              `\nDiscovery: ${diagnostics.pagesVisited} page(s), ${diagnostics.pagesSkipped} skipped, ${(diagnostics.elapsedMs / 1_000).toFixed(1)}s, stopped: ${diagnostics.stopReason}`,
             );
-          }
-          if (page.transitions?.length) {
-            const observed = page.transitions.filter((entry) => entry.observed).length;
-            console.log(`    transitions: ${page.transitions.length} (${observed} observed)`);
-          }
-          if (page.featureGroups?.length) {
-            console.log(`    feature groups: ${page.featureGroups.length}`);
-          }
-        }
-        const diagnostics = result.diagnostics;
-        if (diagnostics) {
-          console.log(
-            `\nDiscovery: ${diagnostics.pagesVisited} page(s), ${diagnostics.pagesSkipped} skipped, ${(diagnostics.elapsedMs / 1_000).toFixed(1)}s, stopped: ${diagnostics.stopReason}`,
-          );
-          if (diagnostics.probes) {
-            const probes = diagnostics.probes;
-            console.log(
-              `  probes: ${probes.attempted} attempted, ${probes.observed} observed, ${probes.restored} restored${probes.failedRestore > 0 ? `, ${probes.failedRestore} NOT restored` : ''}`,
-            );
-          }
-          if (
-            diagnostics.inaccessible.viewsWithoutControl > 0 ||
-            diagnostics.inaccessible.hiddenElementsWithoutPrerequisite > 0
-          ) {
-            console.log(
-              `  inaccessible: ${diagnostics.inaccessible.viewsWithoutControl} view(s) without a control, ${diagnostics.inaccessible.hiddenElementsWithoutPrerequisite} hidden control(s) without a prerequisite`,
-            );
-          }
-          for (const message of diagnostics.unsupportedInteractions.slice(0, 8)) {
-            console.log(`  unsupported: ${message}`);
+            if (diagnostics.probes) {
+              const probes = diagnostics.probes;
+              runtime.info(
+                `  probes: ${probes.attempted} attempted, ${probes.observed} observed, ${probes.restored} restored${probes.failedRestore > 0 ? `, ${probes.failedRestore} NOT restored` : ''}`,
+              );
+            }
+            if (
+              diagnostics.inaccessible.viewsWithoutControl > 0 ||
+              diagnostics.inaccessible.hiddenElementsWithoutPrerequisite > 0
+            ) {
+              runtime.info(
+                `  inaccessible: ${diagnostics.inaccessible.viewsWithoutControl} view(s) without a control, ${diagnostics.inaccessible.hiddenElementsWithoutPrerequisite} hidden control(s) without a prerequisite`,
+              );
+            }
+            for (const message of diagnostics.unsupportedInteractions.slice(0, 8)) {
+              runtime.info(`  unsupported: ${message}`);
+            }
           }
         }
+        runtime.report('discover', { ok: true, result });
       },
     );
 
@@ -184,10 +199,10 @@ export function registerCommands(program: Command): void {
     ),
   ).action(
     async (url: string, options: PlanOptions & { out: string; name: string; json?: boolean }) => {
-      const result = await planFromOptions(url, options);
+      const result = await planFromOptions(runtime, url, options);
       const project = buildProject(url, options.name, result.steps);
       writeFileSync(resolve(options.out), `${JSON.stringify(project, null, 2)}\n`);
-      if (options.json) {
+      if (options.json && !runtime.ci) {
         // One JSON document on stdout; the file note goes to stderr so a pipe
         // stays machine-readable.
         console.log(
@@ -205,8 +220,17 @@ export function registerCommands(program: Command): void {
         console.error(`Wrote ${options.out}`);
         return;
       }
-      printPlan(result.steps, result.notes);
-      console.log(`\nWrote ${options.out}`);
+      printPlan(runtime, result.steps, result.notes);
+      runtime.info(`\nWrote ${options.out}`);
+      runtime.report('plan', {
+        ok: true,
+        result: {
+          out: resolve(options.out),
+          planner: result.planner,
+          steps: result.steps,
+          notes: result.notes,
+        },
+      });
     },
   );
 
@@ -217,18 +241,30 @@ export function registerCommands(program: Command): void {
       const project = readProject(file);
       const issues = validateProject(project);
       const errors = issues.filter((issue) => issue.severity === 'error');
+      const summary = {
+        name: project.name,
+        target: project.target.url,
+        steps: project.steps.length,
+      };
       for (const issue of issues) {
         const location = issue.stepId ? `[${issue.stepId}] ` : '';
-        console.log(`${issue.severity === 'error' ? 'FAIL' : 'WARN'}  ${location}${issue.message}`);
+        runtime.info(
+          `${issue.severity === 'error' ? 'FAIL' : 'WARN'}  ${location}${issue.message}`,
+        );
       }
       if (errors.length > 0) {
         console.error(`\nInvalid project: ${errors.length} error(s).`);
-        process.exitCode = 1;
+        runtime.report('validate', {
+          ok: false,
+          error: new PlanValidationError(errors),
+          result: { valid: false, issues, project: summary },
+        });
         return;
       }
-      console.log(
+      runtime.info(
         `\nValid project: ${project.name} (${project.steps.length} steps, target ${project.target.url})`,
       );
+      runtime.report('validate', { ok: true, result: { valid: true, issues, project: summary } });
     });
 
   program
@@ -250,17 +286,21 @@ export function registerCommands(program: Command): void {
         },
       ) => {
         const project = readProject(file);
-        progress(`Previewing ${project.name}`);
-        await withInterruptCancellation((signal) =>
+        runtime.progress(`Previewing ${project.name}`);
+        const result = await withInterruptCancellation((signal) =>
           previewProject(project, {
             headed: !options.headless,
             allowConsequentialActions: Boolean(options.allowConsequentialActions),
             storageState: options.storageState,
             signal,
-            onProgress: (message) => console.log(`  ${message}`),
+            onProgress: (message) => runtime.info(`  ${message}`),
           }),
         );
-        console.log('Preview complete.');
+        runtime.info('Preview complete.');
+        runtime.report('preview', {
+          ok: true,
+          result: { events: result.events.length, recoveries: result.recoveries },
+        });
       },
     );
 
@@ -274,7 +314,8 @@ export function registerCommands(program: Command): void {
     ),
   ).action(async (file: string, options: RecordOptions & { out: string; export?: boolean }) => {
     const project = readProject(file);
-    await recordFromOptions(project, options, options.export === false);
+    const run = await recordFromOptions(runtime, project, options, options.export === false);
+    runtime.report('record', { ok: true, result: run });
   });
 
   program
@@ -304,27 +345,35 @@ export function registerCommands(program: Command): void {
           out?: string;
         },
       ) => {
-        progress('Composing video', 0);
+        // Parse every option before touching the run, so a bad value is the error reported.
         const stage = options.size ? parseStageSize(options.size) : undefined;
+        const theme = parseTheme(options.theme);
+        const pace = parsePace(options.pace);
+        const format = parseVideoFormat(options.format);
+        const fps = options.fps === undefined ? undefined : parseInteger(options.fps, 'fps', 1);
+        const runDir = resolve(run);
+        if (!existsSync(runDir)) fail(`Run directory not found: ${runDir}.`);
+        runtime.progress('Composing video', 0);
         const output = await withInterruptCancellation((signal) =>
-          exportRun(resolve(run), {
-            theme: parseTheme(options.theme),
-            pace: parsePace(options.pace),
+          exportRun(runDir, {
+            theme,
+            pace,
             stage,
-            format: parseVideoFormat(options.format),
-            fps: options.fps === undefined ? undefined : parseInteger(options.fps, 'fps', 1),
+            format,
+            fps,
             quality: parseQuality(options.quality),
             gifPalette: parseGifPalette(options.gifPalette),
             cache: options.cache === false ? false : undefined,
             outputPath: options.out ? resolve(options.out) : undefined,
             signal,
             onCache: (hit) => {
-              if (hit) console.log('Reused a cached export for identical inputs.');
+              if (hit) runtime.info('Reused a cached export for identical inputs.');
             },
-            onProgress: (fraction) => progress('Composing video', fraction),
+            onProgress: (fraction) => runtime.progress('Composing video', fraction),
           }),
         );
-        console.log(`\nExported ${output}`);
+        runtime.info(`\nExported ${output}`);
+        runtime.report('export', { ok: true, result: { output } });
       },
     );
 
@@ -334,17 +383,18 @@ export function registerCommands(program: Command): void {
     .option('-o, --out <file>', 'output video file', 'composition.mp4')
     .action(async (file: string, options: { out: string }) => {
       const composition = experimentalCompose.readComposition(resolve(file));
-      progress('Composing clips', 0);
+      runtime.progress('Composing clips', 0);
       const result = await withInterruptCancellation((signal) =>
         experimentalCompose.exportComposition(composition, {
           outputPath: resolve(options.out),
           signal,
-          onProgress: (fraction) => progress('Composing clips', fraction),
+          onProgress: (fraction) => runtime.progress('Composing clips', fraction),
         }),
       );
-      console.log(
+      runtime.info(
         `\nComposed ${result.frames} frames (${(result.durationMs / 1_000).toFixed(1)} s) into ${result.outputPath}`,
       );
+      runtime.report('compose', { ok: true, result });
     });
 
   addSessionOption(
@@ -363,17 +413,26 @@ export function registerCommands(program: Command): void {
       url: string,
       options: PlanOptions & RecordOptions & { name: string; out: string; yes?: boolean },
     ) => {
-      progress(`Planning demonstration for ${url}`);
-      const result = await planFromOptions(url, options);
-      printPlan(result.steps, result.notes);
+      runtime.progress(`Planning demonstration for ${url}`);
+      const result = await planFromOptions(runtime, url, options);
+      printPlan(runtime, result.steps, result.notes);
+      const planned = { planner: result.planner, steps: result.steps, notes: result.notes };
 
-      if (!options.yes && !(await confirm('Record this demonstration?'))) {
-        console.log('Not recorded. Adjust --goal or --planner and try again.');
+      // CI never prompts: it proceeds like --yes. Without either, a "no" keeps
+      // the planned project unwritten and the command successful.
+      const approved =
+        options.yes === true ||
+        runtime.ci ||
+        (await askConfirmation(runtime, 'Record this demonstration?'));
+      if (!approved) {
+        runtime.info('Not recorded. Adjust --goal or --planner and try again.');
+        runtime.report('generate', { ok: true, result: { plan: planned, run: null } });
         return;
       }
 
       const project = buildProject(url, options.name, result.steps);
-      await recordFromOptions(project, options);
+      const run = await recordFromOptions(runtime, project, options);
+      runtime.report('generate', { ok: true, result: { plan: planned, run } });
     },
   );
 
@@ -389,22 +448,26 @@ export function registerCommands(program: Command): void {
       options: { headless?: boolean; allowConsequentialActions?: boolean; storageState?: string },
     ) => {
       const project = readProject(file);
-      const interactive = Boolean(process.stdin.isTTY);
-      const readline = interactive
+      const readline = runtime.interactive
         ? createInterface({ input: process.stdin, output: process.stdout })
         : null;
+      // Keep the original error so a safety refusal is classified, not flattened.
+      let stepError: unknown;
       try {
         const outcome = await presentProject(project, {
           headed: !options.headless,
           allowConsequentialActions: Boolean(options.allowConsequentialActions),
           storageState: options.storageState,
-          onProgress: (message) => console.log(`  ${message}`),
+          onProgress: (message) => runtime.info(`  ${message}`),
           requestAdvance: async (info) => {
-            console.log(
+            runtime.info(
               `\n[${info.index}/${info.total}]${info.scene ? ` (${info.scene})` : ''} ${describeStep(info.step)}`,
             );
             if (!readline) {
-              await new Promise((resolveDelay) => setTimeout(resolveDelay, 400));
+              // A piped presentation stays watchable; a CI run should not wait.
+              if (!runtime.ci) {
+                await new Promise((resolveDelay) => setTimeout(resolveDelay, 400));
+              }
               return 'advance';
             }
             const answer = (await readline.question('Enter = next · p = pause · q = stop > '))
@@ -415,6 +478,7 @@ export function registerCommands(program: Command): void {
             return 'advance';
           },
           onStepError: async (info, error) => {
+            stepError = error;
             console.error(`Step ${info.index} failed: ${error.message}`);
             if (!readline) return false;
             const answer = await readline.question('Continue with the next step? [y/N] ');
@@ -422,13 +486,19 @@ export function registerCommands(program: Command): void {
           },
         });
 
-        console.log(`\nPresented ${outcome.executed}/${outcome.total} step(s).`);
-        if (outcome.stopped) console.log('Stopped by the viewer.');
+        runtime.info(`\nPresented ${outcome.executed}/${outcome.total} step(s).`);
+        if (outcome.stopped) runtime.info('Stopped by the viewer.');
+        if (outcome.completed) runtime.info('Presentation complete.');
         if (outcome.failure) {
           console.error(`Failed at step ${outcome.failure.index}: ${outcome.failure.message}`);
-          process.exitCode = 1;
+          runtime.report('present', {
+            ok: false,
+            error: stepError ?? new Error(outcome.failure.message),
+            result: outcome,
+          });
+        } else {
+          runtime.report('present', { ok: true, result: outcome });
         }
-        if (outcome.completed) console.log('Presentation complete.');
       } finally {
         readline?.close();
       }
@@ -439,6 +509,13 @@ export function registerCommands(program: Command): void {
     .command('mcp')
     .description('Serve Journey operations over the MCP stdio protocol (optional adapter)')
     .action(async () => {
+      // Stdout belongs to the protocol and stdin is the request channel:
+      // --ci's "never read stdin, one JSON document" contract cannot apply.
+      if (runtime.ci) {
+        throw new CliUsageError(
+          '"journey mcp" serves the stdio protocol; --ci does not apply to it.',
+        );
+      }
       // Stdout belongs to the protocol: every human notice goes to stderr.
       console.error('Journey MCP server listening on stdio.');
       await runMcpServer();
@@ -450,6 +527,12 @@ export function registerCommands(program: Command): void {
     .option('--port <port>', 'local Studio port', '4317')
     .option('--no-open', 'do not open the browser')
     .action(async (options: { port: string; open?: boolean }) => {
+      // A server never reaches the single final document CI mode promises.
+      if (runtime.ci) {
+        throw new CliUsageError(
+          '"journey studio" is a long-running server; --ci does not apply to it.',
+        );
+      }
       const { startStudioServer } = await import('@journey/studio/server');
       const handle = await startStudioServer({
         port: parseInteger(options.port, 'port', 0),
@@ -485,22 +568,33 @@ export function registerCommands(program: Command): void {
           json?: boolean;
         },
       ) => {
-        const session = await runAgentCommand(instruction, options);
+        const session = await runAgentCommand(runtime, instruction, options);
         if (options.json) {
-          console.log(JSON.stringify(session, null, 2));
+          // In CI mode the envelope is the only document on stdout.
+          if (!runtime.ci) console.log(JSON.stringify(session, null, 2));
         } else {
-          console.log(
+          runtime.info(
             `\nSession ${session.id}: ${session.outcome} (${session.entries.length} action(s))`,
           );
           for (const entry of session.entries) {
-            console.log(
+            runtime.info(
               `  ${entry.risk.padEnd(13)} ${entry.decision.padEnd(7)} ${entry.result.padEnd(10)} ${entry.action.kind}`,
             );
           }
         }
         if (options.out) {
           writeFileSync(resolve(options.out), `${JSON.stringify(session, null, 2)}\n`);
-          console.log(`Wrote ${options.out}`);
+          runtime.info(`Wrote ${options.out}`);
+        }
+        const result = { session, out: options.out ? resolve(options.out) : null };
+        if (session.outcome === 'failed') {
+          runtime.report('agent', {
+            ok: false,
+            error: new Error(`Agent session ${session.id} failed.`),
+            result,
+          });
+        } else {
+          runtime.report('agent', { ok: true, result });
         }
       },
     );
@@ -508,7 +602,7 @@ export function registerCommands(program: Command): void {
   program
     .command('doctor [project]')
     .description('Diagnose installation and dependency problems, and validate a project file')
-    .action(runDoctor);
+    .action((project?: string) => runDoctor(runtime, project));
 
   const session = program
     .command('session')
@@ -519,6 +613,11 @@ export function registerCommands(program: Command): void {
     .description('Open a browser, sign in, and save the session state')
     .option('-o, --out <file>', 'session file', 'artifacts/sessions/session.json')
     .action(async (url: string, options: { out: string }) => {
+      if (runtime.ci) {
+        throw new CliUsageError(
+          '"journey session save" needs a human sign-in; in CI, reuse a saved session with --storage-state <file>.',
+        );
+      }
       let parsed: URL;
       try {
         parsed = new URL(url);
@@ -531,18 +630,18 @@ export function registerCommands(program: Command): void {
       const out = resolve(options.out);
       const readline = createInterface({ input: process.stdin, output: process.stdout });
       try {
-        console.log('A browser window will open. Sign in, then return here.');
+        runtime.info('A browser window will open. Sign in, then return here.');
         const saved = await saveAuthorizedSession(url, out, {
           headed: true,
-          onOpened: (opened) => console.log(`Opened ${opened}`),
+          onOpened: (opened) => runtime.info(`Opened ${opened}`),
           waitForUser: async () => {
             await readline.question(
               'Press Enter when the application shows the signed-in state... ',
             );
           },
         });
-        console.log(`\nSession saved to ${saved}`);
-        console.log(
+        runtime.info(`\nSession saved to ${saved}`);
+        runtime.info(
           "This file grants access like a password. Keep it local and never commit it. Deleting it revokes Journey's use; sign out of the application to revoke its session.",
         );
       } finally {
@@ -557,8 +656,9 @@ export function registerCommands(program: Command): void {
       const path = resolve(file);
       if (!existsSync(path)) return fail(`No session file at ${path}.`);
       unlinkSync(path);
-      console.log(`Removed ${path}.`);
-      console.log('Sign out of the application to revoke the session it issued.');
+      runtime.info(`Removed ${path}.`);
+      runtime.info('Sign out of the application to revoke the session it issued.');
+      runtime.report('session clear', { ok: true, result: { removed: path } });
     });
 }
 
@@ -641,10 +741,14 @@ function addSessionOption(command: Command): Command {
   );
 }
 
-async function planFromOptions(url: string, options: PlanOptions): Promise<PlanResult> {
+async function planFromOptions(
+  runtime: CliRuntime,
+  url: string,
+  options: PlanOptions,
+): Promise<PlanResult> {
   const mode = parsePlannerMode(options.planner);
   const ai = aiProviderFromEnv();
-  if (mode === 'ai') discloseAi(ai);
+  if (mode === 'ai') discloseAi(runtime, ai);
 
   if (mode === 'manual') {
     if (!options.steps) {
@@ -707,10 +811,11 @@ function readManualSteps(file: string): JourneyStep[] {
 }
 
 async function recordFromOptions(
+  runtime: CliRuntime,
   project: JourneyProject,
   options: RecordOptions & { out: string },
   skipExport = false,
-): Promise<void> {
+): Promise<RecordResult> {
   const run = await withInterruptCancellation((signal) =>
     recordProject(project, {
       outputDir: resolve(options.out),
@@ -721,14 +826,15 @@ async function recordFromOptions(
       storageState: options.storageState,
       skipExport,
       signal,
-      onProgress: progress,
+      onProgress: (message, fraction) => runtime.progress(message, fraction),
     }),
   );
-  console.log(`\nRun:   ${run.runDir}`);
-  if (run.videoPath) console.log(`Video: ${run.videoPath}`);
+  runtime.info(`\nRun:   ${run.runDir}`);
+  if (run.videoPath) runtime.info(`Video: ${run.videoPath}`);
   for (const recovery of run.recoveries) {
-    console.log(`Recovered: ${recovery.requested} -> ${recovery.recovered} (${recovery.reason})`);
+    runtime.info(`Recovered: ${recovery.requested} -> ${recovery.recovered} (${recovery.reason})`);
   }
+  return run;
 }
 
 /**
@@ -769,12 +875,12 @@ function readProject(file: string): JourneyProject {
   }
 }
 
-function printPlan(steps: JourneyStep[], notes: string[]): void {
-  console.log(`\nDemonstration sequence (${steps.length} steps):`);
+function printPlan(runtime: CliRuntime, steps: JourneyStep[], notes: string[]): void {
+  runtime.info(`\nDemonstration sequence (${steps.length} steps):`);
   steps.forEach((step, index) => {
-    console.log(`  ${String(index + 1).padStart(2)}. ${describeStep(step)}`);
+    runtime.info(`  ${String(index + 1).padStart(2)}. ${describeStep(step)}`);
   });
-  for (const note of notes) console.log(`\nNote: ${note}`);
+  for (const note of notes) runtime.info(`\nNote: ${note}`);
 }
 
 function describeStep(step: JourneyStep): string {
@@ -863,57 +969,37 @@ function parseInteger(value: string, option: string, min: number): number {
  * landmarks, control labels with roles, states and select options) - never
  * typed field values, cookies or screenshots.
  */
-function discloseAi(ai: AiProviderConfig | undefined): void {
+function discloseAi(runtime: CliRuntime, ai: AiProviderConfig | undefined): void {
   if (!ai) {
-    console.log('AI planner: no provider configured; using deterministic planning.');
+    runtime.info('AI planner: no provider configured; using deterministic planning.');
     return;
   }
   const what =
     'the demonstration objective and the discovered application map (page URLs, titles, headings, landmarks, control labels with roles, states and select options; sensitive URL parameters and values are redacted - no typed values, cookies or screenshots)';
   const { origin, local } = describeAiEndpoint(ai.baseUrl);
   if (origin === null) {
-    console.log(
+    runtime.info(
       `AI planner: sending ${what} to the configured AI provider (JOURNEY_AI_BASE_URL is not a valid URL).`,
     );
     return;
   }
   const issue = aiEndpointIssue(ai.baseUrl);
   if (issue) {
-    console.log(`AI planner: ${issue}`);
+    runtime.info(`AI planner: ${issue}`);
     return;
   }
-  console.log(
+  runtime.info(
     `AI planner: sending ${what} to ${origin} (${local ? 'local model endpoint' : 'remote AI provider'}).`,
   );
   // The API key travels in the same request: say so when it is not encrypted.
   if (!local && origin.startsWith('http://')) {
-    console.log(
+    runtime.info(
       'AI planner: WARNING: plaintext HTTP was explicitly allowed - the application map and the API key are sent unencrypted.',
     );
   }
 }
 
-function progress(message: string, fraction?: number): void {
-  if (fraction === undefined) {
-    console.log(message);
-    return;
-  }
-  const percent = String(Math.round(fraction * 100)).padStart(3);
-  process.stderr.write(`\r${message} ${percent}%`);
-  if (fraction >= 1) process.stderr.write('\n');
-}
-
-async function confirm(question: string): Promise<boolean> {
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
-  try {
-    const answer = await rl.question(`${question} [y/N] `);
-    return /^y(es)?$/i.test(answer.trim());
-  } finally {
-    rl.close();
-  }
-}
-
-function runDoctor(projectFile?: string): void {
+function runDoctor(runtime: CliRuntime, projectFile?: string): void {
   const checks: Array<{ name: string; ok: boolean; hint?: string }> = [
     {
       name: `Node.js >= ${MINIMUM_NODE_VERSION} (found ${process.versions.node})`,
@@ -957,7 +1043,7 @@ function runDoctor(projectFile?: string): void {
       const project = readProject(projectFile);
       const issues = validateProject(project);
       for (const issue of issues) {
-        console.log(
+        runtime.info(
           `${issue.severity === 'error' ? 'FAIL' : 'WARN'}  ${issue.stepId ? `[${issue.stepId}] ` : ''}${issue.message}`,
         );
       }
@@ -976,12 +1062,19 @@ function runDoctor(projectFile?: string): void {
   }
 
   for (const check of checks) {
-    console.log(`${check.ok ? 'PASS' : 'FAIL'}  ${check.name}`);
-    if (!check.ok && check.hint) console.log(`      fix: ${check.hint}`);
+    runtime.info(`${check.ok ? 'PASS' : 'FAIL'}  ${check.name}`);
+    if (!check.ok && check.hint) runtime.info(`      fix: ${check.hint}`);
   }
 
-  if (checks.some((check) => !check.ok)) {
-    process.exitCode = 1;
+  const failing = checks.filter((check) => !check.ok).length;
+  if (failing > 0) {
+    runtime.report('doctor', {
+      ok: false,
+      error: new Error(`${failing} check(s) failed.`),
+      result: { ok: false, checks },
+    });
+  } else {
+    runtime.report('doctor', { ok: true, result: { ok: true, checks } });
   }
 }
 
@@ -1049,7 +1142,11 @@ function compactJson(value: unknown): string {
  * model; otherwise it uses the configured OpenAI-compatible endpoint, sending
  * one screenshot per proposal unless `--no-frames` is passed.
  */
-export async function runAgentCommand(instruction: string, options: AgentCommandOptions) {
+export async function runAgentCommand(
+  runtime: CliRuntime,
+  instruction: string,
+  options: AgentCommandOptions,
+) {
   let planner: AgentPlanner;
   let model = { provider: 'script', name: 'scripted' };
   let runner: PersistentHelperRunner | undefined;
@@ -1059,7 +1156,14 @@ export async function runAgentCommand(instruction: string, options: AgentCommand
     : await createDesktopSurface(platform, (created) => (runner = created));
 
   if (options.script) {
-    const proposed = JSON.parse(readFileSync(resolve(options.script), 'utf8')) as unknown;
+    const scriptPath = resolve(options.script);
+    if (!existsSync(scriptPath)) fail(`Script file not found: ${scriptPath}.`);
+    let proposed: unknown;
+    try {
+      proposed = JSON.parse(readFileSync(scriptPath, 'utf8')) as unknown;
+    } catch (error) {
+      return fail(`Script file ${scriptPath} is not valid JSON: ${formatError(error)}`);
+    }
     if (!Array.isArray(proposed)) fail('The script must be a JSON array of actions.');
     const queue = [...proposed];
     planner = { propose: async () => queue.shift() };
@@ -1070,7 +1174,7 @@ export async function runAgentCommand(instruction: string, options: AgentCommand
         'The agent needs a model. Configure an OpenAI-compatible endpoint (JOURNEY_AI_*) or pass --script.',
       );
     }
-    discloseAi(ai);
+    discloseAi(runtime, ai);
     const provider = createOpenAiCompatibleProvider({
       id: 'agent',
       ai,
@@ -1083,7 +1187,9 @@ export async function runAgentCommand(instruction: string, options: AgentCommand
     );
   }
 
-  const readline = process.stdin.isTTY
+  // CI never prompts: without a confirmation callback the policy refuses
+  // consequential actions instead (an unattended run).
+  const readline = runtime.interactive
     ? createInterface({ input: process.stdin, output: process.stdout })
     : undefined;
 
@@ -1114,10 +1220,11 @@ export async function runAgentCommand(instruction: string, options: AgentCommand
 }
 
 /**
- * Report a user-facing failure by throwing. The executable entry point prints
- * the message without a stack trace and sets a non-zero exit code, which also
- * keeps commands testable in-process.
+ * Report a user-facing input failure by throwing a classified error. The
+ * executable entry point prints the message without a stack trace, maps it to
+ * the validation exit code and, in CI mode, writes the JSON error document -
+ * which also keeps commands testable in-process.
  */
 function fail(message: string): never {
-  throw new Error(message);
+  throw new CliUsageError(message);
 }

@@ -86,6 +86,9 @@ own branch and are not part of this line.
   `cursor` style (`arrow` or `dot`); absent fields render exactly as before.
 - `scripts/benchmark-encoders.mjs --run <run>` qualifies encoders against a real Journey
   recording; on the Grafana walkthrough QSV kept its speed and CPU advantage over libx264.
+- `journey --ci` runs any command unattended: stdin is never read, stdout carries one JSON
+  document, human logs move to stderr, and exit codes distinguish validation errors (2) and
+  safety refusals (3) from runtime failures (1).
 - `JOURNEY_AI_TIMEOUT_MS` and `JOURNEY_AI_MAX_TOKENS` configure the AI request timeout and token cap
   (the 30 s / 2000-token defaults are unchanged when unset or invalid).
 - The website has an FAQ, a copy button for install commands and a documentation entry point.

@@ -1,0 +1,50 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`CI output contract > keeps the document shape stable 1`] = `
+{
+  "command": "validate",
+  "exitCode": 0,
+  "ok": true,
+  "result": {
+    "issues": [],
+    "project": {
+      "name": "CI project",
+      "steps": 2,
+      "target": "http://localhost:3000",
+    },
+    "valid": true,
+  },
+  "schemaVersion": 1,
+}
+`;
+
+exports[`CI output contract > keeps the document shape stable 2`] = `
+{
+  "command": "validate",
+  "error": {
+    "kind": "safety",
+    "message": "The plan is not valid:
+  - [step-002] Refusing consequential action on "Send message": it looks destructive or purchasing. Re-run with --allow-consequential-actions to permit it.",
+  },
+  "exitCode": 3,
+  "ok": false,
+  "result": {
+    "issues": [
+      {
+        "code": "consequential-action",
+        "index": 1,
+        "message": "Refusing consequential action on "Send message": it looks destructive or purchasing. Re-run with --allow-consequential-actions to permit it.",
+        "severity": "error",
+        "stepId": "step-002",
+      },
+    ],
+    "project": {
+      "name": "CI project",
+      "steps": 2,
+      "target": "http://localhost:3000",
+    },
+    "valid": false,
+  },
+  "schemaVersion": 1,
+}
+`;
