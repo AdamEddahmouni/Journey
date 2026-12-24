@@ -4,7 +4,7 @@
 
 Journey turns real websites and web applications into cinematic, repeatable product demonstrations - intelligent planning, real browser interactions and automatic camera direction.
 
-[![Version](https://img.shields.io/badge/version-v0.2.0-65D6E8?labelColor=0B0F14)](CHANGELOG.md) [![Node 22.13+](https://img.shields.io/badge/Node-22.13%2B-5FA04E?logo=node.js&logoColor=white&labelColor=0B0F14)](https://nodejs.org) [![Platform](https://img.shields.io/badge/platform-Windows%2011%20%2B%20WSL2%20Linux-0078D4?labelColor=0B0F14)](docs/product/compatibility.md) [![Local-first](https://img.shields.io/badge/local--first-no%20cloud%20rendering-65D6E8?labelColor=0B0F14)](docs/product/privacy.md) [![License](https://img.shields.io/badge/license-Apache--2.0-65D6E8?labelColor=0B0F14)](LICENSE)
+[![Version](https://img.shields.io/badge/version-v0.3.0-65D6E8?labelColor=0B0F14)](CHANGELOG.md) [![Node 22.13+](https://img.shields.io/badge/Node-22.13%2B-5FA04E?logo=node.js&logoColor=white&labelColor=0B0F14)](https://nodejs.org) [![Platform](https://img.shields.io/badge/platform-Windows%2011%20%2B%20WSL2%20Linux-0078D4?labelColor=0B0F14)](docs/product/compatibility.md) [![Local-first](https://img.shields.io/badge/local--first-no%20cloud%20rendering-65D6E8?labelColor=0B0F14)](docs/product/privacy.md) [![License](https://img.shields.io/badge/license-Apache--2.0-65D6E8?labelColor=0B0F14)](LICENSE)
 
 [What it does](#what-it-does) · [Why Journey](#why-journey) · [Get started](#get-started) · [Studio](#create-with-studio) · [CLI](#automate-with-the-cli) · [How it works](#how-it-works) · [Documentation](#documentation)
 
@@ -36,6 +36,20 @@ reusable project file.
   purchase or destructive actions blocked by default. The containment limits are documented in
   [SECURITY.md](SECURITY.md#containment-boundaries).
 
+## Desktop agent (experimental)
+
+Journey can also drive a desktop application from a natural-language instruction:
+
+```sh
+journey agent "<instruction>"
+```
+
+The agent plans and runs desktop steps - pointer, keyboard, window and wait-for actions - under a
+safety policy: consequential actions ask for confirmation first, unattended runs refuse them, and
+a kill switch stops a run at any time. Platform support is honest rather than uniform: **Windows
+is qualified**; macOS and Linux adapters exist but are unqualified. See the
+[CLI reference](docs/usage/cli-reference.md) for `journey agent` and its options.
+
 ## Why Journey
 
 Most tooling for product demos stops at screen recording. Journey goes further:
@@ -48,7 +62,8 @@ Most tooling for product demos stops at screen recording. Journey goes further:
   recovers conservatively from delayed targets.
 
 It is a presentation engine, not a browser automation framework: it never executes arbitrary
-JavaScript, shell or OS automation, and it demonstrates only what the closed protocol allows.
+JavaScript or shell commands, and its OS automation exists only as the typed, validated agent
+action set (ADR 0007). It demonstrates only what the closed protocol allows.
 
 ## Get started
 

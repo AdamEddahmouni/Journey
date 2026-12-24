@@ -1,8 +1,16 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createCanvas } from '@napi-rs/canvas';
+import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { afterAll, describe, expect, it } from 'vitest';
 import { exportRun } from '../replay/index.js';
 
@@ -26,6 +34,10 @@ interface RunOptions {
   frameTimes: number[];
   endedAtMs: number;
   presentation?: { width: number; height: number; fps: number };
+  /** Paint the first frame as the browser's blank white document. */
+  blankOpeningFrame?: boolean;
+  /** Timeline events, so composition can tell application frames from blanks. */
+  events?: Array<Record<string, unknown>>;
 }
 
 /** A run directory as the recorder leaves it: real JPEG frames and manifests. */
@@ -38,10 +50,16 @@ async function makeRun(options: RunOptions): Promise<string> {
   const frames = options.frameTimes.map((tMs, index) => {
     const canvas = createCanvas(1_920, 1_080);
     const context = canvas.getContext('2d');
-    context.fillStyle = '#101820';
-    context.fillRect(0, 0, 1_920, 1_080);
-    context.fillStyle = ['#e4572e', '#17bebb', '#ffc914'][index % 3]!;
-    context.fillRect(200 + index * 300, 300, 400, 300);
+    if (options.blankOpeningFrame && index === 0) {
+      // The browser's default document: uniform white.
+      context.fillStyle = '#ffffff';
+      context.fillRect(0, 0, 1_920, 1_080);
+    } else {
+      context.fillStyle = '#101820';
+      context.fillRect(0, 0, 1_920, 1_080);
+      context.fillStyle = ['#e4572e', '#17bebb', '#ffc914'][index % 3]!;
+      context.fillRect(200 + index * 300, 300, 400, 300);
+    }
     const file = `${String(index + 1).padStart(5, '0')}.jpg`;
     writeFileSync(join(framesDir, file), canvas.toBuffer('image/jpeg', 90));
     // Arrival is slightly later than presentation, as in a real capture.
@@ -53,7 +71,7 @@ async function makeRun(options: RunOptions): Promise<string> {
     JSON.stringify({
       viewport: { width: 1_920, height: 1_080 },
       endedAtMs: options.endedAtMs,
-      events: [],
+      events: options.events ?? [],
     }),
   );
   const presentation = options.presentation ?? { width: 1_280, height: 720, fps: 30 };
@@ -115,6 +133,38 @@ function probe(file: string): Probe {
   return JSON.parse(result.stdout) as Probe;
 }
 
+let extractedFrame = 0;
+
+/** Decode one frame of the encoded video and read a pixel from it. */
+async function framePixel(
+  video: string,
+  atSeconds: number,
+  x: number,
+  y: number,
+): Promise<[number, number, number]> {
+  extractedFrame += 1;
+  const png = join(directory, `extracted-${extractedFrame}.png`);
+  const extract = spawnSync('ffmpeg', [
+    '-v',
+    'error',
+    '-ss',
+    String(atSeconds),
+    '-i',
+    video,
+    '-frames:v',
+    '1',
+    '-y',
+    png,
+  ]);
+  expect(extract.status).toBe(0);
+  const image = await loadImage(readFileSync(png));
+  const canvas = createCanvas(image.width, image.height);
+  const context = canvas.getContext('2d');
+  context.drawImage(image, 0, 0);
+  const data = context.getImageData(x, y, 1, 1).data;
+  return [data[0]!, data[1]!, data[2]!];
+}
+
 describe.skipIf(!hasFfmpeg)('media export', () => {
   it('encodes the configured presentation size with matching metadata', async () => {
     const runDir = await makeRun({ frameTimes: [0, 200, 400], endedAtMs: 600 });
@@ -150,6 +200,22 @@ describe.skipIf(!hasFfmpeg)('media export', () => {
     expect(manifest.video).toBe('demo.mp4');
     expect(manifest.durationMs).toBeCloseTo(1_800, 5);
     expect(manifest.output).toEqual({ width: 1_280, height: 720, fps: 30, frames: 54 });
+  }, 60_000);
+
+  it('never shows a blank frame captured before the first navigation', async () => {
+    const runDir = await makeRun({
+      frameTimes: [60, 450, 950],
+      endedAtMs: 1_200,
+      blankOpeningFrame: true,
+      events: [{ type: 'navigate', tMs: 400, url: 'http://localhost:3000' }],
+    });
+    const output = await exportRun(runDir, { outputPath: join(runDir, 'demo.mp4') });
+    // At 100 ms the stored blank frame would still be on screen if kept.
+    const [red, green, blue] = await framePixel(output, 0.1, 640, 360);
+    // The composed opening is the stage backdrop, never the white document.
+    expect(red).toBeLessThan(40);
+    expect(green).toBeLessThan(40);
+    expect(blue).toBeLessThan(40);
   }, 60_000);
 
   it('encodes square and portrait presentation outputs at the requested stage', async () => {
@@ -291,6 +357,34 @@ describe.skipIf(!hasFfmpeg)('media export', () => {
     expect(Number(media.format?.duration)).toBeCloseTo(3.7, 1);
   }, 60_000);
 
+  it('encodes GIF identically through the one-pass and two-pass palettes', async () => {
+    const runDir = await makeRun({
+      frameTimes: [0, 200, 400],
+      endedAtMs: 600,
+      presentation: { width: 640, height: 360, fps: 10 },
+    });
+    const single = join(runDir, 'single.gif');
+    const two = join(runDir, 'two.gif');
+    await exportRun(runDir, {
+      outputPath: single,
+      format: 'gif',
+      fps: 10,
+      gifPalette: 'single-pass',
+      cache: false,
+    });
+    await exportRun(runDir, {
+      outputPath: two,
+      format: 'gif',
+      fps: 10,
+      gifPalette: 'two-pass',
+      cache: false,
+    });
+    // The two-pass path is a memory optimization: same palette, same bytes.
+    expect(readFileSync(two)).toEqual(readFileSync(single));
+    expect(existsSync(`${two}.palette.png`)).toBe(false);
+    expect(probe(two).streams?.[0]?.codec_name).toBe('gif');
+  }, 120_000);
+
   it('reconciles a failed export when a re-export succeeds', async () => {
     const runDir = await makeRun({ frameTimes: [0, 200], endedAtMs: 300 });
     const manifestPath = join(runDir, 'run.json');
@@ -335,5 +429,87 @@ describe.skipIf(!hasFfmpeg)('media export', () => {
     expect(updated.status).toBe('failed');
     expect(updated.error).toBe('The browser crashed');
     expect(updated.video).toBe('demo.mp4');
+  }, 60_000);
+});
+
+describe.skipIf(!hasFfmpeg)('export cache integration', () => {
+  it('reuses an identical export and reports the hit', async () => {
+    const runDir = await makeRun({ frameTimes: [0, 200], endedAtMs: 300 });
+    const first = join(runDir, 'first.mp4');
+    const second = join(runDir, 'second.mp4');
+    const hits: boolean[] = [];
+    await exportRun(runDir, { outputPath: first, onCache: (hit) => hits.push(hit) });
+    const started = Date.now();
+    await exportRun(runDir, { outputPath: second, onCache: (hit) => hits.push(hit) });
+    const elapsed = Date.now() - started;
+    expect(hits).toEqual([false, true]);
+    expect(readFileSync(second)).toEqual(readFileSync(first));
+    // A hit copies bytes instead of composing frames.
+    expect(elapsed).toBeLessThan(5_000);
+  }, 120_000);
+
+  it('re-encodes when the settings, the project or the source frames change', async () => {
+    const runDir = await makeRun({ frameTimes: [0, 200], endedAtMs: 300 });
+    const hits: boolean[] = [];
+    const cache = (hit: boolean): void => void hits.push(hit);
+    await exportRun(runDir, { outputPath: join(runDir, 'a.mp4'), onCache: cache });
+    await exportRun(runDir, {
+      outputPath: join(runDir, 'b.mp4'),
+      quality: 'draft',
+      onCache: cache,
+    });
+
+    // The project's presentation is part of the key.
+    const projectPath = join(runDir, 'demo.journey.json');
+    const project = JSON.parse(readFileSync(projectPath, 'utf8')) as Record<string, unknown>;
+    const presentation = project.presentation as Record<string, unknown>;
+    writeFileSync(
+      projectPath,
+      JSON.stringify({ ...project, presentation: { ...presentation, theme: 'light' } }),
+    );
+    await exportRun(runDir, { outputPath: join(runDir, 'c.mp4'), onCache: cache });
+
+    // Frame content, not just its name, is part of the key.
+    const framePath = join(runDir, 'frames', '00001.jpg');
+    writeFileSync(framePath, Buffer.concat([readFileSync(framePath), Buffer.from([0])]));
+    await exportRun(runDir, { outputPath: join(runDir, 'd.mp4'), onCache: cache });
+
+    expect(hits).toEqual([false, false, false, false]);
+  }, 180_000);
+
+  it('recovers from a corrupted or missing cached artifact', async () => {
+    const runDir = await makeRun({ frameTimes: [0, 200], endedAtMs: 300 });
+    const hits: boolean[] = [];
+    const cache = (hit: boolean): void => void hits.push(hit);
+    await exportRun(runDir, { outputPath: join(runDir, 'a.mp4'), onCache: cache });
+    const cacheDir = join(runDir, '.journey-cache', 'exports');
+    const artifact = readdirSync(cacheDir).find((file) => file.endsWith('.mp4'))!;
+    writeFileSync(join(cacheDir, artifact), 'corrupted');
+    await exportRun(runDir, { outputPath: join(runDir, 'b.mp4'), onCache: cache });
+    rmSync(join(cacheDir, artifact));
+    await exportRun(runDir, { outputPath: join(runDir, 'c.mp4'), onCache: cache });
+    expect(hits).toEqual([false, false, false]);
+    expect(existsSync(join(runDir, 'c.mp4'))).toBe(true);
+  }, 180_000);
+
+  it('keeps concurrent identical exports correct', async () => {
+    const runDir = await makeRun({ frameTimes: [0, 200], endedAtMs: 300 });
+    const outputs = [join(runDir, 'one.mp4'), join(runDir, 'two.mp4')];
+    await Promise.all(outputs.map((outputPath) => exportRun(runDir, { outputPath })));
+    expect(readFileSync(outputs[0]!)).toEqual(readFileSync(outputs[1]!));
+  }, 120_000);
+
+  it('leaves no cache entry for an interrupted export', async () => {
+    const runDir = await makeRun({ frameTimes: [0, 200], endedAtMs: 300 });
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      exportRun(runDir, {
+        outputPath: join(runDir, 'cancelled.mp4'),
+        signal: controller.signal,
+      }),
+    ).rejects.toThrow(/cancelled/i);
+    const cacheDir = join(runDir, '.journey-cache', 'exports');
+    expect(existsSync(cacheDir) ? readdirSync(cacheDir) : []).toEqual([]);
   }, 60_000);
 });

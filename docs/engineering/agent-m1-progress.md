@@ -34,14 +34,15 @@ rediscovered.
 ## Known limits
 
 - The Windows capture command prefers FFmpeg's `ddagrab` (DXGI Desktop Duplication) and falls back
-  to GDI only when `ddagrab` is unavailable. A live run on this machine listed 9 windows, found the
-  front window and captured a 680 KB frame. Whether DXGI honors the overlay's capture exclusion was
-  not established; exclusion is verified for DWM-based capture only, so the overlay must be
-  verified against each capture method before that method is qualified.
+  to GDI only when `ddagrab` is unavailable. A live run listed 9 windows, found the front window
+  and captured a 680 KB frame. The real Electron overlay was later verified absent from both
+  `ddagrab` and GDI `CopyFromScreen` on Windows 11 Home build 26300, with an unprotected copy visible
+  in both; see [ADR 0008](../decisions/0008-desktop-capture-method.md#verification).
 - The Windows input adapter is covered by unit tests with a fake runner; it has not been exercised
   end to end on a live desktop in this environment.
-- The desktop shell compiles and its confirmation queue is tested, but it has not been launched on
-  a real display here.
+- The desktop shell compiles and its confirmation queue is tested. Its overlay was launched on a
+  real Windows 11 display for the capture-exclusion check, but the full shell flow has not been
+  qualified on a live desktop.
 - The local VLM measurements from the spike (0/24 grounding for two general models, 2.5 s TTFT at
   1024 px) mean a UI-specialized model is still required for useful grounding.
 

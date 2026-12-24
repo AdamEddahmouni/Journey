@@ -13,7 +13,9 @@ import { spawnSync } from 'node:child_process';
 
 const keep = process.argv.includes('--keep');
 
-const result = spawnSync('pnpm exec vitest run tests/e2e', {
+// One recording at a time: each test drives a browser, FFmpeg and disk
+// together, and parallel recordings exhaust a laptop before they finish faster.
+const result = spawnSync('pnpm exec vitest run tests/e2e --no-file-parallelism', {
   stdio: 'inherit',
   shell: true,
   env: {

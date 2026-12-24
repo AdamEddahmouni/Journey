@@ -12,6 +12,7 @@
  * compositor owns the viewport-to-stage transform.
  */
 
+import type { EasingName, MotionKeyframe } from '@journey/protocol';
 import type { Box, PointerActionEvent, TimelineEvent, ViewportSize } from '../timeline.js';
 
 export interface MotionProfile {
@@ -112,6 +113,22 @@ export function minimumJerk(progress: number): number {
   return t * t * t * (10 + t * (-15 + 6 * t));
 }
 
+/**
+ * Apply a named easing. The default (no name) is minimum-jerk, so a project
+ * without easing fields keeps exactly the current feel.
+ */
+export function applyEasing(easing: EasingName | undefined, progress: number): number {
+  switch (easing) {
+    case 'linear':
+      return clamp(progress, 0, 1);
+    case 'cubic':
+      return easeInOutCubic(progress);
+    case 'minimum-jerk':
+    case undefined:
+      return minimumJerk(progress);
+  }
+}
+
 export interface Point {
   x: number;
   y: number;
@@ -125,6 +142,8 @@ export interface CameraState {
 
 export interface CameraKeyframe extends CameraState {
   atMs: number;
+  /** How this state is approached from the previous keyframe (ADR 0004). */
+  easing?: EasingName;
 }
 
 export interface CursorMove {
@@ -139,6 +158,8 @@ export interface CursorMove {
   control: Point;
   /** The cursor fades in at `startAtMs` (first move, or after a page change). */
   fadeIn: boolean;
+  /** Easing for this segment; the default keeps the minimum-jerk feel. */
+  easing?: EasingName;
 }
 
 export interface CursorPlan {
@@ -173,18 +194,28 @@ function targetSize(box: Box | null): number {
   return Math.max(8, Math.min(box.width, box.height));
 }
 
+/** What the camera is framing, which changes how tightly it frames it. */
+export type ShotKind = 'establish' | 'focus' | 'follow';
+
 /**
  * Choose a framing for a target box: keep the whole target plus context
  * margins inside the viewport, never zooming past the profile bounds.
+ *
+ * `kind` is the shot's purpose: a form field (`focus`) gets a tighter frame
+ * with less surrounding content, an action (`follow`) the standard margin, and
+ * a page-level target (`establish`) a wider one that keeps context visible.
  */
 export function cameraForBox(
   box: Box,
   viewport: ViewportSize,
   profile: MotionProfile = DEFAULT_MOTION_PROFILE,
   zoomOverride?: number,
+  kind: ShotKind = 'follow',
 ): CameraState {
-  const padX = clamp(56 + box.width * 0.18, 56, 180);
-  const padY = clamp(56 + box.height * 0.18, 56, 180);
+  const base = kind === 'focus' ? 40 : 56;
+  const padding = kind === 'focus' ? 0.12 : kind === 'establish' ? 0.26 : 0.18;
+  const padX = clamp(base + box.width * padding, base, 180);
+  const padY = clamp(base + box.height * padding, base, 180);
   const neededWidth = Math.max(1, box.width + padX * 2);
   const neededHeight = Math.max(1, box.height + padY * 2);
   let zoom = Math.min(
@@ -212,6 +243,7 @@ interface Shot {
   lastAtMs: number;
   box: Box;
   zoomOverride: number | undefined;
+  kind: ShotKind;
 }
 
 interface CameraCue {
@@ -243,6 +275,13 @@ function isFramingEvent(event: TimelineEvent): event is PointerActionEvent {
     event.type === 'type' ||
     event.type === 'select'
   );
+}
+
+/** The shot purpose implied by the interaction: fields are read, clicks act. */
+function shotKindFor(event: PointerActionEvent): ShotKind {
+  return event.type === 'type' || event.type === 'select' || event.type === 'focus'
+    ? 'focus'
+    : 'follow';
 }
 
 function hasPoint(event: TimelineEvent): event is PointerActionEvent {
@@ -298,6 +337,8 @@ function planShots(events: TimelineEvent[], viewport: ViewportSize): Shot[] {
       if (sameRegion && fits) {
         current.box = merged;
         current.lastAtMs = event.tMs;
+        // A field in the group makes the whole frame a reading frame.
+        if (shotKindFor(event) === 'focus') current.kind = 'focus';
         contextChanged = false;
         continue;
       }
@@ -308,6 +349,7 @@ function planShots(events: TimelineEvent[], viewport: ViewportSize): Shot[] {
       lastAtMs: event.tMs,
       box: event.box,
       zoomOverride,
+      kind: shotKindFor(event),
     };
     shots.push(current);
     contextChanged = false;
@@ -347,6 +389,32 @@ function cameraCues(events: TimelineEvent[], viewport: ViewportSize): CameraCue[
 }
 
 /**
+ * The minimum time a framing stays readable before the camera may move on.
+ * A form field is read more carefully than a button, and the pace profile
+ * already encodes how quickly this demonstration should feel.
+ */
+function readableHoldMs(shot: Shot | null, profile: MotionProfile): number {
+  if (!shot) return 0;
+  return shot.kind === 'focus'
+    ? profile.postInteractionHoldMs
+    : profile.postInteractionHoldMs * 0.6;
+}
+
+/** Whether a box is fully inside what the camera currently shows. */
+function boxInside(box: Box, camera: CameraState, viewport: ViewportSize, margin: number): boolean {
+  const halfWidth = viewport.width / (2 * camera.zoom);
+  const halfHeight = viewport.height / (2 * camera.zoom);
+  const left = camera.cx - halfWidth;
+  const top = camera.cy - halfHeight;
+  return (
+    box.x >= left + margin &&
+    box.y >= top + margin &&
+    box.x + box.width <= left + halfWidth * 2 - margin &&
+    box.y + box.height <= top + halfHeight * 2 - margin
+  );
+}
+
+/**
  * Plan camera moves. Nearby interactions share one shot; page changes return
  * to the overview; long scrolls release an aggressive zoom; far jumps pass
  * through the overview when there is time. Every move settles before the
@@ -375,7 +443,16 @@ export function planCamera(
 
   let current: CameraState = overview;
   let currentAt = 0;
+  // When the previous framing settled, and what it framed: the minimum
+  // readable hold is measured from here.
+  let lastFramedAt = 0;
+  let lastFramedShot: Shot | null = null;
   const transition = profile.zoomTransitionMs;
+  // A scroll relocates the content: the previous framing is no longer what
+  // the viewer is reading, so it does not hold the camera back.
+  const scrollMoments = events
+    .filter((event) => event.type === 'scroll' && event.toY !== event.fromY)
+    .map((event) => event.tMs);
 
   for (const cue of cameraCues(events, viewport)) {
     if (cue.kind === 'reset') {
@@ -392,11 +469,13 @@ export function planCamera(
         current = overview;
         currentAt = Math.max(currentAt, cue.atMs);
       }
+      lastFramedAt = cue.atMs;
+      lastFramedShot = null;
       continue;
     }
 
     const shot = cue.shot!;
-    const target = cameraForBox(shot.box, viewport, profile, shot.zoomOverride);
+    const target = cameraForBox(shot.box, viewport, profile, shot.zoomOverride, shot.kind);
     // Hysteresis: a small scale difference is not worth a zoom change. An
     // explicit per-step zoom is a request and is never silently dropped.
     if (
@@ -404,6 +483,22 @@ export function planCamera(
       Math.abs(target.zoom - current.zoom) < profile.zoomHysteresis
     ) {
       target.zoom = current.zoom;
+    }
+    // A scroll relocates the content since the last framing: the camera
+    // follows it instead of treating the move as jitter or as a hold.
+    const scrolledSinceFraming = scrollMoments.some(
+      (at) => at > lastFramedAt && at <= shot.firstAtMs,
+    );
+    // Dead zone: a recentre the viewer cannot see reads as camera jitter.
+    // Keep the current centre when the target is already fully framed.
+    if (
+      !scrolledSinceFraming &&
+      Math.abs(target.cx - current.cx) < viewport.width * 0.03 &&
+      Math.abs(target.cy - current.cy) < viewport.height * 0.03 &&
+      boxInside(shot.box, current, viewport, 12)
+    ) {
+      target.cx = current.cx;
+      target.cy = current.cy;
     }
 
     const readyAt = shot.firstAtMs - profile.cameraSettleMs;
@@ -416,18 +511,31 @@ export function planCamera(
 
     let startAt = readyAt - transition;
     if (startAt < currentAt + 60) startAt = currentAt + 60;
+    // Readability: the previous frame stays readable for a minimum hold, but
+    // the hold never eats more than half the transition - a 250 ms whip is
+    // worse than a slightly shorter read.
+    const wantedHold = scrolledSinceFraming ? 0 : readableHoldMs(lastFramedShot, profile);
+    if (startAt < lastFramedAt + wantedHold) {
+      startAt = Math.min(lastFramedAt + wantedHold, Math.max(startAt, readyAt - transition / 2));
+      startAt = Math.max(startAt, currentAt + 60);
+    }
 
     const farJump =
       Math.hypot(target.cx - current.cx, target.cy - current.cy) > viewport.width * 0.35;
     if (current.zoom > 1.08 && farJump && startAt - (currentAt + 60) > transition * 1.4) {
       // Zoom out, show the whole page, then dive into the next region.
-      const outStart = currentAt + 60;
+      // The release still respects the previous frame's reading time, and it
+      // only happens when there is room for both legs: otherwise the dive is
+      // kept and the camera simply moves there.
+      const outStart = Math.max(currentAt + 60, lastFramedAt + wantedHold);
       const outEnd = startAt - 80;
-      push(outStart, current);
-      push(outEnd, overview);
-      current = overview;
-      currentAt = outEnd;
-      startAt = Math.max(currentAt + 60, readyAt - transition);
+      if (outEnd > outStart + 40) {
+        push(outStart, current);
+        push(outEnd, overview);
+        current = overview;
+        currentAt = outEnd;
+        startAt = Math.max(currentAt + 60, readyAt - transition);
+      }
     }
 
     if (readyAt - startAt < 60) {
@@ -438,13 +546,19 @@ export function planCamera(
     push(readyAt, target);
     current = target;
     currentAt = shot.lastAtMs;
+    lastFramedAt = readyAt;
+    lastFramedShot = shot;
   }
 
   // Outro: if the demonstration ends zoomed in, settle back to the overview
   // during the tail so the final application state is readable in context.
+  // The last frame is held long enough to read before it is released.
   const lastEventAt = events.reduce((latest, event) => Math.max(latest, event.tMs), 0);
   if (current.zoom > 1.05) {
-    const start = lastEventAt + 350;
+    const start = Math.max(
+      lastEventAt + 350,
+      lastFramedAt + readableHoldMs(lastFramedShot, profile),
+    );
     push(start, current);
     push(start + transition, overview);
   }
@@ -465,7 +579,7 @@ export function cameraAt(keyframes: CameraKeyframe[], tMs: number): CameraState 
       // The quintic profile (minimum jerk) has zero velocity and zero
       // acceleration at both ends: a pan that starts and stops without a
       // visible kick, with a lower peak speed than a cubic ease.
-      const progress = span <= 0 ? 1 : minimumJerk((tMs - previous.atMs) / span);
+      const progress = span <= 0 ? 1 : applyEasing(next.easing, (tMs - previous.atMs) / span);
       return {
         zoom: lerp(previous.zoom, next.zoom, progress),
         cx: lerp(previous.cx, next.cx, progress),
@@ -595,6 +709,109 @@ export function planCursor(
   return { moves, hidden: mergeIntervals(hidden) };
 }
 
+/**
+ * Fold per-step motion keyframes into the planned camera and cursor.
+ *
+ * Keyframe times are relative to the step's interaction and clamped to the
+ * step's span (`motion.durationMs`, or the profile's hold). Zoom keyframes set
+ * the camera scale while keeping the planned framing centre inside the
+ * viewport at that scale; cursor keyframes become eased cursor segments,
+ * trimmed so they never overlap the next planned move. The reduced-motion
+ * profile is respected: with the camera disabled or the cursor snapped, the
+ * corresponding keyframes are ignored. A step without keyframes contributes
+ * nothing, so the existing plans are returned unchanged (ADR 0004).
+ */
+export function applyKeyframeMotion(
+  events: TimelineEvent[],
+  camera: CameraKeyframe[],
+  cursor: CursorPlan,
+  viewport: ViewportSize,
+  profile: MotionProfile = DEFAULT_MOTION_PROFILE,
+): { camera: CameraKeyframe[]; cursor: CursorPlan } {
+  const extraCamera: CameraKeyframe[] = [];
+  const extraMoves: CursorMove[] = [];
+
+  for (const event of events) {
+    if (!hasPoint(event)) continue;
+    const keyframes = event.motion?.keyframes ?? [];
+    if (keyframes.length === 0) continue;
+    const span = event.motion?.durationMs ?? profile.postInteractionHoldMs;
+    const start = event.tMs;
+    const at = (keyframe: MotionKeyframe): number => start + Math.min(keyframe.atMs, span);
+
+    for (const keyframe of keyframes) {
+      if (keyframe.zoom === undefined || !profile.cameraEnabled) continue;
+      const atMs = at(keyframe);
+      const base = cameraAt(camera, atMs);
+      const zoom = clamp(keyframe.zoom, profile.zoomMin, profile.zoomMax);
+      // Changing the zoom changes how much of the viewport is visible: the
+      // inherited centre must be clamped again or the page edge would show a
+      // blank band inside the window.
+      const halfWidth = viewport.width / (2 * zoom);
+      const halfHeight = viewport.height / (2 * zoom);
+      extraCamera.push({
+        atMs,
+        zoom,
+        cx: clamp(base.cx, halfWidth, viewport.width - halfWidth),
+        cy: clamp(base.cy, halfHeight, viewport.height - halfHeight),
+        ...(keyframe.easing ? { easing: keyframe.easing } : {}),
+      });
+    }
+
+    if (!profile.cursorAnimated) continue;
+    const positioned = keyframes.filter(
+      (keyframe): keyframe is MotionKeyframe & { cursorX: number; cursorY: number } =>
+        keyframe.cursorX !== undefined && keyframe.cursorY !== undefined,
+    );
+    let from = { x: event.x, y: event.y };
+    let fromAt = start;
+    for (const keyframe of positioned) {
+      const atMs = Math.max(fromAt, at(keyframe));
+      const to = { x: keyframe.cursorX, y: keyframe.cursorY };
+      if (atMs > fromAt) {
+        extraMoves.push({
+          atMs,
+          startAtMs: fromAt,
+          travelMs: atMs - fromAt,
+          from,
+          to,
+          control: { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 },
+          fadeIn: false,
+          ...(keyframe.easing ? { easing: keyframe.easing } : {}),
+        });
+      }
+      from = to;
+      fromAt = atMs;
+    }
+  }
+
+  if (extraCamera.length === 0 && extraMoves.length === 0) return { camera, cursor };
+
+  // A keyframe segment must not run into the next planned cursor move: the
+  // cursor plan is ordered and non-overlapping, and cursorAt relies on that.
+  const boundedMoves = extraMoves.flatMap((move) => {
+    const nextBase = cursor.moves.find(
+      (base) => base.startAtMs > move.startAtMs && base.startAtMs < move.atMs,
+    );
+    if (!nextBase) return [move];
+    const end = nextBase.startAtMs;
+    if (end <= move.startAtMs) return [];
+    return [{ ...move, atMs: end, travelMs: end - move.startAtMs }];
+  });
+
+  // Stable sorts: at an equal time the base keyframe stays first and the
+  // explicit keyframe wins, because the sampler keeps the last one.
+  const mergedCamera = [...camera, ...extraCamera]
+    .map((keyframe, index) => ({ keyframe, index }))
+    .sort((a, b) => a.keyframe.atMs - b.keyframe.atMs || a.index - b.index)
+    .map((entry) => entry.keyframe);
+  const mergedMoves = [...cursor.moves, ...boundedMoves]
+    .map((move, index) => ({ move, index }))
+    .sort((a, b) => a.move.atMs - b.move.atMs || a.index - b.index)
+    .map((entry) => entry.move);
+  return { camera: mergedCamera, cursor: { ...cursor, moves: mergedMoves } };
+}
+
 function mergeIntervals(
   intervals: Array<{ fromMs: number; toMs: number }>,
 ): Array<{ fromMs: number; toMs: number }> {
@@ -633,10 +850,17 @@ export function cursorAt(
   let previous = first;
   for (const move of plan.moves) {
     if (tMs < move.atMs) {
-      if (tMs <= move.startAtMs || move.travelMs <= 0) {
+      if (tMs < move.startAtMs) {
+        // Between moves the cursor rests where the previous one left it. The
+        // next move's fade-in belongs to its own travel: applying it here would
+        // hide the cursor early and teleport it to the next approach point.
+        const resting = previous === move ? move.from : previous.to;
+        return { x: resting.x, y: resting.y, opacity: opacityFor(previous, tMs, profile) };
+      }
+      if (move.travelMs <= 0) {
         return { x: move.from.x, y: move.from.y, opacity: opacityFor(move, tMs, profile) };
       }
-      const progress = minimumJerk((tMs - move.startAtMs) / move.travelMs);
+      const progress = applyEasing(move.easing, (tMs - move.startAtMs) / move.travelMs);
       const inverse = 1 - progress;
       return {
         x:

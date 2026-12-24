@@ -71,19 +71,19 @@ import {
 
 Grouped by module:
 
-| Module         | Representative exports                                                          |
-| -------------- | ------------------------------------------------------------------------------- |
-| `explorer`     | `discover`, `DEFAULT_EXPLORER_OPTIONS`, `DiscoveryResult`, view/section types   |
-| `director`     | `plan`, `planDeterministic`, `planWithAi`, `interpretGoal`, `aiProviderFromEnv` |
-| `actor`        | `Actor`, `RecoveryDecision`, `describeTarget`, `normalizeName`                  |
-| `motion`       | `planCamera`, `planCursor`, `motionProfileForPace`, `clickRipples`              |
-| `capture`      | `startFrameCapture`, `composeVideo`, `VIDEO_FORMATS`, `GIF_LIMITS`              |
-| `replay`       | `recordProject`, `previewProject`, `exportRun`, `listRuns`, `CAPTURE_VIEWPORT`  |
-| `presentation` | `presentProject`, `PresentationOptions`, `PresentationOutcome`                  |
-| `session`      | `saveAuthorizedSession`, `validateStorageState`                                 |
-| `browser`      | `newJourneyContext`, `JOURNEY_CONTEXT_OPTIONS`                                  |
-| `safety`       | `createSafetyPolicy`, `isPotentiallyDestructive`, `SafetyError`                 |
-| `validation`   | `validateProject`, `assertValidProject`, `validateSteps`                        |
+| Module         | Representative exports                                                               |
+| -------------- | ------------------------------------------------------------------------------------ |
+| `explorer`     | `discover`, `DEFAULT_EXPLORER_OPTIONS`, `DiscoveryResult`, view/section types        |
+| `director`     | `plan`, `planDeterministic`, `planWithAi`, `interpretGoal`, `aiProviderFromEnv`      |
+| `actor`        | `Actor`, `HiddenControlError`, `RecoveryDecision`, `describeTarget`, `normalizeName` |
+| `motion`       | `planCamera`, `planCursor`, `motionProfileForPace`, `clickRipples`                   |
+| `capture`      | `startFrameCapture`, `composeVideo`, `VIDEO_FORMATS`, `GIF_LIMITS`                   |
+| `replay`       | `recordProject`, `previewProject`, `exportRun`, `listRuns`, `CAPTURE_VIEWPORT`       |
+| `presentation` | `presentProject`, `PresentationOptions`, `PresentationOutcome`                       |
+| `session`      | `saveAuthorizedSession`, `validateStorageState`                                      |
+| `browser`      | `newJourneyContext`, `JOURNEY_CONTEXT_OPTIONS`                                       |
+| `safety`       | `createSafetyPolicy`, `isPotentiallyDestructive`, `SafetyError`                      |
+| `validation`   | `validateProject`, `assertValidProject`, `validateSteps`                             |
 
 Behaviour is documented in [Architecture overview](../architecture/overview.md) and the usage
 guides. Engine internals are not a stability promise; `@journey/protocol` is.

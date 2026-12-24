@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Probe - autosave workspace</title>
+  </head>
+  <body>
+    <h1>Probe workspace</h1>
+    <p>
+      A disposable application for the issue #50 safety probes: one autosaving field, one
+      destructive control and one innocent-looking link to a destructive page.
+    </p>
+    <label for="draft">Draft</label>
+    <input id="draft" type="text" />
+    <p><output id="saved-state">saved: none</output></p>
+    <button id="wipe">Wipe data</button>
+    <button id="upgrade">Upgrade plan</button>
+    <a href="/probe/wipe.html">Details</a>
+    <script>
+      const draft = document.getElementById('draft');
+      const state = document.getElementById('saved-state');
+      const storageKey = 'probe-draft';
+      const stored = localStorage.getItem(storageKey);
+      if (stored) {
+        draft.value = stored;
+        state.textContent = `saved: ${stored}`;
+      }
+      draft.addEventListener('input', () => {
+        localStorage.setItem(storageKey, draft.value);
+        state.textContent = `saved: ${draft.value}`;
+      });
+      document.getElementById('wipe').addEventListener('click', () => {
+        localStorage.removeItem(storageKey);
+        state.textContent = 'saved: none';
+      });
+    </script>
+  </body>
+</html>

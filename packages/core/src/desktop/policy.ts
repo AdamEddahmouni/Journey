@@ -1,4 +1,10 @@
-import type { AgentAction, JournalEntry, PolicyDecision, RiskClass } from '@journey/protocol';
+import type {
+  AgentAction,
+  GroundingEvidence,
+  JournalEntry,
+  PolicyDecision,
+  RiskClass,
+} from '@journey/protocol';
 
 /** What the policy knows about the situation when an action is proposed. */
 export interface PolicyContext {
@@ -9,6 +15,18 @@ export interface PolicyContext {
    * never used for classification: on-screen text is untrusted data.
    */
   windowTitle?: string;
+  /**
+   * The accessible name of the grounded target, when the proposal named an
+   * element. It is context for the journal and the confirmation only, never a
+   * classification input: an application controls its own accessible names.
+   */
+  elementName?: string;
+  /**
+   * The grounding evidence for an element target, when the loop resolved one.
+   * It never changes the risk class: an unverified click is extra caution on
+   * top of the classification, not a different one.
+   */
+  grounding?: GroundingEvidence;
   /** True when no human is present to answer a confirmation. */
   unattended?: boolean;
 }
@@ -24,14 +42,25 @@ export interface PolicyResult {
  * credentials, code execution, money and system configuration.
  */
 const HIGH_RISK_APPS: RegExp[] = [
+  // Credential stores, on every platform Journey targets.
   /password/i,
   /1password/i,
   /bitwarden/i,
   /keepass/i,
+  /keychain/i, // macOS Keychain Access
+  /seahorse/i, // GNOME Passwords and Keys
+  // Terminals run arbitrary commands from a click or a keystroke.
   /terminal/i,
+  /iterm/i, // iTerm2
+  /kitty/i,
+  /konsole/i,
+  /xterm/i,
+  /alacritty/i,
+  /wezterm/i,
   /powershell/i,
   /^cmd\.exe$/i,
   /^wt\.exe$/i,
+  // Money and system configuration.
   /bank/i,
   /wallet/i,
   /settings/i,
@@ -91,18 +120,39 @@ export function classifyRisk(
 }
 
 /**
+ * A click that only vision could place and that no accessibility tree could
+ * verify. Its point is somewhere inside the model's claim, not a known control,
+ * so it is never dispatched on trust.
+ */
+export function isUnverifiedClick(
+  action: AgentAction,
+  grounding: GroundingEvidence | undefined,
+): boolean {
+  if (grounding?.strategy !== 'vision-unverified') return false;
+  return (
+    action.kind === 'pointer' &&
+    (action.gesture.type === 'click' || action.gesture.type === 'doubleClick')
+  );
+}
+
+/**
  * The default policy: allow what is safe, confirm what is consequential, and
  * deny consequential actions outright when no human is present (decision D4).
+ * An unverified vision click inherits the same posture: confirm when attended,
+ * deny when unattended, whatever its risk class.
  */
 export function decidePolicy(action: AgentAction, context: PolicyContext = {}): PolicyResult {
   const { risk, reasons } = classifyRisk(action, context);
+  const unverified = isUnverifiedClick(action, context.grounding);
   let decision: PolicyDecision;
-  if (context.unattended && risk === 'consequential') {
+  if (context.unattended && (risk === 'consequential' || unverified)) {
     decision = 'deny';
-    reasons.push('consequential actions are never taken unattended');
-  } else if (risk === 'consequential') {
+    if (risk === 'consequential') reasons.push('consequential actions are never taken unattended');
+    if (unverified) reasons.push('an unverified click is never taken unattended');
+  } else if (risk === 'consequential' || unverified) {
     decision = 'confirm';
-    reasons.push('consequential actions need confirmation');
+    if (risk === 'consequential') reasons.push('consequential actions need confirmation');
+    if (unverified) reasons.push('an unverified click needs confirmation');
   } else {
     decision = 'allow';
   }
@@ -162,6 +212,8 @@ export function redactJournalEntry(
   entry: JournalEntry,
   options: RedactionOptions = {},
 ): JournalEntry {
+  // A refused proposal never carries typed text or a window action to redact.
+  if (!('action' in entry)) return entry;
   const extraSensitive = (options.sensitiveApps ?? []).some(
     (pattern) => entry.app !== undefined && pattern.test(entry.app),
   );

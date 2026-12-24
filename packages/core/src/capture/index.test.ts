@@ -70,4 +70,48 @@ describe('capture frame filtering', () => {
       rmSync(framesDir, { recursive: true, force: true });
     }
   });
+
+  it('decides on the frame presentation time, not on delivery order', async () => {
+    const framesDir = mkdtempSync(join(tmpdir(), 'journey-capture-'));
+    type Frame = {
+      data: Buffer;
+      timestamp: number;
+      viewportWidth: number;
+      viewportHeight: number;
+    };
+    let deliver: ((frame: Frame) => void) | undefined;
+    const page = {
+      viewportSize: () => ({ width: 1_280, height: 720 }),
+      screencast: {
+        start: async (options: { onFrame: (frame: Frame) => void }) => {
+          deliver = options.onFrame;
+        },
+        stop: async () => {},
+      },
+    } as unknown as Page;
+    const clock = { now: () => 900, fromBrowserWallTime: (ms: number) => ms };
+    try {
+      const capture = await startFrameCapture(page, framesDir, clock, {
+        quality: 90,
+        fps: 30,
+        // The replay floors on the opening navigation: a queued blank frame
+        // keeps its old timestamp and is refused although it arrives later.
+        shouldStoreFrame: (presentedAtMs) => (presentedAtMs ?? 0) >= 500,
+      });
+      const frame = (timestamp: number): Frame => ({
+        data: Buffer.from([1, 2, 3]),
+        timestamp,
+        viewportWidth: 1_280,
+        viewportHeight: 720,
+      });
+      deliver?.(frame(120));
+      expect(capture.frames).toHaveLength(0);
+      deliver?.(frame(620));
+      expect(capture.frames).toHaveLength(1);
+      expect(capture.frames[0]?.presentedAtMs).toBe(620);
+      await capture.stop();
+    } finally {
+      rmSync(framesDir, { recursive: true, force: true });
+    }
+  });
 });

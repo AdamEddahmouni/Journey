@@ -73,7 +73,10 @@ It is experimental; see the [desktop agent master plan](../engineering/agent-mas
     submits. It models sections, views (tab panels, dialogs, regions), declared transitions and
     control prerequisites; opt-in probing activates safe view controls and reloads to restore.
   - `director` - automatic, AI-assisted or manual planning into validated steps; goal-focused
-    deterministic tours and fallback.
+    deterministic tours and fallback. A tour shows the targets it discovered in the current
+    state before a control that commits state (select, checkbox/radio/switch, search box),
+    runs that control last, and then leaves the page by navigation instead of a link the
+    change may have removed.
   - `actor` - Playwright execution by accessible role/name, label, heading, test id, text or stable
     selector; smooth scrolling; interaction timeline; pacing; the 180 s bound; bounded recovery
     (wait for a delayed target, then at most one uniquely equivalent control).

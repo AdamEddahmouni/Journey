@@ -20,9 +20,14 @@ describe('stateful discovery', () => {
       const page = discovery.pages[0];
       expect(page).toBeDefined();
 
-      // Three tab panels exist in the DOM; exactly one is active.
-      expect(page?.views).toHaveLength(3);
+      // Three tab panels exist in the DOM plus the collapsed filter
+      // disclosure; exactly one tab panel is active.
+      expect(page?.views?.filter((view) => view.kind === 'tabpanel')).toHaveLength(3);
+      const filters = page?.views?.find((view) => view.kind === 'disclosure');
+      expect(filters?.control).toEqual({ role: 'button', name: 'More filters' });
       expect(page?.views?.filter((view) => view.active)).toHaveLength(1);
+      expect(discovery.diagnostics?.pagesVisited).toBe(1);
+      expect(discovery.diagnostics?.stopReason).toBe('queue-empty');
 
       // The Members tab declares a transition to its panel.
       const members = page?.transitions?.find((entry) => entry.control.name === 'Members');
@@ -38,6 +43,7 @@ describe('stateful discovery', () => {
       // A collapsed disclosure is a prerequisite for the controls it hides.
       const dateFilter = page?.elements.find((element) => element.name === 'Date range');
       expect(dateFilter?.requires).toEqual({ role: 'button', name: 'More filters' });
+      expect(dateFilter?.requiresChain).toEqual([{ role: 'button', name: 'More filters' }]);
 
       // Landmark sections group headings and controls.
       expect(
@@ -45,10 +51,72 @@ describe('stateful discovery', () => {
           (section) => section.role === 'main' && section.headings.includes('Activity'),
         ),
       ).toBe(true);
+
+      // Semantic feature groups expose the same structure to the planner.
+      expect(
+        page?.featureGroups?.some((group) => group.kind === 'view' && group.name === 'Members'),
+      ).toBe(true);
+      expect(page?.featureGroups?.some((group) => group.kind === 'section')).toBe(true);
     } finally {
       await closeServer(server);
     }
   }, 120_000);
+
+  it('maps nested disclosures, menus and dialogs, with prerequisite chains and probe evidence', async () => {
+    const { server, origin } = await startFixtureServer();
+    try {
+      const discovery = await discover(`${origin}/stateful/disclosures.html`, {
+        maxPages: 1,
+        maxDepth: 0,
+        timeoutMs: 60_000,
+        headless: true,
+        maxProbesPerPage: 10,
+      });
+      const page = discovery.pages[0];
+      expect(page).toBeDefined();
+
+      // Menus and dialogs are views with their own kind and control.
+      expect(
+        page?.views?.some((view) => view.kind === 'menu' && view.control?.name === 'Actions'),
+      ).toBe(true);
+      expect(
+        page?.views?.some(
+          (view) => view.kind === 'dialog' && view.control?.name === 'Open settings',
+        ),
+      ).toBe(true);
+
+      // Nested native disclosures: the inner action needs both summaries,
+      // outermost first, and requires is the nearest one.
+      const inner = page?.elements.find((element) => element.name === 'Inner action');
+      expect(inner?.requiresChain?.map((control) => control.name)).toEqual([
+        'Outer section',
+        'Inner section',
+      ]);
+      expect(inner?.requires).toEqual(inner?.requiresChain?.at(-1));
+
+      // A control inside an unopened dialog is gated on the dialog's control.
+      const nickname = page?.elements.find((element) => element.name === 'Nickname');
+      expect(nickname?.requires).toEqual({ role: 'button', name: 'Open settings' });
+
+      // Probing is evidence, not an assumption: the dialog was observed and
+      // the reload restored the page, and a revealed link was recorded.
+      const dialog = page?.transitions?.find(
+        (transition) => transition.control.name === 'Open settings',
+      );
+      expect(dialog?.observed).toBe(true);
+      expect(dialog?.evidence?.changed).toBe(true);
+      expect(dialog?.evidence?.restored).toBe(true);
+      const links = page?.transitions?.find(
+        (transition) => transition.control.name === 'Show related',
+      );
+      expect(
+        links?.evidence?.revealedLinks?.some((href) => href.endsWith('/stateful/reports.html')),
+      ).toBe(true);
+      expect(discovery.diagnostics?.probes?.failedRestore).toBe(0);
+    } finally {
+      await closeServer(server);
+    }
+  }, 180_000);
 
   it('plans a view switch before the controls it reveals and skips unopened views', async () => {
     const { server, origin } = await startFixtureServer();
@@ -104,6 +172,15 @@ describe('stateful discovery', () => {
       });
       const observed = discovery.pages[0]?.transitions?.filter((entry) => entry.observed) ?? [];
       expect(observed).toHaveLength(1);
+      // The probe records what it saw and proves the reload restored the page.
+      expect(observed[0]?.evidence?.changed).toBe(true);
+      expect(observed[0]?.evidence?.restored).toBe(true);
+      expect(discovery.diagnostics?.probes).toEqual({
+        attempted: 1,
+        observed: 1,
+        restored: 1,
+        failedRestore: 0,
+      });
     } finally {
       await closeServer(server);
     }

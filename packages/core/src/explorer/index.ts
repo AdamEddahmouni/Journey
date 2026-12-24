@@ -21,6 +21,12 @@ import {
 import { stripFragment } from '../url.js';
 import { APPLICATION_VIEWPORT } from '../timeline.js';
 import { newJourneyContext } from '../browser.js';
+import {
+  elementKey,
+  landmarkName,
+  sectionLabel,
+  type LandmarkIdentitySource,
+} from '../identity.js';
 import { parseAriaSnapshot } from './accessible.js';
 
 export interface ExplorerOptions {
@@ -36,6 +42,8 @@ export interface ExplorerOptions {
   settleMaxMs?: number | undefined;
   /** Authorized session state file for applications behind a login. */
   storageState?: string | undefined;
+  /** Cancels discovery between pages and after the current page settles. */
+  signal?: AbortSignal | undefined;
   /**
    * Opt-in bounded state probing: activate at most this many safe view
    * controls per page (tabs, disclosures) to observe what they reveal.
@@ -51,6 +59,9 @@ export const DEFAULT_EXPLORER_OPTIONS: ExplorerOptions = {
   headless: true,
   settleMaxMs: 2_500,
 };
+
+// Control identity lives in `identity.ts`; re-exported for existing importers.
+export { elementKey };
 
 /** Element state observed without interacting with it. */
 export interface ElementState {
@@ -95,8 +106,17 @@ export interface DiscoveredElement {
   hidden?: boolean;
   /** View this element lives in (tab panel, dialog); absent when always shown. */
   view?: string;
-  /** The control that must be activated before this element is reachable. */
+  /** The nearest control that must be activated before this element is reachable. */
   requires?: { role: string; name: string };
+  /** Every prerequisite, outermost first (`requires` is the last one). */
+  requiresChain?: Array<{ role: string; name: string }>;
+  /**
+   * How a plan should locate this element. Absent means `role` (the default).
+   * `text` is used for a real control whose computed role is generic (a native
+   * summary): its unique visible text is the only stable identity the Actor
+   * can resolve.
+   */
+  targetStrategy?: 'role' | 'text';
 }
 
 /**
@@ -109,12 +129,26 @@ export interface DiscoveredView {
   id: string;
   /** Human-readable name (panel heading, dialog title, tab label). */
   name: string;
-  kind: 'tabpanel' | 'dialog';
+  kind: 'tabpanel' | 'dialog' | 'menu' | 'disclosure' | 'region';
   /** The control that reveals this view, when it is a discovered element. */
   control: { role: string; name: string } | null;
+  /**
+   * Controls that must be activated before this view's control is reachable,
+   * outermost first (a dialog inside a collapsed section, for example).
+   */
+  controlRequires?: Array<{ role: string; name: string }>;
   /** Visible in the page's default state. */
   active: boolean;
-  /** Element keys (`role::name`) that live in this view. */
+  /** Element keys (`elementKey`: role and name) that live in this view. */
+  elements: string[];
+}
+
+/** A semantic grouping of related controls: a section, a view or a page. */
+export interface DiscoveredFeatureGroup {
+  id: string;
+  name: string;
+  kind: 'section' | 'view' | 'page';
+  /** Element keys (`elementKey`) in this group; groups may overlap. */
   elements: string[];
 }
 
@@ -140,6 +174,23 @@ export interface DiscoveredTransition {
   observed: boolean;
   /** Element keys that became reachable through this transition. */
   revealed: string[];
+  /** Prerequisites of the control itself, outermost first. */
+  controlRequires?: Array<{ role: string; name: string }>;
+  /**
+   * What bounded probing saw: a deterministic fingerprint of the visible
+   * state before and after, whether it changed, and whether a reload restored
+   * the default state. Absent without probing.
+   */
+  evidence?: {
+    before: string;
+    after: string;
+    changed: boolean;
+    restored: boolean;
+    /** Same-origin links that became visible only after activating the control. */
+    revealedLinks: string[];
+    /** Route the control moved to (SPA history or redirect), if any. */
+    revealedRoute: string | null;
+  };
 }
 
 export interface HeadingInfo {
@@ -161,6 +212,10 @@ export interface LandmarkInfo {
 
 export interface DiscoveredPage {
   url: string;
+  /** Page that linked here; null for the start page. */
+  parentUrl: string | null;
+  /** Link distance from the start page (0 for the start page itself). */
+  depth: number;
   title: string;
   headings: string[];
   headingDetails: HeadingInfo[];
@@ -169,10 +224,12 @@ export interface DiscoveredPage {
   links: string[];
   /** Landmark-level sections with their headings and controls. */
   sections?: DiscoveredSection[];
-  /** Distinct views (tab panels, dialogs, regions) on this page. */
+  /** Distinct views (tab panels, dialogs, menus, disclosures) on this page. */
   views?: DiscoveredView[];
   /** Declared (and, when probing is enabled, observed) view transitions. */
   transitions?: DiscoveredTransition[];
+  /** Semantic groupings of controls: sections, views and the page itself. */
+  featureGroups?: DiscoveredFeatureGroup[];
   /** The page kept changing while it settled (client-rendered content). */
   dynamic: boolean;
   /** How long the page took to become quiet. */
@@ -180,9 +237,39 @@ export interface DiscoveredPage {
   viewport: { width: number; height: number };
 }
 
+/** What bounded discovery did, why it stopped and what it could not model. */
+export interface DiscoveryDiagnostics {
+  elapsedMs: number;
+  pagesVisited: number;
+  /** Pages that failed to load, timed out or resolved to an already seen URL. */
+  pagesSkipped: number;
+  linksDiscovered: number;
+  linksQueued: number;
+  /** Unsafe, off-origin or duplicate links that were not followed. */
+  linksFiltered: number;
+  stopReason: 'queue-empty' | 'page-limit' | 'timeout' | 'cancelled';
+  /** Present when state probing was enabled. */
+  probes?: {
+    attempted: number;
+    observed: number;
+    restored: number;
+    failedRestore: number;
+  };
+  inaccessible: {
+    /** Inactive views with no control discovery could identify. */
+    viewsWithoutControl: number;
+    /** Hidden controls with no known prerequisite to reveal them. */
+    hiddenElementsWithoutPrerequisite: number;
+  };
+  /** Interactions the current model cannot reach, with a reason each. */
+  unsupportedInteractions: string[];
+}
+
 export interface DiscoveryResult {
   startUrl: string;
   pages: DiscoveredPage[];
+  /** Bounded-run accounting; optional so older callers keep working. */
+  diagnostics?: DiscoveryDiagnostics;
 }
 
 /** Probe attribute used only while discovery maps one page, then removed. */
@@ -194,6 +281,7 @@ const MAX_NAME_LENGTH = 300;
 const CANDIDATE_SELECTOR = [
   'a[href]',
   'button',
+  'summary',
   'input:not([type="hidden"])',
   'select',
   'textarea',
@@ -216,6 +304,15 @@ const CANDIDATE_SELECTOR = [
 
 const MAX_CANDIDATES = 120;
 
+/**
+ * Landmark facts as read from the DOM. The name is resolved in Node by the one
+ * shared rule in `identity.ts`, so every Explorer pass agrees on it.
+ */
+interface RawLandmark extends LandmarkIdentitySource {
+  tag: string;
+  role: string | null;
+}
+
 interface RawElement {
   index: number;
   tag: string;
@@ -226,7 +323,7 @@ interface RawElement {
   href: string | null;
   disabled: boolean;
   inViewport: boolean;
-  section: string | null;
+  section: RawLandmark | null;
   top: number;
   state: ElementState;
   options?: string[];
@@ -262,6 +359,7 @@ export async function discover(
   const startUrl = new URL(url).toString();
   const origin = new URL(startUrl).origin;
   const deadline = Date.now() + options.timeoutMs;
+  options.signal?.throwIfAborted();
   const browser = await chromium.launch({ headless: options.headless });
 
   try {
@@ -274,10 +372,21 @@ export async function discover(
     await installNavigationGuard(context, { approvedOrigins: new Set([origin]) });
     const page = await context.newPage();
     const seen = new Set<string>();
-    const queue: Array<{ url: string; depth: number }> = [{ url: startUrl, depth: 0 }];
+    const queue: Array<{ url: string; depth: number; parent: string | null }> = [
+      { url: startUrl, depth: 0, parent: null },
+    ];
     const pages: DiscoveredPage[] = [];
+    let pagesSkipped = 0;
+    let linksDiscovered = 0;
+    let linksQueued = 0;
+    let linksFiltered = 0;
+    let inaccessibleViews = 0;
+    let inaccessibleHidden = 0;
+    let probes: DiscoveryDiagnostics['probes'] | undefined;
+    const unsupported = new Set<string>();
 
     while (queue.length > 0 && pages.length < options.maxPages && Date.now() < deadline) {
+      options.signal?.throwIfAborted();
       const next = queue.shift();
       if (!next || seen.has(next.url)) continue;
       seen.add(next.url);
@@ -287,7 +396,10 @@ export async function discover(
           waitUntil: 'domcontentloaded',
           timeout: Math.max(1_000, Math.min(15_000, deadline - Date.now())),
         });
-        if (response && !response.ok()) continue;
+        if (response && !response.ok()) {
+          pagesSkipped += 1;
+          continue;
+        }
         await page.waitForLoadState('networkidle', { timeout: 3_000 }).catch(() => {});
 
         const settleBudget = Math.min(
@@ -300,9 +412,34 @@ export async function discover(
         // A redirect may have normalised the URL: do not crawl the same
         // resolved page twice under two spellings.
         seen.add(resolvedUrl);
-        if (pages.some((candidate) => candidate.url === resolvedUrl)) continue;
+        if (pages.some((candidate) => candidate.url === resolvedUrl)) {
+          pagesSkipped += 1;
+          continue;
+        }
         const info = await extractPage(page, deadline);
         const state = await extractStateModel(page, resolvedUrl, info.elements);
+
+        for (const view of state.views) {
+          if (view.active || view.control) continue;
+          inaccessibleViews += 1;
+          unsupported.add(`view "${view.name}" is inactive and no control was found`);
+        }
+        for (const element of info.elements) {
+          if (!element.hidden || element.view || element.requires) continue;
+          inaccessibleHidden += 1;
+          unsupported.add(`"${element.role} ${element.name}" is hidden with no known prerequisite`);
+        }
+        for (const transition of state.transitions) {
+          const control = info.elements.find(
+            (element) =>
+              element.role === transition.control.role && element.name === transition.control.name,
+          );
+          if (control && !control.targetable) {
+            unsupported.add(
+              `control "${transition.control.name}" (${transition.control.role}) cannot be resolved as a target`,
+            );
+          }
+        }
 
         // A link is only followed when every available signal says it is safe:
         // its full in-page label, its URL, and the resolved element identity.
@@ -312,6 +449,7 @@ export async function discover(
             .filter((element) => element.href && (element.sensitive || element.nameTruncated))
             .map((element) => element.href as string),
         );
+        linksDiscovered += info.links.length;
         const links = info.links
           .filter(
             (link) =>
@@ -321,9 +459,50 @@ export async function discover(
           )
           .map((link) => stripFragment(link.href))
           .filter((link) => new URL(link).origin === origin && !seen.has(link));
+        linksFiltered += info.links.length - links.length;
+
+        if (options.maxProbesPerPage && options.maxProbesPerPage > 0) {
+          const probing = await probeViews(
+            page,
+            resolvedUrl,
+            state.transitions,
+            options.maxProbesPerPage,
+            deadline,
+            options.signal,
+            info.elements,
+          );
+          // Probing returns quietly when cancelled; the run as a whole must
+          // still reject instead of handing back a partial map.
+          options.signal?.throwIfAborted();
+          probes ??= { attempted: 0, observed: 0, restored: 0, failedRestore: 0 };
+          probes.attempted += probing.attempted;
+          probes.observed += probing.observed;
+          probes.restored += probing.restored;
+          probes.failedRestore += probing.failedRestore;
+          // Navigation revealed only by safe interaction joins the normal
+          // same-origin queue. Links pass the same label and URL filters.
+          const discovered = [
+            ...probing.revealedLinks.map((link) => ({
+              href: stripFragment(link.href),
+              name: link.name,
+            })),
+            ...(probing.revealedRoute
+              ? [{ href: stripFragment(probing.revealedRoute), name: '' }]
+              : []),
+          ];
+          for (const extra of discovered) {
+            if (new URL(extra.href).origin !== origin) continue;
+            if (isPotentiallyDestructive(extra.name) || isPotentiallyDestructiveUrl(extra.href))
+              continue;
+            if (seen.has(extra.href) || links.includes(extra.href)) continue;
+            links.push(extra.href);
+          }
+        }
 
         pages.push({
           url: resolvedUrl,
+          parentUrl: next.parent,
+          depth: next.depth,
           title: info.title,
           headings: info.headings,
           headingDetails: info.headingDetails,
@@ -333,32 +512,53 @@ export async function discover(
           sections: state.sections,
           views: state.views,
           transitions: state.transitions,
+          featureGroups: state.featureGroups,
           dynamic,
           settleMs,
           viewport: info.viewport,
         });
 
-        if (options.maxProbesPerPage && options.maxProbesPerPage > 0) {
-          await probeViews(
-            page,
-            resolvedUrl,
-            state.transitions,
-            options.maxProbesPerPage,
-            deadline,
-          );
-        }
-
         if (next.depth < options.maxDepth) {
           for (const link of links) {
-            queue.push({ url: link, depth: next.depth + 1 });
+            queue.push({ url: link, depth: next.depth + 1, parent: resolvedUrl });
+            linksQueued += 1;
           }
         }
       } catch {
         // Unreachable or timed-out page: skip it and keep the discovery bounded.
+        // A cancellation is not a page failure: it must propagate instead of
+        // returning a partial map that planning would happily use.
+        options.signal?.throwIfAborted();
+        pagesSkipped += 1;
       }
     }
 
-    return { startUrl, pages };
+    const stopReason: DiscoveryDiagnostics['stopReason'] = options.signal?.aborted
+      ? 'cancelled'
+      : pages.length >= options.maxPages && queue.length > 0
+        ? 'page-limit'
+        : queue.length > 0 && Date.now() >= deadline
+          ? 'timeout'
+          : 'queue-empty';
+    return {
+      startUrl,
+      pages,
+      diagnostics: {
+        elapsedMs: Date.now() - (deadline - options.timeoutMs),
+        pagesVisited: pages.length,
+        pagesSkipped,
+        linksDiscovered,
+        linksQueued,
+        linksFiltered,
+        stopReason,
+        ...(probes ? { probes } : {}),
+        inaccessible: {
+          viewsWithoutControl: inaccessibleViews,
+          hiddenElementsWithoutPrerequisite: inaccessibleHidden,
+        },
+        unsupportedInteractions: [...unsupported].slice(0, 40),
+      },
+    };
   } finally {
     await browser.close();
   }
@@ -431,17 +631,23 @@ async function extractPage(page: Page, deadline: number): Promise<PageInfo> {
       const clean = (value: string | null | undefined): string =>
         (value ?? '').replace(/\s+/g, ' ').trim();
 
-      const sectionOf = (el: Element): string | null => {
+      const landmarkFacts = (
+        el: Element,
+        headingSelector: string,
+        withLegend: boolean,
+      ): RawLandmark => ({
+        tag: el.tagName.toLowerCase(),
+        role: el.getAttribute('role'),
+        ariaLabel: clean(el.getAttribute('aria-label')),
+        heading: clean(el.querySelector(headingSelector)?.textContent),
+        legend: withLegend ? clean(el.querySelector('legend')?.textContent) : '',
+      });
+
+      const sectionOf = (el: Element): RawLandmark | null => {
         const landmark = el.closest(
           'header, nav, main, footer, aside, section, form, dialog, [role="dialog"], [role="navigation"], [role="main"], [role="region"], [role="search"]',
         );
-        if (!landmark) return null;
-        const tag = landmark.tagName.toLowerCase();
-        const label =
-          clean(landmark.getAttribute('aria-label')) ||
-          clean(landmark.querySelector('h1, h2, h3, h4, h5, h6')?.textContent) ||
-          clean(landmark.querySelector('legend')?.textContent);
-        return (label ? `${tag}: ${label}` : tag).slice(0, 100);
+        return landmark ? landmarkFacts(landmark, 'h1, h2, h3, h4, h5, h6', true) : null;
       };
 
       const stateOf = (el: Element): ElementState => {
@@ -544,12 +750,7 @@ async function extractPage(page: Page, deadline: number): Promise<PageInfo> {
           'header, nav, main, footer, aside, [role="banner"], [role="navigation"], [role="main"], [role="contentinfo"], [role="complementary"], [role="search"], [role="dialog"]',
         ),
       )
-        .map((el) => ({
-          role: el.getAttribute('role') || el.tagName.toLowerCase(),
-          name:
-            clean(el.getAttribute('aria-label')) ||
-            clean(el.querySelector('h1, h2, h3')?.textContent),
-        }))
+        .map((el) => landmarkFacts(el, 'h1, h2, h3', false))
         .slice(0, 20);
 
       const links = Array.from(document.querySelectorAll('a[href]'))
@@ -609,8 +810,36 @@ async function extractPage(page: Page, deadline: number): Promise<PageInfo> {
         .locator(`[${PROBE_ATTRIBUTE}="${rawElement.index}"]`)
         .ariaSnapshot({ timeout: Math.min(2_000, remainingMs) })
         .catch(() => '');
-      const identity = parseAriaSnapshot(snapshot) ?? (await inferHiddenIdentity(page, rawElement));
-      elements.push(toDiscoveredElement(rawElement, identity));
+      let identity = parseAriaSnapshot(snapshot) ?? (await inferHiddenIdentity(page, rawElement));
+      let textTarget = false;
+      // A summary is an interactive disclosure, but the accessibility snapshot
+      // may expose it as generic. Prefer a role the Actor can resolve; if there
+      // is none, the visible text is the only identity - and it is used only
+      // when the browser proves it resolves to exactly one element.
+      if (
+        rawElement.tag === 'summary' &&
+        (!identity || identity.role === 'generic' || identity.role === 'none')
+      ) {
+        const name = identity?.name || rawElement.text;
+        if (name) {
+          const asButton = await page
+            .getByRole('button', { name, exact: true })
+            .count()
+            .catch(() => 0);
+          if (asButton === 1) {
+            identity = { role: 'button', name };
+          } else {
+            const asText = await page
+              .getByText(name, { exact: true })
+              .count()
+              .catch(() => 0);
+            textTarget = asText === 1;
+          }
+        }
+      }
+      const element = toDiscoveredElement(rawElement, identity);
+      if (textTarget) element.targetStrategy = 'text';
+      elements.push(element);
     }
   } finally {
     await page
@@ -645,13 +874,29 @@ async function extractPage(page: Page, deadline: number): Promise<PageInfo> {
       !element.disabled &&
       !element.nameTruncated &&
       !['generic', 'none', 'presentation'].includes(element.role);
+    // A native summary is a real disclosure control whose computed role is
+    // generic. Text targeting was already verified as unique against the live
+    // page, so it can be planned even though its role identity is not unique.
+    if (
+      !element.targetable &&
+      element.tag === 'summary' &&
+      element.targetStrategy === 'text' &&
+      !element.disabled &&
+      !element.nameTruncated &&
+      element.name.length > 0
+    ) {
+      element.targetable = true;
+    }
   }
 
   return {
     title: raw.title,
     headings: raw.headings,
     headingDetails: raw.headingDetails,
-    landmarks: raw.landmarks,
+    landmarks: raw.landmarks.map((landmark) => ({
+      role: landmark.role || landmark.tag,
+      name: landmarkName(landmark),
+    })),
     elements,
     links: raw.links,
     viewport: raw.viewport,
@@ -662,6 +907,7 @@ interface StateModel {
   sections: DiscoveredSection[];
   views: DiscoveredView[];
   transitions: DiscoveredTransition[];
+  featureGroups: DiscoveredFeatureGroup[];
 }
 
 /**
@@ -739,11 +985,11 @@ async function extractStateModel(
         'header, nav, main, footer, aside, section, form, dialog, [role="dialog"], [role="navigation"], [role="main"], [role="region"], [role="search"], [role="complementary"], [role="contentinfo"], [role="banner"]';
       const landmarkElements = Array.from(document.querySelectorAll(landmarkSelector));
       const landmarks = landmarkElements.map((el) => ({
-        role: el.getAttribute('role') || el.tagName.toLowerCase(),
-        name:
-          clean(el.getAttribute('aria-label')) ||
-          clean(el.querySelector('h1, h2, h3, h4, h5, h6')?.textContent) ||
-          clean(el.querySelector('legend')?.textContent),
+        tag: el.tagName.toLowerCase(),
+        role: el.getAttribute('role'),
+        ariaLabel: clean(el.getAttribute('aria-label')),
+        heading: clean(el.querySelector('h1, h2, h3, h4, h5, h6')?.textContent),
+        legend: clean(el.querySelector('legend')?.textContent),
         headings: Array.from(el.querySelectorAll('h1, h2, h3, h4, h5, h6'))
           .map((heading) => clean(heading.textContent))
           .filter((text) => text.length > 0)
@@ -753,55 +999,130 @@ async function extractStateModel(
           .filter((index) => index >= 0),
       }));
 
-      const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
-      const viewElements = Array.from(
-        document.querySelectorAll('[role="tabpanel"], [role="dialog"]'),
+      // Every container that can hold an alternative view or collapsed
+      // content. Menus, trees and listboxes are popups with the same shape.
+      const controllers = Array.from(
+        document.querySelectorAll('[aria-controls], [aria-expanded], summary'),
       );
+      const controlledIds = (element: Element): string[] =>
+        (element.getAttribute('aria-controls') ?? '').split(/\s+/).filter(Boolean);
+      const viewElements = Array.from(
+        document.querySelectorAll(
+          '[role="tabpanel"], [role="dialog"], [role="alertdialog"], [role="menu"], [role="tree"], [role="listbox"], details, dialog',
+        ),
+      );
+      // Any other element a control declares is a disclosure region, so
+      // collapsed content is modeled explicitly instead of only inferred.
+      for (const controller of controllers) {
+        for (const id of controlledIds(controller)) {
+          const target = document.getElementById(id);
+          if (target && !viewElements.includes(target) && viewElements.length < 40) {
+            viewElements.push(target);
+          }
+        }
+      }
+      const kindOf = (
+        element: Element,
+      ): 'tabpanel' | 'dialog' | 'menu' | 'disclosure' | 'region' => {
+        const role = element.getAttribute('role');
+        // A native dialog has no role attribute but is still a modal surface.
+        if (role === 'dialog' || role === 'alertdialog' || element.tagName === 'DIALOG') {
+          return 'dialog';
+        }
+        if (role === 'menu') return 'menu';
+        if (role === 'tabpanel') return 'tabpanel';
+        if (role === 'tree' || role === 'listbox') return 'region';
+        return 'disclosure';
+      };
+
+      /**
+       * Prerequisite controls between an element and the document root,
+       * outermost first. A control is never its own prerequisite: the summary
+       * of a details element sits inside it and would otherwise form a cycle.
+       */
+      const ancestorChain = (element: Element): number[] => {
+        const chain: number[] = [];
+        let ancestor = element.parentElement;
+        while (ancestor) {
+          if (ancestor.tagName === 'DETAILS' && !(ancestor as HTMLDetailsElement).open) {
+            const summary = ancestor.querySelector(':scope > summary');
+            const index = summary && summary !== element ? candidateIndex.get(summary) : undefined;
+            if (index !== undefined) chain.unshift(index);
+          }
+          for (const controller of controllers) {
+            if (controller === element) continue;
+            if (controller.getAttribute('aria-expanded') !== 'false') continue;
+            const ids = controlledIds(controller);
+            if (!ids.some((id) => document.getElementById(id) === ancestor)) continue;
+            const index = candidateIndex.get(controller);
+            if (index !== undefined && !chain.includes(index)) chain.unshift(index);
+          }
+          ancestor = ancestor.parentElement;
+        }
+        return chain;
+      };
+
+      /** DOM nesting depth, used to pick the most precise containing view. */
+      const domDepth = (element: Element): number => {
+        let depth = 0;
+        let parent = element.parentElement;
+        while (parent) {
+          depth += 1;
+          parent = parent.parentElement;
+        }
+        return depth;
+      };
+
       const views = viewElements.map((panel, index) => {
-        const controllingTab =
-          tabs.find((tab) => {
-            const controls = tab.getAttribute('aria-controls');
-            return controls !== null && document.getElementById(controls) === panel;
-          }) ?? null;
+        const controller =
+          panel.tagName === 'DETAILS'
+            ? panel.querySelector(':scope > summary')
+            : panel.id
+              ? controllers.find((candidate) => controlledIds(candidate).includes(panel.id))
+              : undefined;
         const heading = panel.querySelector('h1, h2, h3, h4, h5, h6');
         return {
           index,
           name:
             clean(panel.getAttribute('aria-label')) ||
             clean(heading?.textContent) ||
+            clean(controller?.textContent) ||
             clean(panel.textContent).slice(0, 60),
-          kind: panel.getAttribute('role') === 'dialog' ? 'dialog' : 'tabpanel',
-          controlIndex: controllingTab ? (candidateIndex.get(controllingTab) ?? -1) : -1,
-          active: isVisible(panel),
+          kind: kindOf(panel),
+          depth: domDepth(panel),
+          controlIndex: controller ? (candidateIndex.get(controller) ?? -1) : -1,
+          controlChain: controller ? ancestorChain(controller) : [],
+          active:
+            panel.tagName === 'DETAILS' ? (panel as HTMLDetailsElement).open : isVisible(panel),
+          // The control is not content of the view it opens.
           elementIndexes: candidates
-            .map((candidate, elementIndex) => (panel.contains(candidate) ? elementIndex : -1))
+            .map((candidate, elementIndex) =>
+              panel.contains(candidate) && candidate !== controller ? elementIndex : -1,
+            )
             .filter((elementIndex) => elementIndex >= 0),
         };
       });
 
       const elementState = candidates.map((element, index) => {
-        const view = views.find((candidate) => candidate.elementIndexes.includes(index));
+        // The most deeply nested containing view is the most precise one (a
+        // dialog inside a collapsed section). Array order is not nesting order:
+        // aria-controls targets are appended after the DOM-ordered views.
+        const view = views
+          .filter((candidate) => candidate.elementIndexes.includes(index))
+          .sort((a, b) => a.depth - b.depth || a.index - b.index)
+          .at(-1);
+        const chain: number[] = [];
+        const push = (value: number | undefined) => {
+          if (value !== undefined && value >= 0 && !chain.includes(value)) chain.push(value);
+        };
+        // Reaching an inactive view means activating its control first, and
+        // that control may itself be behind another disclosure.
         if (view && !view.active) {
-          return { viewIndex: view.index, requiresIndex: view.controlIndex };
+          for (const prerequisite of view.controlChain) push(prerequisite);
+          push(view.controlIndex);
         }
-        // A control that is hidden behind a collapsed disclosure has the
-        // disclosure as its prerequisite, even outside a tab panel.
-        const controllers = Array.from(
-          document.querySelectorAll('[aria-controls][aria-expanded="false"]'),
-        );
-        let requiresIndex = -1;
-        let ancestor: Element | null = element.parentElement;
-        while (ancestor && requiresIndex < 0) {
-          const controller = controllers.find((candidate) => {
-            const controlled = document.getElementById(
-              candidate.getAttribute('aria-controls') ?? '',
-            );
-            return controlled === ancestor;
-          });
-          if (controller) requiresIndex = candidateIndex.get(controller) ?? -1;
-          ancestor = ancestor.parentElement;
-        }
-        return { viewIndex: view ? view.index : -1, requiresIndex };
+        for (const prerequisite of ancestorChain(element)) push(prerequisite);
+        return { viewIndex: view ? view.index : -1, chain };
       });
 
       return { landmarks, views, elementState };
@@ -809,19 +1130,29 @@ async function extractStateModel(
     { selector: CANDIDATE_SELECTOR, cap: MAX_CANDIDATES },
   );
 
-  const keyOf = (element: DiscoveredElement): string => `${element.role}::${element.name}`;
+  const identityOf = (index: number): { role: string; name: string } | null => {
+    const element = elements[index];
+    return element ? { role: element.role, name: element.name } : null;
+  };
+  const chainOf = (indexes: number[]): Array<{ role: string; name: string }> =>
+    indexes
+      .map(identityOf)
+      .filter((identity): identity is { role: string; name: string } => identity !== null);
+
   const views: DiscoveredView[] = raw.views.map((view) => {
     const control = view.controlIndex >= 0 ? elements[view.controlIndex] : undefined;
+    const controlRequires = chainOf(view.controlChain);
     return {
       id: `${pageUrl}#view-${view.index}`,
       name: view.name || `View ${view.index + 1}`,
       kind: view.kind as DiscoveredView['kind'],
       control: control ? { role: control.role, name: control.name } : null,
+      ...(controlRequires.length > 0 ? { controlRequires } : {}),
       active: view.active,
       elements: view.elementIndexes
         .map((index) => elements[index])
         .filter((element): element is DiscoveredElement => Boolean(element))
-        .map(keyOf),
+        .map(elementKey),
     };
   });
 
@@ -834,6 +1165,7 @@ async function extractStateModel(
       to: view.id,
       observed: false,
       revealed: view.elements,
+      ...(view.controlRequires ? { controlRequires: view.controlRequires } : {}),
     }));
 
   raw.elementState.forEach((state, index) => {
@@ -841,31 +1173,67 @@ async function extractStateModel(
     if (!element) return;
     const view = views[state.viewIndex];
     if (view) element.view = view.id;
-    const control = state.requiresIndex >= 0 ? elements[state.requiresIndex] : undefined;
-    if (control) element.requires = { role: control.role, name: control.name };
+    const chain = chainOf(state.chain);
+    const nearest = chain[chain.length - 1];
+    if (chain.length > 0 && nearest) {
+      element.requiresChain = chain;
+      element.requires = nearest;
+    }
     // A hidden control is mapped but never targeted on its own: it becomes a
     // target only when a planned prerequisite reveals it.
     if (element.hidden && !element.requires) element.targetable = false;
   });
 
   const sections: DiscoveredSection[] = raw.landmarks.map((landmark) => ({
-    role: landmark.role,
-    name: landmark.name,
+    role: landmark.role || landmark.tag,
+    name: landmarkName(landmark),
     headings: landmark.headings,
     elements: landmark.elementIndexes
       .map((index) => elements[index])
       .filter((element): element is DiscoveredElement => Boolean(element))
-      .map(keyOf),
+      .map(elementKey),
   }));
 
-  return { sections, views, transitions };
+  // Feature groups are the semantic units a demonstration can talk about:
+  // a landmark section ("main: Workspace") or a view ("Members"). They may
+  // overlap, because one control can belong to both.
+  const featureGroups: DiscoveredFeatureGroup[] = [
+    ...sections
+      .filter((section) => section.elements.length > 0)
+      .map((section, index) => ({
+        id: `${pageUrl}#section-${index}`,
+        name: section.name || section.role,
+        kind: 'section' as const,
+        elements: section.elements,
+      })),
+    ...views
+      .filter((view) => view.elements.length > 0)
+      .map((view) => ({
+        id: view.id,
+        name: view.name,
+        kind: 'view' as const,
+        elements: view.elements,
+      })),
+  ];
+
+  return { sections, views, transitions, featureGroups };
+}
+
+interface ProbeOutcome {
+  attempted: number;
+  observed: number;
+  restored: number;
+  failedRestore: number;
+  revealedLinks: Array<{ href: string; name: string }>;
+  revealedRoute: string | null;
 }
 
 /**
  * Bounded, opt-in state probing: activate one safe view control at a time,
- * observe whether the page content actually changed, and reload to restore
- * the default state. Never clicks links, submits forms or touches sensitive
- * controls; the navigation guard remains installed throughout.
+ * fingerprint what was visible before and after, and reload to verify the
+ * default state is restored. Never clicks links, submits forms or touches
+ * sensitive controls; the navigation guard remains installed throughout, and
+ * a reload is the only revert that is exact.
  */
 async function probeViews(
   page: Page,
@@ -873,37 +1241,159 @@ async function probeViews(
   transitions: DiscoveredTransition[],
   maxProbes: number,
   deadline: number,
-): Promise<void> {
+  signal?: AbortSignal,
+  elements: DiscoveredElement[] = [],
+): Promise<ProbeOutcome> {
+  const outcome: ProbeOutcome = {
+    attempted: 0,
+    observed: 0,
+    restored: 0,
+    failedRestore: 0,
+    revealedLinks: [],
+    revealedRoute: null,
+  };
   let probes = 0;
   for (const transition of transitions) {
+    // Cancellation is user intent: stop probing and let the caller's signal
+    // propagate instead of finishing the remaining controls.
+    if (signal?.aborted) return outcome;
     if (probes >= maxProbes || Date.now() >= deadline - 1_000) break;
     if (transition.observed) continue;
     const { role, name } = transition.control;
     if (isPotentiallyDestructive(name)) continue;
-    const control = page.getByRole(role as Parameters<Page['getByRole']>[0], {
-      name,
-      exact: true,
-    });
+    const mapped = elements.find((element) => element.role === role && element.name === name);
+    // Only a control whose purpose is revealing content is activated: a
+    // toggle, a tab or a native summary. An arbitrary aria-controls button
+    // could POST, and a reload would not undo that.
+    if (!mapped) continue;
+    // A link navigates, and a sensitive control (a submit button, a field
+    // that looks like credentials) is never activated by discovery.
+    if (mapped.href || mapped.sensitive) continue;
+    const isDisclosure =
+      mapped.tag === 'summary' || mapped.state.expanded !== undefined || mapped.role === 'tab';
+    if (!isDisclosure) continue;
+    // A summary has a generic role but a resolvable text identity.
+    const control =
+      mapped.targetStrategy === 'text'
+        ? page.getByText(name, { exact: true })
+        : page.getByRole(role as Parameters<Page['getByRole']>[0], { name, exact: true });
     if ((await control.count().catch(() => 0)) !== 1) continue;
     if (!(await control.isVisible().catch(() => false))) continue;
 
-    const before = await visibleText(page);
+    const before = await pageFingerprint(page);
+    const linksBefore = await visibleLinks(page);
+    const urlBefore = page.url();
+    outcome.attempted += 1;
     await control.click({ timeout: 3_000 }).catch(() => {});
     await page.waitForTimeout(250);
-    const after = await visibleText(page);
+    const after = await pageFingerprint(page);
+    const linksAfter = await visibleLinks(page);
+    const urlAfter = page.url();
     probes += 1;
-    if (after !== before) transition.observed = true;
 
-    // Restore the default state: a reload is the only revert that is exact.
+    const changed = before.hash !== after.hash;
+    if (changed) {
+      transition.observed = true;
+      outcome.observed += 1;
+    }
+    const knownHrefs = new Set(linksBefore.map((link) => link.href));
+    const revealedLinks = linksAfter.filter((link) => !knownHrefs.has(link.href));
+    const revealedRoute = urlAfter === urlBefore ? null : urlAfter;
+    if (revealedRoute) outcome.revealedRoute = revealedRoute;
+    outcome.revealedLinks.push(...revealedLinks);
+
+    // Restore the default state, then prove it: the fingerprint after the
+    // reload must equal the one before the probe.
     await page.goto(pageUrl, { waitUntil: 'domcontentloaded', timeout: 10_000 }).catch(() => {});
     await page.waitForLoadState('networkidle', { timeout: 2_000 }).catch(() => {});
+    const restored = await pageFingerprint(page);
+    const isRestored = restored.hash === before.hash;
+    if (isRestored) outcome.restored += 1;
+    else outcome.failedRestore += 1;
+
+    transition.evidence = {
+      before: before.hash,
+      after: after.hash,
+      changed,
+      restored: isRestored,
+      revealedLinks: revealedLinks.map((link) => link.href),
+      revealedRoute,
+    };
   }
+  return outcome;
 }
 
-function visibleText(page: Page): Promise<string> {
+interface PageFingerprint {
+  hash: string;
+  textLength: number;
+  visibleControls: number;
+  openViews: number;
+}
+
+/**
+ * A deterministic fingerprint of the visible state: visible text, the number
+ * of visible candidate controls and of open views. Comparing two fingerprints
+ * says whether a probe changed anything and whether a reload restored it,
+ * without storing page content.
+ */
+async function pageFingerprint(page: Page): Promise<PageFingerprint> {
   return page
-    .evaluate(() => (document.body?.innerText ?? '').replace(/\s+/g, ' ').trim())
-    .catch(() => '');
+    .evaluate((selector) => {
+      const isVisible = (element: Element): boolean => {
+        if ((element as HTMLElement).hidden) return false;
+        const style = getComputedStyle(element);
+        if (style.display === 'none' || style.visibility === 'hidden') return false;
+        return element.getClientRects().length > 0;
+      };
+      const text = (document.body?.innerText ?? '').replace(/\s+/g, ' ').trim().slice(0, 50_000);
+      const visibleControls = Array.from(document.querySelectorAll(selector)).filter(
+        isVisible,
+      ).length;
+      const openViews = Array.from(
+        document.querySelectorAll('[role="tabpanel"], [role="dialog"], [role="menu"], details'),
+      ).filter((view) =>
+        view.tagName === 'DETAILS' ? (view as HTMLDetailsElement).open : isVisible(view),
+      ).length;
+      let hash = 2166136261;
+      for (let index = 0; index < text.length; index += 1) {
+        hash ^= text.charCodeAt(index);
+        hash = Math.imul(hash, 16777619);
+      }
+      for (const value of [visibleControls, openViews]) {
+        hash ^= value;
+        hash = Math.imul(hash, 16777619);
+      }
+      return {
+        hash: (hash >>> 0).toString(16).padStart(8, '0'),
+        textLength: text.length,
+        visibleControls,
+        openViews,
+      };
+    }, CANDIDATE_SELECTOR)
+    .catch(() => ({ hash: 'unavailable', textLength: 0, visibleControls: 0, openViews: 0 }));
+}
+
+/** Visible same-page links, with the label safety needs. */
+function visibleLinks(page: Page): Promise<Array<{ href: string; name: string }>> {
+  return page
+    .evaluate(() =>
+      Array.from(document.querySelectorAll('a[href]'))
+        .filter((anchor) => (anchor as HTMLElement).getClientRects().length > 0)
+        .map((anchor) => ({
+          href: (anchor as HTMLAnchorElement).href,
+          name: [
+            anchor.getAttribute('aria-label'),
+            anchor.textContent,
+            anchor.getAttribute('title'),
+          ]
+            .filter(Boolean)
+            .join(' ')
+            .replace(/\s+/g, ' ')
+            .trim(),
+        }))
+        .filter((link) => link.href.startsWith('http')),
+    )
+    .catch(() => []);
 }
 
 function toDiscoveredElement(
@@ -937,7 +1427,7 @@ function toDiscoveredElement(
     unique: false,
     targetable: false,
     nameTruncated,
-    section: raw.section,
+    section: raw.section ? sectionLabel(raw.section.tag, raw.section) : null,
     top: raw.top,
     state: raw.state,
     hidden: raw.hidden,

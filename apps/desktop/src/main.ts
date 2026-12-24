@@ -1,4 +1,3 @@
-import { EventEmitter } from 'node:events';
 import { join } from 'node:path';
 import {
   app,
@@ -10,12 +9,22 @@ import {
   screen,
   Tray,
 } from 'electron';
+import {
+  aiProviderFromEnv,
+  createModelPlanner,
+  createOpenAiCompatibleProvider,
+} from '@journey/core';
 import { ConfirmationQueue } from './confirm.js';
+import { createOverlayWindow } from './overlay-window.js';
+import type { StartResult } from './preload.js';
+import {
+  createShellSurface,
+  runDesktopSession,
+  type SessionStatus,
+  type ShellSurface,
+} from './session.js';
 
 const TOGGLE_SHORTCUT = 'CommandOrControl+Shift+Space';
-const OVERLAY_WIDTH = 420;
-const OVERLAY_HEIGHT = 360;
-const WINDOW_MARGIN = 24;
 
 // A 16x16 Journey mark embedded as a PNG data URL, so the tray needs no asset file.
 const TRAY_ICON =
@@ -23,12 +32,10 @@ const TRAY_ICON =
 
 const confirmations = new ConfirmationQueue();
 
-// Main-process extension point: the agent runtime can subscribe to 'stop'.
-const agentEvents = new EventEmitter();
-
 let overlay: BrowserWindow | null = null;
 let control: BrowserWindow | null = null;
 let tray: Tray | null = null;
+let activeRun: AbortController | null = null;
 
 function rendererEntry(): string {
   return join(app.getAppPath(), 'src', 'renderer', 'index.html');
@@ -48,48 +55,12 @@ function rendererPreferences(): Electron.WebPreferences {
   };
 }
 
-function loadRenderer(window: BrowserWindow, surface: 'overlay' | 'control'): void {
-  void window.loadFile(rendererEntry(), { query: { surface } }).catch((error: unknown) => {
-    console.error(`Failed to load the ${surface} renderer.`, error);
-  });
-}
-
-function createOverlayWindow(): BrowserWindow {
-  const window = new BrowserWindow({
-    width: OVERLAY_WIDTH,
-    height: OVERLAY_HEIGHT,
-    show: false,
-    transparent: true,
-    frame: false,
-    alwaysOnTop: true,
-    skipTaskbar: true,
-    focusable: false,
-    hasShadow: false,
-    resizable: false,
-    minimizable: false,
-    maximizable: false,
-    fullscreenable: false,
-    webPreferences: rendererPreferences(),
-  });
-
-  // Click-through by default; publishPending() flips this while a card is waiting.
-  window.setIgnoreMouseEvents(true, { forward: true });
-  // Keep the overlay out of screen recordings and screenshots.
-  window.setContentProtection(true);
-  window.setAlwaysOnTop(true, 'screen-saver');
-
-  const { workArea } = screen.getPrimaryDisplay();
-  window.setPosition(
-    workArea.x + workArea.width - OVERLAY_WIDTH - WINDOW_MARGIN,
-    workArea.y + workArea.height - OVERLAY_HEIGHT - WINDOW_MARGIN,
-  );
-
-  window.on('closed', () => {
-    overlay = null;
-  });
-
-  loadRenderer(window, 'overlay');
-  return window;
+function loadControlRenderer(window: BrowserWindow): void {
+  void window
+    .loadFile(rendererEntry(), { query: { surface: 'control' } })
+    .catch((error: unknown) => {
+      console.error('Failed to load the control renderer.', error);
+    });
 }
 
 function createControlWindow(): BrowserWindow {
@@ -109,7 +80,7 @@ function createControlWindow(): BrowserWindow {
     control = null;
   });
 
-  loadRenderer(window, 'control');
+  loadControlRenderer(window);
   return window;
 }
 
@@ -173,19 +144,80 @@ function publishPending(): void {
   }
 }
 
+function publishStatus(status: SessionStatus): void {
+  broadcast('agent:status', status);
+
+  // The session registers a confirmation before it announces the wait, so the
+  // card is already in the queue by the time this status arrives.
+  if (status.state === 'waiting') {
+    publishPending();
+  }
+}
+
 function stopAgent(): void {
+  const run = activeRun;
+  activeRun = null;
+  run?.abort();
   confirmations.denyAll();
   publishPending();
   overlay?.hide();
-  agentEvents.emit('stop');
 }
 
 function registerIpcHandlers(): void {
-  ipcMain.on('agent:status', (_event, caption: unknown) => {
-    if (typeof caption !== 'string') {
-      return;
+  ipcMain.handle('agent:start', async (_event, instruction: unknown): Promise<StartResult> => {
+    if (typeof instruction !== 'string' || instruction.trim().length === 0) {
+      return { ok: false, error: 'The instruction must be a non-empty string.' };
     }
-    broadcast('agent:status', caption);
+    if (instruction.length > 2000) {
+      return { ok: false, error: 'The instruction must be at most 2000 characters.' };
+    }
+    if (activeRun !== null) {
+      return { ok: false, error: 'An agent run is already in progress.' };
+    }
+
+    const ai = aiProviderFromEnv();
+    if (ai === undefined) {
+      const error =
+        'AI is not configured. Set JOURNEY_AI_BASE_URL, JOURNEY_AI_API_KEY and JOURNEY_AI_MODEL.';
+      publishStatus({ state: 'stopped', caption: error });
+      return { ok: false, error };
+    }
+
+    const controller = new AbortController();
+    activeRun = controller;
+    let shellSurface: ShellSurface | undefined;
+
+    try {
+      publishStatus({ state: 'planning', caption: 'Starting the agent…' });
+
+      shellSurface = await createShellSurface();
+      const provider = createOpenAiCompatibleProvider({ id: 'desktop', ai });
+      const planner = createModelPlanner(provider);
+
+      await runDesktopSession(
+        {
+          surface: shellSurface.surface,
+          planner,
+          confirmations,
+          onStatus: publishStatus,
+        },
+        instruction.trim(),
+        { signal: controller.signal },
+      );
+      return { ok: true };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      // An aborted session already published its final stopped status.
+      if (!controller.signal.aborted) {
+        publishStatus({ state: 'stopped', caption: message });
+      }
+      return { ok: false, error: message };
+    } finally {
+      shellSurface?.dispose();
+      if (activeRun === controller) {
+        activeRun = null;
+      }
+    }
   });
 
   ipcMain.handle('agent:confirm:request', async (_event, action: unknown, reasons: unknown) => {
@@ -219,8 +251,16 @@ function registerIpcHandlers(): void {
 void app.whenReady().then(() => {
   registerIpcHandlers();
 
-  const overlayWindow = createOverlayWindow();
+  const overlayWindow = createOverlayWindow({
+    preload: preloadEntry(),
+    renderer: rendererEntry(),
+    protect: true,
+    workArea: screen.getPrimaryDisplay().workArea,
+  });
   overlay = overlayWindow;
+  overlayWindow.on('closed', () => {
+    overlay = null;
+  });
   overlayWindow.once('ready-to-show', () => {
     overlayWindow.showInactive();
   });
@@ -246,6 +286,8 @@ app.on('window-all-closed', () => {
 });
 
 app.on('will-quit', () => {
+  activeRun?.abort();
+  activeRun = null;
   globalShortcut.unregisterAll();
   tray?.destroy();
 });
