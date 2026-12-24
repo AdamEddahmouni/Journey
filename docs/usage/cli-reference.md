@@ -413,9 +413,10 @@ anything happens; consequential actions ask for confirmation, and an unattended 
 
 Without `--script`, the session needs a model: the same `JOURNEY_AI_*` OpenAI-compatible endpoint
 the planner uses. That model also locates an element in a screenshot when accessibility grounding
-cannot resolve it; a click that no accessibility tree verifies needs confirmation and is denied
-when unattended. `--fake --script` exercises the loop and the policy with no model and no real
-desktop. See [agent session documents](../product/compatibility.md).
+cannot resolve it. The screenshot shows whatever is on screen and leaves the machine; a click that
+no accessibility tree verifies needs confirmation and is denied when unattended. `--fake
+--script` exercises the loop and the policy with no model and no real desktop. See [agent session
+documents](../product/compatibility.md).
 
 ## `doctor [project]`
 

@@ -971,38 +971,63 @@ function parseInteger(value: string, option: string, min: number): number {
   return parsed;
 }
 
+/** One flow's account of what leaves the machine through the AI endpoint. */
+interface AiDisclosure {
+  /** Short name of the flow, used as the message prefix. */
+  flow: string;
+  /** Plain description of the payload. */
+  payload: string;
+  /** What travels unencrypted when plaintext HTTP was explicitly allowed. */
+  unencrypted: string;
+}
+
+const PLANNER_DISCLOSURE: AiDisclosure = {
+  flow: 'AI planner',
+  payload:
+    'the demonstration objective and the discovered application map (page URLs, titles, headings, landmarks, control labels with roles, states and select options; sensitive URL parameters and values are redacted - no typed values, cookies or screenshots)',
+  unencrypted: 'the application map and the API key',
+};
+
+const AGENT_DISCLOSURE: AiDisclosure = {
+  flow: 'Desktop agent',
+  payload:
+    'the instruction, open window application names and titles, recent action outcomes and the element target, and - when accessibility cannot resolve an element - a screenshot of the desktop (typed text is not recorded, but anything visible on screen appears in the screenshot)',
+  unencrypted: 'the agent context, the screenshot and the API key',
+};
+
 /**
- * Tell the user what leaves the machine before AI planning runs. The request
- * carries the objective and the application map (URLs, titles, headings,
- * landmarks, control labels with roles, states and select options) - never
- * typed field values, cookies or screenshots.
+ * Tell the user what leaves the machine before an AI request runs. Each flow
+ * owns its description so the disclosure cannot drift from the code that sends
+ * the payload.
  */
-function discloseAi(runtime: CliRuntime, ai: AiProviderConfig | undefined): void {
+function discloseAi(
+  runtime: CliRuntime,
+  ai: AiProviderConfig | undefined,
+  disclosure: AiDisclosure = PLANNER_DISCLOSURE,
+): void {
   if (!ai) {
-    runtime.info('AI planner: no provider configured; using deterministic planning.');
+    runtime.info(`${disclosure.flow}: no provider configured; using deterministic planning.`);
     return;
   }
-  const what =
-    'the demonstration objective and the discovered application map (page URLs, titles, headings, landmarks, control labels with roles, states and select options; sensitive URL parameters and values are redacted - no typed values, cookies or screenshots)';
   const { origin, local } = describeAiEndpoint(ai.baseUrl);
   if (origin === null) {
     runtime.info(
-      `AI planner: sending ${what} to the configured AI provider (JOURNEY_AI_BASE_URL is not a valid URL).`,
+      `${disclosure.flow}: sending ${disclosure.payload} to the configured AI provider (JOURNEY_AI_BASE_URL is not a valid URL).`,
     );
     return;
   }
   const issue = aiEndpointIssue(ai.baseUrl);
   if (issue) {
-    runtime.info(`AI planner: ${issue}`);
+    runtime.info(`${disclosure.flow}: ${issue}`);
     return;
   }
   runtime.info(
-    `AI planner: sending ${what} to ${origin} (${local ? 'local model endpoint' : 'remote AI provider'}).`,
+    `${disclosure.flow}: sending ${disclosure.payload} to ${origin} (${local ? 'local model endpoint' : 'remote AI provider'}).`,
   );
   // The API key travels in the same request: say so when it is not encrypted.
   if (!local && origin.startsWith('http://')) {
     runtime.info(
-      'AI planner: WARNING: plaintext HTTP was explicitly allowed - the application map and the API key are sent unencrypted.',
+      `${disclosure.flow}: WARNING: plaintext HTTP was explicitly allowed - ${disclosure.unencrypted} are sent unencrypted.`,
     );
   }
 }
@@ -1183,7 +1208,7 @@ export async function runAgentCommand(
         'The agent needs a model. Configure an OpenAI-compatible endpoint (JOURNEY_AI_*) or pass --script.',
       );
     }
-    discloseAi(runtime, ai);
+    discloseAi(runtime, ai, AGENT_DISCLOSURE);
     const provider = createOpenAiCompatibleProvider({
       id: 'agent',
       ai,

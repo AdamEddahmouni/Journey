@@ -353,7 +353,10 @@ describe('journey CLI', () => {
     vi.stubEnv('JOURNEY_AI_MODEL', 'test-model');
     const dir = tempDir();
     const out = join(dir, 'session.json');
-    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const printed: string[] = [];
+    const log = vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => {
+      printed.push(args.map(String).join(' '));
+    });
     try {
       await run(['agent', 'click Save', '--fake', '--out', out, '--json']);
     } finally {
@@ -362,6 +365,10 @@ describe('journey CLI', () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
 
+    const disclosure = printed.join('\n');
+    expect(disclosure).toContain('Desktop agent: sending');
+    expect(disclosure).toContain('a screenshot of the desktop');
+    expect(disclosure).not.toContain('no typed values, cookies or screenshots');
     const session = JSON.parse(readFileSync(out, 'utf8')) as {
       entries: Array<{ decision?: string; result: string; grounding?: { strategy: string } }>;
     };
