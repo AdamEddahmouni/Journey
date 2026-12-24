@@ -145,6 +145,31 @@ interface RawWindow {
   app: string;
   title: string;
   foreground: boolean;
+  bounds?: ScreenRectangle | null;
+}
+
+/** Bounds reported by the helper, when they are finite and non-empty. */
+function validBounds(bounds: ScreenRectangle | null | undefined): ScreenRectangle | undefined {
+  if (bounds === undefined || bounds === null) return undefined;
+  const { x, y, width, height } = bounds;
+  if (
+    ![x, y, width, height].every((value) => typeof value === 'number' && Number.isFinite(value))
+  ) {
+    return undefined;
+  }
+  if (width <= 0 || height <= 0) return undefined;
+  return { x, y, width, height };
+}
+
+/** One helper window record in the surface shape, with bounds when the helper reported them. */
+function windowRecord(window: RawWindow): DesktopWindow {
+  const bounds = validBounds(window.bounds);
+  return {
+    app: window.app,
+    title: window.title,
+    handle: String(window.hwnd),
+    ...(bounds === undefined ? {} : { bounds }),
+  };
 }
 
 /** One reply from the helper's uia command. */
@@ -377,17 +402,12 @@ export class WindowsDesktop implements DesktopSurface {
   }
 
   async listWindows(): Promise<DesktopWindow[]> {
-    return (await this.rawWindows()).map((window) => ({
-      app: window.app,
-      title: window.title,
-      handle: String(window.hwnd),
-    }));
+    return (await this.rawWindows()).map(windowRecord);
   }
 
   async frontWindow(): Promise<DesktopWindow | undefined> {
     const front = (await this.rawWindows()).find((window) => window.foreground);
-    if (!front) return undefined;
-    return { app: front.app, title: front.title, handle: String(front.hwnd) };
+    return front === undefined ? undefined : windowRecord(front);
   }
 
   private async findWindow(action: Extract<AgentAction, { kind: 'window' }>) {

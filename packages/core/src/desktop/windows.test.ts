@@ -73,8 +73,20 @@ class FakeHelperProcess implements HelperProcess {
 }
 
 const windowsJson = JSON.stringify([
-  { hwnd: 10, app: 'explorer.exe', title: 'Downloads', foreground: false },
-  { hwnd: 20, app: 'notepad.exe', title: 'Untitled - Notepad', foreground: true },
+  {
+    hwnd: 10,
+    app: 'explorer.exe',
+    title: 'Downloads',
+    foreground: false,
+    bounds: { x: -1920, y: 0, width: 1280, height: 720 },
+  },
+  {
+    hwnd: 20,
+    app: 'notepad.exe',
+    title: 'Untitled - Notepad',
+    foreground: true,
+    bounds: { x: 100, y: 50, width: 800, height: 600 },
+  },
 ]);
 
 const action = (input: unknown) => agentActionSchema.parse(input);
@@ -113,16 +125,64 @@ describe('escapeSendKeys and chordToSendKeys', () => {
 });
 
 describe('WindowsDesktop', () => {
-  it('lists windows with handles and finds the foreground one', async () => {
+  it('lists windows with handles and bounds and finds the foreground one', async () => {
     const runner = new FakeRunner();
     runner.outputs = [windowsJson, windowsJson];
     const desktop = new WindowsDesktop({ runner });
 
     expect(await desktop.listWindows()).toEqual([
-      { app: 'explorer.exe', title: 'Downloads', handle: '10' },
-      { app: 'notepad.exe', title: 'Untitled - Notepad', handle: '20' },
+      {
+        app: 'explorer.exe',
+        title: 'Downloads',
+        handle: '10',
+        bounds: { x: -1920, y: 0, width: 1280, height: 720 },
+      },
+      {
+        app: 'notepad.exe',
+        title: 'Untitled - Notepad',
+        handle: '20',
+        bounds: { x: 100, y: 50, width: 800, height: 600 },
+      },
     ]);
-    expect(await desktop.frontWindow()).toMatchObject({ app: 'notepad.exe', handle: '20' });
+    expect(await desktop.frontWindow()).toEqual({
+      app: 'notepad.exe',
+      title: 'Untitled - Notepad',
+      handle: '20',
+      bounds: { x: 100, y: 50, width: 800, height: 600 },
+    });
+  });
+
+  it('omits window bounds the helper did not report or reported as unusable', async () => {
+    const runner = new FakeRunner();
+    runner.outputs = [
+      JSON.stringify([
+        { hwnd: 1, app: 'a.exe', title: 'missing', foreground: false },
+        { hwnd: 2, app: 'b.exe', title: 'null', foreground: false, bounds: null },
+        {
+          hwnd: 3,
+          app: 'c.exe',
+          title: 'empty',
+          foreground: false,
+          bounds: { x: 0, y: 0, width: 0, height: 10 },
+        },
+        {
+          hwnd: 4,
+          app: 'd.exe',
+          title: 'malformed',
+          foreground: false,
+          bounds: { x: '0', y: 0, width: 10, height: 10 },
+        },
+      ]),
+      JSON.stringify([{ hwnd: 5, app: 'e.exe', title: 'front', foreground: true, bounds: null }]),
+    ];
+    const desktop = new WindowsDesktop({ runner });
+    expect(await desktop.listWindows()).toEqual([
+      { app: 'a.exe', title: 'missing', handle: '1' },
+      { app: 'b.exe', title: 'null', handle: '2' },
+      { app: 'c.exe', title: 'empty', handle: '3' },
+      { app: 'd.exe', title: 'malformed', handle: '4' },
+    ]);
+    expect(await desktop.frontWindow()).toEqual({ app: 'e.exe', title: 'front', handle: '5' });
   });
 
   it('returns no front window when none is foreground', async () => {
