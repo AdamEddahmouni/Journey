@@ -242,6 +242,62 @@ describe('deterministic planner', () => {
     });
   });
 
+  it('shows pre-state targets before a control that commits state, then leaves by navigation', () => {
+    const home = page({
+      url: 'http://localhost:3000/catalogue',
+      headingDetails: [
+        { text: 'Products', level: 2, top: 1_200 },
+        { text: 'Shipping', level: 2, top: 2_000 },
+      ],
+      elements: [
+        element({
+          role: 'combobox',
+          name: 'Sort by',
+          tag: 'select',
+          top: 120,
+          state: { value: 'featured' },
+          options: ['featured', 'price'],
+        }),
+        element({
+          role: 'checkbox',
+          name: 'In stock only',
+          tag: 'input',
+          inputType: 'checkbox',
+          top: 160,
+          state: { checked: false },
+        }),
+        element({ role: 'link', name: 'Pricing', href: 'http://localhost:3000/pricing', top: 40 }),
+      ],
+      links: ['http://localhost:3000/pricing'],
+    });
+    const pricing = page({ url: 'http://localhost:3000/pricing', title: 'Pricing' });
+    const steps = planDeterministic({ startUrl: home.url, pages: [home, pricing] });
+
+    // The snapshot's sections are shown first; the select and checkbox that
+    // can remove them close the page's scene.
+    expect(steps.map((step) => step.action)).toEqual([
+      'navigate',
+      'scroll',
+      'scroll',
+      'select',
+      'click',
+      'navigate',
+    ]);
+    // The link to the next page may be gone too, so the tour continues with
+    // an explicit navigation instead of a stale click.
+    expect(steps[steps.length - 1]).toMatchObject({ action: 'navigate', url: pricing.url });
+  });
+
+  it('does not close the scene for plain text entry', () => {
+    const app = page({
+      url: 'http://localhost:3000/contact',
+      headingDetails: [{ text: 'Details', level: 2, top: 1_400 }],
+      elements: [element({ role: 'textbox', name: 'Name', tag: 'input', top: 120 })],
+    });
+    const steps = planDeterministic({ startUrl: app.url, pages: [app] });
+    expect(steps.map((step) => step.action)).toEqual(['navigate', 'type', 'scroll']);
+  });
+
   it('matches a link to a page that redirected to a trailing slash', () => {
     const home = page({
       url: 'http://localhost:3000/shop',

@@ -116,6 +116,10 @@ own branch and are not part of this line.
 - `pnpm release:cut` works when the changelog has a title and intro before the `[Unreleased]`
   section.
 - A recording no longer opens on the pre-application blank frame, click indicators mark the browser's actual input point, and the cursor no longer vanishes between moves.
+- A deterministic plan no longer targets elements that an earlier step's state change removed: a
+  select, checkbox/radio/switch or search box is planned after the targets discovered in the old
+  state, and the tour then leaves the page by navigation instead of a possibly removed link. A
+  resolution failure names the earlier state-changing step.
 - AI provider responses are streamed through a 1 MB bound and cancelled past it instead of being
   buffered whole before the size check.
 - Studio stored projects are read with a 5 MB limit and saved atomically (temporary file plus
