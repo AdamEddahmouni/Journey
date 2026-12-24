@@ -8,8 +8,11 @@
 
 /** Labels that look consequential enough to require explicit approval. */
 export const BLOCKED_ACTION_PATTERNS: readonly RegExp[] = [
-  /\b(checkout|pay|purchase|buy|place order|confirm order)\b/i,
-  /\b(delete|remove|destroy|erase|reset)\b/i,
+  // Money and commitment: an upgrade or a subscription is a purchase even
+  // when the label never says "buy" - but "Upgrade guide" or a newsletter
+  // "Subscribe" is not, so the pattern is a purchase phrase, not one word.
+  /\b(checkout|pay|purchase|buy|place order|confirm order|upgrade (?:plan|account|subscription|to)|subscribe now)\b/i,
+  /\b(delete|remove|destroy|erase|reset|wipe)\b/i,
   /\b(transfer|withdraw|deposit)\b/i,
   /\b(submit|send|publish)\b/i,
 ];
@@ -36,7 +39,7 @@ export function isPotentiallyDestructive(label: string): boolean {
  * submits forms.
  */
 const CONSEQUENTIAL_URL_PATTERN =
-  /(?:^|[/?&_.-])(?:delete|destroy|remove|revoke|reset|logout|log-out|signout|sign-out|unsubscribe|checkout|purchase|buy|cancel|refund|archive|purge|pay|transfer|withdraw|deposit)(?:[/?&=_.-]|$)/i;
+  /(?:^|[/?&_.-])(?:delete|destroy|remove|revoke|reset|logout|log-out|signout|sign-out|unsubscribe|checkout|purchase|buy|cancel|refund|archive|purge|wipe|pay|transfer|withdraw|deposit)(?:[/?&=_.-]|$)/i;
 
 /** True when a URL looks like it performs a consequential operation. */
 export function isPotentiallyDestructiveUrl(href: string): boolean {

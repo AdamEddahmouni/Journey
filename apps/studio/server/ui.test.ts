@@ -110,8 +110,9 @@ describe.skipIf(!hasUi)('Studio UI', () => {
       .poll(() => page.getByRole('button', { name: 'localhost:3000' }).count())
       .toBeGreaterThan(0);
 
-    // Rename the scene everywhere it appears.
-    await page.getByRole('button', { name: 'localhost:3000' }).first().click();
+    // Rename the scene everywhere it appears. Exact matching keeps this
+    // selector on the scene header, not the timeline block that also names it.
+    await page.getByRole('button', { name: 'localhost:3000', exact: true }).first().click();
     await page.getByLabel('Rename scene localhost:3000').fill('Introduction');
     await page.getByLabel('Rename scene localhost:3000').press('Enter');
     await expect
@@ -133,14 +134,19 @@ describe.skipIf(!hasUi)('Studio UI', () => {
     await poll(() => page.getByText('No saved projects yet.').count()).toBe(1);
   }, 120_000);
 
-  it('does not overflow horizontally at a narrow width', async () => {
+  it('does not overflow horizontally at narrow widths', async () => {
     await page.goto(baseUrl);
-    await page.setViewportSize({ width: 390, height: 844 });
     await importProject();
-    const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth - window.innerWidth,
-    );
-    expect(overflow).toBeLessThanOrEqual(0);
+    // The group toolbar is the widest editor addition: show it before measuring.
+    await page.getByLabel('Select step 1').check();
+    await expect.poll(() => page.getByRole('toolbar', { name: 'Selected steps' }).count()).toBe(1);
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - window.innerWidth,
+      );
+      expect(overflow, `horizontal overflow at ${width}px`).toBeLessThanOrEqual(0);
+    }
   }, 120_000);
 
   it('operates primary controls from the keyboard', async () => {

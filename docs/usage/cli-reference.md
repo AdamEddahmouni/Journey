@@ -11,6 +11,9 @@ pnpm journey --version
 Command options follow the subcommand, for example `journey plan <url> --goal "..."`. Every
 command supports `-h, --help`.
 
+`--ci` is a global option that makes an invocation safe to run unattended and machine-readable:
+`journey --ci <command>` (it is also accepted after the command). See [CI mode](#ci-mode---ci).
+
 ## Commands at a glance
 
 | Command                | Purpose                                                    |
@@ -22,13 +25,99 @@ command supports `-h, --help`.
 | `preview <file>`       | Execute a project in a visible browser without recording   |
 | `record <file>`        | Execute, capture and export a demonstration                |
 | `export <run>`         | Re-compose an existing run into MP4, WebM or GIF           |
+| `compose <file>`       | Render a multi-clip composition document (experimental)    |
 | `generate <url>`       | Plan, confirm, then record in one step                     |
 | `present <file>`       | Present a project step by step in a real browser           |
 | `mcp`                  | Serve bounded Journey operations over MCP stdio            |
 | `studio`               | Launch Studio                                              |
+| `agent <instruction>`  | Run a bounded desktop agent session (experimental)         |
 | `doctor [project]`     | Diagnose dependencies and optionally validate a project    |
 | `session save <url>`   | Sign in and save authorized browser session state          |
 | `session clear <file>` | Delete a saved session file (does not sign out the app)    |
+
+## CI mode (`--ci`)
+
+`--ci` switches one invocation to an unattended contract:
+
+- **stdin is never read.** `generate` records without asking (as with `--yes`), `present` advances
+  automatically, and the agent runs unattended, refusing consequential actions instead of asking.
+  Commands that need a human - `session save`, and the long-running `mcp` and `studio` servers -
+  are refused with exit code 2.
+- **stdout carries exactly one JSON document** (below). Progress, notes and error messages move to
+  stderr, so a pipeline can parse stdout blindly. `--json` output is folded into the document
+  instead of printed separately.
+- **The exit code classifies the outcome** - see [Exit codes](#exit-codes).
+
+Help and version are not commands: they still print their text and exit 0.
+
+### JSON document
+
+Every command writes one document to stdout. On success:
+
+```json
+{
+  "schemaVersion": 1,
+  "command": "validate",
+  "ok": true,
+  "exitCode": 0,
+  "result": {
+    "valid": true,
+    "issues": [],
+    "project": { "name": "Demo", "target": "http://localhost:3000", "steps": 2 }
+  }
+}
+```
+
+On failure the same envelope has `ok: false`, an `error` and the classified `exitCode`. A command
+that produced partial output (validation issues, doctor checks, a presentation outcome) includes
+it under `result`:
+
+```json
+{
+  "schemaVersion": 1,
+  "command": "validate",
+  "ok": false,
+  "exitCode": 3,
+  "error": { "kind": "safety", "message": "The plan is not valid: ..." },
+  "result": {
+    "valid": false,
+    "issues": [{ "code": "consequential-action", "severity": "error", "message": "..." }],
+    "project": { "name": "Demo", "target": "http://localhost:3000", "steps": 2 }
+  }
+}
+```
+
+| Field           | Meaning                                               |
+| --------------- | ----------------------------------------------------- |
+| `schemaVersion` | Document format version, currently `1`                |
+| `command`       | Command that ran (`session save` for nested commands) |
+| `ok`            | Whether the command succeeded                         |
+| `exitCode`      | The process exit code, repeated for consumers         |
+| `error.kind`    | `validation`, `safety` or `runtime`                   |
+| `error.message` | The same message written to stderr                    |
+| `result`        | Command payload (below); may be partial on failure    |
+
+Result payloads:
+
+| Command         | `result`                                                                  |
+| --------------- | ------------------------------------------------------------------------- |
+| `init`          | `out`, `name`, `steps`                                                    |
+| `discover`      | The discovery result (`startUrl`, `pages`)                                |
+| `plan`          | `out`, `planner`, `steps`, `notes`                                        |
+| `validate`      | `valid`, `issues`, `project` summary                                      |
+| `preview`       | `events` (count), `recoveries`                                            |
+| `record`        | `runDir`, `videoPath`, `durationMs`, `frameCount`, `output`, `recoveries` |
+| `export`        | `output`                                                                  |
+| `generate`      | `plan`, `run` (`null` when nothing was recorded)                          |
+| `present`       | `completed`, `executed`, `total`, `stopped`, `failure`                    |
+| `agent`         | `session` (the `agent.session` document), `out`                           |
+| `doctor`        | `ok`, `checks`                                                            |
+| `session clear` | `removed`                                                                 |
+
+Artifact paths (`out`, `runDir`, `videoPath`, `output`, the agent's `out` and `removed`) are
+absolute paths on the machine that ran the command, so an upload step can consume them without
+globbing. The roots are stable too: `record`/`generate` write under `--out` (default
+`artifacts/runs`) and saved sessions under `artifacts/sessions`.
 
 ## `init`
 
@@ -54,16 +143,23 @@ Runs bounded, read-only discovery and prints pages, headings, element counts (in
 controls), and, when present, views and transitions. It never submits forms or follows links that
 look consequential.
 
-| Option                   | Meaning                                                                |
-| ------------------------ | ---------------------------------------------------------------------- |
-| `--json`                 | Print the raw discovery result instead of the summary                  |
-| `--probe-states`         | Activate up to four safe view controls per page to observe transitions |
-| `--storage-state <file>` | Authorized session state for a signed-in application                   |
+| Option                    | Meaning                                                                |
+| ------------------------- | ---------------------------------------------------------------------- |
+| `--json`                  | Print the raw discovery result instead of the summary                  |
+| `--probe-states`          | Activate up to four safe view controls per page to observe transitions |
+| `--max-pages <count>`     | Maximum pages to discover (default 10)                                 |
+| `--max-depth <depth>`     | Maximum link depth to discover (default 2)                             |
+| `--discovery-timeout <s>` | Discovery budget in seconds (default 60)                               |
+| `--storage-state <file>`  | Authorized session state for a signed-in application                   |
 
-Discovery is bounded to 10 pages, depth 2 and 60 seconds by default. State probing is opt-in:
+Discovery is bounded to 10 pages, depth 2 and 60 seconds by default; the three budget options
+lower or raise those bounds for larger or smaller applications. State probing is opt-in:
 without `--probe-states`, views and transitions are read from the DOM (declared), not activated.
 Probing clicks only safe view controls, skips potentially destructive labels, and reloads the page
 to restore its default state afterwards.
+
+Each discovered page reports its `depth` and `parentUrl`: the page that linked it (null for the
+start page). That hierarchy is what the planner uses to choose a related page.
 
 ## `plan <url>`
 
@@ -73,21 +169,29 @@ journey plan [options] <url>
 
 Discovers the application, plans a sequence and writes a complete project file.
 
-| Option                   | Default                 | Meaning                                                      |
-| ------------------------ | ----------------------- | ------------------------------------------------------------ |
-| `-o, --out`              | `demo.journey.json`     | Output project file                                          |
-| `--name`                 | `Product demonstration` | Project name                                                 |
-| `--goal`                 | none                    | Demonstration objective, e.g. "Show the onboarding flow"     |
-| `--planner`              | `automatic`             | `automatic`, `ai` (experimental) or `manual`                 |
-| `--max-steps`            | `16`                    | Maximum generated steps (manual plans keep their own length) |
-| `--steps <file>`         | none                    | Manual mode: a project file or a JSON array of steps         |
-| `--storage-state <file>` | none                    | Authorized session state for a signed-in application         |
+| Option                    | Default                 | Meaning                                                                   |
+| ------------------------- | ----------------------- | ------------------------------------------------------------------------- |
+| `-o, --out`               | `demo.journey.json`     | Output project file                                                       |
+| `--name`                  | `Product demonstration` | Project name                                                              |
+| `--goal`                  | none                    | Demonstration objective, e.g. "Show the onboarding flow"                  |
+| `--planner`               | `automatic`             | `automatic`, `ai` (experimental) or `manual`                              |
+| `--max-steps`             | `16`                    | Maximum generated steps (manual plans keep their own length)              |
+| `--target-duration <s>`   | none                    | Rough demonstration length; scales how much of each page is toured        |
+| `--exclude <target>`      | none                    | Serialized step target to leave out (repeatable; Studio's map makes them) |
+| `--steps <file>`          | none                    | Manual mode: a project file or a JSON array of steps                      |
+| `--max-pages <count>`     | `10`                    | Maximum pages to discover                                                 |
+| `--max-depth <depth>`     | `2`                     | Maximum link depth to discover                                            |
+| `--discovery-timeout <s>` | `60`                    | Discovery budget in seconds                                               |
+| `--storage-state <file>`  | none                    | Authorized session state for a signed-in application                      |
+| `--json`                  | off                     | Print the plan, notes and narrative diagnostics as one JSON document      |
 
 Planning modes:
 
 - **automatic** - deterministic, no model. The goal narrows which page sections are toured; the
   planner demonstrates tabs, forms, selects, checkboxes and radios with synthetic values, switches
-  one view, follows one related page, and paces late content. It has no minimum length.
+  one view, walks a coherent narrative through up to three discovered pages, and paces late
+  content. It has no minimum length. The narrative is exposed as structured scenes and scoring
+  decisions (`planNarrativeDeterministic`, or `journey plan --json`).
 - **ai** (experimental) - one bounded request to an OpenAI-compatible provider, validated through
   the same plan boundary, with at most one repair request and a deterministic fallback. The CLI
   prints what leaves the machine before planning. Requires `JOURNEY_AI_*` (see below). The
@@ -96,7 +200,8 @@ Planning modes:
 - **manual** - uses the steps you supply, validates them, and needs no browser or model.
 
 `--max-steps` only applies to generated plans. `--steps` accepts a full project (only its steps are
-used) or a bare JSON array; an invalid step is reported by position.
+used) or a bare JSON array; an invalid step is reported by position. With `--json` the file is
+still written; the JSON document goes to stdout and the file note to stderr.
 
 ## `validate <file>`
 
@@ -106,7 +211,8 @@ journey validate <file>
 
 Parses the project, then runs semantic validation: initial navigation, approved origins, unique
 ids, ARIA roles, consequential or sensitive targets, declared duration and redundant actions.
-Errors print as `FAIL`, warnings as `WARN`. The command exits with code 1 when an error exists.
+Errors print as `FAIL`, warnings as `WARN`. The command exits with code 2 when an error exists, or
+3 when the only errors are safety refusals (see [Exit codes](#exit-codes)).
 
 ## `preview <file>`
 
@@ -159,6 +265,12 @@ Every recovery is printed and stored in `run.json` under `recoveries` (`delayed`
 `equivalent-identity`, with the requested and recovered target). Recovery never changes the
 intended identity of a step; if the application changed too much, update the step target.
 
+A control that is in the page but visually hidden - the sr-only checkbox pattern - is activated
+through its visible label instead, and the activation is reported in the progress output. When no
+visible label exists, or the control is disabled or hidden from the user, the step fails with a
+hidden-control error naming the reason instead of a click timeout. Journey never forces a click on
+an element the user cannot see.
+
 ## `export <run>`
 
 ```text
@@ -168,19 +280,53 @@ journey export [options] <run>
 Re-composes a recorded run from its stored frames and timeline, without repeating browser
 interactions.
 
-| Option      | Default      | Meaning                                   |
-| ----------- | ------------ | ----------------------------------------- |
-| `--theme`   | stored theme | `light` or `dark`                         |
-| `--pace`    | `normal`     | `fast`, `normal` or `slow`                |
-| `--size`    | stored stage | Output size override, e.g. `1280x720`     |
-| `--format`  | `mp4`        | `mp4`, `webm` or `gif`                    |
-| `--fps`     | stored fps   | Output frame rate override (integer >= 1) |
-| `-o, --out` | auto-named   | Output video file                         |
+| Option          | Default      | Meaning                                                 |
+| --------------- | ------------ | ------------------------------------------------------- |
+| `--theme`       | stored theme | `light` or `dark`                                       |
+| `--pace`        | `normal`     | `fast`, `normal` or `slow`                              |
+| `--size`        | stored stage | Output size override, e.g. `1280x720`                   |
+| `--format`      | `mp4`        | `mp4`, `webm` or `gif`                                  |
+| `--fps`         | stored fps   | Output frame rate override (integer >= 1)               |
+| `--quality`     | `balanced`   | `draft`, `balanced` or `high`                           |
+| `--gif-palette` | `auto`       | GIF palette: `auto`, `single-pass` or `two-pass`        |
+| `--no-cache`    | cache on     | Re-encode instead of reusing an identical cached export |
+| `-o, --out`     | auto-named   | Output video file                                       |
 
 Without `-o`, the export is written inside the run directory as `export-<timestamp>.<format>`. An
 output extension that conflicts with `--format` is refused. MP4 (H.264) is the primary qualified
 format; WebM is VP9; GIF is bounded to 1280x720 at 20 fps and its 10 ms frame delay quantizes
 timing. See [Export formats](#export-formats).
+
+`--quality` trades time for detail without changing the presentation: `draft` uses the fastest
+x264 preset (crf 26) for iteration, `balanced` is the previous default (medium, crf 18) and
+`high` uses the slow preset (crf 16) for the final output. For WebM the same three levels map to
+VP9 crf 38/32/26 and a faster or slower `cpu-used`.
+
+Exports are content-addressed and cached per run: an identical export (same timeline, frames,
+project presentation, overlays, branding and settings) copies the verified artifact instead of
+encoding again, and `--no-cache` forces a fresh encode. A corrupt or missing cached artifact is a
+miss, never wrong output. GIF's `--gif-palette auto` uses the one-pass filter graph for short clips
+and a bounded two-pass palette when the raw frames would exceed 512 MiB; both produce identical
+bytes (measured), the two-pass path just uses far less memory.
+
+## `compose <file>`
+
+```text
+journey compose [options] <file>
+```
+
+Experimental multi-clip composition (ADR 0006): reads a versioned composition document - ordered
+run clips, trims, fades and cards - and renders it to one MP4. It is not a Journey project and is
+not part of the release surface; the document format may change without a major version.
+
+| Option      | Default           | Meaning           |
+| ----------- | ----------------- | ----------------- |
+| `-o, --out` | `composition.mp4` | Output video file |
+
+A composition names its stage, theme and clips. A run clip points at an existing run directory
+(relative to the working directory or absolute) and is trimmed on the source clock with half-open
+ranges. A `fade` transition overlaps the previous clip's tail by its duration. Missing assets,
+invalid ranges and duplicate clip ids are named errors, never a silently shorter video.
 
 ## `generate <url>`
 
@@ -195,6 +341,8 @@ the `plan` and `record` options, plus:
 | -------- | ------------------------- | -------------------------------------- |
 | `--name` | `Generated demonstration` | Project name                           |
 | `--yes`  | off                       | Record without asking for confirmation |
+
+Under `--ci` it records without asking, exactly like `--yes`.
 
 ## `present <file>`
 
@@ -212,8 +360,9 @@ recording. Each step runs only when the viewer asks, and a step is never paused 
 | `--storage-state <file>`        | Authorized session state for a signed-in app      |
 
 On an interactive terminal the prompt is `Enter = next · p = pause · q = stop`. When stdin is not
-a TTY (for example in a pipe), steps advance automatically with a short delay. A failed step asks
-whether to continue; the command exits with code 1 if any step failed, even when you continue.
+a TTY (for example in a pipe), steps advance automatically with a short delay; under `--ci` they
+advance immediately and nothing is ever asked. A failed step asks whether to continue; the
+command exits with code 1 if any step failed, even when you continue.
 
 ## `mcp`
 
@@ -224,6 +373,7 @@ journey mcp
 Starts the optional Model Context Protocol adapter on stdio. Stdout carries the JSON-RPC protocol;
 human notices go to stderr. The adapter exposes four bounded tools: `journey_inspect_project`,
 `journey_validate_project`, `journey_plan` and `journey_export_run`. See [MCP adapter](mcp.md).
+stdin is the request channel, so `mcp --ci` is refused with exit code 2.
 
 ## `studio`
 
@@ -238,7 +388,37 @@ Starts Studio, the local web UI and API.
 | `--port`    | `4317`  | Local Studio port       |
 | `--no-open` | open    | Do not open the browser |
 
-The server binds to loopback. Ctrl+C stops it. See [Studio guide](studio.md).
+The server binds to loopback. Ctrl+C stops it. It is long-running, so `studio --ci` is refused
+with exit code 2. See [Studio guide](studio.md).
+
+## `agent <instruction>`
+
+```text
+journey agent <instruction> [options]
+```
+
+Runs one bounded desktop agent session (experimental) and prints the journal, or writes it to a
+file. Every proposed action is validated against the protocol and classified by the policy before
+anything happens; consequential actions ask for confirmation, and an unattended run refuses them.
+`--ci` always runs unattended: it never confirms, so consequential actions are refused. Under
+`--ci`, `--json`'s document is folded into the CI envelope instead of printed separately.
+
+| Option              | Default   | Meaning                                           |
+| ------------------- | --------- | ------------------------------------------------- |
+| `--max-actions <n>` | `10`      | Hard bound on dispatched actions                  |
+| `--script <file>`   | -         | JSON array of proposed actions instead of a model |
+| `--fake`            | -         | Run against the in-memory fake desktop            |
+| `--no-frames`       | frames on | Do not capture or send screen frames to the model |
+| `--out <file>`      | -         | Write the `agent.session` journal                 |
+| `--json`            | -         | Print the session document instead of a summary   |
+
+Without `--script`, the session needs a model: the same `JOURNEY_AI_*` OpenAI-compatible endpoint
+the planner uses. Unless `--no-frames` is passed, each proposal sends a screenshot of the desktop.
+That model also locates an element in an extra screenshot when accessibility grounding cannot
+resolve it; `--no-frames` disables that fallback too. A screenshot shows whatever is on screen and
+leaves the machine; a click that no accessibility tree verifies needs confirmation and is denied
+when unattended. `--fake --script` exercises the loop and the policy with no model and no real
+desktop. See [agent session documents](../product/compatibility.md).
 
 ## `doctor [project]`
 
@@ -265,7 +445,9 @@ journey session clear <file>
 ```
 
 `save` opens a dedicated browser window, lets you sign in yourself, and writes the browser
-context's storage state after you press Enter. The URL must be `http` or `https`.
+context's storage state after you press Enter. The URL must be `http` or `https`. It needs a
+human, so it is refused under `--ci` with exit code 2: save the session once, then pass the file
+with `--storage-state`.
 
 | Option      | Default                           | Meaning      |
 | ----------- | --------------------------------- | ------------ |
@@ -300,13 +482,25 @@ accepted only for loopback (`localhost`, `127.0.0.0/8`, `::1`) unless
 key are sent unencrypted. AI planning sends the objective and the discovered application map to
 that endpoint - see [Privacy and data handling](../product/privacy.md) for the exact contents.
 
-## Exit codes and cancellation
+## Exit codes
 
-- `0` on success.
-- `1` on a user-facing failure (invalid project, failed check, failed step, bad option value).
-  Errors print a message without a stack trace.
-- Ctrl+C during `record` or `export` aborts through the cancellation path and leaves a truthful
-  manifest. A second Ctrl+C terminates the process as usual.
+Every command, with or without `--ci`, exits with one of:
+
+| Code | Meaning                                                                                                                                              |
+| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`  | Success.                                                                                                                                             |
+| `1`  | Runtime failure: the run started but the browser, engine, encoder, model or environment failed; also an unexpected error.                            |
+| `2`  | Validation error: bad usage, unreadable or invalid project/steps/script file, unsupported option value, or a command that cannot run under `--ci`.   |
+| `3`  | Safety refusal: the safety policy blocked the plan or action (unapproved origin, or a consequential action without `--allow-consequential-actions`). |
+
+A plan blocked only by the safety policy is a safety refusal; a plan with any other error is a
+validation error. In CI mode the same code also appears in the JSON document. Errors print a
+message without a stack trace.
+
+Ctrl+C during `record` or `export` aborts through the cancellation path (a runtime failure, code
+
+1. and leaves a truthful manifest. A second Ctrl+C terminates the process as usual; a process
+   killed by a signal keeps the shell's own code (130 for SIGINT).
 
 ## Artifacts
 
@@ -322,6 +516,9 @@ artifacts/
   projects/             Studio-saved projects (<id>.journey.json)
   sessions/             saved session state (default location)
 ```
+
+In CI, every artifact path is also reported in the JSON document, so an upload step does not
+need to glob the timestamped directory.
 
 `run.json` records the status (`completed`, `captured`, `failed` or `cancelled`), capture and media
 duration, output size/fps/frame count, stored frame bytes, the failure stage and error when

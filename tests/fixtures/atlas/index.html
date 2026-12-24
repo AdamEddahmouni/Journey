@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Atlas - workspace for small teams</title>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        margin: 0;
+        color: #1b1f24;
+      }
+      header {
+        border-bottom: 1px solid #d6dbe1;
+        padding: 0.75rem 2rem;
+      }
+      nav a {
+        margin-right: 1.25rem;
+        color: #12496f;
+      }
+      main {
+        padding: 1.5rem 2rem;
+        max-width: 60rem;
+      }
+      .hero {
+        background: #eef4f8;
+        padding: 1.5rem;
+        border-radius: 8px;
+      }
+      .cards {
+        display: flex;
+        gap: 1rem;
+        margin-top: 1.5rem;
+      }
+      .card {
+        border: 1px solid #d6dbe1;
+        border-radius: 8px;
+        padding: 1rem;
+        flex: 1;
+      }
+      .muted {
+        color: #5b6672;
+      }
+      form {
+        margin-top: 1rem;
+      }
+      footer {
+        padding: 1.5rem 2rem;
+        border-top: 1px solid #d6dbe1;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <nav aria-label="Primary">
+        <a href="/atlas/workspace.html">Workspace</a>
+        <a href="/atlas/projects.html">Projects</a>
+        <a href="/atlas/docs.html">Docs</a>
+        <a href="/atlas/blog.html">Blog</a>
+        <a href="/atlas/delete.html" title="Manage Atlas">Manage Atlas</a>
+      </nav>
+    </header>
+    <main>
+      <section class="hero" aria-labelledby="hero-heading">
+        <h1 id="hero-heading">Atlas keeps small teams in one place</h1>
+        <p class="muted">Projects, members and documentation, without a spreadsheet in sight.</p>
+        <a href="/atlas/workspace.html">Open the workspace</a>
+      </section>
+
+      <section aria-labelledby="capabilities-heading">
+        <h2 id="capabilities-heading">What you can do</h2>
+        <div class="cards">
+          <article class="card">
+            <h3>Plan together</h3>
+            <p class="muted">One project list for the whole team.</p>
+            <a href="/atlas/projects.html">See projects</a>
+          </article>
+          <article class="card">
+            <h3>Invite your team</h3>
+            <p class="muted">Owners, editors and viewers.</p>
+            <a href="/atlas/workspace.html">Open members</a>
+          </article>
+          <article class="card">
+            <h3>Read the manual</h3>
+            <p class="muted">Every feature has a page.</p>
+            <a href="/atlas/docs.html">Browse docs</a>
+          </article>
+        </div>
+      </section>
+
+      <section aria-labelledby="newsletter-heading">
+        <h2 id="newsletter-heading">Stay in touch</h2>
+        <form>
+          <label for="newsletter-email">Email address</label>
+          <input id="newsletter-email" type="email" />
+          <button type="submit">Subscribe</button>
+        </form>
+      </section>
+    </main>
+    <footer>
+      <p class="muted">Atlas is a synthetic application for Journey qualification.</p>
+    </footer>
+  </body>
+</html>

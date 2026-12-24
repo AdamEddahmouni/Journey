@@ -13,6 +13,14 @@ import { existsSync, readFileSync, renameSync, statSync, unlinkSync } from 'node
 import { join } from 'node:path';
 import { createCanvas, loadImage, type SKRSContext2D } from '@napi-rs/canvas';
 import {
+  elementOpacity,
+  resolvePresentationElements,
+  type Brand,
+  type PresentationElement,
+  type ResolvedPresentationElement,
+} from '@journey/protocol';
+import {
+  applyKeyframeMotion,
   cameraAt,
   clamp,
   clickRipples,
@@ -30,6 +38,7 @@ import {
 import type { Box, Timeline, ViewportSize } from '../timeline.js';
 import type { CapturedFrame } from './index.js';
 import {
+  applicationFrames,
   framePresentationMs,
   MAX_FRAME_TIME_MS,
   orderFramesForComposition,
@@ -77,7 +86,56 @@ export const GIF_LIMITS = {
   maxDurationMs: 30_000,
 } as const;
 
-function encoderArgs(format: VideoFormat): string[] {
+/**
+ * Raw frame volume above which a GIF export switches to the two-pass palette.
+ * The one-pass filter graph buffers every frame in FFmpeg until the palette is
+ * known (~4 bytes per pixel per frame); the two-pass path re-renders the clip
+ * instead of holding it. 512 MiB is the documented memory-conscious bound: a
+ * 720p GIF reaches it after roughly 7 seconds at 20 fps.
+ */
+export const GIF_TWO_PASS_THRESHOLD_BYTES = 512 * 1024 * 1024;
+
+/**
+ * Which GIF palette path a export uses. `auto` bounds memory: the one-pass
+ * filter graph buffers every raw frame, so above the threshold the two-pass
+ * path is chosen. The encoded output is identical either way (measured on a
+ * real 10.8 s recording); only cost differs, so this is a resource decision,
+ * never a quality one.
+ */
+export function gifPaletteStrategy(
+  rawBytes: number,
+  mode: 'auto' | 'single-pass' | 'two-pass' = 'auto',
+): 'single-pass' | 'two-pass' {
+  if (mode !== 'auto') return mode;
+  return rawBytes > GIF_TWO_PASS_THRESHOLD_BYTES ? 'two-pass' : 'single-pass';
+}
+
+/** Encoding effort: draft is for iteration, high for the final output. */
+export type ExportQuality = 'draft' | 'balanced' | 'high';
+
+export const EXPORT_QUALITIES: readonly ExportQuality[] = ['draft', 'balanced', 'high'];
+
+/**
+ * The encoder settings for a format and quality. `balanced` is exactly the
+ * v0.2.0 default, so an export without a quality option is unchanged.
+ */
+export function encoderSettings(
+  format: VideoFormat,
+  quality: ExportQuality = 'balanced',
+): { preset?: string; crf: number } {
+  if (format === 'webm') {
+    // VP9: lower crf is better; draft trades detail for speed.
+    return { crf: quality === 'draft' ? 38 : quality === 'high' ? 26 : 32 };
+  }
+  // H.264 (MP4) and GIF's per-frame palette source both use the x264 scale.
+  return {
+    preset: quality === 'draft' ? 'veryfast' : quality === 'high' ? 'slow' : 'medium',
+    crf: quality === 'draft' ? 26 : quality === 'high' ? 16 : 18,
+  };
+}
+
+function encoderArgs(format: VideoFormat, quality: ExportQuality = 'balanced'): string[] {
+  const settings = encoderSettings(format, quality);
   switch (format) {
     case 'webm':
       return [
@@ -87,11 +145,11 @@ function encoderArgs(format: VideoFormat): string[] {
         '-b:v',
         '0',
         '-crf',
-        '32',
+        String(settings.crf),
         '-row-mt',
         '1',
         '-cpu-used',
-        '2',
+        quality === 'draft' ? '5' : quality === 'high' ? '1' : '2',
         '-pix_fmt',
         'yuv420p',
       ];
@@ -109,15 +167,22 @@ function encoderArgs(format: VideoFormat): string[] {
         '-c:v',
         'libx264',
         '-preset',
-        'medium',
+        settings.preset ?? 'medium',
         '-crf',
-        '18',
+        String(settings.crf),
         '-pix_fmt',
         'yuv420p',
         '-movflags',
         '+faststart',
       ];
   }
+}
+
+/** Stage appearance options, mirroring the protocol's optional presentation fields. */
+export interface StageAppearance {
+  background?: 'theme' | 'dark' | 'light' | 'grid' | undefined;
+  radius?: number | undefined;
+  cursor?: 'arrow' | 'dot' | undefined;
 }
 
 export interface ComposeOptions {
@@ -127,10 +192,24 @@ export interface ComposeOptions {
   outputPath: string;
   /** Container to encode. Defaults to the output path's extension, then MP4. */
   format?: VideoFormat;
+  /** Encoding effort. Defaults to `balanced`, the previous behavior. */
+  quality?: ExportQuality;
+  /**
+   * GIF palette strategy. `auto` (default) uses the bounded two-pass path when
+   * the raw frame volume exceeds {@link GIF_TWO_PASS_THRESHOLD_BYTES} and the
+   * one-pass filter graph otherwise.
+   */
+  gifPalette?: 'auto' | 'single-pass' | 'two-pass' | undefined;
   theme?: ThemeName;
   fps?: number;
   /** Output canvas size; the application viewport is independent of it. */
   stage?: StageSize;
+  /** Optional stage and cursor appearance; absent fields keep the default look. */
+  appearance?: StageAppearance | undefined;
+  /** Structured overlays (title cards, chapters, captions, callouts...). */
+  elements?: PresentationElement[] | undefined;
+  /** Brand configuration for the elements and the persistent mark. */
+  brand?: Brand | undefined;
   profile?: MotionProfile | undefined;
   onProgress?: ((fraction: number) => void) | undefined;
   signal?: AbortSignal | undefined;
@@ -146,6 +225,8 @@ export interface ComposeResult {
 }
 
 export interface Theme {
+  /** Whether this is a dark theme, which flips overlay scrims and text. */
+  dark: boolean;
   bgTop: string;
   bgBottom: string;
   glow: string;
@@ -158,6 +239,7 @@ export interface Theme {
 
 export const THEMES: Record<ThemeName, Theme> = {
   dark: {
+    dark: true,
     bgTop: '#0a0d12',
     bgBottom: '#131923',
     glow: 'rgba(56, 189, 248, 0.10)',
@@ -168,6 +250,7 @@ export const THEMES: Record<ThemeName, Theme> = {
     accent: '#7dd3fc',
   },
   light: {
+    dark: false,
     bgTop: '#f6f7f9',
     bgBottom: '#e6e9ee',
     glow: 'rgba(255, 255, 255, 0.9)',
@@ -206,8 +289,8 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
       );
     }
   }
-  const layout = stageLayout(stage, timeline.viewport);
-  const orderedFrames = orderFramesForComposition(frames);
+  const layout = stageLayout(stage, timeline.viewport, { radius: options.appearance?.radius });
+  const orderedFrames = applicationFrames(orderFramesForComposition(frames), timeline);
   const firstFrame = orderedFrames[0];
   if (!firstFrame) {
     throw new Error(
@@ -237,12 +320,26 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
   }
   const theme = THEMES[options.theme ?? 'dark'];
   const viewport = timeline.viewport;
+  // Resolve once: an end-anchored card needs the final composition length.
+  const elements =
+    options.elements && options.elements.length > 0
+      ? resolvePresentationElements(options.elements, durationMs)
+      : [];
 
   const canvas = createCanvas(stage.width, stage.height);
   const context = canvas.getContext('2d');
   const profile = options.profile ?? DEFAULT_MOTION_PROFILE;
-  const cameraKeyframes = planCamera(timeline.events, viewport, profile);
-  const cursorPlan = planCursor(timeline.events, viewport, profile);
+  // Per-step keyframes refine the planned motion; without any, both plans are
+  // returned unchanged (ADR 0004).
+  const planned = applyKeyframeMotion(
+    timeline.events,
+    planCamera(timeline.events, viewport, profile),
+    planCursor(timeline.events, viewport, profile),
+    viewport,
+    profile,
+  );
+  const cameraKeyframes = planned.camera;
+  const cursorPlan = planned.cursor;
   const ripples = clickRipples(timeline.events);
   const caption = new URL(timelineCaptionUrl(timeline)).host;
   // FFmpeg writes a partial file that only replaces the real output after a
@@ -250,12 +347,82 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
   // video where a valid one used to be. The format suffix keeps FFmpeg's
   // container inference correct for every supported format.
   const partialPath = `${outputPath}.part.${format}`;
+  const palettePath = `${outputPath}.palette.png`;
 
-  const ffmpeg = spawn('ffmpeg', [
-    '-y',
-    '-hide_banner',
-    '-loglevel',
-    'error',
+  // GIF palette strategy. The one-pass filter graph asks FFmpeg to buffer every
+  // frame until the palette exists, so its memory grows with clip length; the
+  // two-pass path derives the palette from a first deterministic render and
+  // then encodes, trading one extra compose pass for bounded memory. `auto`
+  // switches when the raw frame volume would exceed the documented bound.
+  const rawBytes = totalFrames * stage.width * stage.height * 4;
+  const gifTwoPass =
+    format === 'gif' && gifPaletteStrategy(rawBytes, options.gifPalette ?? 'auto') === 'two-pass';
+
+  let currentImage: Awaited<ReturnType<typeof loadImage>> | null = null;
+  let decodedFile: string | null = null;
+  const renderFrame = async (t: number): Promise<Buffer> => {
+    const source = sourceFrameAt(orderedFrames, t);
+    if (source && source.file !== decodedFile) {
+      currentImage = await loadImage(readFileSync(join(runDir, 'frames', source.file)));
+      decodedFile = source.file;
+    }
+    drawStage(context, {
+      image: source ? currentImage : null,
+      layout,
+      viewport,
+      tMs: t,
+      theme,
+      caption,
+      profile,
+      cameraKeyframes,
+      cursorPlan,
+      ripples,
+      ...(options.appearance ? { appearance: options.appearance } : {}),
+      ...(elements.length > 0 ? { elements } : {}),
+      ...(options.brand ? { brand: options.brand } : {}),
+    });
+    // The stage starts with an opaque full-frame background, so every pixel
+    // is opaque and the canvas's stored (premultiplied) RGBA bytes are
+    // exactly what FFmpeg expects. This avoids a per-frame getImageData
+    // copy; the buffer is consumed before the next frame is drawn.
+    return canvas.data();
+  };
+
+  interface Encoder {
+    process: ReturnType<typeof spawn>;
+    stdin: NodeJS.WritableStream;
+    done: Promise<void>;
+  }
+  const startEncoder = (args: string[]): Encoder => {
+    const process = spawn('ffmpeg', args);
+    const stdin = process.stdin;
+    if (!stdin) throw new Error('FFmpeg stdin is unavailable.');
+    const stderr: string[] = [];
+    process.stderr.on('data', (chunk: Buffer) => {
+      stderr.push(chunk.toString());
+      if (stderr.length > 200) stderr.shift();
+    });
+    // A dying encoder also errors the stdin stream; the write callback reports
+    // it and `done` carries the real FFmpeg message, so this event must not
+    // crash the process as an unhandled 'error'.
+    stdin.on('error', () => {});
+    const done = new Promise<void>((resolve, reject) => {
+      process.on('error', (error: NodeJS.ErrnoException) => {
+        reject(
+          error.code === 'ENOENT' ? new Error('FFmpeg is not installed or not on PATH.') : error,
+        );
+      });
+      process.on('close', (code) => {
+        if (code === 0) {
+          resolve();
+        } else {
+          reject(new Error(`FFmpeg exited with code ${code}: ${stderr.join('').slice(-4_000)}`));
+        }
+      });
+    });
+    return { process, stdin, done };
+  };
+  const rawInput = [
     '-f',
     'rawvideo',
     '-pixel_format',
@@ -266,83 +433,87 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
     String(fps),
     '-i',
     '-',
-    ...encoderArgs(format),
-    partialPath,
-  ]);
+  ];
 
-  const stderr: string[] = [];
-  ffmpeg.stderr.on('data', (chunk: Buffer) => {
-    stderr.push(chunk.toString());
-    if (stderr.length > 200) stderr.shift();
-  });
-  // A dying encoder also errors the stdin stream; the write callback reports
-  // it and `finished` carries the real FFmpeg message, so this event must not
-  // crash the process as an unhandled 'error'.
-  ffmpeg.stdin.on('error', () => {});
-
-  const finished = new Promise<void>((resolve, reject) => {
-    ffmpeg.on('error', (error: NodeJS.ErrnoException) => {
-      reject(
-        error.code === 'ENOENT' ? new Error('FFmpeg is not installed or not on PATH.') : error,
-      );
-    });
-    ffmpeg.on('close', (code) => {
-      if (code === 0) {
-        resolve();
-      } else {
-        reject(new Error(`FFmpeg exited with code ${code}: ${stderr.join('').slice(-4_000)}`));
-      }
-    });
-  });
-
-  let currentImage: Awaited<ReturnType<typeof loadImage>> | null = null;
-  let decodedFile: string | null = null;
-
+  let encoder: Encoder | null = null;
   try {
-    for (let frameIndex = 0; frameIndex < totalFrames; frameIndex += 1) {
-      if (options.signal?.aborted) throw new Error('Export cancelled.');
-
-      const t = frameIndex * frameMs;
-      const source = sourceFrameAt(orderedFrames, t);
-      if (source && source.file !== decodedFile) {
-        currentImage = await loadImage(readFileSync(join(runDir, 'frames', source.file)));
-        decodedFile = source.file;
+    if (gifTwoPass) {
+      // Pass 1: a palette from the exact frames pass 2 will encode. The frames
+      // are re-rendered, not cached, so the peak memory stays one frame plus
+      // the encoder's fixed histogram.
+      const palette = startEncoder([
+        '-y',
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        ...rawInput,
+        '-vf',
+        'palettegen=stats_mode=diff',
+        '-frames:v',
+        '1',
+        '-update',
+        '1',
+        palettePath,
+      ]);
+      encoder = palette;
+      for (let frameIndex = 0; frameIndex < totalFrames; frameIndex += 1) {
+        if (options.signal?.aborted) throw new Error('Export cancelled.');
+        await writeToStream(palette.stdin, await renderFrame(frameIndex * frameMs));
+        if (frameIndex % 15 === 0) options.onProgress?.((frameIndex / totalFrames) * 0.5);
       }
-
-      drawStage(context, {
-        image: source ? currentImage : null,
-        layout,
-        viewport,
-        tMs: t,
-        theme,
-        caption,
-        profile,
-        cameraKeyframes,
-        cursorPlan,
-        ripples,
-      });
-
-      // The stage starts with an opaque full-frame background, so every pixel
-      // is opaque and the canvas's stored (premultiplied) RGBA bytes are
-      // exactly what FFmpeg expects. This avoids a per-frame getImageData
-      // copy; the buffer is consumed before the next frame is drawn.
-      await writeToStream(ffmpeg.stdin, canvas.data());
-
-      if (frameIndex % 15 === 0) options.onProgress?.(frameIndex / totalFrames);
+      palette.stdin.end();
+      await palette.done;
+      // Pass 2: encode with the prepared palette.
+      encoder = startEncoder([
+        '-y',
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        ...rawInput,
+        '-i',
+        palettePath,
+        '-lavfi',
+        '[0:v][1:v]paletteuse=dither=bayer:bayer_scale=3',
+        '-loop',
+        '0',
+        partialPath,
+      ]);
+      for (let frameIndex = 0; frameIndex < totalFrames; frameIndex += 1) {
+        if (options.signal?.aborted) throw new Error('Export cancelled.');
+        await writeToStream(encoder.stdin, await renderFrame(frameIndex * frameMs));
+        if (frameIndex % 15 === 0) options.onProgress?.(0.5 + (frameIndex / totalFrames) * 0.5);
+      }
+      encoder.stdin.end();
+      await encoder.done;
+    } else {
+      encoder = startEncoder([
+        '-y',
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        ...rawInput,
+        ...encoderArgs(format, options.quality),
+        partialPath,
+      ]);
+      for (let frameIndex = 0; frameIndex < totalFrames; frameIndex += 1) {
+        if (options.signal?.aborted) throw new Error('Export cancelled.');
+        await writeToStream(encoder.stdin, await renderFrame(frameIndex * frameMs));
+        if (frameIndex % 15 === 0) options.onProgress?.(frameIndex / totalFrames);
+      }
+      encoder.stdin.end();
+      await encoder.done;
     }
-
-    ffmpeg.stdin.end();
-    await finished;
   } catch (error) {
-    ffmpeg.kill();
+    encoder?.process.kill();
     // The close handler rejects; consume it so the original error is the one
     // the caller sees instead of an unhandled rejection.
-    const encoderError = await finished.then(
+    const encoderError = await encoder?.done.then(
       () => null,
       (reason: unknown) => reason,
     );
     try {
       if (existsSync(partialPath)) unlinkSync(partialPath);
+      if (existsSync(palettePath)) unlinkSync(palettePath);
     } catch {
       // Best effort: a leftover partial file is still never the real output.
     }
@@ -358,6 +529,13 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
       code === 'ERR_STREAM_WRITE_AFTER_END' ||
       code === 'ERR_STREAM_PREMATURE_CLOSE';
     throw options.signal?.aborted || !streamError ? error : (encoderError ?? error);
+  } finally {
+    // The palette is an intermediate, never an output.
+    try {
+      if (existsSync(palettePath)) unlinkSync(palettePath);
+    } catch {
+      // Best effort.
+    }
   }
 
   // The encoder can exit 0 without a usable file; the output is only real if
@@ -409,6 +587,11 @@ export interface DrawState {
   cameraKeyframes: CameraKeyframe[];
   cursorPlan: CursorPlan;
   ripples: ClickRipple[];
+  /** Optional stage and cursor appearance; absent fields keep the default look. */
+  appearance?: StageAppearance | undefined;
+  /** Elements already resolved against the composition clock. */
+  elements?: ResolvedPresentationElement[] | undefined;
+  brand?: Brand | undefined;
 }
 
 export interface StageTransform {
@@ -449,24 +632,7 @@ export function drawStage(ctx: SKRSContext2D, state: DrawState): void {
   const { image, layout, viewport, tMs, theme } = state;
   const { stage, page, scale: designScale } = layout;
 
-  const background = ctx.createLinearGradient(0, 0, 0, stage.height);
-  background.addColorStop(0, theme.bgTop);
-  background.addColorStop(1, theme.bgBottom);
-  ctx.fillStyle = background;
-  ctx.fillRect(0, 0, stage.width, stage.height);
-
-  const glow = ctx.createRadialGradient(
-    stage.width / 2,
-    -240 * designScale,
-    80 * designScale,
-    stage.width / 2,
-    -240 * designScale,
-    1_400 * designScale,
-  );
-  glow.addColorStop(0, theme.glow);
-  glow.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = glow;
-  ctx.fillRect(0, 0, stage.width, stage.height);
+  drawStageBackground(ctx, stage, theme, state.appearance?.background ?? 'theme', designScale);
 
   const camera = cameraAt(state.cameraKeyframes, tMs);
   const transform = stageTransform(viewport, camera, page);
@@ -508,6 +674,9 @@ export function drawStage(ctx: SKRSContext2D, state: DrawState): void {
   ctx.lineWidth = Math.max(1, designScale);
   ctx.stroke();
 
+  drawPresentationElements(ctx, state, transform);
+  drawBrandMark(ctx, state);
+
   ctx.fillStyle = theme.caption;
   ctx.font = `500 ${layout.captionFontPx}px "Segoe UI", system-ui, sans-serif`;
   ctx.textBaseline = 'middle';
@@ -516,6 +685,55 @@ export function drawStage(ctx: SKRSContext2D, state: DrawState): void {
   ctx.textAlign = 'right';
   ctx.fillText('Made with Journey', page.x + page.width, layout.captionY);
   ctx.textAlign = 'left';
+}
+
+/**
+ * The stage behind the application window. `theme` is the original gradient
+ * plus glow; `dark` and `light` pin that palette regardless of the theme;
+ * `grid` adds a faint engineering grid on top of the theme background.
+ */
+function drawStageBackground(
+  ctx: SKRSContext2D,
+  stage: { width: number; height: number },
+  theme: Theme,
+  style: 'theme' | 'dark' | 'light' | 'grid',
+  designScale: number,
+): void {
+  const palette = style === 'dark' ? THEMES.dark : style === 'light' ? THEMES.light : theme;
+  const background = ctx.createLinearGradient(0, 0, 0, stage.height);
+  background.addColorStop(0, palette.bgTop);
+  background.addColorStop(1, palette.bgBottom);
+  ctx.fillStyle = background;
+  ctx.fillRect(0, 0, stage.width, stage.height);
+
+  const glow = ctx.createRadialGradient(
+    stage.width / 2,
+    -240 * designScale,
+    80 * designScale,
+    stage.width / 2,
+    -240 * designScale,
+    1_400 * designScale,
+  );
+  glow.addColorStop(0, palette.glow);
+  glow.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, stage.width, stage.height);
+
+  if (style !== 'grid') return;
+  const spacing = Math.max(12, Math.round(32 * designScale));
+  ctx.strokeStyle =
+    palette === THEMES.light ? 'rgba(15, 23, 42, 0.06)' : 'rgba(255, 255, 255, 0.045)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let x = 0; x <= stage.width; x += spacing) {
+    ctx.moveTo(x + 0.5, 0);
+    ctx.lineTo(x + 0.5, stage.height);
+  }
+  for (let y = 0; y <= stage.height; y += spacing) {
+    ctx.moveTo(0, y + 0.5);
+    ctx.lineTo(stage.width, y + 0.5);
+  }
+  ctx.stroke();
 }
 
 function drawTargetHighlights(
@@ -615,6 +833,22 @@ function drawCursor(
   }
   ctx.globalAlpha = 1;
 
+  // A dot marks the exact input point without the arrow's reach: useful for
+  // calm, diagram-like demonstrations.
+  if (state.appearance?.cursor === 'dot') {
+    const radius = 5 * state.layout.scale;
+    ctx.beginPath();
+    ctx.arc(point.x, point.y, radius, 0, Math.PI * 2);
+    ctx.fillStyle = state.theme.accent;
+    ctx.globalAlpha = cursor.opacity;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.55)';
+    ctx.lineWidth = Math.max(1, state.layout.scale);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    return;
+  }
+
   ctx.save();
   ctx.translate(point.x, point.y);
   ctx.scale(1.15 * state.layout.scale, 1.15 * state.layout.scale);
@@ -638,6 +872,363 @@ function drawCursor(
   ctx.strokeStyle = 'rgba(0, 0, 0, 0.65)';
   ctx.stroke();
   ctx.restore();
+}
+
+// ---------------------------------------------------------------------------
+// Structured presentation elements and branding
+// ---------------------------------------------------------------------------
+
+function elementFont(state: DrawState, sizePx: number, weight = 600): string {
+  const family =
+    state.brand?.font === 'serif'
+      ? 'Georgia, "Times New Roman", serif'
+      : state.brand?.font === 'mono'
+        ? 'Consolas, "Courier New", monospace'
+        : '"Segoe UI", system-ui, sans-serif';
+  return `${weight} ${Math.max(8, Math.round(sizePx * state.layout.scale))}px ${family}`;
+}
+
+function accentOf(state: DrawState): string {
+  return state.brand?.accent ?? state.theme.accent;
+}
+
+/**
+ * Whether the stage actually behind the elements is dark. The appearance can
+ * pin the background independently of the theme, and overlay contrast must
+ * follow what is drawn, not what the theme is called.
+ */
+function isDarkStage(state: DrawState): boolean {
+  const background = state.appearance?.background;
+  if (background === 'light') return false;
+  if (background === 'dark') return true;
+  return state.theme.dark;
+}
+
+function inkOf(state: DrawState): string {
+  return isDarkStage(state) ? '#f8fafc' : '#0f172a';
+}
+
+function mutedInkOf(state: DrawState): string {
+  return isDarkStage(state) ? 'rgba(248, 250, 252, 0.72)' : 'rgba(15, 23, 42, 0.7)';
+}
+
+/** Shorten text with an ellipsis until it fits, so nothing runs off stage. */
+function truncateText(ctx: SKRSContext2D, text: string, maxWidth: number): string {
+  if (ctx.measureText(text).width <= maxWidth) return text;
+  let end = text.length;
+  while (end > 1 && ctx.measureText(`${text.slice(0, end)}…`).width > maxWidth) end -= 1;
+  return `${text.slice(0, end)}…`;
+}
+
+/**
+ * Split text into at most `maxLines` lines that fit `maxWidth`, measured by
+ * the caller's own font. Overflow on the last line is ellipsized rather than
+ * dropped, so a long title loses as little as possible on narrow portrait
+ * stages instead of being cut after one line.
+ */
+export function wrapText(
+  measure: (text: string) => number,
+  text: string,
+  maxWidth: number,
+  maxLines: number,
+): string[] {
+  const words = text.split(/\s+/).filter(Boolean);
+  if (words.length === 0 || maxLines <= 0) return [];
+  const lines: string[] = [];
+  let current = '';
+  let consumed = 0;
+  for (const word of words) {
+    const candidate = current ? `${current} ${word}` : word;
+    if (current && measure(candidate) > maxWidth) {
+      lines.push(current);
+      consumed += current.split(/\s+/).length;
+      current = word;
+      if (lines.length === maxLines - 1) break;
+    } else {
+      current = candidate;
+    }
+  }
+  if (lines.length < maxLines && current) {
+    lines.push(current);
+    consumed += current.split(/\s+/).length;
+  }
+  const remainder = words.slice(consumed);
+  if (remainder.length > 0 && lines.length > 0) {
+    let last = `${lines.at(-1)} ${remainder.join(' ')}`;
+    while (last.length > 1 && measure(last) > maxWidth) last = `${last.slice(0, -2)}…`;
+    lines[lines.length - 1] = last;
+  }
+  // One unbreakable word (a URL, a long product name) must still fit.
+  return lines.map((line) => {
+    if (measure(line) <= maxWidth) return line;
+    let end = line.length;
+    while (end > 1 && measure(`${line.slice(0, end)}…`) > maxWidth) end -= 1;
+    return `${line.slice(0, end)}…`;
+  });
+}
+
+/** A translucent plate behind text, readable on both themes. */
+function scrim(
+  ctx: SKRSContext2D,
+  state: DrawState,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  radius: number,
+  alpha: number,
+): void {
+  ctx.fillStyle = isDarkStage(state)
+    ? `rgba(3, 7, 12, ${alpha})`
+    : `rgba(248, 250, 252, ${Math.min(0.95, alpha + 0.1)})`;
+  roundedRect(ctx, x, y, width, height, radius);
+  ctx.fill();
+}
+
+function drawPresentationElements(
+  ctx: SKRSContext2D,
+  state: DrawState,
+  transform: StageTransform,
+): void {
+  const elements = state.elements ?? [];
+  if (elements.length === 0) return;
+  const ordered = elements
+    .map((element, index) => ({ element, index }))
+    .sort((a, b) => (a.element.layer ?? 0) - (b.element.layer ?? 0) || a.index - b.index);
+  for (const { element } of ordered) {
+    const opacity = elementOpacity(element.startMs, element.endMs, state.tMs);
+    if (opacity <= 0) continue;
+    ctx.save();
+    ctx.globalAlpha = opacity;
+    drawPresentationElement(ctx, state, element, transform);
+    ctx.restore();
+  }
+}
+
+function drawPresentationElement(
+  ctx: SKRSContext2D,
+  state: DrawState,
+  element: ResolvedPresentationElement,
+  transform: StageTransform,
+): void {
+  const { stage, scale } = state.layout;
+  switch (element.kind) {
+    case 'title':
+    case 'end': {
+      ctx.fillStyle = isDarkStage(state) ? 'rgba(3, 7, 12, 0.82)' : 'rgba(248, 250, 252, 0.92)';
+      ctx.fillRect(0, 0, stage.width, stage.height);
+      const maxWidth = stage.width * 0.86;
+      ctx.font = elementFont(state, 46, 700);
+      // Two lines instead of one truncation: a portrait stage is narrow, and a
+      // title that loses half its words is worse than a slightly taller card.
+      const headingLines = wrapText(
+        (text) => ctx.measureText(text).width,
+        element.text,
+        maxWidth,
+        2,
+      );
+      const lineHeight = 52 * scale;
+      ctx.font = elementFont(state, 20, 500);
+      const subtitle = element.subtitle ? truncateText(ctx, element.subtitle, maxWidth) : undefined;
+      ctx.font = elementFont(state, 46, 700);
+      const widest = Math.max(
+        ...headingLines.map((line) => ctx.measureText(line).width),
+        subtitle ? ctx.measureText(subtitle).width : 0,
+      );
+      const cx = clamp(
+        stage.width * (element.x ?? 0.5),
+        widest / 2 + 24 * scale,
+        stage.width - widest / 2 - 24 * scale,
+      );
+      const blockHeight = headingLines.length * lineHeight + (subtitle ? 34 * scale : 0);
+      const top = stage.height * (element.y ?? 0.5) - blockHeight / 2;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = accentOf(state);
+      const ruleWidth = Math.min(stage.width * 0.12, 160 * scale);
+      ctx.fillRect(cx - ruleWidth / 2, top - 26 * scale, ruleWidth, 3 * scale);
+      let y = top + lineHeight / 2;
+      ctx.fillStyle = inkOf(state);
+      for (const line of headingLines) {
+        ctx.fillText(line, cx, y);
+        y += lineHeight;
+      }
+      if (subtitle) {
+        ctx.fillStyle = mutedInkOf(state);
+        ctx.font = elementFont(state, 20, 500);
+        ctx.fillText(subtitle, cx, y + 8 * scale);
+      }
+      break;
+    }
+    case 'chapter': {
+      ctx.font = elementFont(state, 15, 600);
+      const text = truncateText(ctx, element.text, stage.width * 0.5);
+      const height = 30 * scale;
+      const width = ctx.measureText(text).width + 34 * scale;
+      const x = clamp(stage.width * (element.x ?? 0.04), 0, stage.width - width);
+      const y = clamp(stage.height * (element.y ?? 0.06), 0, stage.height - height);
+      scrim(ctx, state, x, y, width, height, 6 * scale, 0.68);
+      ctx.fillStyle = accentOf(state);
+      ctx.fillRect(x, y, 3 * scale, height);
+      ctx.fillStyle = inkOf(state);
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, x + 14 * scale, y + height / 2);
+      break;
+    }
+    case 'caption': {
+      ctx.font = elementFont(state, 18, 500);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const text = truncateText(ctx, element.text, stage.width * 0.86 - 30 * scale);
+      const width = Math.min(stage.width * 0.86, ctx.measureText(text).width + 30 * scale);
+      const cx = clamp(stage.width * (element.x ?? 0.5), width / 2, stage.width - width / 2);
+      const y = clamp(stage.height * (element.y ?? 0.87), 17 * scale, stage.height - 17 * scale);
+      scrim(ctx, state, cx - width / 2, y - 17 * scale, width, 34 * scale, 8 * scale, 0.66);
+      ctx.fillStyle = inkOf(state);
+      ctx.fillText(text, cx, y);
+      break;
+    }
+    case 'lower-third': {
+      const maxTextWidth = stage.width * 0.5 - 34 * scale;
+      ctx.font = elementFont(state, 20, 700);
+      const title = truncateText(ctx, element.text, maxTextWidth);
+      const titleWidth = ctx.measureText(title).width;
+      ctx.font = elementFont(state, 14, 500);
+      const subtitle = element.subtitle
+        ? truncateText(ctx, element.subtitle, maxTextWidth)
+        : undefined;
+      const subtitleWidth = subtitle ? ctx.measureText(subtitle).width : 0;
+      const width = Math.max(titleWidth, subtitleWidth) + 34 * scale;
+      const height = (subtitle ? 58 : 42) * scale;
+      const x = clamp(stage.width * (element.x ?? 0.05), 0, stage.width - width);
+      const y = clamp(stage.height * (element.y ?? 0.78), 0, stage.height - height);
+      scrim(ctx, state, x, y, width, height, 5 * scale, 0.72);
+      ctx.fillStyle = accentOf(state);
+      ctx.fillRect(x, y, 4 * scale, height);
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = inkOf(state);
+      ctx.font = elementFont(state, 20, 700);
+      ctx.fillText(title, x + 16 * scale, y + (subtitle ? 21 : height / 2) * scale);
+      if (subtitle) {
+        ctx.fillStyle = mutedInkOf(state);
+        ctx.font = elementFont(state, 14, 500);
+        ctx.fillText(subtitle, x + 16 * scale, y + 41 * scale);
+      }
+      break;
+    }
+    case 'callout': {
+      ctx.font = elementFont(state, 15, 500);
+      const text = truncateText(ctx, element.text, stage.width * 0.4);
+      const width = ctx.measureText(text).width + 26 * scale;
+      const height = 30 * scale;
+      const x = clamp(stage.width * (element.x ?? 0.5), 0, stage.width - width);
+      const y = clamp(stage.height * (element.y ?? 0.3), 0, stage.height - height);
+      scrim(ctx, state, x, y, width, height, 6 * scale, 0.85);
+      ctx.strokeStyle = accentOf(state);
+      ctx.lineWidth = Math.max(1, scale);
+      roundedRect(ctx, x, y, width, height, 6 * scale);
+      ctx.stroke();
+      ctx.fillStyle = inkOf(state);
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, x + 13 * scale, y + height / 2);
+      const center = stagePoint(
+        transform,
+        state.layout.page,
+        element.region.x + element.region.width / 2,
+        element.region.y + element.region.height / 2,
+      );
+      ctx.strokeStyle = accentOf(state);
+      ctx.setLineDash([4 * scale, 3 * scale]);
+      ctx.beginPath();
+      ctx.moveTo(x + width / 2, y + height);
+      ctx.lineTo(center.x, center.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.arc(center.x, center.y, 4 * scale, 0, Math.PI * 2);
+      ctx.fillStyle = accentOf(state);
+      ctx.fill();
+      break;
+    }
+    case 'highlight': {
+      const topLeft = stagePoint(transform, state.layout.page, element.region.x, element.region.y);
+      const bottomRight = stagePoint(
+        transform,
+        state.layout.page,
+        element.region.x + element.region.width,
+        element.region.y + element.region.height,
+      );
+      const width = Math.max(1, bottomRight.x - topLeft.x);
+      const height = Math.max(1, bottomRight.y - topLeft.y);
+      const baseAlpha = ctx.globalAlpha;
+      ctx.globalAlpha = baseAlpha * 0.16;
+      ctx.fillStyle = accentOf(state);
+      roundedRect(ctx, topLeft.x, topLeft.y, width, height, 6 * scale);
+      ctx.fill();
+      ctx.globalAlpha = baseAlpha;
+      ctx.strokeStyle = accentOf(state);
+      ctx.lineWidth = 2 * scale;
+      roundedRect(ctx, topLeft.x, topLeft.y, width, height, 6 * scale);
+      ctx.stroke();
+      break;
+    }
+    case 'step': {
+      const radius = 16 * scale;
+      const x = clamp(stage.width * (element.x ?? 0.5), radius, stage.width - radius);
+      const y = clamp(stage.height * (element.y ?? 0.5), radius, stage.height - radius);
+      ctx.beginPath();
+      ctx.arc(x, y, radius, 0, Math.PI * 2);
+      ctx.fillStyle = accentOf(state);
+      ctx.fill();
+      ctx.fillStyle = isDarkStage(state) ? '#0b1220' : '#ffffff';
+      ctx.font = elementFont(state, 16, 700);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(element.index), x, y);
+      if (element.text) {
+        ctx.font = elementFont(state, 15, 500);
+        const text = truncateText(ctx, element.text, stage.width * 0.4);
+        const width = ctx.measureText(text).width + 24 * scale;
+        scrim(
+          ctx,
+          state,
+          x + radius + 8 * scale,
+          y - 14 * scale,
+          width,
+          28 * scale,
+          6 * scale,
+          0.8,
+        );
+        ctx.fillStyle = inkOf(state);
+        ctx.textAlign = 'left';
+        ctx.fillText(text, x + radius + 20 * scale, y);
+      }
+      break;
+    }
+  }
+}
+
+/** A subtle, persistent brand mark in one corner. */
+function drawBrandMark(ctx: SKRSContext2D, state: DrawState): void {
+  const brand: Brand | undefined = state.brand;
+  const text = brand?.logo?.text ?? brand?.name;
+  if (!text) return;
+  const position = brand?.logo?.position ?? 'top-right';
+  const { stage, scale } = state.layout;
+  const pad = 22 * scale;
+  ctx.font = elementFont(state, 13, 600);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  const width = ctx.measureText(text).width;
+  const x = position.endsWith('left') ? pad : stage.width - width - pad;
+  const y = position.startsWith('top') ? pad + 6 * scale : stage.height - pad;
+  ctx.fillStyle = accentOf(state);
+  ctx.fillRect(x - 9 * scale, y - 2.5 * scale, 5 * scale, 5 * scale);
+  ctx.fillStyle = state.theme.caption;
+  ctx.fillText(text, x, y);
 }
 
 function roundedRect(

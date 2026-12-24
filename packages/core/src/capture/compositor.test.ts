@@ -1,7 +1,26 @@
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_MOTION_PROFILE, planCamera, planCursor } from '../motion/index.js';
-import { drawStage, stagePoint, stageTransform, THEMES, type DrawState } from './compositor.js';
+import {
+  applyKeyframeMotion,
+  cameraAt,
+  DEFAULT_MOTION_PROFILE,
+  planCamera,
+  planCursor,
+  type CursorPlan,
+} from '../motion/index.js';
+import type { TimelineEvent } from '../timeline.js';
+import {
+  drawStage,
+  encoderSettings,
+  gifPaletteStrategy,
+  GIF_TWO_PASS_THRESHOLD_BYTES,
+  stagePoint,
+  stageTransform,
+  THEMES,
+  wrapText,
+  type DrawState,
+  type StageAppearance,
+} from './compositor.js';
 import { stageLayout } from './layout.js';
 
 /**
@@ -86,6 +105,27 @@ async function quadrantImage(): Promise<Awaited<ReturnType<typeof loadImage>>> {
   context.fillRect(0, 540, 960, 540);
   context.fillStyle = '#ffff00';
   context.fillRect(960, 540, 960, 540);
+  return loadImage(canvas.toBuffer('image/png'));
+}
+
+/**
+ * A high-frequency page (fine stripes), used where the metric is "did the
+ * pixels change": a solid-colour image only changes at its edges, which makes
+ * the count depend on where its boundaries happen to land.
+ */
+async function detailImage(): Promise<Awaited<ReturnType<typeof loadImage>>> {
+  const canvas = createCanvas(1_920, 1_080);
+  const context = canvas.getContext('2d');
+  context.fillStyle = '#101010';
+  context.fillRect(0, 0, 1_920, 1_080);
+  for (let x = 0; x < 1_920; x += 8) {
+    context.fillStyle = x % 16 === 0 ? '#e0e0e0' : '#3050a0';
+    context.fillRect(x, 0, 4, 1_080);
+  }
+  for (let y = 0; y < 1_080; y += 8) {
+    context.fillStyle = '#a03050';
+    context.fillRect(0, y, 1_920, 2);
+  }
   return loadImage(canvas.toBuffer('image/png'));
 }
 
@@ -235,5 +275,313 @@ describe('compositor rendering', () => {
     // rasterization error (anti-aliasing makes the edge threshold asymmetric).
     expect(Math.abs((minX + maxX) / 2 - point.x)).toBeLessThanOrEqual(1.5);
     expect(Math.abs((minY + maxY) / 2 - point.y)).toBeLessThanOrEqual(1.5);
+  });
+
+  it('rasterizes per-step keyframe zoom into the frame', async () => {
+    // A keyframe that only exists in the plan is not evidence: render the same
+    // instant with and without it and require the pixels to differ.
+    const events: TimelineEvent[] = [
+      { type: 'navigate', tMs: 0, url: 'http://example.test/' },
+      {
+        type: 'click',
+        tMs: 1_000,
+        x: 700,
+        y: 450,
+        box: { x: 100, y: 100, width: 1_200, height: 700 },
+        label: 'Open',
+        motion: { durationMs: 800, keyframes: [{ atMs: 400, zoom: 1.5 }] },
+      },
+    ];
+    const profile = DEFAULT_MOTION_PROFILE;
+    const baseCamera = planCamera(events, viewport, profile);
+    const cursor = planCursor(events, viewport, profile);
+    const keyedCamera = applyKeyframeMotion(events, baseCamera, cursor, viewport, profile).camera;
+
+    const render = async (cameraKeyframes: typeof baseCamera) => {
+      const layout = stageLayout({ width: 1_920, height: 1_080 }, viewport);
+      const canvas = createCanvas(1_920, 1_080);
+      const context = canvas.getContext('2d');
+      drawStage(context, {
+        image: await detailImage(),
+        layout,
+        viewport,
+        tMs: 1_400,
+        theme: THEMES.dark,
+        caption: 'example.test',
+        profile,
+        cameraKeyframes,
+        cursorPlan: cursor,
+        ripples: [],
+      });
+      return context.getImageData(0, 0, 1_920, 1_080).data;
+    };
+
+    const before = await render(baseCamera);
+    const after = await render(keyedCamera);
+    let changed = 0;
+    for (let index = 0; index < before.length; index += 4) {
+      if (Math.abs(before[index]! - after[index]!) > 12) changed += 1;
+    }
+    // The plan itself carries the zoom, and the render applies it.
+    expect(cameraAt(baseCamera, 1_400).zoom).toBeCloseTo(1, 5);
+    expect(cameraAt(keyedCamera, 1_400).zoom).toBeCloseTo(1.5, 5);
+    // The zoom magnifies the page, so a large part of it moves.
+    expect(changed).toBeGreaterThan(10_000);
+  });
+
+  it('rasterizes every presentation element kind and the brand mark', () => {
+    const layout = stageLayout({ width: 640, height: 360 }, viewport);
+    const events: TimelineEvent[] = [];
+    const base = {
+      image: null,
+      layout,
+      viewport,
+      tMs: 1_000,
+      theme: THEMES.dark,
+      caption: 'example.test',
+      profile: DEFAULT_MOTION_PROFILE,
+      cameraKeyframes: planCamera(events, viewport),
+      cursorPlan: planCursor(events, viewport),
+      ripples: [],
+    };
+    const render = (
+      elements?: DrawState['elements'],
+      brand?: DrawState['brand'],
+    ): Uint8ClampedArray => {
+      const canvas = createCanvas(640, 360);
+      const context = canvas.getContext('2d');
+      drawStage(context, {
+        ...base,
+        ...(elements ? { elements } : {}),
+        ...(brand ? { brand } : {}),
+      });
+      return context.getImageData(0, 0, 640, 360).data;
+    };
+    const plain = render();
+    const changedPixels = (other: Uint8ClampedArray): number => {
+      let changed = 0;
+      for (let index = 0; index < other.length; index += 4) {
+        // Full colour distance: a green- or blue-only change counts too.
+        const delta =
+          Math.abs(other[index]! - plain[index]!) +
+          Math.abs(other[index + 1]! - plain[index + 1]!) +
+          Math.abs(other[index + 2]! - plain[index + 2]!);
+        if (delta > 12) changed += 1;
+      }
+      return changed;
+    };
+    const window = { startMs: 0, endMs: 2_000 };
+    const cases: Array<[string, DrawState['elements'], number]> = [
+      [
+        'title',
+        [{ id: 't', kind: 'title', text: 'Atlas', subtitle: 'A tour', ...window }],
+        100_000,
+      ],
+      ['end', [{ id: 'e', kind: 'end', text: 'Thanks', ...window }], 100_000],
+      ['chapter', [{ id: 'c', kind: 'chapter', text: 'Getting started', ...window }], 200],
+      ['caption', [{ id: 'cap', kind: 'caption', text: 'A manual caption', ...window }], 200],
+      [
+        'lower-third',
+        [{ id: 'lt', kind: 'lower-third', text: 'Atlas', subtitle: 'Workspace tour', ...window }],
+        200,
+      ],
+      [
+        'callout',
+        [
+          {
+            id: 'co',
+            kind: 'callout',
+            text: 'Look here',
+            region: { x: 900, y: 400, width: 200, height: 100 },
+            ...window,
+          },
+        ],
+        200,
+      ],
+      [
+        'highlight',
+        [
+          {
+            id: 'hl',
+            kind: 'highlight',
+            region: { x: 900, y: 400, width: 200, height: 100 },
+            ...window,
+          },
+        ],
+        500,
+      ],
+      ['step', [{ id: 'st', kind: 'step', index: 2, text: 'Invite a member', ...window }], 200],
+    ];
+    for (const [kind, elements, minimum] of cases) {
+      expect(changedPixels(render(elements)), kind).toBeGreaterThan(minimum);
+    }
+    const branded = render(undefined, {
+      name: 'Atlas',
+      accent: '#ff8800',
+      logo: { text: 'Atlas', position: 'top-right' },
+    });
+    expect(changedPixels(branded)).toBeGreaterThan(20);
+  });
+
+  it('maps export quality to documented encoder settings', () => {
+    expect(encoderSettings('mp4')).toEqual({ preset: 'medium', crf: 18 });
+    expect(encoderSettings('mp4', 'draft')).toEqual({ preset: 'veryfast', crf: 26 });
+    expect(encoderSettings('mp4', 'high')).toEqual({ preset: 'slow', crf: 16 });
+    expect(encoderSettings('webm', 'draft').crf).toBeGreaterThan(encoderSettings('webm').crf);
+    expect(encoderSettings('webm', 'high').crf).toBeLessThan(encoderSettings('webm').crf);
+  });
+
+  it('wraps a long overlay title instead of cutting it after one line', () => {
+    const measure = (text: string): number => text.length * 10;
+    expect(wrapText(measure, 'Short', 200, 2)).toEqual(['Short']);
+    const lines = wrapText(measure, 'A title that needs two lines', 120, 2);
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toBe('A title that');
+    expect(lines[1]!.endsWith('…')).toBe(true);
+    // An unbreakable word is ellipsized rather than drawn off stage.
+    expect(wrapText(measure, 'supercalifragilistic', 50, 2)).toEqual(['supe…']);
+  });
+
+  it('chooses the GIF palette path by memory, never by quality', () => {
+    // Below the bound the one-pass graph is kept; above it the two-pass path
+    // avoids buffering the whole clip. Both were measured to produce identical
+    // bytes, so this is purely a resource decision.
+    expect(gifPaletteStrategy(0)).toBe('single-pass');
+    expect(gifPaletteStrategy(GIF_TWO_PASS_THRESHOLD_BYTES)).toBe('single-pass');
+    expect(gifPaletteStrategy(GIF_TWO_PASS_THRESHOLD_BYTES + 1)).toBe('two-pass');
+    // An explicit request always wins.
+    expect(gifPaletteStrategy(0, 'two-pass')).toBe('two-pass');
+    expect(gifPaletteStrategy(Number.MAX_SAFE_INTEGER, 'single-pass')).toBe('single-pass');
+  });
+
+  it('draws the requested stage background and cursor style', () => {
+    const layout = stageLayout({ width: 640, height: 360 }, viewport);
+    const events: TimelineEvent[] = [
+      {
+        type: 'click',
+        tMs: 500,
+        x: 900,
+        y: 500,
+        box: { x: 800, y: 450, width: 200, height: 100 },
+        label: null,
+      },
+    ];
+    const render = (appearance?: StageAppearance) => {
+      const canvas = createCanvas(640, 360);
+      const context = canvas.getContext('2d');
+      drawStage(context, {
+        image: null,
+        layout,
+        viewport,
+        tMs: 500,
+        theme: THEMES.dark,
+        caption: 'example.test',
+        profile: DEFAULT_MOTION_PROFILE,
+        cameraKeyframes: planCamera(events, viewport),
+        cursorPlan: planCursor(events, viewport),
+        ripples: [],
+        ...(appearance ? { appearance } : {}),
+      });
+      return context.getImageData(0, 0, 640, 360).data;
+    };
+    const theme = render();
+    const light = render({ background: 'light' });
+    expect(light[0]).not.toBe(theme[0]);
+
+    const grid = render({ background: 'grid' });
+    let gridChanged = 0;
+    for (let index = 0; index < grid.length; index += 4) {
+      if (grid[index] !== theme[index]) gridChanged += 1;
+    }
+    expect(gridChanged).toBeGreaterThan(100);
+
+    const dot = render({ cursor: 'dot' });
+    let cursorChanged = 0;
+    for (let index = 0; index < dot.length; index += 4) {
+      if (dot[index] !== theme[index]) cursorChanged += 1;
+    }
+    expect(cursorChanged).toBeGreaterThan(10);
+  });
+
+  it('keeps the resting cursor at its last target instead of the next move', async () => {
+    const layout = stageLayout({ width: 1_920, height: 1_080 }, viewport);
+    const profile = DEFAULT_MOTION_PROFILE;
+    const events: TimelineEvent[] = [
+      { type: 'navigate', tMs: 0, url: 'http://localhost:3000' },
+      {
+        type: 'click',
+        tMs: 1_000,
+        x: 200,
+        y: 200,
+        box: { x: 160, y: 180, width: 80, height: 40 },
+        label: null,
+      },
+      {
+        type: 'click',
+        tMs: 2_000,
+        x: 900,
+        y: 500,
+        box: { x: 860, y: 480, width: 80, height: 40 },
+        label: null,
+      },
+      { type: 'navigate', tMs: 3_000, url: 'http://localhost:3001' },
+      {
+        type: 'click',
+        tMs: 5_000,
+        x: 1_800,
+        y: 1_000,
+        box: { x: 1_760, y: 980, width: 80, height: 40 },
+        label: null,
+      },
+    ];
+    const at = 2_500;
+    const render = (cursorPlan: CursorPlan) => {
+      const canvas = createCanvas(1_920, 1_080);
+      const context = canvas.getContext('2d');
+      drawStage(context, {
+        image: null,
+        layout,
+        viewport,
+        tMs: at,
+        theme: THEMES.dark,
+        caption: 'example.test',
+        profile,
+        cameraKeyframes: planCamera(events, viewport, profile),
+        cursorPlan,
+        ripples: [],
+      });
+      return context;
+    };
+    const before = render({ moves: [], hidden: [] }).getImageData(0, 0, 1_920, 1_080).data;
+    const after = render(planCursor(events, viewport, profile)).getImageData(0, 0, 1_920, 1_080);
+    let minX = 1_920;
+    let minY = 1_080;
+    let changed = 0;
+    for (let y = 0; y < 1_080; y += 1) {
+      for (let x = 0; x < 1_920; x += 1) {
+        const index = (y * 1_920 + x) * 4;
+        const delta =
+          Math.abs(before[index]! - after.data[index]!) +
+          Math.abs(before[index + 1]! - after.data[index + 1]!) +
+          Math.abs(before[index + 2]! - after.data[index + 2]!);
+        // The white pointer fill, not its faint shadow.
+        if (delta > 60) {
+          changed += 1;
+          minX = Math.min(minX, x);
+          minY = Math.min(minY, y);
+        }
+      }
+    }
+    // The cursor is visible while it rests, and its tip is on the second
+    // target - not on the approach point of the move after the page change.
+    expect(changed).toBeGreaterThan(0);
+    const transform = stageTransform(
+      viewport,
+      cameraAt(planCamera(events, viewport), at),
+      layout.page,
+    );
+    const resting = stagePoint(transform, layout.page, 900, 500);
+    expect(Math.abs(minX - resting.x)).toBeLessThanOrEqual(3);
+    expect(Math.abs(minY - resting.y)).toBeLessThanOrEqual(3);
   });
 });

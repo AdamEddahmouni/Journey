@@ -54,7 +54,12 @@ The final adoption test: does it remove a real class of mistake, or would it jus
 ## 3. What CI runs
 
 `pnpm verify` (build → lint → format check → docs check → typecheck → tests) on pushes to `main` and on
-pull requests, and the recording qualification (`pnpm record:e2e`) on pushes to `main` and on demand. See
+pull requests. The Windows helper tests (`packages/core/src/desktop/windows.test.ts`, including the live
+GDI capture check) run on `windows-latest` on every pull request, on pushes to `main` and on dispatch,
+because the embedded PowerShell helper only runs on Windows; the job fails if the live check cannot run.
+The recording qualification (`pnpm record:e2e`) runs on pushes to `main` and on demand. The overlay
+capture exclusion check (`pnpm check:overlay-capture`) starts Electron on a real desktop and is an
+on-demand Windows check, not part of CI. See
 [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml). Commit messages are checked locally by the
 `commit-msg` hook, since a PR title becomes the squash commit message.
 

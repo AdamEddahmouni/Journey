@@ -45,23 +45,24 @@ Optional: `pnpm hooks:install` runs the formatting and documentation checks befo
 
 ## Commands
 
-| Command                | What it does                                                       |
-| ---------------------- | ------------------------------------------------------------------ |
-| `pnpm build`           | Build all workspace packages                                       |
-| `pnpm lint`            | ESLint                                                             |
-| `pnpm format`          | Prettier write; `format:check` verifies without writing            |
-| `pnpm typecheck`       | Strict TypeScript across the workspace                             |
-| `pnpm test`            | Vitest: unit, integration, Studio API                              |
-| `pnpm record:e2e`      | Opt-in full recording pipeline (Chromium + FFmpeg, about a minute) |
-| `pnpm record:e2e:keep` | Same, keeping the video and frames under `artifacts/e2e/`          |
-| `pnpm verify`          | Everything CI runs: build, lint, format, docs, typecheck, tests    |
-| `pnpm check:links`     | Verify every local Markdown link resolves                          |
-| `pnpm check:docs`      | Validate docs, versions, changelog and links together              |
-| `pnpm docs:sync`       | Regenerate the generated documentation sections                    |
-| `pnpm release:check`   | Verify every version source agrees                                 |
-| `pnpm hooks:install`   | Use the repository git hooks for this checkout                     |
-| `pnpm journey ...`     | Run the CLI from the repo root (`doctor`, `plan`, `record`, ...)   |
-| `pnpm studio`          | Studio UI with hot reload; needs `pnpm journey studio` for the API |
+| Command                      | What it does                                                       |
+| ---------------------------- | ------------------------------------------------------------------ |
+| `pnpm build`                 | Build all workspace packages                                       |
+| `pnpm lint`                  | ESLint                                                             |
+| `pnpm format`                | Prettier write; `format:check` verifies without writing            |
+| `pnpm typecheck`             | Strict TypeScript across the workspace                             |
+| `pnpm test`                  | Vitest: unit, integration, Studio API                              |
+| `pnpm record:e2e`            | Opt-in full recording pipeline (Chromium + FFmpeg, about a minute) |
+| `pnpm record:e2e:keep`       | Same, keeping the video and frames under `artifacts/e2e/`          |
+| `pnpm check:overlay-capture` | Windows: live overlay exclusion check for DXGI and GDI capture     |
+| `pnpm verify`                | Everything CI runs: build, lint, format, docs, typecheck, tests    |
+| `pnpm check:links`           | Verify every local Markdown link resolves                          |
+| `pnpm check:docs`            | Validate docs, versions, changelog and links together              |
+| `pnpm docs:sync`             | Regenerate the generated documentation sections                    |
+| `pnpm release:check`         | Verify every version source agrees                                 |
+| `pnpm hooks:install`         | Use the repository git hooks for this checkout                     |
+| `pnpm journey ...`           | Run the CLI from the repo root (`doctor`, `plan`, `record`, ...)   |
+| `pnpm studio`                | Studio UI with hot reload; needs `pnpm journey studio` for the API |
 
 Run `pnpm verify` before opening a pull request. If you changed the capture, motion, compositor or encoder
 path, also run `pnpm record:e2e` and watch the result.

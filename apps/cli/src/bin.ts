@@ -1,11 +1,7 @@
 #!/usr/bin/env node
-import { createProgram } from './index.js';
+import { runCli } from './index.js';
 
-// Commander actions can reject (invalid plans, provider failures, ...). Report
-// the message without a stack trace: no exposed option should look like a crash.
-try {
-  await createProgram().parseAsync(process.argv);
-} catch (error) {
-  console.error(error instanceof Error ? error.message : String(error));
-  process.exitCode = 1;
-}
+// Commander actions can reject (invalid plans, provider failures, ...) and the
+// parser can reject unknown options. runCli reports the message without a
+// stack trace and owns the exit code, so no exposed option looks like a crash.
+await runCli(process.argv);
