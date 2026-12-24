@@ -231,6 +231,41 @@ describe('motion math', () => {
     expect(cursorAt(plan, 5_000).opacity).toBe(1);
   });
 
+  it('keeps the resting cursor visible until the next move starts', () => {
+    const plan = planCursor(
+      [
+        pointer('click', 1_000, box(100, 100, 80, 30)),
+        pointer('click', 2_000, box(400, 300, 80, 30)),
+        { type: 'navigate', tMs: 3_000, url: 'http://localhost:3001' },
+        pointer('click', 5_000, box(1_200, 700, 120, 40)),
+      ],
+      viewport,
+    );
+    // Between the second interaction and the page change the cursor rests on
+    // the second target. The next move's fade-in must not hide it early or
+    // teleport it to the next approach point.
+    const resting = cursorAt(plan, 2_500);
+    expect(resting.opacity).toBe(1);
+    expect(resting.x).toBeCloseTo(440, 5);
+    expect(resting.y).toBeCloseTo(315, 5);
+  });
+
+  it('fades the cursor back in only when the next move starts', () => {
+    const plan = planCursor(
+      [
+        pointer('click', 1_000, box(100, 100, 80, 30)),
+        { type: 'navigate', tMs: 2_000, url: 'http://localhost:3001' },
+        pointer('click', 4_000, box(1_200, 700, 120, 40)),
+      ],
+      viewport,
+    );
+    const next = plan.moves[1]!;
+    const fade = DEFAULT_MOTION_PROFILE.cursorFadeMs;
+    expect(cursorAt(plan, next.startAtMs).opacity).toBe(0);
+    expect(cursorAt(plan, next.startAtMs + fade / 2).opacity).toBeCloseTo(0.5, 5);
+    expect(cursorAt(plan, next.startAtMs + fade).opacity).toBe(1);
+  });
+
   it('does not drag the cursor across a page change', () => {
     const plan = planCursor(
       [
