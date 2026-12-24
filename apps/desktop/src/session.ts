@@ -7,10 +7,12 @@
  */
 import { randomUUID } from 'node:crypto';
 import {
+  createDesktopSurface,
   InputArbiter,
   runAgentSession,
   type AgentPlanner,
   type DesktopSurface,
+  type PersistentHelperRunner,
 } from '@journey/core';
 import type { AgentSession } from '@journey/protocol';
 import type { ConfirmationQueue } from './confirm.js';
@@ -27,6 +29,27 @@ export interface SessionDeps {
   planner: AgentPlanner;
   confirmations: ConfirmationQueue;
   onStatus(status: SessionStatus): void;
+}
+
+/** The desktop surface plus the handle that disposes its helper runner. */
+export interface ShellSurface {
+  surface: DesktopSurface;
+  dispose(): void;
+}
+
+/**
+ * Build the desktop surface for the shell on a platform. Windows gets the
+ * Windows adapter; other platforms fail with UnsupportedPlatformError before
+ * any helper process starts. The caller disposes the handle when the run ends.
+ */
+export async function createShellSurface(
+  platform: NodeJS.Platform = process.platform,
+): Promise<ShellSurface> {
+  let runner: PersistentHelperRunner | undefined;
+  const surface = await createDesktopSurface(platform, (created) => {
+    runner = created;
+  });
+  return { surface, dispose: () => runner?.dispose() };
 }
 
 /**

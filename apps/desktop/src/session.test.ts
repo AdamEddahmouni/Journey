@@ -1,7 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { FakeDesktop, type AgentPlanner, type PlannerInput } from '@journey/core';
+import {
+  FakeDesktop,
+  UnsupportedPlatformError,
+  WindowsDesktop,
+  type AgentPlanner,
+  type PlannerInput,
+} from '@journey/core';
 import { ConfirmationQueue } from './confirm.js';
-import { runDesktopSession, type SessionDeps, type SessionStatus } from './session.js';
+import {
+  createShellSurface,
+  runDesktopSession,
+  type SessionDeps,
+  type SessionStatus,
+} from './session.js';
 
 class ScriptedPlanner implements AgentPlanner {
   readonly calls: PlannerInput[] = [];
@@ -49,6 +60,22 @@ function setup(actions: unknown[], surface = new FakeDesktop()) {
   };
   return { deps, confirmations, statuses, planner, surface };
 }
+
+describe('createShellSurface', () => {
+  it.each(['darwin', 'linux'] as const)(
+    'refuses %s instead of spawning the Windows helper',
+    async (platform) => {
+      await expect(createShellSurface(platform)).rejects.toBeInstanceOf(UnsupportedPlatformError);
+      await expect(createShellSurface(platform)).rejects.toThrow(/not implemented on .+ yet/);
+    },
+  );
+
+  it('builds the Windows surface through the factory on win32', async () => {
+    const shell = await createShellSurface('win32');
+    expect(shell.surface).toBeInstanceOf(WindowsDesktop);
+    expect(() => shell.dispose()).not.toThrow();
+  });
+});
 
 describe('runDesktopSession', () => {
   it('emits planning, waiting, acting and stopped statuses in order', async () => {

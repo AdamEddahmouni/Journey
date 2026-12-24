@@ -27,7 +27,6 @@ import {
   validateProject,
   type AgentPlanner,
   type AiProviderConfig,
-  type DesktopSurface,
   type ExportQuality,
   type PlannerMode,
   type Pace,

@@ -11,11 +11,15 @@ windows, IPC and the agent engine together, and the decision logic lives in smal
 - `src/session.ts` - `runDesktopSession(deps, instruction, options)`, the glue between the shell and
   `runAgentSession` from `@journey/core`. It wraps the surface and planner to emit overlay statuses
   (`planning`, `acting`, `waiting`, `stopped`), routes confirmations through the
-  `ConfirmationQueue`, and honours an `AbortSignal`. No Electron imports, so it runs in tests.
+  `ConfirmationQueue`, and honours an `AbortSignal`. `createShellSurface(platform)` builds the
+  desktop surface through the same platform factory as the CLI, so non-Windows platforms fail
+  before any helper process starts; the caller disposes the returned handle. No Electron imports,
+  so it runs in tests.
 - `src/main.ts` - Electron main process. Creates the overlay and control windows, the tray, and the
-  global shortcut, and registers the `agent:*` IPC handlers. `agent:start` builds a
-  `WindowsDesktop` (via `createPowerShellRunner`) and a model planner (via `aiProviderFromEnv` and
-  `createOpenAiCompatibleProvider`), then runs one session under an `AbortController`.
+  global shortcut, and registers the `agent:*` IPC handlers. `agent:start` builds the desktop
+  surface through `createShellSurface()` and a model planner (via `aiProviderFromEnv` and
+  `createOpenAiCompatibleProvider`), runs one session under an `AbortController`, and disposes the
+  helper runner when the run ends.
 - `src/overlay-geometry.ts` - overlay size, margin and placement at the bottom-right of the primary
   work area.
 - `src/overlay-window.ts` - the overlay window flags, web preferences and setup, shared by the
