@@ -1,4 +1,7 @@
-import { writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
+import { inflateSync } from 'node:zlib';
 import { describe, expect, it, vi } from 'vitest';
 import { agentActionSchema } from '@journey/protocol';
 import {
@@ -9,6 +12,7 @@ import {
   type HelperOutput,
   type HelperProcess,
   type HelperRunner,
+  type PersistentHelperRunner,
 } from './windows.js';
 import { WINDOWS_HELPER } from './windows-helper.js';
 
@@ -388,22 +392,28 @@ describe('WindowsDesktop', () => {
     expect(runner.calls).toHaveLength(2);
   });
 
-  it('captures a frame through the helper', async () => {
+  it('captures a frame and its GDI geometry through the helper', async () => {
+    const reply = JSON.stringify({
+      captured: 'x',
+      method: 'gdi',
+      bounds: { x: 0, y: 0, width: 4, height: 3 },
+      frame: { width: 4, height: 3 },
+    });
     const runner = new FakeRunner();
-    runner.outputs = [
-      JSON.stringify({
-        captured: 'x',
-        method: 'gdi',
-        bounds: { x: 0, y: 0, width: 4, height: 3 },
-        frame: { width: 4, height: 3 },
-      }),
-    ];
+    runner.outputs = [reply, reply];
     runner.onRun = (command, args) => {
       const file = args[0];
       if (command === 'capture' && file !== undefined) writeFileSync(file, Buffer.from([1, 2, 3]));
     };
-    const frame = await new WindowsDesktop({ runner }).capture();
-    expect([...frame]).toEqual([1, 2, 3]);
+    const desktop = new WindowsDesktop({ runner });
+    expect([...(await desktop.capture())]).toEqual([1, 2, 3]);
+    const captured = await desktop.captureFrame();
+    expect([...captured.png]).toEqual([1, 2, 3]);
+    expect(captured.geometry).toEqual({
+      bounds: { x: 0, y: 0, width: 4, height: 3 },
+      frame: { width: 4, height: 3 },
+      scale: 1,
+    });
   });
 
   it('reports the geometry of a capture on an offset, scaled desktop', async () => {
@@ -561,4 +571,113 @@ describe('createPowerShellRunner', () => {
     expect(helper.killed).toBe(1);
     await expect(runner.run('windows')).rejects.toThrow('The Windows helper was disposed');
   });
+});
+
+/**
+ * True when a non-interlaced 8-bit PNG's filtered pixel bytes (ignoring each
+ * scanline's filter marker) contain something other than zero. A zeroed capture
+ * - an all-black frame - stays all zero after any PNG filter, so it fails here
+ * even when its dimensions and signature are correct.
+ */
+function pngHasVisiblePixels(png: Buffer): boolean {
+  const width = png.readUInt32BE(16);
+  const height = png.readUInt32BE(20);
+  const bitDepth = png[24];
+  const colorType = png[25];
+  const interlace = png[28];
+  const channelsByColorType: Record<number, number> = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
+  const channels = channelsByColorType[colorType ?? -1];
+  if (bitDepth !== 8 || interlace !== 0 || channels === undefined) {
+    throw new Error(
+      `Unexpected PNG format: depth ${bitDepth}, color ${colorType}, interlace ${interlace}`,
+    );
+  }
+  const idat: Buffer[] = [];
+  let offset = 8;
+  while (offset + 8 <= png.length) {
+    const length = png.readUInt32BE(offset);
+    const type = png.toString('ascii', offset + 4, offset + 8);
+    if (type === 'IDAT') idat.push(png.subarray(offset + 8, offset + 8 + length));
+    offset += 12 + length;
+  }
+  const raw = inflateSync(Buffer.concat(idat));
+  const stride = width * channels + 1;
+  if (raw.length !== height * stride) {
+    throw new Error('Unexpected PNG scanline layout');
+  }
+  for (let row = 0; row < height; row++) {
+    for (let i = 1; i < stride; i++) {
+      if ((raw[row * stride + i] ?? 0) !== 0) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * The helper prefers FFmpeg's ddagrab filter and falls back to GDI when it is
+ * unavailable. This live check hides ddagrab behind a PATH shim, so the real
+ * PowerShell helper takes the GDI branch against the current desktop. It
+ * changes process.env.PATH for the helper it spawns, so it needs the tests in
+ * this file to stay sequential (the vitest default).
+ */
+describe.skipIf(process.platform !== 'win32')('Windows helper GDI capture', () => {
+  it('captures the primary screen through GDI when ddagrab is unavailable', async (context) => {
+    const dir = mkdtempSync(join(tmpdir(), 'journey-gdi-shim-'));
+    const out = join(dir, 'gdi.png');
+    const originalPath = process.env.PATH;
+    let runner: PersistentHelperRunner | undefined;
+    try {
+      // A fake ffmpeg whose filter list has no ddagrab makes the helper choose GDI.
+      writeFileSync(join(dir, 'ffmpeg.cmd'), '@echo off\r\necho Filters:\r\nexit /b 0\r\n');
+      process.env.PATH = `${dir}${delimiter}${originalPath ?? ''}`;
+      runner = await createPowerShellRunner();
+
+      let reply: HelperOutput;
+      try {
+        reply = await runner.run('capture', out);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        // A locked or headless session has no screen for CopyFromScreen. Skip
+        // only that environment, not a broken capture.
+        if (/The handle is invalid|generic error occurred in GDI\+/i.test(message)) {
+          context.skip(`No interactive desktop for the GDI capture: ${message}`);
+        }
+        throw error;
+      }
+      const parsed = JSON.parse(reply.stdout) as {
+        captured: string;
+        method: string;
+        bounds: { x: number; y: number; width: number; height: number };
+        frame: { width: number; height: number };
+      };
+      expect(parsed.method).toBe('gdi');
+      expect(parsed.captured).toBe(out);
+      expect(parsed.bounds.width).toBeGreaterThan(0);
+      expect(parsed.bounds.height).toBeGreaterThan(0);
+
+      const png = readFileSync(out);
+      expect(png.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+      expect({ width: png.readUInt32BE(16), height: png.readUInt32BE(20) }).toEqual(parsed.frame);
+      expect(parsed.frame.width).toBe(parsed.bounds.width);
+      expect(parsed.frame.height).toBe(parsed.bounds.height);
+      expect(png.length).toBeGreaterThan(1000);
+      expect(pngHasVisiblePixels(png)).toBe(true);
+
+      const captured = await new WindowsDesktop({ runner }).captureFrame();
+      expect(captured.geometry).toEqual({
+        bounds: parsed.bounds,
+        frame: parsed.frame,
+        scale: 1,
+      });
+      expect(captured.png.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+    } finally {
+      try {
+        runner?.dispose();
+      } finally {
+        if (originalPath === undefined) delete process.env.PATH;
+        else process.env.PATH = originalPath;
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  }, 60_000);
 });
