@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -17,6 +18,7 @@ import { createStudioServer } from './app.js';
  */
 const uiDir = fileURLToPath(new URL('../dist', import.meta.url));
 const hasUi = existsSync(join(uiDir, 'index.html'));
+const hasFfmpeg = spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status === 0;
 
 function poll<T>(read: () => T | Promise<T>, timeout = 10_000) {
   return expect.poll(read, { timeout });
@@ -610,38 +612,42 @@ describe.skipIf(!hasUi)('Studio UI interactions', () => {
     }
   }, 120_000);
 
-  it('records a short project against a real application and produces a video', async () => {
-    const target = `${fixture.origin}/landing/`;
-    await importProject({
-      ...project,
-      name: 'Recorded project',
-      target: { url: target },
-      presentation: { ...project.presentation, width: 1280, height: 720 },
-      steps: [
-        { id: 'record-001', action: 'navigate', url: target },
-        {
-          id: 'record-002',
-          action: 'click',
-          target: { strategy: 'role', role: 'link', name: 'Docs' },
-        },
-        { id: 'record-003', action: 'wait', durationMs: 300 },
-      ],
-    });
-    await page.getByRole('button', { name: /Record 1280×720/ }).click();
-    await poll(() =>
-      page.getByText(/Recording|Composing|Saved|completed/i).count(),
-    ).toBeGreaterThan(0);
-    // The run appears in the runs panel with a playable video.
-    await poll(
-      () => page.getByRole('button', { name: /^Play run / }).count(),
-      90_000,
-    ).toBeGreaterThan(0);
-    await page
-      .getByRole('button', { name: /^Play run / })
-      .first()
-      .click();
-    await poll(() => page.locator('video').count()).toBe(1);
-  }, 180_000);
+  it.skipIf(!hasFfmpeg)(
+    'records a short project against a real application and produces a video',
+    async () => {
+      const target = `${fixture.origin}/landing/`;
+      await importProject({
+        ...project,
+        name: 'Recorded project',
+        target: { url: target },
+        presentation: { ...project.presentation, width: 1280, height: 720 },
+        steps: [
+          { id: 'record-001', action: 'navigate', url: target },
+          {
+            id: 'record-002',
+            action: 'click',
+            target: { strategy: 'role', role: 'link', name: 'Docs' },
+          },
+          { id: 'record-003', action: 'wait', durationMs: 300 },
+        ],
+      });
+      await page.getByRole('button', { name: /Record 1280×720/ }).click();
+      await poll(() =>
+        page.getByText(/Recording|Composing|Saved|completed/i).count(),
+      ).toBeGreaterThan(0);
+      // The run appears in the runs panel with a playable video.
+      await poll(
+        () => page.getByRole('button', { name: /^Play run / }).count(),
+        90_000,
+      ).toBeGreaterThan(0);
+      await page
+        .getByRole('button', { name: /^Play run / })
+        .first()
+        .click();
+      await poll(() => page.locator('video').count()).toBe(1);
+    },
+    180_000,
+  );
 });
 
 function normalize(text: string): string {
