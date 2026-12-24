@@ -20,10 +20,12 @@ jobs:
         node-version: ['22.13', '24', '26']
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # Cancel superseded runs for the same ref; the recording job below is exempt
-    # so a queued push can never silently cancel a main qualification.
+    # Cancel superseded runs for the same ref, per matrix version: one shared
+    # group would make the verify legs cancel each other. The recording job
+    # below is exempt so a queued push can never silently cancel a main
+    # qualification.
     concurrency:
-      group: ci-verify-${{ github.ref }}
+      group: ci-verify-${{ github.ref }}-${{ matrix.node-version }}
       cancel-in-progress: true
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
