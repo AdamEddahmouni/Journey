@@ -35,6 +35,7 @@ export * from './desktop/perception/ax.js';
 export * from './desktop/perception/windows-uia.js';
 export * from './desktop/fake.js';
 export * from './desktop/loop.js';
+export * from './desktop/grounding.js';
 export * from './desktop/windows.js';
 export * from './desktop/macos.js';
 export * from './desktop/linux.js';
