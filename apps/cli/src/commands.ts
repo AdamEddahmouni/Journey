@@ -383,17 +383,18 @@ export function registerCommands(program: Command): void {
     .option('-o, --out <file>', 'output video file', 'composition.mp4')
     .action(async (file: string, options: { out: string }) => {
       const composition = experimentalCompose.readComposition(resolve(file));
-      progress('Composing clips', 0);
+      runtime.progress('Composing clips', 0);
       const result = await withInterruptCancellation((signal) =>
         experimentalCompose.exportComposition(composition, {
           outputPath: resolve(options.out),
           signal,
-          onProgress: (fraction) => progress('Composing clips', fraction),
+          onProgress: (fraction) => runtime.progress('Composing clips', fraction),
         }),
       );
-      console.log(
+      runtime.info(
         `\nComposed ${result.frames} frames (${(result.durationMs / 1_000).toFixed(1)} s) into ${result.outputPath}`,
       );
+      runtime.report('compose', { ok: true, result });
     });
 
   addSessionOption(
