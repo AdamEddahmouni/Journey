@@ -291,9 +291,14 @@ export function verifyVisionAnswer(options: VerifyVisionOptions): GroundingResul
   };
 }
 
-export interface ResolveElementWithVisionOptions extends VerifyVisionOptions {
+export interface ResolveElementWithVisionOptions {
   provider: ModelProvider;
+  query: ElementQuery;
   frame: ScreenFrame;
+  /** A fresh accessibility tree of the front window, when one is available. */
+  snapshot?: AxSnapshot;
+  /** The front window, when known; reported bounds must contain the point. */
+  window?: DesktopWindow;
 }
 
 /**

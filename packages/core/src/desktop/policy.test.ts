@@ -120,6 +120,60 @@ describe('decidePolicy', () => {
   });
 });
 
+const unverified = {
+  strategy: 'vision-unverified' as const,
+  role: 'Button',
+  name: 'Save',
+  bounds: { x: 10, y: 10, width: 20, height: 20 },
+  confidence: 'low' as const,
+};
+
+describe('decidePolicy with vision grounding', () => {
+  it('confirms an unverified vision click when attended', () => {
+    const result = decidePolicy(click, { app: 'notepad.exe', grounding: unverified });
+    expect(result.decision).toBe('confirm');
+    expect(result.reasons).toContain('an unverified click needs confirmation');
+  });
+
+  it('denies an unverified vision click when unattended', () => {
+    const result = decidePolicy(click, {
+      app: 'notepad.exe',
+      grounding: unverified,
+      unattended: true,
+    });
+    expect(result.decision).toBe('deny');
+    expect(result.reasons).toContain('an unverified click is never taken unattended');
+  });
+
+  it('allows a vision-verified click like any reversible click', () => {
+    const verified = {
+      ...unverified,
+      strategy: 'vision-verified' as const,
+      confidence: 'medium' as const,
+    };
+    const result = decidePolicy(click, { app: 'notepad.exe', grounding: verified });
+    expect(result).toEqual({
+      risk: 'reversible',
+      decision: 'allow',
+      reasons: ['click is reversible by the user'],
+    });
+  });
+
+  it('keeps an unverified move or scroll allowed', () => {
+    expect(decidePolicy(move, { app: 'notepad.exe', grounding: unverified }).decision).toBe(
+      'allow',
+    );
+    const scroll = action({
+      kind: 'pointer',
+      id: 's1',
+      gesture: { type: 'scroll', point: { x: 10, y: 10 }, deltaX: 0, deltaY: -100 },
+    });
+    expect(decidePolicy(scroll, { app: 'notepad.exe', grounding: unverified }).decision).toBe(
+      'allow',
+    );
+  });
+});
+
 describe('InputArbiter', () => {
   it('dispatches when idle', () => {
     expect(new InputArbiter().canDispatch(0)).toBe(true);

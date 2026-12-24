@@ -5,6 +5,7 @@ import {
   buildVisionMessages,
   locateElementWithVision,
   parseVisionAnswer,
+  resolveElementWithVision,
   verifyVisionAnswer,
   type VisionAnswer,
 } from './vision.js';
@@ -176,6 +177,59 @@ describe('locateElementWithVision', () => {
     const provider = new StubProvider(['I cannot see it']);
     await expect(
       locateElementWithVision({ provider, query: query({ name: 'Save' }), frame }),
+    ).resolves.toBeUndefined();
+  });
+});
+
+describe('resolveElementWithVision', () => {
+  it('locates a point and verifies it against the given snapshot and window', async () => {
+    const provider = new StubProvider(['{"point":{"x":10,"y":10}}']);
+    const save = node('Button', 'Save', { bounds: { x: 10, y: 10, width: 40, height: 20 } });
+    const result = await resolveElementWithVision({
+      provider,
+      query: query({ role: 'Button', name: 'Save' }),
+      frame,
+      snapshot: snapshot([node('Window', 'Untitled - Notepad', { children: [save] })]),
+      window,
+    });
+    if (result === undefined) throw new Error('expected a result');
+    expect(expectSuccess(result)).toMatchObject({
+      point: { x: 20, y: 20 },
+      strategy: 'vision-verified',
+      confidence: 'medium',
+      node: { role: 'Button', name: 'Save' },
+    });
+  });
+
+  it('marks the result unverified when no snapshot is available', async () => {
+    const provider = new StubProvider(['{"point":{"x":10,"y":10}}']);
+    const result = await resolveElementWithVision({
+      provider,
+      query: query({ role: 'Button', name: 'Save' }),
+      frame,
+    });
+    if (result === undefined) throw new Error('expected a result');
+    expect(expectSuccess(result)).toMatchObject({
+      point: { x: 20, y: 20 },
+      strategy: 'vision-unverified',
+      confidence: 'low',
+      node: { bounds: { x: 20, y: 20, width: 1, height: 1 } },
+    });
+  });
+
+  it('returns undefined when the adapter cannot see', async () => {
+    const provider = new StubProvider(['{"point":{"x":10,"y":10}}']);
+    provider.capabilities = { ...provider.capabilities, vision: false };
+    await expect(
+      resolveElementWithVision({ provider, query: query({ name: 'Save' }), frame }),
+    ).resolves.toBeUndefined();
+    expect(provider.calls).toHaveLength(0);
+  });
+
+  it('returns undefined when the reply cannot be parsed', async () => {
+    const provider = new StubProvider(['I cannot see it']);
+    await expect(
+      resolveElementWithVision({ provider, query: query({ name: 'Save' }), frame }),
     ).resolves.toBeUndefined();
   });
 });

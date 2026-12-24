@@ -16,8 +16,8 @@ export interface GroundingBounds extends GroundingPoint {
 
 /**
  * The fine-grained evidence level of one resolution, mirroring the journal's
- * strategy enum. The two vision levels are defined here for the fallback that
- * will produce them; this AX resolver only ever returns the first three.
+ * strategy enum. This AX resolver returns the first three; the vision resolver
+ * returns the last two.
  */
 export type GroundingStrategy = GroundingEvidence['strategy'];
 

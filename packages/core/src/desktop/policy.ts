@@ -1,4 +1,10 @@
-import type { AgentAction, JournalEntry, PolicyDecision, RiskClass } from '@journey/protocol';
+import type {
+  AgentAction,
+  GroundingEvidence,
+  JournalEntry,
+  PolicyDecision,
+  RiskClass,
+} from '@journey/protocol';
 
 /** What the policy knows about the situation when an action is proposed. */
 export interface PolicyContext {
@@ -15,6 +21,12 @@ export interface PolicyContext {
    * classification input: an application controls its own accessible names.
    */
   elementName?: string;
+  /**
+   * The grounding evidence for an element target, when the loop resolved one.
+   * It never changes the risk class: an unverified click is extra caution on
+   * top of the classification, not a different one.
+   */
+  grounding?: GroundingEvidence;
   /** True when no human is present to answer a confirmation. */
   unattended?: boolean;
 }
@@ -108,18 +120,36 @@ export function classifyRisk(
 }
 
 /**
+ * A click that only vision could place and that no accessibility tree could
+ * verify. Its point is somewhere inside the model's claim, not a known control,
+ * so it is never dispatched on trust.
+ */
+function isUnverifiedClick(action: AgentAction, context: PolicyContext): boolean {
+  if (context.grounding?.strategy !== 'vision-unverified') return false;
+  return (
+    action.kind === 'pointer' &&
+    (action.gesture.type === 'click' || action.gesture.type === 'doubleClick')
+  );
+}
+
+/**
  * The default policy: allow what is safe, confirm what is consequential, and
  * deny consequential actions outright when no human is present (decision D4).
+ * An unverified vision click inherits the same posture: confirm when attended,
+ * deny when unattended, whatever its risk class.
  */
 export function decidePolicy(action: AgentAction, context: PolicyContext = {}): PolicyResult {
   const { risk, reasons } = classifyRisk(action, context);
+  const unverified = isUnverifiedClick(action, context);
   let decision: PolicyDecision;
-  if (context.unattended && risk === 'consequential') {
+  if (context.unattended && (risk === 'consequential' || unverified)) {
     decision = 'deny';
-    reasons.push('consequential actions are never taken unattended');
-  } else if (risk === 'consequential') {
+    if (risk === 'consequential') reasons.push('consequential actions are never taken unattended');
+    if (unverified) reasons.push('an unverified click is never taken unattended');
+  } else if (risk === 'consequential' || unverified) {
     decision = 'confirm';
-    reasons.push('consequential actions need confirmation');
+    if (risk === 'consequential') reasons.push('consequential actions need confirmation');
+    if (unverified) reasons.push('an unverified click needs confirmation');
   } else {
     decision = 'allow';
   }

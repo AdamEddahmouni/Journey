@@ -11,14 +11,17 @@ import {
   type JournalEntry,
 } from '@journey/protocol';
 import { assembleAxExcerpt, type AxExcerpt } from '../agent/context.js';
+import type { ModelProvider } from '../agent/gateway.js';
 import {
   resolveElementWithRepair,
+  sameWindowIdentity,
   type GroundingBounds,
   type GroundingPoint,
   type GroundingRefusal,
+  type GroundingResult,
   type GroundingSuccess,
 } from './grounding.js';
-import type { AxSource } from './perception/ax.js';
+import type { AxSnapshot, AxSource } from './perception/ax.js';
 import {
   InputArbiter,
   decidePolicy,
@@ -27,7 +30,8 @@ import {
   type PolicyResult,
 } from './policy.js';
 import { agentPlatform, type AgentPlatform } from './platform.js';
-import type { DesktopSurface, DesktopWindow } from './surface.js';
+import type { DesktopSurface, DesktopWindow, ScreenFrame } from './surface.js';
+import { resolveElementWithVision } from './vision.js';
 
 export interface PlannerInput {
   instruction: string;
@@ -80,6 +84,13 @@ export interface RunAgentSessionOptions {
    * everything else runs exactly as before.
    */
   ax?: AxSource;
+  /**
+   * A vision adapter for the pixel fallback, used only when accessibility
+   * grounding refuses. It must declare vision capability, and the surface must
+   * report frame geometry. Absent means a refused element target stays
+   * refused, exactly as before.
+   */
+  vision?: ModelProvider;
   now?: () => Date;
 }
 
@@ -239,13 +250,18 @@ type ProposalResolution =
  * An element target is resolved against the live tree before the policy ever
  * sees it, with at most one repair: the planner is asked once with the typed
  * refusal (and the candidate list for ambiguity) and may return a corrected
- * element or a concrete action. A second refusal is returned as a journal
- * entry; the caller decides whether the session continues.
+ * element or a concrete action. When accessibility still refuses, one pixel
+ * fallback runs before the refusal is journaled - except for a stale-window
+ * refusal, because the target is not in the front window and its pixels cannot
+ * resolve it. The fallback never gets a repair of its own, so the repair budget
+ * is shared rather than doubled.
  */
 async function groundProposal(input: {
   proposal: AgentProposal;
   front: DesktopWindow | undefined;
   source: AxSource | undefined;
+  surface: DesktopSurface;
+  vision: ModelProvider | undefined;
   repair: (repair: GroundingRepair) => Promise<unknown>;
 }): Promise<ProposalResolution> {
   const target = elementTargetOf(input.proposal);
@@ -302,22 +318,100 @@ async function groundProposal(input: {
   }
 
   // A repair may replace the element target with an already concrete action.
-  if (repairProposal !== undefined) {
-    const repairedTarget = elementTargetOf(repairProposal);
-    if (repairedTarget === undefined) {
-      const action = concreteActionOf(repairProposal);
-      return action === undefined ? { status: 'failed' } : { status: 'action', action };
-    }
-    return {
-      status: 'refused',
-      entry: refusalEntry({ target: repairedTarget, refusal: result, front: input.front }),
-    };
+  const finalProposal = repairProposal ?? input.proposal;
+  const finalTarget = elementTargetOf(finalProposal);
+  if (repairProposal !== undefined && finalTarget === undefined) {
+    const action = concreteActionOf(repairProposal);
+    return action === undefined ? { status: 'failed' } : { status: 'action', action };
+  }
+  const refusedTarget = finalTarget ?? target;
+
+  // Accessibility is exhausted, including its one repair. Try the pixel
+  // fallback once before journaling the refusal; it is strictly weaker
+  // evidence, so it never repairs and never overrides a tree disagreement.
+  const pixel = await visionFallback({
+    provider: input.vision,
+    surface: input.surface,
+    source: input.source,
+    front: input.front,
+    query: refusedTarget.query,
+    refusal: result,
+  });
+  if (pixel !== undefined && pixel.ok) {
+    const action = resolvedActionOf(finalProposal, pixel.point);
+    return action === undefined
+      ? { status: 'failed' }
+      : { status: 'action', action, grounding: evidenceOf(pixel) };
   }
 
   return {
     status: 'refused',
-    entry: refusalEntry({ target, refusal: result, front: input.front }),
+    entry: refusalEntry({
+      target: refusedTarget,
+      refusal: pixel !== undefined && !pixel.ok ? pixel : result,
+      front: input.front,
+    }),
   };
+}
+
+/**
+ * One pixel resolution: capture a frame with geometry, ask the vision adapter
+ * and cross-check its point against a fresh accessibility snapshot when the
+ * platform has one. Undefined means the fallback is unavailable or produced no
+ * usable answer; a returned refusal is real evidence that the pixel path
+ * failed, and it is journaled instead of the accessibility refusal.
+ *
+ * A stale-window refusal never falls back to pixels: it means the proposed
+ * application or title is not the front window, so a screenshot of the front
+ * window cannot resolve the target.
+ */
+async function visionFallback(input: {
+  provider: ModelProvider | undefined;
+  surface: DesktopSurface;
+  source: AxSource | undefined;
+  front: DesktopWindow;
+  query: ElementQuery;
+  refusal: GroundingRefusal;
+}): Promise<GroundingResult | undefined> {
+  const { provider, front, query, refusal, source, surface } = input;
+  if (refusal.kind === 'stale-window') return undefined;
+  if (provider === undefined || !provider.capabilities.vision) return undefined;
+  if (surface.captureFrame === undefined) return undefined;
+  let frame: ScreenFrame;
+  try {
+    frame = await surface.captureFrame();
+  } catch {
+    return undefined;
+  }
+  const snapshot = await crossCheckSnapshot(source, front);
+  try {
+    return await resolveElementWithVision({
+      provider,
+      query,
+      frame,
+      ...(snapshot === undefined ? {} : { snapshot }),
+      window: front,
+    });
+  } catch {
+    // A provider failure is a missing fallback, never a failed session.
+    return undefined;
+  }
+}
+
+/** A fresh tree of the front window for the cross-check, or undefined when none belongs to it. */
+async function crossCheckSnapshot(
+  source: AxSource | undefined,
+  window: DesktopWindow,
+): Promise<AxSnapshot | undefined> {
+  if (source === undefined) return undefined;
+  try {
+    const snapshot = await source.axSnapshot(window);
+    return snapshot !== undefined && sameWindowIdentity(snapshot.window, window)
+      ? snapshot
+      : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -379,6 +473,8 @@ export async function runAgentSession(options: RunAgentSessionOptions): Promise<
       proposal: parsed.data,
       front,
       source: options.ax,
+      surface,
+      vision: options.vision,
       repair: (repair) => planner.propose({ ...turn, repair }),
     });
 
@@ -397,7 +493,9 @@ export async function runAgentSession(options: RunAgentSessionOptions): Promise<
 
     const context: PolicyContext = {
       ...(front?.app ? { app: front.app } : {}),
-      ...(resolution.grounding ? { elementName: resolution.grounding.name } : {}),
+      ...(resolution.grounding
+        ? { elementName: resolution.grounding.name, grounding: resolution.grounding }
+        : {}),
       unattended: options.confirm === undefined,
     };
     const policy = decidePolicy(action, context);
