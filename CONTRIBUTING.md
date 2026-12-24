@@ -20,9 +20,9 @@ never a public issue.
 - Review a pull request.
 
 For anything larger than a small fix, **open an issue first**. It saves you from building something the
-project will not merge. The v0.1.0 MVP scope is complete; current work and open items are tracked in
-the [roadmap](docs/product/roadmap.md), the issue tracker and the
-[launch package](docs/release/v0.2.0-launch-package.md).
+project will not merge. `main` is at **v0.3.0** and is not tagged or published; `v0.1.0` is the
+only tag. Current work and open items are tracked in the [roadmap](docs/product/roadmap.md), the
+issue tracker and the [v0.3.0 release notes](docs/release/v0.3.0.md).
 
 ## Set up
 
@@ -33,8 +33,8 @@ Prerequisites:
 - A supported OS: Windows 11 (x64) is qualified. Linux (WSL2 Ubuntu) is qualified when FFmpeg is available; without it, media export is unavailable. macOS is not qualified. On Linux, add `--with-deps` to the Playwright install (CI does).
 
 ```sh
-git clone https://github.com/AdamEddahmouni/journey
-cd journey
+git clone https://github.com/AdamEddahmouni/Journey
+cd Journey
 pnpm install
 pnpm build
 pnpm --filter @journey/core exec playwright install chromium

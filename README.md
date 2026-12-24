@@ -4,15 +4,33 @@
 
 Journey turns real websites and web applications into cinematic, repeatable product demonstrations - intelligent planning, real browser interactions and automatic camera direction.
 
+<sub>Deterministic planning needs no AI model; Chromium-only; Windows 11 and WSL2 qualified; experimental desktop agent is Windows-only and not live-desktop qualified; installs from source.</sub>
+
 [![Version](https://img.shields.io/badge/version-v0.3.0-65D6E8?labelColor=0B0F14)](CHANGELOG.md) [![Node 22.13+](https://img.shields.io/badge/Node-22.13%2B-5FA04E?logo=node.js&logoColor=white&labelColor=0B0F14)](https://nodejs.org) [![Platform](https://img.shields.io/badge/platform-Windows%2011%20%2B%20WSL2%20Linux-0078D4?labelColor=0B0F14)](docs/product/compatibility.md) [![Local-first](https://img.shields.io/badge/local--first-no%20cloud%20rendering-65D6E8?labelColor=0B0F14)](docs/product/privacy.md) [![License](https://img.shields.io/badge/license-Apache--2.0-65D6E8?labelColor=0B0F14)](LICENSE)
 
-[What it does](#what-it-does) · [Why Journey](#why-journey) · [Get started](#get-started) · [Studio](#create-with-studio) · [CLI](#automate-with-the-cli) · [How it works](#how-it-works) · [Documentation](#documentation)
+[Try it](#try-it) · [What it does](#what-it-does) · [Why Journey](#why-journey) · [Get started](#get-started) · [Studio](#create-with-studio) · [CLI](#automate-with-the-cli) · [How it works](#how-it-works) · [Documentation](#documentation)
 
 </div>
+
+<!-- Launch video: after the 15-second clip is uploaded to GitHub user-attachments, replace the next image line with this one line, pasting the URL GitHub copies for that attachment: <video src="PASTE_GITHUB_USER_ATTACHMENT_URL" controls></video> -->
 
 ![Grafana OSS analytics dashboard being demonstrated by Journey](.github/assets/grafana-highlight.gif)
 
 <p align="center"><sub>Grafana OSS analytics highlight - manually authored steps, recorded and composed locally by Journey.</sub></p>
+
+## Try it
+
+Requires **Node.js 22.13+**, **pnpm 11+**, **Chromium via Playwright** and **FFmpeg** on `PATH`.
+Full setup is in [Get started](#get-started).
+
+```sh
+git clone https://github.com/AdamEddahmouni/Journey
+cd Journey
+pnpm install
+pnpm build
+pnpm --filter @journey/core exec playwright install chromium
+pnpm journey generate http://localhost:3000 --yes
+```
 
 ## What it does
 
@@ -30,8 +48,10 @@ reusable project file.
   application map to the provider you configure - see [Privacy](docs/product/privacy.md).
 - **AI is optional and experimental.** Deterministic planning works with no model at all; an
   OpenAI-compatible provider can improve the story when configured. Provider integration,
-  validation, one repair attempt and deterministic fallback are qualified; successfully planning
-  with a real model is not yet qualified.
+  validation, one repair attempt and deterministic fallback are qualified. Local Qwen2.5 7B is
+  qualified on one fixture app only (6/6 valid plans on the landing fixture, one recorded);
+  smaller 0.5B and 1.5B models did not qualify. See
+  [AI qualification](docs/engineering/ai-qualification.md).
 - **Safe by default.** A closed action protocol, approved origins for top-level navigation, and
   purchase or destructive actions blocked by default. The containment limits are documented in
   [SECURITY.md](SECURITY.md#containment-boundaries).
@@ -46,8 +66,9 @@ journey agent "<instruction>"
 
 The agent plans and runs desktop steps - pointer, keyboard, window and wait-for actions - under a
 safety policy: consequential actions ask for confirmation first, unattended runs refuse them, and
-a kill switch stops a run at any time. Platform support is honest rather than uniform: **Windows
-is qualified**; macOS and Linux adapters exist but are unqualified. See the
+Ctrl+C stops a run. The CLI constructs a Windows adapter, but the real Windows input path has
+**not been qualified on a live desktop**. macOS and Linux adapters exist in the engine but are
+not wired up in the CLI. See the [desktop agent guide](docs/usage/agent.md) and the
 [CLI reference](docs/usage/cli-reference.md) for `journey agent` and its options.
 
 ## Why Journey
@@ -71,8 +92,8 @@ Requires **Node.js 22.13+** (**26 LTS recommended**), **pnpm 11+**, **Chromium v
 **FFmpeg** (with `ffprobe`) on `PATH`.
 
 ```sh
-git clone https://github.com/AdamEddahmouni/journey
-cd journey
+git clone https://github.com/AdamEddahmouni/Journey
+cd Journey
 pnpm install
 pnpm build
 pnpm --filter @journey/core exec playwright install chromium
@@ -209,8 +230,9 @@ heuristics, not guarantees. Read
 [containment boundaries](SECURITY.md#containment-boundaries) before demonstrating against an
 application that writes state.
 
-This is **v0.2.0**. No package or GitHub release has been published and `v0.2.0` is not tagged;
-the official release still requires founder approval.
+This is **v0.3.0** on `main`. No npm package or GitHub Release has been published for Journey.
+The only git tag is `v0.1.0`; `v0.3.0` is not tagged. Install from source. The official release
+still requires founder approval.
 
 ## Contributing
 
