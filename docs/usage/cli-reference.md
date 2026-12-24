@@ -176,6 +176,12 @@ Every recovery is printed and stored in `run.json` under `recoveries` (`delayed`
 `equivalent-identity`, with the requested and recovered target). Recovery never changes the
 intended identity of a step; if the application changed too much, update the step target.
 
+A control that is in the page but visually hidden - the sr-only checkbox pattern - is activated
+through its visible label instead, and the activation is reported in the progress output. When no
+visible label exists, or the control is disabled or hidden from the user, the step fails with a
+hidden-control error naming the reason instead of a click timeout. Journey never forces a click on
+an element the user cannot see.
+
 ## `export <run>`
 
 ```text
