@@ -303,8 +303,8 @@ const NAMED_KEYS: Record<string, string> = {
 
 /**
  * Translate a protocol chord into SendKeys syntax. Returns undefined for keys
- * SendKeys cannot send (the Win modifier), so the caller can refuse instead of
- * sending something wrong.
+ * SendKeys cannot send (the Win, Meta and Cmd modifiers), so the caller can
+ * refuse instead of sending something wrong.
  */
 export function chordToSendKeys(chord: string): string | undefined {
   const parts = chord.split('+');

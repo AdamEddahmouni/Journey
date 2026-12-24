@@ -49,12 +49,24 @@ describe('keysActionSchema', () => {
     ).toBe(true);
   });
 
+  it('accepts Meta and Cmd chords', () => {
+    for (const chord of ['Meta+S', 'Cmd+Shift+S']) {
+      expect(
+        keysActionSchema.safeParse({
+          kind: 'keys',
+          id: 'k1',
+          input: { type: 'chord', chord },
+        }).success,
+      ).toBe(true);
+    }
+  });
+
   it('rejects an unknown key name', () => {
     expect(
       keysActionSchema.safeParse({
         kind: 'keys',
         id: 'k1',
-        input: { type: 'chord', chord: 'Ctrl+Meta+S' },
+        input: { type: 'chord', chord: 'Ctrl+Hyper+S' },
       }).success,
     ).toBe(false);
   });

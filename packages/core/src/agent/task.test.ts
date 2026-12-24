@@ -98,7 +98,7 @@ describe('resolveTask', () => {
         },
       ],
     });
-    expect(() => resolveTask(task, { chord: 'Ctrl+Meta+S' })).toThrow();
+    expect(() => resolveTask(task, { chord: 'Ctrl+Hyper+S' })).toThrow();
   });
 });
 
