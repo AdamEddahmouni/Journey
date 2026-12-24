@@ -62,8 +62,16 @@ export function assertSupportedStage(stage: StageSize): void {
   if (problem) throw new Error(`Unsupported presentation size ${width}x${height}: ${problem}.`);
 }
 
-/** The page area, margins and caption for a stage showing `viewport`. */
-export function stageLayout(stage: StageSize, viewport: ViewportSize): StageLayout {
+/**
+ * The page area, margins and caption for a stage showing `viewport`.
+ * `radius` overrides the window corner radius, in design pixels; 0 is a
+ * square window, and omitting it keeps the default.
+ */
+export function stageLayout(
+  stage: StageSize,
+  viewport: ViewportSize,
+  options: { radius?: number | undefined } = {},
+): StageLayout {
   const scale = Math.min(
     stage.width / REFERENCE_STAGE.width,
     stage.height / REFERENCE_STAGE.height,
@@ -92,7 +100,10 @@ export function stageLayout(stage: StageSize, viewport: ViewportSize): StageLayo
       height: Math.round(pageHeight),
     },
     scale,
-    cornerRadius: Math.max(2, Math.round(16 * scale)),
+    cornerRadius:
+      options.radius === undefined
+        ? Math.max(2, Math.round(16 * scale))
+        : Math.max(0, Math.round(options.radius * scale)),
     captionY: Math.round(stage.height - 18 * scale),
     captionFontPx: Math.max(8, Math.round(16 * scale)),
   };

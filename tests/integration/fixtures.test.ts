@@ -357,6 +357,22 @@ describe('fixture suite', () => {
     await expect(previewProject(project, { headed: false })).resolves.toBeTruthy();
   }, 120_000);
 
+  it('records the page hierarchy of the discovered application', async () => {
+    const result = await discover(`${origin}/landing/`, discoveryOptions);
+    const start = result.pages.find((entry) => entry.depth === 0);
+    expect(start).toBeDefined();
+    expect(start?.parentUrl).toBeNull();
+    const child = result.pages.find((entry) => entry.depth === 1);
+    expect(child).toBeDefined();
+    // The child knows which page linked it, not just its depth.
+    expect(child?.parentUrl).toBe(start?.url);
+  }, 120_000);
+
+  it('honours a smaller discovery page budget', async () => {
+    const result = await discover(`${origin}/landing/`, { ...discoveryOptions, maxPages: 1 });
+    expect(result.pages).toHaveLength(1);
+  }, 120_000);
+
   it('carries per-step motion overrides into the timeline', async () => {
     const project = projectFor('/spa/', [
       navigate('/spa/'),
@@ -407,5 +423,24 @@ describe('fixture suite', () => {
     // The indicator must be placed at the real input, never before the record.
     expect(click.dispatchedAtMs).toBeTypeOf('number');
     expect(click.dispatchedAtMs!).toBeGreaterThanOrEqual(click.tMs);
+  }, 120_000);
+
+  it('marks a click where the browser dispatched it, not where the box was read', async () => {
+    const project = projectFor('/drifting/', [
+      navigate('/drifting/'),
+      {
+        id: 'step-drift',
+        action: 'click',
+        target: { strategy: 'css', selector: '#drift' },
+      },
+    ]);
+    const { events } = await previewProject(project, { headed: false });
+    const click = events.find((event) => event.type === 'click');
+    if (click?.type !== 'click') throw new Error('expected one click event');
+    // The target moved on hover before the browser clicked: the recorded point
+    // and box are the dispatched ones, not the initial box centre.
+    expect(Math.abs(click.x - 260), JSON.stringify(click)).toBeLessThan(2);
+    expect(Math.abs((click.box?.x ?? 0) - 200), JSON.stringify(click)).toBeLessThan(2);
+    expect(click.y).toBeCloseTo(220, 0);
   }, 120_000);
 });

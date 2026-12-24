@@ -1,25 +1,63 @@
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 
+const alias = {
+  '@journey/protocol': fileURLToPath(new URL('./packages/protocol/src/index.ts', import.meta.url)),
+  '@journey/core': fileURLToPath(new URL('./packages/core/src/index.ts', import.meta.url)),
+  '@shared': fileURLToPath(new URL('./apps/studio/shared', import.meta.url)),
+  '@': fileURLToPath(new URL('./apps/studio/src', import.meta.url)),
+};
+
+/**
+ * Suites that drive a real Chromium (and, for media tests, FFmpeg). Several
+ * Chromium instances plus encoders at once exhausted memory on the 16 GB
+ * development laptop, so these run one file at a time. Everything else keeps
+ * the normal parallel pool, capped at half the logical CPUs so the machine
+ * stays usable while the suite runs.
+ */
+const browserSuites = [
+  'apps/studio/server/ui.test.ts',
+  'apps/studio/server/ui-interactions.test.ts',
+  'tests/integration/browser-context.test.ts',
+  'tests/integration/navigation-containment.test.ts',
+];
+
 export default defineConfig({
-  resolve: {
-    alias: {
-      '@journey/protocol': fileURLToPath(
-        new URL('./packages/protocol/src/index.ts', import.meta.url),
-      ),
-      '@journey/core': fileURLToPath(new URL('./packages/core/src/index.ts', import.meta.url)),
-    },
-  },
+  resolve: { alias },
   test: {
     // Browser, media and canvas tests can be slow on a loaded machine; these
     // are still bounded ceilings, not unbounded waits.
     testTimeout: 30_000,
     hookTimeout: 60_000,
-    include: [
-      'packages/**/src/**/*.test.ts',
-      'apps/**/src/**/*.test.ts',
-      'apps/**/server/**/*.test.ts',
-      'tests/**/*.test.ts',
+    projects: [
+      {
+        resolve: { alias },
+        test: {
+          name: 'unit',
+          include: [
+            'packages/**/src/**/*.test.ts',
+            'apps/**/src/**/*.test.ts',
+            'apps/**/server/**/*.test.ts',
+            'scripts/**/*.test.mjs',
+            'tests/**/*.test.ts',
+          ],
+          exclude: ['**/node_modules/**', ...browserSuites],
+          // Many integration tests launch a browser through the engine. Two
+          // workers bound that to two Chromium instances without serializing
+          // the whole (mostly fast) suite.
+          maxWorkers: 2,
+        },
+      },
+      {
+        resolve: { alias },
+        test: {
+          name: 'browser',
+          include: browserSuites,
+          // One Chromium at a time: memory and stability over wall time.
+          fileParallelism: false,
+          maxWorkers: 1,
+        },
+      },
     ],
   },
 });

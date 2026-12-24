@@ -1,25 +1,34 @@
-import { safeParseProject, type JourneyProject } from '@journey/protocol';
+import {
+  safeParseProject,
+  stepTimeline,
+  type JourneyProject,
+  type JourneyStep,
+} from '@journey/protocol';
 import type {
   CreateRunResponse,
   ExportResponse,
   HealthResponse,
   JobEvent,
   JobSummary,
-  PlanResponse,
+  PlanJobResponse,
   RunSummary,
   StoredProjectSummary,
 } from '@shared/types';
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { JobPanel } from '@/components/JobPanel';
+import { ApplicationMap } from '@/components/ApplicationMap';
 import { ProjectsPanel } from '@/components/ProjectsPanel';
 import { Logo } from '@/components/Logo';
 import { PresentationControls } from '@/components/PresentationControls';
+import { PresentationElements } from '@/components/PresentationElements';
 import { RunsPanel } from '@/components/RunsPanel';
 import { SourcePanel, type SourceOptions } from '@/components/SourcePanel';
 import { StepList } from '@/components/StepList';
+import { Timeline } from '@/components/Timeline';
 import { VideoPanel } from '@/components/VideoPanel';
 import { useJobStream } from '@/hooks/useJobStream';
 import { api, postJson } from '@/lib/api';
+import { stepsChangeKey } from '@/lib/steps';
 import { errorMessage } from '@/lib/utils';
 
 const primaryButton =
@@ -38,6 +47,9 @@ export default function App() {
     mode: 'automatic',
     theme: 'dark',
     pace: 'normal',
+    maxPages: '10',
+    maxDepth: '2',
+    timeoutSeconds: '60',
   });
   const [exportFormat, setExportFormat] = useState<'mp4' | 'webm' | 'gif'>('mp4');
   /** Mirrors the CLI's --allow-consequential-actions, off by default. */
@@ -64,6 +76,18 @@ export default function App() {
   const [aiInfo, setAiInfo] = useState<HealthResponse['ai'] | null>(null);
   const [undoStack, setUndoStack] = useState<JourneyProject[]>([]);
   const [redoStack, setRedoStack] = useState<JourneyProject[]>([]);
+  /** The last continuous edit, so its changes share one undo entry. */
+  const lastEdit = useRef<{ key: string; at: number } | null>(null);
+  const [selectedStep, setSelectedStep] = useState<number | null>(null);
+  /** Targets excluded from the next plan, chosen in the application map. */
+  const [excluded, setExcluded] = useState<Set<string>>(new Set());
+
+  // Exclusions belong to the application they were chosen in: a different
+  // project target must not inherit them.
+  const projectTarget = project?.target.url;
+  useEffect(() => {
+    setExcluded(new Set());
+  }, [projectTarget]);
   const importInput = useRef<HTMLInputElement | null>(null);
   const sequenceHeading = useRef<HTMLHeadingElement | null>(null);
 
@@ -120,6 +144,24 @@ export default function App() {
         };
       });
       if (event.type !== 'done') return;
+      // A finished plan loads into the editor. A failed or cancelled plan keeps
+      // its job panel (with the error) so the reason stays visible.
+      const planResult = event.result?.plan;
+      if (planResult) {
+        setProject(planResult.project);
+        setSavedId(null);
+        setNotes(planResult.notes);
+        setDirty(false);
+        setUndoStack([]);
+        setRedoStack([]);
+        setVideoUrl(null);
+        setJob(null);
+        setJobId(null);
+        setEvents([]);
+        // Move keyboard focus to the result so it is announced and editable.
+        requestAnimationFrame(() => sequenceHeading.current?.focus());
+        return;
+      }
       setViewedRunId(null);
       if (event.result?.runId) {
         setVideoUrl(`/api/runs/${encodeURIComponent(event.result.runId)}/video?t=${Date.now()}`);
@@ -155,23 +197,26 @@ export default function App() {
     setError(null);
     setNotes([]);
     try {
-      const response = await postJson<PlanResponse>('/api/plan', {
+      const budget = (value: string): number | undefined => {
+        const parsed = Number(value);
+        return value.trim() !== '' && Number.isFinite(parsed) ? parsed : undefined;
+      };
+      const maxPages = budget(source.maxPages);
+      const maxDepth = budget(source.maxDepth);
+      const timeoutSeconds = budget(source.timeoutSeconds);
+      const response = await postJson<PlanJobResponse>('/api/plan', {
         url: source.url,
         goal: source.goal.trim() || undefined,
         mode: source.mode,
+        // Only exclusions chosen for this very application apply.
+        ...(project && source.url === project.target.url && excluded.size > 0
+          ? { exclude: [...excluded] }
+          : {}),
+        ...(maxPages === undefined ? {} : { maxPages }),
+        ...(maxDepth === undefined ? {} : { maxDepth }),
+        ...(timeoutSeconds === undefined ? {} : { timeoutSeconds }),
       });
-      setProject(response.project);
-      setSavedId(null);
-      setNotes(response.notes);
-      setDirty(false);
-      setUndoStack([]);
-      setRedoStack([]);
-      setEvents([]);
-      setJob(null);
-      setJobId(null);
-      setVideoUrl(null);
-      // Move keyboard focus to the result so it is announced and editable.
-      requestAnimationFrame(() => sequenceHeading.current?.focus());
+      startJob('plan', response.jobId);
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {
@@ -261,12 +306,47 @@ export default function App() {
     }
   };
 
-  const updateProject = (patch: Partial<JourneyProject>) => {
+  /**
+   * Apply an edit. A coalescing key groups continuous changes (typing a number,
+   * dragging a keyframe) into one undo entry: a new snapshot is pushed only
+   * when the key changes or the previous edit is older than the window.
+   */
+  const updateProject = (patch: Partial<JourneyProject>, coalesce?: string | null) => {
     if (!project) return;
-    setUndoStack((stack) => [...stack.slice(-99), project]);
+    const now = Date.now();
+    const previous = lastEdit.current;
+    const continues =
+      coalesce !== undefined &&
+      coalesce !== null &&
+      previous !== null &&
+      previous.key === coalesce &&
+      now - previous.at < 700;
+    if (!continues) setUndoStack((stack) => [...stack.slice(-99), project]);
+    lastEdit.current = coalesce ? { key: coalesce, at: now } : null;
     setRedoStack([]);
     setProject({ ...project, ...patch });
     setDirty(true);
+  };
+
+  /** The same, for a steps array edit, keyed by what actually changed. */
+  const updateSteps = (steps: JourneyProject['steps']) => {
+    if (!project) return;
+    updateProject({ steps }, stepsChangeKey(project.steps, steps));
+  };
+
+  /** Append one grounded step from the application map: one undo entry. */
+  const addStep = (step: JourneyStep) => {
+    if (!project) return;
+    updateSteps([...project.steps, step]);
+  };
+
+  const toggleExcluded = (identity: string) => {
+    setExcluded((current) => {
+      const next = new Set(current);
+      if (next.has(identity)) next.delete(identity);
+      else next.add(identity);
+      return next;
+    });
   };
 
   /** Replacing the open project is only allowed with nothing unsaved, or after a confirmation. */
@@ -285,12 +365,16 @@ export default function App() {
 
   const updatePresentation = (patch: Partial<JourneyProject['presentation']>) => {
     if (!project) return;
-    updateProject({ presentation: { ...project.presentation, ...patch } });
+    updateProject(
+      { presentation: { ...project.presentation, ...patch } },
+      `presentation:${Object.keys(patch).sort().join(',')}`,
+    );
   };
 
   const undo = () => {
     const previous = undoStack[undoStack.length - 1];
     if (!previous || !project) return;
+    lastEdit.current = null;
     setUndoStack(undoStack.slice(0, -1));
     setRedoStack([...redoStack, project]);
     setProject(previous);
@@ -299,6 +383,7 @@ export default function App() {
   const redo = () => {
     const next = redoStack[redoStack.length - 1];
     if (!next || !project) return;
+    lastEdit.current = null;
     setRedoStack(redoStack.slice(0, -1));
     setUndoStack([...undoStack, project]);
     setProject(next);
@@ -429,13 +514,26 @@ export default function App() {
                   aria-label="Project name"
                   className={fieldClass}
                   value={project.name}
-                  onChange={(event) => updateProject({ name: event.target.value })}
+                  onChange={(event) => updateProject({ name: event.target.value }, 'project:name')}
                 />
                 <PresentationControls
                   presentation={project.presentation}
                   onChange={updatePresentation}
                 />
-                <StepList steps={project.steps} onChange={(steps) => updateProject({ steps })} />
+                <PresentationElements
+                  presentation={project.presentation}
+                  title={project.name}
+                  compositionMs={stepTimeline(project.steps).totalMs}
+                  onChange={updatePresentation}
+                />
+                <Timeline
+                  steps={project.steps}
+                  elements={project.presentation.elements}
+                  onChange={updateSteps}
+                  selectedIndex={selectedStep}
+                  onSelect={setSelectedStep}
+                />
+                <StepList steps={project.steps} onChange={updateSteps} />
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
@@ -532,6 +630,20 @@ export default function App() {
             )}
           </section>
         </div>
+
+        {project && (
+          <section className={cardClass}>
+            <ApplicationMap
+              key={project.target.url}
+              url={project.target.url}
+              steps={project.steps}
+              excluded={excluded}
+              onToggleExcluded={toggleExcluded}
+              onAddStep={addStep}
+              notes={notes}
+            />
+          </section>
+        )}
 
         {job && <JobPanel job={job} logLines={logLines} onCancel={() => void cancelJob()} />}
 

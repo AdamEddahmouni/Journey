@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Field Notes Catalogue</title>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        margin: 0;
+      }
+      header,
+      main {
+        padding: 1rem 2rem;
+      }
+      .spacer {
+        height: 1200px;
+      }
+      .product {
+        min-height: 700px;
+      }
+      [hidden] {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <!--
+      A catalogue whose sort select and stock filter really change the list.
+      Selecting a sort reorders the products and paginates them to one card,
+      so headings a plan discovered in the default state are removed from the
+      page - the Django Oscar case from issue #63, reduced to a fixture.
+    -->
+    <header>
+      <h1>Field Notes Catalogue</h1>
+      <nav aria-label="Catalogue">
+        <a href="about.html">About the shop</a>
+      </nav>
+    </header>
+
+    <main>
+      <label for="sort">Sort by</label>
+      <select id="sort">
+        <option value="featured">Featured</option>
+        <option value="price">Price</option>
+        <option value="newest">Newest</option>
+      </select>
+
+      <label><input type="checkbox" id="in-stock" /> In stock only</label>
+
+      <div class="spacer"></div>
+
+      <div id="products">
+        <article class="product" data-stock="in" data-price="12">
+          <h2>Pocket notebook</h2>
+          <p>A6, dot grid.</p>
+        </article>
+        <article class="product" data-stock="out" data-price="18">
+          <h2>Field journal</h2>
+          <p>A5, ruled.</p>
+        </article>
+        <article class="product" data-stock="in" data-price="9">
+          <h2>Sketch pad</h2>
+          <p>A4, blank.</p>
+        </article>
+      </div>
+
+      <h2>Shipping and returns</h2>
+      <p>Flat-rate shipping, 30-day returns.</p>
+    </main>
+
+    <script>
+      const sort = document.getElementById('sort');
+      const inStock = document.getElementById('in-stock');
+      const list = document.getElementById('products');
+      const products = [...list.querySelectorAll('.product')];
+
+      const apply = () => {
+        const ordered = [...products].sort((a, b) => {
+          if (sort.value === 'price') return Number(a.dataset.price) - Number(b.dataset.price);
+          if (sort.value === 'newest') return Number(b.dataset.price) - Number(a.dataset.price);
+          return products.indexOf(a) - products.indexOf(b);
+        });
+        const matching = ordered.filter(
+          (product) => !inStock.checked || product.dataset.stock === 'in',
+        );
+        // Pagination: a sorted catalogue shows one product per page, so the
+        // headings of the other cards are genuinely gone, not just reordered.
+        const shown = sort.value === 'featured' ? matching : matching.slice(0, 1);
+        for (const product of products) product.hidden = !shown.includes(product);
+        list.replaceChildren(...shown);
+      };
+
+      sort.addEventListener('change', apply);
+      inStock.addEventListener('change', apply);
+    </script>
+  </body>
+</html>

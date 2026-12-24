@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
@@ -225,6 +226,179 @@ describe('Studio API', () => {
     expect(response.statusCode).toBe(400);
     expect((response.json() as { error?: string }).error).toBeTypeOf('string');
   });
+});
+
+describe('Studio planning jobs', () => {
+  let app: FastifyInstance;
+  let directory: string;
+  let token: string;
+  let server: Server;
+  let origin: string;
+
+  beforeAll(async () => {
+    directory = mkdtempSync(join(tmpdir(), 'journey-plan-'));
+    // No ambient AI provider may leak into these tests: planning would send the
+    // local app map to whatever endpoint the developer has exported.
+    vi.stubEnv('JOURNEY_AI_BASE_URL', '');
+    vi.stubEnv('JOURNEY_AI_API_KEY', '');
+    vi.stubEnv('JOURNEY_AI_MODEL', '');
+    app = await createStudioServer({
+      port: 4317,
+      runsDir: join(directory, 'runs'),
+      projectsDir: join(directory, 'projects'),
+      uiDir: join(directory, 'missing-ui'),
+    });
+    const session = await app.inject({ method: 'GET', url: '/api/session', headers: host });
+    token = (session.json() as { token: string }).token;
+    server = createServer((request, response) => {
+      if (request.url === '/slow') {
+        setTimeout(() => {
+          response.writeHead(200, { 'content-type': 'text/html' });
+          response.end('<html><body><h1>Slow</h1></body></html>');
+        }, 4_000);
+        return;
+      }
+      if (request.url === '/form') {
+        response.writeHead(200, { 'content-type': 'text/html' });
+        response.end(
+          '<html><body><h1>Form</h1><label for="notes">Notes</label><input id="notes" type="text"></body></html>',
+        );
+        return;
+      }
+      response.writeHead(200, { 'content-type': 'text/html' });
+      response.end('<html><body><h1>Plan target</h1><button>Continue</button></body></html>');
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const address = server.address();
+    origin = `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}`;
+  });
+
+  afterAll(async () => {
+    await app.close();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    rmSync(directory, { recursive: true, force: true });
+    vi.unstubAllEnvs();
+  });
+
+  interface JobBody {
+    status: string;
+    error?: string;
+    result?: { plan?: { project: { steps: unknown[] } } };
+  }
+
+  const waitForJob = async (id: string): Promise<JobBody> => {
+    const deadline = Date.now() + 60_000;
+    for (;;) {
+      const response = await app.inject({ method: 'GET', url: `/api/jobs/${id}`, headers: host });
+      const job = response.json() as JobBody;
+      if (['completed', 'failed', 'cancelled'].includes(job.status)) return job;
+      if (Date.now() > deadline) throw new Error(`job ${id} did not finish: ${job.status}`);
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+  };
+
+  it('plans through a cancellable job and returns the project', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/plan',
+      headers: { ...host, 'x-journey-token': token },
+      payload: { url: `${origin}/` },
+    });
+    expect(response.statusCode).toBe(202);
+    const { jobId } = response.json() as { jobId: string };
+    const job = await waitForJob(jobId);
+    expect(job.status).toBe('completed');
+    expect(job.result?.plan?.project.steps.length).toBeGreaterThan(0);
+  }, 120_000);
+
+  it('forwards application-map exclusions to the planner', async () => {
+    const planForm = async (exclude?: string[]): Promise<JobBody> => {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/plan',
+        headers: { ...host, 'x-journey-token': token },
+        payload: { url: `${origin}/form`, ...(exclude ? { exclude } : {}) },
+      });
+      expect(response.statusCode).toBe(202);
+      return waitForJob((response.json() as { jobId: string }).jobId);
+    };
+    const plain = await planForm();
+    expect(JSON.stringify(plain.result?.plan?.project.steps)).toContain('Notes');
+    const excluded = await planForm([
+      JSON.stringify({ strategy: 'role', role: 'textbox', name: 'Notes' }),
+    ]);
+    expect(excluded.status).toBe('completed');
+    expect(JSON.stringify(excluded.result?.plan?.project.steps)).not.toContain('Notes');
+  }, 180_000);
+
+  it('rejects an out-of-range discovery budget', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/plan',
+      headers: { ...host, 'x-journey-token': token },
+      payload: { url: `${origin}/`, maxPages: 0 },
+    });
+    expect(response.statusCode).toBe(400);
+  });
+
+  it('cancels a running plan and reports it as cancelled', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/plan',
+      headers: { ...host, 'x-journey-token': token },
+      payload: { url: `${origin}/slow` },
+    });
+    expect(response.statusCode).toBe(202);
+    const { jobId } = response.json() as { jobId: string };
+    // The slow page answers after 4 s: cancelling a second later lands while
+    // discovery is actually navigating, not before the job starts.
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    const cancel = await app.inject({
+      method: 'POST',
+      url: `/api/jobs/${jobId}/cancel`,
+      headers: { ...host, 'x-journey-token': token },
+    });
+    expect(cancel.statusCode).toBe(200);
+    const job = await waitForJob(jobId);
+    expect(job.status).toBe('cancelled');
+  }, 120_000);
+
+  it('aborts a running job on shutdown even with an open event stream', async () => {
+    const handle = await startStudioServer({
+      port: 0,
+      openBrowser: false,
+      runsDir: join(directory, 'shutdown-runs'),
+      projectsDir: join(directory, 'shutdown-projects'),
+      uiDir: join(directory, 'missing-ui'),
+    });
+    const session = await handle.app.inject({ method: 'GET', url: '/api/session', headers: host });
+    const { token: shutdownToken } = session.json() as { token: string };
+    const planned = await handle.app.inject({
+      method: 'POST',
+      url: '/api/plan',
+      headers: { ...host, 'x-journey-token': shutdownToken },
+      payload: { url: `${origin}/slow` },
+    });
+    const { jobId } = planned.json() as { jobId: string };
+    const port = new URL(handle.url).port;
+    // Hold the event stream open, exactly as the Studio UI does while a job runs.
+    const stream = await fetch(`http://127.0.0.1:${port}/api/jobs/${jobId}/events`);
+    expect(stream.status).toBe(200);
+    const reader = stream.body!.getReader();
+    const started = Date.now();
+    await handle.close();
+    // The open stream must not defeat the abort: shutdown ends well inside the
+    // 15 s drain bound instead of waiting for the 4 s page plus a stuck socket.
+    expect(Date.now() - started).toBeLessThan(12_000);
+    let text = '';
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      text += new TextDecoder().decode(value);
+    }
+    expect(text).toContain('"type":"done"');
+    expect(text).toContain('cancelled');
+  }, 60_000);
 });
 
 describe('Studio server lifecycle', () => {

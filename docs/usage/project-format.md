@@ -46,18 +46,59 @@ attached to steps (see [Scenes](#scenes)).
 The presentation block describes the encoded output stage, not the browser viewport. The
 application always runs at a 1920x1080 viewport and is scaled into the stage.
 
-| Field    | Type   | Rules              | Default  |
-| -------- | ------ | ------------------ | -------- |
-| `width`  | number | integer 320-7680   | `1920`   |
-| `height` | number | integer 240-4320   | `1080`   |
-| `fps`    | number | integer 1-120      | `30`     |
-| `theme`  | string | `light` or `dark`  | `dark`   |
-| `motion` | string | `smooth` or `none` | `smooth` |
+| Field    | Type   | Rules                                                                         | Default  |
+| -------- | ------ | ----------------------------------------------------------------------------- | -------- |
+| `width`  | number | integer 320-7680                                                              | `1920`   |
+| `height` | number | integer 240-4320                                                              | `1080`   |
+| `fps`    | number | integer 1-120                                                                 | `30`     |
+| `theme`  | string | `light` or `dark`                                                             | `dark`   |
+| `motion` | string | `smooth` or `none`                                                            | `smooth` |
+| `stage`  | object | Optional: `background` (`theme`, `dark`, `light`, `grid`) and `radius` (0-48) | absent   |
+| `cursor` | string | Optional: `arrow` or `dot`                                                    | `arrow`  |
 
 `motion: "none"` keeps the overview camera and snaps the cursor; `smooth` animates both. The
 encoder requires even dimensions, and large stages cost proportionally more memory and time.
 1920x1080 is the qualified default; square and portrait stages are verified with ffprobe and a
 full decode, but human visual review of every aspect ratio is still pending.
+
+`stage` and `cursor` are appearance-only and additive: an absent field is exactly the previous
+look, so old projects render unchanged. `background: "theme"` follows the presentation theme;
+`dark` and `light` pin the palette; `grid` adds a faint engineering grid. `radius` is the window
+corner radius in design pixels (`0` is a square window).
+
+### Presentation elements
+
+`presentation.elements` is an optional list (at most 40) of structured overlays, and
+`presentation.brand` configures their accent, typography and the persistent corner mark. They are
+data, not baked pixels: the compositor draws them, so they stay editable and re-renderable.
+
+| Kind          | Required fields  | Draws                                               |
+| ------------- | ---------------- | --------------------------------------------------- |
+| `title`       | `text`           | A full-stage title card with an optional `subtitle` |
+| `end`         | `text`           | The same card, normally anchored to the end         |
+| `chapter`     | `text`           | A small section marker                              |
+| `caption`     | `text`           | A manual caption at the bottom                      |
+| `lower-third` | `text`           | A lower-third bar with an optional `subtitle`       |
+| `callout`     | `text`, `region` | A bubble with a leader line to a viewport region    |
+| `highlight`   | `region`         | An outlined region over the application             |
+| `step`        | `index`          | A numbered instructional marker                     |
+
+Every element also accepts `id` (unique), `fromMs`, `durationMs`, `anchor` (`start` or `end`),
+`layer` (draw order), `x` and `y` (normalized stage position). An `end`-anchored element is placed
+backwards from the composition length, so an end card needs no timing knowledge. Elements fade
+in and out. `region` is in application-viewport pixels at that moment.
+
+```json
+"presentation": {
+  "width": 1920, "height": 1080, "fps": 30, "theme": "dark", "motion": "smooth",
+  "elements": [
+    { "id": "intro", "kind": "title", "text": "Atlas walkthrough", "durationMs": 2500 },
+    { "id": "outro", "kind": "end", "text": "Thanks for watching", "anchor": "end" }
+  ],
+  "brand": { "name": "Atlas", "accent": "#38bdf8", "font": "system",
+             "logo": { "text": "Atlas", "position": "top-right" } }
+}
+```
 
 ## Steps
 
@@ -110,7 +151,15 @@ A target says how to find an element. Prefer accessible semantics or a stable te
   "id": "step-004",
   "action": "click",
   "target": { "strategy": "role", "role": "button", "name": "Add to cart" },
-  "motion": { "zoom": 1.25, "durationMs": 800 }
+  "motion": {
+    "zoom": 1.25,
+    "durationMs": 800,
+    "keyframes": [
+      { "atMs": 0, "zoom": 1.0, "easing": "cubic" },
+      { "atMs": 400, "zoom": 1.35, "cursorX": 640, "cursorY": 360 },
+      { "atMs": 800, "zoom": 1.1, "easing": "minimum-jerk" }
+    ]
+  }
 }
 ```
 
@@ -118,8 +167,28 @@ A target says how to find an element. Prefer accessible semantics or a stable te
 | ------------ | ------ | ----------------- | ----------------------------------------------- |
 | `zoom`       | number | 1 to 1.5          | Caps camera framing for the step (1 = overview) |
 | `durationMs` | number | integer 0 to 5000 | Overrides the hold on the step's result         |
+| `keyframes`  | array  | at most 20        | Per-step motion refinement (see below)          |
 
 The camera never crops the target to honour `zoom`; the value is a cap, not a crop instruction.
+
+### Keyframes
+
+Each keyframe sets the camera zoom, the cursor position (both `cursorX` and `cursorY`, in
+application viewport CSS pixels), or both, at `atMs` milliseconds after the step's interaction:
+
+| Field     | Type   | Rules                              |
+| --------- | ------ | ---------------------------------- |
+| `atMs`    | number | integer 0 to 30000, non-decreasing |
+| `zoom`    | number | 1 to 1.5                           |
+| `cursorX` | number | 0 to 7680, together with `cursorY` |
+| `cursorY` | number | 0 to 4320, together with `cursorX` |
+| `easing`  | string | `linear`, `cubic`, `minimum-jerk`  |
+
+A keyframe must set at least one property. Times are clamped to the step's span (`durationMs`, or
+the pace's default hold), so a keyframe beyond a declared `durationMs` is a validation error. The
+default easing is minimum-jerk, which is today's feel: a step without keyframes behaves exactly as
+before. Keyframes only affect pointer interactions (`click`, `hover`, `type`, `select`, `focus`).
+The field is additive and optional, so no schema-version change is needed (ADR 0004).
 
 ## Scenes
 
