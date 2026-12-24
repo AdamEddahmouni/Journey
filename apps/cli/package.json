@@ -24,7 +24,7 @@
     "commander": "^15.1.0"
   },
   "devDependencies": {
-    "@types/node": "^26.6.11"
+    "@types/node": "^26.6.12"
   },
   "files": [
     "dist"
