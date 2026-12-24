@@ -133,3 +133,21 @@ export function frameRectangleToScreen(
     height: rectangle.height * geometry.scale,
   };
 }
+
+/**
+ * Whether a window shares any physical-screen area with the captured frame. A
+ * window with no reported bounds cannot be checked, so it counts as covered.
+ * Rectangles are half-open, so a window that only touches a frame edge does
+ * not overlap it.
+ */
+export function windowOverlapsFrame(window: DesktopWindow, geometry: FrameGeometry): boolean {
+  const bounds = window.bounds;
+  if (bounds === undefined) return true;
+  const frame = geometry.bounds;
+  return (
+    bounds.x < frame.x + frame.width &&
+    bounds.x + bounds.width > frame.x &&
+    bounds.y < frame.y + frame.height &&
+    bounds.y + bounds.height > frame.y
+  );
+}

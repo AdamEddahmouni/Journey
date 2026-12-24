@@ -224,6 +224,9 @@ session, and read the journal afterwards. Use `--fake` to rehearse a script safe
   and Windows Graphics Capture remain unverified; see
   [ADR 0008](../decisions/0008-desktop-capture-method.md#verification). Rerun the check on Windows
   with `pnpm check:overlay-capture`.
+- **Multi-monitor and mixed-DPI capture is geometry-tested only.** Both capture paths report
+  the physical virtual desktop, but the GDI fallback has been exercised live only on a single
+  display. A real multi-monitor, mixed-DPI layout still needs a hardware check.
 - **Input is not qualified on a live desktop.** The Windows input adapter is covered by unit
   tests with a fake runner; it has not been exercised end to end against real windows here.
 - **Model grounding is unproven.** General-purpose vision models are poor at UI grounding (the

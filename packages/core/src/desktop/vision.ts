@@ -15,6 +15,7 @@ import type { AxNode, AxSnapshot } from './perception/ax.js';
 import {
   framePointToScreen,
   frameRectangleToScreen,
+  windowOverlapsFrame,
   type ScreenFrame,
   type DesktopWindow,
   type FrameGeometry,
@@ -162,6 +163,19 @@ function refusal(kind: GroundingRefusalKind, detail: string): GroundingRefusal {
   return { ok: false, kind, detail };
 }
 
+/**
+ * A clear refusal when the front window has no area in the captured frame, so
+ * no vision point could map to it. Undefined when the window overlaps the
+ * frame or its bounds are unknown.
+ */
+export function outsideFrameRefusal(
+  window: DesktopWindow | undefined,
+  geometry: FrameGeometry,
+): GroundingRefusal | undefined {
+  if (window === undefined || windowOverlapsFrame(window, geometry)) return undefined;
+  return refusal('offscreen', 'The front window is outside the captured screen frame.');
+}
+
 function contains(bounds: GroundingBounds, point: GroundingPoint): boolean {
   return (
     point.x >= bounds.x &&
@@ -227,6 +241,8 @@ export function verifyVisionAnswer(options: VerifyVisionOptions): GroundingResul
   if (point === undefined) {
     return refusal('not-found', 'The vision reply carried neither a point nor a box.');
   }
+  const outOfFrame = outsideFrameRefusal(options.window, geometry);
+  if (outOfFrame !== undefined) return outOfFrame;
   if (!insideFrame(point, geometry)) {
     return refusal('not-found', 'The vision point is outside the screenshot.');
   }

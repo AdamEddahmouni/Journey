@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { frameGeometryOf, framePointToScreen, frameRectangleToScreen } from './surface.js';
+import {
+  frameGeometryOf,
+  framePointToScreen,
+  frameRectangleToScreen,
+  windowOverlapsFrame,
+  type DesktopWindow,
+  type ScreenRectangle,
+} from './surface.js';
 
 describe('frameGeometryOf', () => {
   it('derives the scale from the captured region', () => {
@@ -87,5 +94,39 @@ describe('frameRectangleToScreen', () => {
       width: 60,
       height: 80,
     });
+  });
+});
+
+describe('windowOverlapsFrame', () => {
+  const geometry = frameGeometryOf(
+    { x: 0, y: 0, width: 200, height: 100 },
+    { width: 200, height: 100 },
+  );
+  const window = (bounds?: ScreenRectangle): DesktopWindow => ({
+    app: 'notepad.exe',
+    title: 'Notepad',
+    ...(bounds === undefined ? {} : { bounds }),
+  });
+
+  it('treats a window with no reported bounds as covered', () => {
+    expect(windowOverlapsFrame(window(), geometry)).toBe(true);
+  });
+
+  it('accepts a window that overlaps, including a maximized one past the frame', () => {
+    expect(windowOverlapsFrame(window({ x: 10, y: 10, width: 50, height: 50 }), geometry)).toBe(
+      true,
+    );
+    expect(windowOverlapsFrame(window({ x: -8, y: -8, width: 216, height: 116 }), geometry)).toBe(
+      true,
+    );
+  });
+
+  it('refuses a window on another monitor or exactly on the frame edge', () => {
+    expect(
+      windowOverlapsFrame(window({ x: -1920, y: 0, width: 1920, height: 1080 }), geometry),
+    ).toBe(false);
+    expect(windowOverlapsFrame(window({ x: 200, y: 0, width: 50, height: 50 }), geometry)).toBe(
+      false,
+    );
   });
 });

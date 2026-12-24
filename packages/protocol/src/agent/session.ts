@@ -55,7 +55,8 @@ export type GroundingEvidence = z.infer<typeof groundingEvidenceSchema>;
 /**
  * Why a proposed element target could not be grounded, mirrored from the
  * resolver. A refusal is never a guess: each kind names a target that could
- * not be resolved to exactly one usable point.
+ * not be resolved to exactly one usable point. `offscreen` covers a node
+ * scrolled out of view and a front window outside the captured screen frame.
  */
 export const groundingRefusalKindSchema = z.enum([
   'not-found',

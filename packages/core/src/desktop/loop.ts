@@ -32,7 +32,7 @@ import {
 } from './policy.js';
 import { agentPlatform, type AgentPlatform } from './platform.js';
 import type { DesktopSurface, DesktopWindow, ScreenFrame } from './surface.js';
-import { resolveElementWithVision } from './vision.js';
+import { outsideFrameRefusal, resolveElementWithVision } from './vision.js';
 
 export interface PlannerInput {
   instruction: string;
@@ -376,9 +376,11 @@ async function groundProposal(input: {
  * offscreen or stale stays refused with its own reason. The front window is
  * read again at capture time, so the bounds check uses where the window is now
  * and a focus change during the turn skips the fallback instead of resolving
- * against the wrong window. Window containment is checked when the surface
- * reports window bounds; without them an unverified point depends on the
- * policy's confirmation gate.
+ * against the wrong window. A front window that does not overlap the captured
+ * frame is refused as offscreen before the model is asked, so a capture that
+ * misses a second screen cannot resolve against another window. Window
+ * containment is checked when the surface reports window bounds; without them
+ * an unverified point depends on the policy's confirmation gate.
  */
 async function visionFallback(input: {
   provider: ModelProvider | undefined;
@@ -393,6 +395,8 @@ async function visionFallback(input: {
   if (provider === undefined || !provider.capabilities.vision) return undefined;
   const captured = await captureFrontFrame(surface, front);
   if (captured === undefined) return undefined;
+  const outOfFrame = outsideFrameRefusal(captured.window, captured.frame.geometry);
+  if (outOfFrame !== undefined) return outOfFrame;
   const snapshot = await crossCheckSnapshot(source, captured.window);
   try {
     return await resolveElementWithVision({

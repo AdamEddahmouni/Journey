@@ -400,6 +400,59 @@ describe('verifyVisionAnswer', () => {
     ).toContain('front window');
   });
 
+  it('verifies an element on a second monitor when the frame covers the virtual desktop', () => {
+    // Primary 2880x1800 at the origin, a 1920x1080 monitor to its left; the
+    // frame is half scale, so one frame pixel is two physical pixels.
+    const virtualDesktop: FrameGeometry = frameGeometryOf(
+      { x: -1920, y: 0, width: 4800, height: 1800 },
+      { width: 2400, height: 900 },
+    );
+    const leftWindow: DesktopWindow = {
+      ...window,
+      bounds: { x: -1920, y: 0, width: 1920, height: 1080 },
+    };
+    const saveOnLeft = node('Button', 'Save', {
+      bounds: { x: -1850, y: 50, width: 100, height: 100 },
+    });
+    const result = expectSuccess(
+      verify(
+        { point: { x: 60, y: 50 } },
+        {
+          geometry: virtualDesktop,
+          snapshot: snapshot([node('Window', 'Untitled - Notepad', { children: [saveOnLeft] })]),
+          window: leftWindow,
+        },
+      ),
+    );
+    expect(result).toMatchObject({
+      ok: true,
+      point: { x: -1800, y: 100 },
+      strategy: 'vision-verified',
+      node: { bounds: { x: -1850, y: 50, width: 100, height: 100 } },
+    });
+  });
+
+  it('refuses a front window outside the captured frame before trusting a point', () => {
+    const leftWindow: DesktopWindow = {
+      ...window,
+      bounds: { x: -1920, y: 0, width: 1920, height: 1080 },
+    };
+    const refusal = expectRefusal(
+      verify({ point: { x: 10, y: 10 } }, { snapshot: snapshot([container]), window: leftWindow }),
+    );
+    expect(refusal.kind).toBe('offscreen');
+    expect(refusal.detail).toContain('outside the captured screen frame');
+  });
+
+  it('allows a maximized window whose bounds extend past the frame', () => {
+    const maximized: DesktopWindow = {
+      ...window,
+      bounds: { x: -8, y: -8, width: 216, height: 216 },
+    };
+    const result = expectSuccess(verify({ point: { x: 10, y: 10 } }, { window: maximized }));
+    expect(result.point).toEqual({ x: 20, y: 20 });
+  });
+
   it('maps a scaled frame with a negative origin to the physical point', () => {
     const left: FrameGeometry = frameGeometryOf(
       { x: -1000, y: -500, width: 2000, height: 1000 },

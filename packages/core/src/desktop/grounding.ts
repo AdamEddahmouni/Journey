@@ -24,7 +24,11 @@ export type GroundingStrategy = GroundingEvidence['strategy'];
 /** Coarse confidence recorded next to a strategy in the journal. */
 export type GroundingConfidence = GroundingEvidence['confidence'];
 
-/** Why a target could not be resolved to exactly one point. */
+/**
+ * Why a target could not be resolved to exactly one usable point. `offscreen`
+ * covers both a matching node scrolled out of view and a front window outside
+ * the captured screen frame.
+ */
 export type GroundingRefusalKind =
   'not-found' | 'ambiguous' | 'disabled' | 'offscreen' | 'stale-window';
 

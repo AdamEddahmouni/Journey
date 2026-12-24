@@ -4,6 +4,8 @@ import { delimiter, join } from 'node:path';
 import { inflateSync } from 'node:zlib';
 import { describe, expect, it, vi } from 'vitest';
 import { agentActionSchema } from '@journey/protocol';
+import { framePointToScreen } from './surface.js';
+import { WINDOWS_HELPER } from './windows-helper.js';
 import {
   WindowsDesktop,
   chordToSendKeys,
@@ -416,6 +418,32 @@ describe('WindowsDesktop', () => {
     });
   });
 
+  it('reports geometry for a GDI capture of a mixed-DPI virtual desktop', async () => {
+    const runner = new FakeRunner();
+    runner.outputs = [
+      JSON.stringify({
+        captured: 'x',
+        method: 'gdi',
+        // A 200% primary screen plus a 100% monitor to its left.
+        bounds: { x: -1920, y: 0, width: 4800, height: 1800 },
+        frame: { width: 4800, height: 1800 },
+      }),
+    ];
+    runner.onRun = (command, args) => {
+      if (command === 'capture') writeFileSync(args[0], Buffer.from([1, 2, 3]));
+    };
+    const captured = await new WindowsDesktop({ runner }).captureFrame();
+    expect(captured.geometry).toEqual({
+      bounds: { x: -1920, y: 0, width: 4800, height: 1800 },
+      frame: { width: 4800, height: 1800 },
+      scale: 1,
+    });
+    expect(framePointToScreen({ x: 120, y: 100 }, captured.geometry)).toEqual({
+      x: -1800,
+      y: 100,
+    });
+  });
+
   it('reports the geometry of a capture on an offset, scaled desktop', async () => {
     const runner = new FakeRunner();
     runner.outputs = [
@@ -621,7 +649,7 @@ function pngHasVisiblePixels(png: Buffer): boolean {
  * this file to stay sequential (the vitest default).
  */
 describe.skipIf(process.platform !== 'win32')('Windows helper GDI capture', () => {
-  it('captures the primary screen through GDI when ddagrab is unavailable', async (context) => {
+  it('captures the virtual desktop through GDI when ddagrab is unavailable', async (context) => {
     const dir = mkdtempSync(join(tmpdir(), 'journey-gdi-shim-'));
     const out = join(dir, 'gdi.png');
     const originalPath = process.env.PATH;

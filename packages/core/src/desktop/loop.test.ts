@@ -641,7 +641,8 @@ describe('runAgentSession with the vision fallback', () => {
         calls += 1;
         if (calls === 1) return clickSave;
         if (calls === 2) {
-          surface.windows = [{ ...notepad, bounds: { x: 100, y: 100, width: 50, height: 50 } }];
+          // The window overlaps the frame but does not contain the vision point at (20, 20).
+          surface.windows = [{ ...notepad, bounds: { x: 60, y: 40, width: 100, height: 50 } }];
         }
         return undefined;
       },
@@ -752,5 +753,65 @@ describe('runAgentSession with the vision fallback', () => {
     expect(session.outcome).toBe('completed');
     expect(session.entries.map(line)).toEqual(['refused:Save:not-found']);
     expect(surface.performed).toHaveLength(0);
+  });
+
+  it('resolves a front window on a second monitor through the vision fallback', async () => {
+    const secondWindow: DesktopWindow = {
+      ...notepad,
+      bounds: { x: -1920, y: 0, width: 1920, height: 1080 },
+    };
+    // Primary 2880x1800 plus a second screen on the left, as one virtual desktop.
+    const virtualDesktop: FrameGeometry = frameGeometryOf(
+      { x: -1920, y: 0, width: 4800, height: 1800 },
+      { width: 4800, height: 1800 },
+    );
+    const surface = new FakeDesktop([secondWindow], { frameGeometry: virtualDesktop });
+    // Frame point (120, 100) maps to physical (-1800, 100) on the second screen.
+    const vision = new StubVision(['{"point":{"x":120,"y":100}}']);
+    const session = await run(new ScriptedPlanner([clickSave, undefined]), {
+      surface,
+      vision,
+      confirm: async () => true,
+    });
+
+    expect(vision.calls).toHaveLength(1);
+    expect(JSON.stringify(vision.calls[0])).toContain('4800x1800');
+    expect(surface.performed).toEqual([
+      {
+        kind: 'pointer',
+        id: 'a1',
+        gesture: { type: 'click', point: { x: -1800, y: 100 }, button: 'left' },
+      },
+    ]);
+    expect(session.entries[0]).toMatchObject({
+      result: 'executed',
+      grounding: {
+        strategy: 'vision-unverified',
+        bounds: { x: -1800, y: 100, width: 1, height: 1 },
+      },
+    });
+  });
+
+  it('refuses clearly when the captured frame does not cover the front window', async () => {
+    const secondWindow: DesktopWindow = {
+      ...notepad,
+      bounds: { x: -1920, y: 0, width: 1920, height: 1080 },
+    };
+    // A primary-screen-only capture cannot show a window on the second screen.
+    const primaryOnly: FrameGeometry = frameGeometryOf(
+      { x: 0, y: 0, width: 2880, height: 1800 },
+      { width: 2880, height: 1800 },
+    );
+    const surface = new FakeDesktop([secondWindow], { frameGeometry: primaryOnly });
+    const vision = new StubVision(['{"point":{"x":120,"y":100}}']);
+    const session = await run(new ScriptedPlanner([clickSave, undefined]), { surface, vision });
+
+    expect(vision.calls).toHaveLength(0);
+    expect(surface.performed).toHaveLength(0);
+    expect(session.entries.map(line)).toEqual(['refused:Save:offscreen']);
+    const entry = session.entries[0];
+    expect('refused' in entry ? entry.refused.refusal.detail : '').toContain(
+      'outside the captured screen frame',
+    );
   });
 });
