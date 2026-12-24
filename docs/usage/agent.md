@@ -218,7 +218,7 @@ session, and read the journal afterwards. Use `--fake` to rehearse a script safe
 
 ## Experimental status and known limits
 
-- **Capture exclusion is verified on one Windows 11 configuration.** On Windows 11 build 26300,
+- **Capture exclusion is verified on one Windows 11 configuration.** On Windows 11 Home build 26300,
   the real Electron overlay was absent from both FFmpeg `ddagrab` and GDI `CopyFromScreen`
   frames, while an unprotected copy appeared in both. Other Windows builds, multi-monitor layouts
   and Windows Graphics Capture remain unverified; see
