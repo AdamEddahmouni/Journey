@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { FakeDesktop } from '../desktop/fake.js';
 import { runAgentSession } from '../desktop/loop.js';
 import {
+  buildComputerUseMessages,
   createModelPlanner,
   parseComputerUseReply,
   proposeComputerUseAction,
   type ComputerUseRequest,
 } from './computer-use.js';
+import { SCREEN_CONTENT_NOTICE, assembleAxExcerpt, type AxExcerpt } from './context.js';
 import type { ChatMessage, ModelProvider, ModelReply } from './gateway.js';
 
 class StubProvider implements ModelProvider {
@@ -31,6 +33,34 @@ const request: ComputerUseRequest = {
 const launchReply = JSON.stringify({
   action: { kind: 'window', id: 'a1', operation: 'launch', app: 'notepad.exe' },
 });
+
+function screenExcerpt(): AxExcerpt {
+  const excerpt = assembleAxExcerpt({
+    window: { app: 'notepad.exe', title: 'Untitled - Notepad' },
+    capturedAt: 1,
+    nodes: [
+      {
+        role: 'Button',
+        name: 'Save',
+        bounds: { x: 0, y: 0, width: 10, height: 10 },
+        enabled: true,
+        focused: false,
+        offscreen: false,
+        children: [],
+      },
+    ],
+  });
+  if (excerpt === undefined) throw new Error('expected an excerpt');
+  return excerpt;
+}
+
+/** The plain text of the user turn, whichever content shape it has. */
+function userText(messages: ChatMessage[]): string {
+  const content = messages[1]?.content;
+  if (content === undefined) return '';
+  if (typeof content === 'string') return content;
+  return content.map((part) => (part.type === 'text' ? part.text : '')).join('');
+}
 
 describe('parseComputerUseReply', () => {
   it('extracts an action from a fenced reply', () => {
@@ -71,7 +101,36 @@ describe('proposeComputerUseAction', () => {
   });
 });
 
+describe('buildComputerUseMessages', () => {
+  it('carries the AX excerpt as untrusted content', () => {
+    const messages = buildComputerUseMessages({ ...request, ax: screenExcerpt() });
+    expect(messages[0]?.content).toContain(SCREEN_CONTENT_NOTICE);
+    const user = userText(messages);
+    expect(user).toContain('<screen_content source="uia" trust="untrusted">');
+    expect(user).toContain('"name":"Save"');
+  });
+
+  it('leaves the prompt unchanged without an excerpt', () => {
+    const messages = buildComputerUseMessages(request);
+    expect(messages[0]?.content).toBe(
+      'You are a careful desktop agent. Propose exactly one action.',
+    );
+    expect(userText(messages)).not.toContain('screen_content');
+  });
+});
+
 describe('createModelPlanner', () => {
+  it('passes a planner AX excerpt through to the provider', async () => {
+    const provider = new StubProvider([launchReply]);
+    await createModelPlanner(provider).propose({
+      instruction: 'open notepad',
+      windows: [],
+      history: [],
+      ax: screenExcerpt(),
+    });
+    expect(JSON.stringify(provider.requests[0])).toContain('<screen_content');
+  });
+
   it('drives the loop end to end and stops on done', async () => {
     const provider = new StubProvider([launchReply, '{"done": true, "summary": "opened"}']);
     const session = await runAgentSession({
