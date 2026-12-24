@@ -5,7 +5,6 @@ import { inflateSync } from 'node:zlib';
 import { describe, expect, it, vi } from 'vitest';
 import { agentActionSchema } from '@journey/protocol';
 import { framePointToScreen } from './surface.js';
-import { WINDOWS_HELPER } from './windows-helper.js';
 import {
   WindowsDesktop,
   chordToSendKeys,
@@ -188,7 +187,12 @@ describe('WindowsDesktop', () => {
       { app: 'c.exe', title: 'empty', handle: '3' },
       { app: 'd.exe', title: 'malformed', handle: '4' },
     ]);
-    expect(await desktop.frontWindow()).toEqual({ app: 'e.exe', title: 'front', handle: '5' });
+    // A fresh desktop reads the second listing; the first one is still cached.
+    expect(await new WindowsDesktop({ runner }).frontWindow()).toEqual({
+      app: 'e.exe',
+      title: 'front',
+      handle: '5',
+    });
   });
 
   it('returns no front window when none is foreground', async () => {
