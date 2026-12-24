@@ -21,6 +21,12 @@ import {
 import { stripFragment } from '../url.js';
 import { APPLICATION_VIEWPORT } from '../timeline.js';
 import { newJourneyContext } from '../browser.js';
+import {
+  elementKey,
+  landmarkName,
+  sectionLabel,
+  type LandmarkIdentitySource,
+} from '../identity.js';
 import { parseAriaSnapshot } from './accessible.js';
 
 export interface ExplorerOptions {
@@ -54,13 +60,8 @@ export const DEFAULT_EXPLORER_OPTIONS: ExplorerOptions = {
   settleMaxMs: 2_500,
 };
 
-/**
- * Stable identity of a control: its role and accessible name. One definition
- * keeps reference keys comparable across the Explorer and the Director.
- */
-export function elementKey(element: { role: string; name: string }): string {
-  return `${element.role}\u0000${element.name}`;
-}
+// Control identity lives in `identity.ts`; re-exported for existing importers.
+export { elementKey };
 
 /** Element state observed without interacting with it. */
 export interface ElementState {
@@ -303,6 +304,15 @@ const CANDIDATE_SELECTOR = [
 
 const MAX_CANDIDATES = 120;
 
+/**
+ * Landmark facts as read from the DOM. The name is resolved in Node by the one
+ * shared rule in `identity.ts`, so every Explorer pass agrees on it.
+ */
+interface RawLandmark extends LandmarkIdentitySource {
+  tag: string;
+  role: string | null;
+}
+
 interface RawElement {
   index: number;
   tag: string;
@@ -313,7 +323,7 @@ interface RawElement {
   href: string | null;
   disabled: boolean;
   inViewport: boolean;
-  section: string | null;
+  section: RawLandmark | null;
   top: number;
   state: ElementState;
   options?: string[];
@@ -621,17 +631,23 @@ async function extractPage(page: Page, deadline: number): Promise<PageInfo> {
       const clean = (value: string | null | undefined): string =>
         (value ?? '').replace(/\s+/g, ' ').trim();
 
-      const sectionOf = (el: Element): string | null => {
+      const landmarkFacts = (
+        el: Element,
+        headingSelector: string,
+        withLegend: boolean,
+      ): RawLandmark => ({
+        tag: el.tagName.toLowerCase(),
+        role: el.getAttribute('role'),
+        ariaLabel: clean(el.getAttribute('aria-label')),
+        heading: clean(el.querySelector(headingSelector)?.textContent),
+        legend: withLegend ? clean(el.querySelector('legend')?.textContent) : '',
+      });
+
+      const sectionOf = (el: Element): RawLandmark | null => {
         const landmark = el.closest(
           'header, nav, main, footer, aside, section, form, dialog, [role="dialog"], [role="navigation"], [role="main"], [role="region"], [role="search"]',
         );
-        if (!landmark) return null;
-        const tag = landmark.tagName.toLowerCase();
-        const label =
-          clean(landmark.getAttribute('aria-label')) ||
-          clean(landmark.querySelector('h1, h2, h3, h4, h5, h6')?.textContent) ||
-          clean(landmark.querySelector('legend')?.textContent);
-        return (label ? `${tag}: ${label}` : tag).slice(0, 100);
+        return landmark ? landmarkFacts(landmark, 'h1, h2, h3, h4, h5, h6', true) : null;
       };
 
       const stateOf = (el: Element): ElementState => {
@@ -734,12 +750,7 @@ async function extractPage(page: Page, deadline: number): Promise<PageInfo> {
           'header, nav, main, footer, aside, [role="banner"], [role="navigation"], [role="main"], [role="contentinfo"], [role="complementary"], [role="search"], [role="dialog"]',
         ),
       )
-        .map((el) => ({
-          role: el.getAttribute('role') || el.tagName.toLowerCase(),
-          name:
-            clean(el.getAttribute('aria-label')) ||
-            clean(el.querySelector('h1, h2, h3')?.textContent),
-        }))
+        .map((el) => landmarkFacts(el, 'h1, h2, h3', false))
         .slice(0, 20);
 
       const links = Array.from(document.querySelectorAll('a[href]'))
@@ -882,7 +893,10 @@ async function extractPage(page: Page, deadline: number): Promise<PageInfo> {
     title: raw.title,
     headings: raw.headings,
     headingDetails: raw.headingDetails,
-    landmarks: raw.landmarks,
+    landmarks: raw.landmarks.map((landmark) => ({
+      role: landmark.role || landmark.tag,
+      name: landmarkName(landmark),
+    })),
     elements,
     links: raw.links,
     viewport: raw.viewport,
@@ -971,11 +985,11 @@ async function extractStateModel(
         'header, nav, main, footer, aside, section, form, dialog, [role="dialog"], [role="navigation"], [role="main"], [role="region"], [role="search"], [role="complementary"], [role="contentinfo"], [role="banner"]';
       const landmarkElements = Array.from(document.querySelectorAll(landmarkSelector));
       const landmarks = landmarkElements.map((el) => ({
-        role: el.getAttribute('role') || el.tagName.toLowerCase(),
-        name:
-          clean(el.getAttribute('aria-label')) ||
-          clean(el.querySelector('h1, h2, h3, h4, h5, h6')?.textContent) ||
-          clean(el.querySelector('legend')?.textContent),
+        tag: el.tagName.toLowerCase(),
+        role: el.getAttribute('role'),
+        ariaLabel: clean(el.getAttribute('aria-label')),
+        heading: clean(el.querySelector('h1, h2, h3, h4, h5, h6')?.textContent),
+        legend: clean(el.querySelector('legend')?.textContent),
         headings: Array.from(el.querySelectorAll('h1, h2, h3, h4, h5, h6'))
           .map((heading) => clean(heading.textContent))
           .filter((text) => text.length > 0)
@@ -1171,8 +1185,8 @@ async function extractStateModel(
   });
 
   const sections: DiscoveredSection[] = raw.landmarks.map((landmark) => ({
-    role: landmark.role,
-    name: landmark.name,
+    role: landmark.role || landmark.tag,
+    name: landmarkName(landmark),
     headings: landmark.headings,
     elements: landmark.elementIndexes
       .map((index) => elements[index])
@@ -1413,7 +1427,7 @@ function toDiscoveredElement(
     unique: false,
     targetable: false,
     nameTruncated,
-    section: raw.section,
+    section: raw.section ? sectionLabel(raw.section.tag, raw.section) : null,
     top: raw.top,
     state: raw.state,
     hidden: raw.hidden,

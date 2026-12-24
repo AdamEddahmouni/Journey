@@ -9,7 +9,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { projectSchema, type JourneyProject, type Presentation } from '@journey/protocol';
+import { projectSchema, slug, type JourneyProject, type Presentation } from '@journey/protocol';
 import { chromium } from 'playwright';
 import { z } from 'zod';
 import { Actor, ActorAbortError, type RecoveryDecision } from '../actor/index.js';
@@ -126,7 +126,10 @@ export async function recordProject(
 
   // One run directory per run, never shared: a same-millisecond pair of runs
   // gets a numeric suffix instead of overwriting frames and manifests.
-  const runDir = createRunDirectory(options.outputDir, `${timestampId()}-${slug(project.name)}`);
+  const runDir = createRunDirectory(
+    options.outputDir,
+    `${timestampId()}-${slug(project.name, 'demo')}`,
+  );
   const runId = basename(runDir);
   const framesDir = join(runDir, 'frames');
   mkdirSync(framesDir);
@@ -752,14 +755,4 @@ function timestampId(): string {
 /** Content digest for cache identity: never a timestamp or a path. */
 function sha256(value: string | Buffer): string {
   return createHash('sha256').update(value).digest('hex');
-}
-
-function slug(value: string): string {
-  return (
-    value
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '')
-      .slice(0, 40) || 'demo'
-  );
 }
