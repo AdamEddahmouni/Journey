@@ -455,7 +455,7 @@ async function main() {
         const baselineNonMagenta = countNonMagenta(baseline, rect);
         if (baselineNonMagenta > 0) {
           throw new Error(
-            `The backdrop-only ${method} frame has ${baselineNonMagenta} non-magenta pixels in the overlay rectangle. Close other windows in that area and rerun.`,
+            `The backdrop-only ${method} frame has ${baselineNonMagenta} non-magenta pixels in the overlay rectangle. Another always-on-top window may cover the backdrop; close it and rerun.`,
           );
         }
         const protectedDiff = compareCaptures(baseline, protectedFrames[method], rect);

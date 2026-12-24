@@ -64,7 +64,7 @@ Overlay capture exclusion check (Windows, real overlay, needs FFmpeg with `ddagr
 pnpm check:overlay-capture
 ```
 
-Close other windows in the overlay area and keep the pointer away from it while the check runs.
+Keep the pointer away from the overlay area while the check runs.
 
 ## Behaviour notes
 
