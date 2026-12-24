@@ -1194,8 +1194,6 @@ function tourPage(
     ...moments.filter(closesScene),
   ];
 
-  let fieldsUsed = 0;
-  let sectionsUsed = 0;
   let sceneClosed = false;
   for (const moment of ordered) {
     if (remaining() <= 0 || reachedTarget()) return;
