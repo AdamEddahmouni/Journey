@@ -638,8 +638,13 @@ describe.skipIf(process.platform !== 'win32')('Windows helper GDI capture', () =
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         // A locked or headless session has no screen for CopyFromScreen. Skip
-        // only that environment, not a broken capture.
-        if (/The handle is invalid|generic error occurred in GDI\+/i.test(message)) {
+        // only that environment, not a broken capture; the CI job sets
+        // JOURNEY_REQUIRE_LIVE_HELPER=1 so a missing desktop fails there.
+        const requireLiveHelper = process.env.JOURNEY_REQUIRE_LIVE_HELPER === '1';
+        if (
+          !requireLiveHelper &&
+          /The handle is invalid|generic error occurred in GDI\+/i.test(message)
+        ) {
           context.skip(`No interactive desktop for the GDI capture: ${message}`);
         }
         throw error;

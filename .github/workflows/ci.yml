@@ -43,7 +43,9 @@ jobs:
 
   # The Windows surface talks to a real PowerShell helper. Run its tests,
   # including the live GDI capture check, on a Windows runner for every pull
-  # request so the helper is not only exercised on Ubuntu (where it is skipped).
+  # request: Ubuntu runs the unit tests but skips the live check. The job
+  # requires the live check, so a runner without an interactive desktop fails
+  # instead of passing silently.
   windows-helper:
     runs-on: windows-latest
     timeout-minutes: 15
@@ -62,6 +64,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # Focused to the helper tests: the live GDI test spawns the real helper.
       - run: pnpm exec vitest run packages/core/src/desktop/windows.test.ts
+        env:
+          JOURNEY_REQUIRE_LIVE_HELPER: '1'
 
   # Full recording qualification (real Chromium capture + FFmpeg export).
   # Pull requests do not run it: they already exercise the pipeline's logic and
@@ -70,7 +74,7 @@ jobs:
   # branch before merging).
   recording:
     if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
-    needs: verify
+    needs: [verify, windows-helper]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
