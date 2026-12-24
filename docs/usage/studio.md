@@ -110,7 +110,7 @@ and the timeline.
 - Every control has an accessible name, form fields are labelled, and the tab order follows the
   document; focus is visible on every stop.
 - The editor, timeline, map and presentation controls are fully operable from the keyboard
-  (the shortcut contract is listed above and in each control's accessible description).
+  (see [Keyboard shortcuts](#keyboard-shortcuts) and each control's accessible description).
 - Text meets WCAG AA contrast in the automated audit of visible text over solid backgrounds on
   the dark stage (text over media is outside that audit), and the timeline's scene colours are
   bounded so their labels stay readable on every hue.
@@ -118,6 +118,24 @@ and the timeline.
   and at 200% text scaling.
 - Motion respects `prefers-reduced-motion` where the UI animates (for example, scrolling the step
   editor into view).
+
+### Keyboard shortcuts
+
+| Where focus is                      | Keys                                                 | Action                                                      |
+| ----------------------------------- | ---------------------------------------------------- | ----------------------------------------------------------- |
+| Editor outside input fields         | `Ctrl+Z` / `Cmd+Z`                                   | Undo.                                                       |
+| Editor outside input fields         | `Ctrl+Shift+Z` / `Cmd+Shift+Z` or `Ctrl+Y` / `Cmd+Y` | Redo.                                                       |
+| Step list row                       | `Alt+↑` / `Alt+↓`                                    | Move the row, or its selected group, up or down.            |
+| Step list bulk scene or hold field  | `Enter`                                              | Apply the field to the selected steps.                      |
+| Step list inline scene title        | `Enter` / `Escape`                                   | Save or cancel the title edit.                              |
+| Timeline track                      | `←` / `→`                                            | Select the previous or next step.                           |
+| Timeline track                      | `Home` / `End`                                       | Select the first or last step and seek to the start or end. |
+| Timeline track                      | `Space`                                              | Play or pause.                                              |
+| Timeline track with a selected step | `+` or `=` / `-`                                     | Increase or decrease that step's hold by 100 ms.            |
+| Keyframe marker                     | `←` / `→`                                            | Move the keyframe 50 ms earlier or later.                   |
+| Keyframe marker                     | `Home` / `End`                                       | Move the keyframe to the start or end of its step's motion. |
+| Keyframe marker                     | `Delete` / `Backspace`                               | Remove the keyframe.                                        |
+| Presentation number field           | `Enter` / `Escape`                                   | Apply the entered value or restore the current value.       |
 
 ## Scenes
 
