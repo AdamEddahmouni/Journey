@@ -11,6 +11,7 @@
  */
 
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
@@ -113,6 +114,125 @@ export function readComposition(path: string): Composition {
 export function writeComposition(composition: Composition, path: string): void {
   const checked = parseComposition(composition);
   writeFileSync(path, `${JSON.stringify(checked, null, 2)}\n`);
+}
+
+/**
+ * Non-destructive edit operations. Each returns a new validated document and
+ * leaves the input unchanged; a caller that duplicates or splits supplies the
+ * new clip id so ids stay unique.
+ */
+export function duplicateClip(
+  composition: Composition,
+  clipId: string,
+  newId: string,
+): Composition {
+  const index = composition.clips.findIndex((clip) => clip.id === clipId);
+  if (index === -1) throw new Error(`No composition clip "${clipId}".`);
+  const source = composition.clips[index]!;
+  const copy = { ...source, id: newId } as CompositionClip;
+  // The copy starts its own scene: it does not inherit the source's incoming
+  // transition, which belongs to the source's position in the timeline.
+  delete (copy as { transition?: unknown }).transition;
+  const clips = [...composition.clips];
+  clips.splice(index + 1, 0, copy);
+  return parseComposition({ ...composition, clips });
+}
+
+export function removeClip(composition: Composition, clipId: string): Composition {
+  const clips = composition.clips.filter((clip) => clip.id !== clipId);
+  if (clips.length === composition.clips.length) {
+    throw new Error(`No composition clip "${clipId}".`);
+  }
+  if (clips.length === 0) throw new Error('A composition needs at least one clip.');
+  return parseComposition({ ...composition, clips });
+}
+
+/** Move a clip to a new index; the transitions travel with their clips. */
+export function moveClip(composition: Composition, clipId: string, toIndex: number): Composition {
+  const from = composition.clips.findIndex((clip) => clip.id === clipId);
+  if (from === -1) throw new Error(`No composition clip "${clipId}".`);
+  if (!Number.isFinite(toIndex)) throw new Error(`Invalid clip index ${toIndex}.`);
+  const to = Math.max(0, Math.min(composition.clips.length - 1, Math.round(toIndex)));
+  const clips = [...composition.clips];
+  const [clip] = clips.splice(from, 1);
+  clips.splice(to, 0, clip!);
+  return parseComposition({ ...composition, clips });
+}
+
+/**
+ * Split one recorded-run clip at a source time into two clips with a cut
+ * between them. The total source range is preserved, so the composition's
+ * length does not change. Cards are not split (they have no meaningful source
+ * clock); the caller can duplicate them instead.
+ */
+export function splitClip(
+  composition: Composition,
+  clipId: string,
+  atSourceMs: number,
+  newId: string,
+  baseDir = process.cwd(),
+): Composition {
+  const index = composition.clips.findIndex((clip) => clip.id === clipId);
+  if (index === -1) throw new Error(`No composition clip "${clipId}".`);
+  const clip = composition.clips[index]!;
+  if (clip.kind !== 'run') throw new Error(`Clip "${clipId}" is a card and cannot be split.`);
+  const resolved = resolveComposition(composition, baseDir).clips[index]!;
+  const at = Math.round(atSourceMs);
+  if (at <= resolved.sourceInMs || at >= resolved.sourceOutMs) {
+    throw new Error(
+      `Split point ${at} ms is outside clip "${clipId}" (${resolved.sourceInMs}-${resolved.sourceOutMs} ms).`,
+    );
+  }
+  const first = { ...clip, outMs: at } as CompositionClip;
+  const second = {
+    ...clip,
+    id: newId,
+    inMs: at,
+    transition: { kind: 'cut', durationMs: 0 },
+  } as CompositionClip;
+  const clips = [...composition.clips];
+  clips.splice(index, 1, first, second);
+  return parseComposition({ ...composition, clips });
+}
+
+/**
+ * Content identity of a composition for caching: the validated document plus
+ * the timeline and every source frame byte it references. Any change to a
+ * trim, an order, a transition, a card or a source frame produces a new
+ * fingerprint, so a cache keyed on it cannot return a stale render.
+ */
+export function compositionFingerprint(composition: Composition, baseDir = process.cwd()): string {
+  const checked = parseComposition(composition);
+  const hash = createHash('sha256');
+  // Length-prefixed so concatenated fields cannot collide ("ab"+"c" vs "a"+"bc").
+  const update = (value: string | Buffer): void => {
+    const buffer = typeof value === 'string' ? Buffer.from(value, 'utf8') : value;
+    hash.update(Buffer.from(`${buffer.length}:`));
+    hash.update(buffer);
+  };
+  update(JSON.stringify(checked));
+  for (const clip of checked.clips) {
+    if (clip.kind !== 'run') continue;
+    const runDir = resolve(baseDir, clip.runDir);
+    const { frames } = readRunAssets(runDir);
+    // Frame timing decides which source frame is shown, so it belongs to the
+    // identity even when every file name and byte is unchanged.
+    update(
+      JSON.stringify(
+        frames.map((frame) => ({
+          file: frame.file,
+          tMs: frame.tMs,
+          presentedAtMs: frame.presentedAtMs ?? null,
+        })),
+      ),
+    );
+    update(readFileSync(join(runDir, 'timeline.json')));
+    for (const frame of frames) {
+      update(frame.file);
+      update(readFileSync(join(runDir, 'frames', frame.file)));
+    }
+  }
+  return hash.digest('hex');
 }
 
 /** Trim ranges must be ordered and clip ids unique. */
