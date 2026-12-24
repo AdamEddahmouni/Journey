@@ -69,6 +69,7 @@ Start where you are:
 | engineering  | [Journey desktop agent master plan](engineering/agent-master-plan.md)                                                               |
 | engineering  | [Local AI planning qualification (U03)](engineering/ai-qualification.md)                                                            |
 | engineering  | [Independent application qualification - TodoMVC (U04)](engineering/application-qualification.md)                                   |
+| engineering  | [Capture cadence benchmark](engineering/capture-benchmark.md)                                                                       |
 | engineering  | [Development workflow](engineering/development-workflow.md)                                                                         |
 | engineering  | [Journey Engineering Standard](engineering/engineering-standard.md)                                                                 |
 | engineering  | [Grounding qualification: can a local VLM click the right element?](engineering/grounding-qualification.md)                         |
@@ -131,5 +132,5 @@ Start where you are:
 | usage        | [Studio guide](usage/studio.md)                                                                                                     |
 | usage        | [Troubleshooting](usage/troubleshooting.md)                                                                                         |
 
-_80 documents, generated from the tree._
+_81 documents, generated from the tree._
 <!-- docs-catalog:end -->

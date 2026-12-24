@@ -10,6 +10,7 @@ documentation lives in sibling folders (`docs/product`, `docs/usage`, `docs/arch
 | [development-workflow.md](development-workflow.md)             | How a change moves from idea to merged PR (classes, branches, commits, review)   |
 | [procedures.md](procedures.md)                                 | Step-by-step SOPs for engineering, QA, stewardship and Journey-specific work     |
 | [quality-and-validation.md](quality-and-validation.md)         | How demonstrations, motion, capture, Studio and brand quality are judged         |
+| [capture-benchmark.md](capture-benchmark.md)                   | Capture cadence benchmark: workload, metrics, budgets and CI enforcement         |
 | [resource-profiles.md](resource-profiles.md)                   | Which checks to run when, and how to keep development light on a laptop          |
 | [v0.3.0-model-free-research.md](v0.3.0-model-free-research.md) | What was investigated without AI, what is proven, and what is not                |
 | [v0.3.0-checkpoint-2.md](v0.3.0-checkpoint-2.md)               | The second v0.3.0 checkpoint: functionality, measurements and limits             |
