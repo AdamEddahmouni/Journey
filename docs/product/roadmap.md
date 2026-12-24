@@ -73,17 +73,6 @@ Dependency-ordered, tracked in the issue tracker (no duplicate backlog here):
 7. Advanced timeline controls (#6, #7) and reusable presentation components.
 8. Longer-duration optimization and further cinematic quality (#7).
 
-## v0.4.0 - repository-aware and agent-native
-
-Directions already tracked as issues, reconciled with the v0.4 milestone rather than
-re-filed:
-
-- Repository awareness for routes and features (#20).
-- Changelog-aware demonstration planning and automatic release demonstrations (#21).
-- Agent-native workflows: SDK (#11), CI mode (#12), MCP expansion (#10), GitHub Action (#13).
-- Semantic application-change detection and living, incrementally regenerated demonstrations.
-- Enhanced MCP and SDK integration for reproducible automation workflows.
-
 ## v0.4.0 and later - the desktop agent program (main line)
 
 Since December 2026 the main development line is the desktop agent program: Journey gains a

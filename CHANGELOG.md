@@ -4,6 +4,27 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+Desktop agent program work from main; not part of the v0.3.0 release candidate.
+
+### Added
+
+- The desktop agent action protocol in `packages/protocol`: the `agent` action set (pointer, keys,
+  window, waitFor) plus the `agent.session` and `agent.task` documents, per ADR 0007 (desktop agent
+  OS automation).
+- A policy engine for agent actions with confirmations for consequential actions, a kill switch
+  and redaction of secrets in logs and model context.
+- Desktop surface adapters for Windows, macOS and Linux. Windows is qualified; the macOS and Linux
+  adapters are unqualified.
+- Voice sessions with push-to-talk.
+- Skill packs that extend the agent with reusable task instructions.
+- The Electron shell in `apps/desktop` for the agent overlay (confirmation cards, status and stop).
+- `journey agent <instruction>` in the CLI to run a bounded desktop agent session.
+
+### Fixed
+
+- GDI capture was replaced by DXGI (ffmpeg `ddagrab`) with a GDI fallback, per ADR 0008 (second
+  capture method for desktop perception).
+
 ## [0.3.0] - 2026-12-18
 
 "Instrumented demonstrations": application understanding, editorial planning, a creative timeline and
@@ -69,17 +90,6 @@ own branch and are not part of this line.
 - Behavioral regression tests for the shared browser context: service workers never install or intercept, downloads never reach disk, contexts share no storage, a session file is the only storage input, and closing releases the context.
 - Studio Origin enforcement tests for missing, empty, `null`, malformed, non-HTTP, duplicated and unapproved origins.
 - Unit tests for the Node.js support floor and for atomic, owner-only session-file writes.
-- The desktop agent action protocol in `packages/protocol`: the `agent` action set (pointer, keys,
-  window, waitFor) plus the `agent.session` and `agent.task` documents, per ADR 0007 (desktop agent
-  OS automation).
-- A policy engine for agent actions with confirmations for consequential actions, a kill switch
-  and redaction of secrets in logs and model context.
-- Desktop surface adapters for Windows, macOS and Linux. Windows is qualified; the macOS and Linux
-  adapters are unqualified.
-- Voice sessions with push-to-talk.
-- Skill packs that extend the agent with reusable task instructions.
-- The Electron shell in `apps/desktop` for the agent overlay (confirmation cards, status and stop).
-- `journey agent <instruction>` in the CLI to run a bounded desktop agent session.
 
 ### Changed
 
@@ -117,8 +127,6 @@ own branch and are not part of this line.
 - Runtime action safety resolves the browser's accessible name, so an `<label for>` field can no longer be typed into through an innocuous CSS selector.
 - Studio refuses a present but invalid `Origin` header (empty, `null`, malformed, non-HTTP) instead of treating it as absent.
 - Session files are written atomically (temporary file plus rename) and created owner-only on POSIX instead of being chmodded after a plain write.
-- GDI capture was replaced by DXGI (ffmpeg `ddagrab`) with a GDI fallback, per ADR 0008 (second
-  capture method for desktop perception).
 
 ## [0.2.0] - 2026-12-15
 
