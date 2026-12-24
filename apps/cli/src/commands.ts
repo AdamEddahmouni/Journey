@@ -29,6 +29,7 @@ import {
   type AgentPlanner,
   type AiProviderConfig,
   type ExportQuality,
+  type ModelProvider,
   type PlannerMode,
   type Pace,
   type PlanResult,
@@ -1156,6 +1157,7 @@ export async function runAgentCommand(
 ) {
   let planner: AgentPlanner;
   let model = { provider: 'script', name: 'scripted' };
+  let vision: ModelProvider | undefined;
   let runner: PersistentHelperRunner | undefined;
   const platform = process.platform;
   const surface = options.fake
@@ -1192,6 +1194,8 @@ export async function runAgentCommand(
       provider,
       options.frames === false ? {} : { capture: () => surface.capture() },
     );
+    // The same endpoint answers the pixel fallback when accessibility refuses.
+    vision = provider;
   }
 
   // CI never prompts: without a confirmation callback the policy refuses
@@ -1208,6 +1212,7 @@ export async function runAgentCommand(
       planner,
       model,
       platform: agentPlatform(platform),
+      ...(vision ? { vision } : {}),
       maxActions: parseInteger(options.maxActions, 'max-actions', 1),
       ...(readline
         ? {
