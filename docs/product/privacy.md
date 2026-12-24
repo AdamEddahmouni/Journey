@@ -20,12 +20,13 @@ recording of a signed-in app can contain personal data in its frames.
 
 ## What can leave the machine
 
-| Path                   | What is sent                                                                                                      |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| AI-assisted planning   | The demonstration objective and the discovered application map (details below).                                   |
-| The target application | Ordinary browser requests to the app you chose to demonstrate and its subresources, as a browser would make them. |
-| Studio                 | Nothing: the UI and API are served on loopback only.                                                              |
-| MCP adapter            | Nothing: it speaks stdio only and opens no network listener.                                                      |
+| Path                    | What is sent                                                                                                                                                                                       |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| AI-assisted planning    | The demonstration objective and the discovered application map (details below).                                                                                                                    |
+| Desktop agent (AI mode) | The instruction, window names and titles, action outcomes, and desktop screenshots: one per proposal, plus one when an element falls back to pixels; `--no-frames` turns both off (details below). |
+| The target application  | Ordinary browser requests to the app you chose to demonstrate and its subresources, as a browser would make them.                                                                                  |
+| Studio                  | Nothing: the UI and API are served on loopback only.                                                                                                                                               |
+| MCP adapter             | Nothing: it speaks stdio only and opens no network listener.                                                                                                                                       |
 
 ### What AI-assisted planning sends
 
@@ -59,8 +60,20 @@ typed except for URL redaction, so do not paste credentials or private data into
 endpoint you configure with the same care as the application being demonstrated.
 
 Typed field values, cookies, local storage, session files, screenshots and recorded frames are not
-sent. If the first plan is rejected, the single repair request repeats the model's own output plus
-Journey's validation messages; it adds no new application data.
+sent by AI-assisted planning. If the first plan is rejected, the single repair request repeats the
+model's own output plus Journey's validation messages; it adds no new application data.
+
+### What the desktop agent sends
+
+`journey agent` is experimental. Without `--script`, its planner requests go to the same configured
+endpoint and carry the instruction, the front and open window application names and titles, recent
+action outcomes, and the current element target on a repair. Unless `--no-frames` is passed, each
+proposal also includes a PNG screenshot of the desktop. When accessibility grounding cannot resolve
+an element target (and frames are enabled), one extra request sends a screenshot to locate the
+point; it runs only for `not-found` refusals, and a click no accessibility tree verifies needs
+confirmation and is denied when unattended. `--no-frames` stops every screenshot, including that
+fallback. A screenshot shows whatever is on screen, so treat a remote provider with the same care
+as a recording. Typed text is not added to the request, but it can be visible in a screenshot.
 
 ### Who receives it
 
@@ -74,12 +87,13 @@ Journey has no AI service of its own. The endpoint is whichever provider you con
   reports "remote AI provider". That provider processes the request under its own terms and may
   log or retain it; Journey can neither inspect nor delete what the provider keeps.
 
-The API key is sent only in the `Authorization` header of that request. It is not written to logs,
-project files, run artifacts or Studio health output.
+The API key is sent only in the `Authorization` header of each AI request. It is not written to
+logs, project files, run artifacts or Studio health output.
 
 Remote endpoints must use HTTPS. Plaintext HTTP is accepted only for loopback endpoints, or when
 `JOURNEY_AI_ALLOW_INSECURE_HTTP=1` is set explicitly - then the objective, the application map
-**and the API key** travel unencrypted, and the CLI prints a warning.
+**and the API key** travel unencrypted, and the CLI prints a warning. The desktop agent prints the
+same warning: its context, the screenshot when one is sent, and the API key travel unencrypted.
 
 Deterministic planning, manual planning, recording, presentation, export, Studio and the MCP
 adapter make no AI-provider request at all. AI is optional: without a configured provider,

@@ -86,6 +86,9 @@ own branch and are not part of this line.
   `cursor` style (`arrow` or `dot`); absent fields render exactly as before.
 - `scripts/benchmark-encoders.mjs --run <run>` qualifies encoders against a real Journey
   recording; on the Grafana walkthrough QSV kept its speed and CPU advantage over libx264.
+- `journey --ci` runs any command unattended: stdin is never read, stdout carries one JSON
+  document, human logs move to stderr, and exit codes distinguish validation errors (2) and
+  safety refusals (3) from runtime failures (1).
 - `JOURNEY_AI_TIMEOUT_MS` and `JOURNEY_AI_MAX_TOKENS` configure the AI request timeout and token cap
   (the 30 s / 2000-token defaults are unchanged when unset or invalid).
 - The website has an FAQ, a copy button for install commands and a documentation entry point.
@@ -123,6 +126,10 @@ own branch and are not part of this line.
 - `pnpm release:cut` works when the changelog has a title and intro before the `[Unreleased]`
   section.
 - A recording no longer opens on the pre-application blank frame, click indicators mark the browser's actual input point, and the cursor no longer vanishes between moves.
+- A deterministic plan no longer targets elements that an earlier step's state change removed: a
+  select, checkbox/radio/switch or search box is planned after the targets discovered in the old
+  state, and the tour then leaves the page by navigation instead of a possibly removed link. A
+  resolution failure names the earlier state-changing step.
 - AI provider responses are streamed through a 1 MB bound and cancelled past it instead of being
   buffered whole before the size check.
 - Studio stored projects are read with a 5 MB limit and saved atomically (temporary file plus

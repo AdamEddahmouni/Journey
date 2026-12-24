@@ -122,6 +122,47 @@ describe('waitForActionSchema', () => {
       }).success,
     ).toBe(false);
   });
+
+  it('rejects element fields the Windows helper does not check', () => {
+    for (const extra of [{ windowTitleMatch: 'Untitled' }, { automationId: 'saveButton' }]) {
+      expect(
+        waitForActionSchema.safeParse({
+          kind: 'waitFor',
+          id: 'p1',
+          condition: {
+            type: 'element',
+            app: 'notepad.exe',
+            role: 'button',
+            name: 'Save',
+            ...extra,
+          },
+          timeoutMs: 5000,
+        }).success,
+      ).toBe(false);
+    }
+  });
+
+  it('accepts an element condition with app, name and role', () => {
+    expect(
+      waitForActionSchema.safeParse({
+        kind: 'waitFor',
+        id: 'p1',
+        condition: { type: 'element', app: 'notepad.exe', name: 'Save', role: 'button' },
+        timeoutMs: 5000,
+      }).success,
+    ).toBe(true);
+  });
+
+  it('requires a name for an element condition', () => {
+    expect(
+      waitForActionSchema.safeParse({
+        kind: 'waitFor',
+        id: 'p1',
+        condition: { type: 'element', app: 'notepad.exe', role: 'button' },
+        timeoutMs: 5000,
+      }).success,
+    ).toBe(false);
+  });
 });
 
 describe('agentActionSchema', () => {

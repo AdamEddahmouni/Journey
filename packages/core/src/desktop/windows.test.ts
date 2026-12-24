@@ -1,6 +1,10 @@
-import { writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
+import { inflateSync } from 'node:zlib';
 import { describe, expect, it, vi } from 'vitest';
 import { agentActionSchema } from '@journey/protocol';
+import { framePointToScreen } from './surface.js';
 import {
   WindowsDesktop,
   chordToSendKeys,
@@ -9,6 +13,7 @@ import {
   type HelperOutput,
   type HelperProcess,
   type HelperRunner,
+  type PersistentHelperRunner,
 } from './windows.js';
 import { WINDOWS_HELPER } from './windows-helper.js';
 
@@ -73,8 +78,20 @@ class FakeHelperProcess implements HelperProcess {
 }
 
 const windowsJson = JSON.stringify([
-  { hwnd: 10, app: 'explorer.exe', title: 'Downloads', foreground: false },
-  { hwnd: 20, app: 'notepad.exe', title: 'Untitled - Notepad', foreground: true },
+  {
+    hwnd: 10,
+    app: 'explorer.exe',
+    title: 'Downloads',
+    foreground: false,
+    bounds: { x: -1920, y: 0, width: 1280, height: 720 },
+  },
+  {
+    hwnd: 20,
+    app: 'notepad.exe',
+    title: 'Untitled - Notepad',
+    foreground: true,
+    bounds: { x: 100, y: 50, width: 800, height: 600 },
+  },
 ]);
 
 const action = (input: unknown) => agentActionSchema.parse(input);
@@ -113,16 +130,69 @@ describe('escapeSendKeys and chordToSendKeys', () => {
 });
 
 describe('WindowsDesktop', () => {
-  it('lists windows with handles and finds the foreground one', async () => {
+  it('lists windows with handles and bounds and finds the foreground one', async () => {
     const runner = new FakeRunner();
     runner.outputs = [windowsJson, windowsJson];
     const desktop = new WindowsDesktop({ runner });
 
     expect(await desktop.listWindows()).toEqual([
-      { app: 'explorer.exe', title: 'Downloads', handle: '10' },
-      { app: 'notepad.exe', title: 'Untitled - Notepad', handle: '20' },
+      {
+        app: 'explorer.exe',
+        title: 'Downloads',
+        handle: '10',
+        bounds: { x: -1920, y: 0, width: 1280, height: 720 },
+      },
+      {
+        app: 'notepad.exe',
+        title: 'Untitled - Notepad',
+        handle: '20',
+        bounds: { x: 100, y: 50, width: 800, height: 600 },
+      },
     ]);
-    expect(await desktop.frontWindow()).toMatchObject({ app: 'notepad.exe', handle: '20' });
+    expect(await desktop.frontWindow()).toEqual({
+      app: 'notepad.exe',
+      title: 'Untitled - Notepad',
+      handle: '20',
+      bounds: { x: 100, y: 50, width: 800, height: 600 },
+    });
+  });
+
+  it('omits window bounds the helper did not report or reported as unusable', async () => {
+    const runner = new FakeRunner();
+    runner.outputs = [
+      JSON.stringify([
+        { hwnd: 1, app: 'a.exe', title: 'missing', foreground: false },
+        { hwnd: 2, app: 'b.exe', title: 'null', foreground: false, bounds: null },
+        {
+          hwnd: 3,
+          app: 'c.exe',
+          title: 'empty',
+          foreground: false,
+          bounds: { x: 0, y: 0, width: 0, height: 10 },
+        },
+        {
+          hwnd: 4,
+          app: 'd.exe',
+          title: 'malformed',
+          foreground: false,
+          bounds: { x: '0', y: 0, width: 10, height: 10 },
+        },
+      ]),
+      JSON.stringify([{ hwnd: 5, app: 'e.exe', title: 'front', foreground: true, bounds: null }]),
+    ];
+    const desktop = new WindowsDesktop({ runner });
+    expect(await desktop.listWindows()).toEqual([
+      { app: 'a.exe', title: 'missing', handle: '1' },
+      { app: 'b.exe', title: 'null', handle: '2' },
+      { app: 'c.exe', title: 'empty', handle: '3' },
+      { app: 'd.exe', title: 'malformed', handle: '4' },
+    ]);
+    // A fresh desktop reads the second listing; the first one is still cached.
+    expect(await new WindowsDesktop({ runner }).frontWindow()).toEqual({
+      app: 'e.exe',
+      title: 'front',
+      handle: '5',
+    });
   });
 
   it('returns no front window when none is foreground', async () => {
@@ -328,15 +398,84 @@ describe('WindowsDesktop', () => {
     expect(runner.calls).toHaveLength(2);
   });
 
-  it('captures a frame through the helper', async () => {
+  it('captures a frame and its GDI geometry through the helper', async () => {
+    const reply = JSON.stringify({
+      captured: 'x',
+      method: 'gdi',
+      bounds: { x: 0, y: 0, width: 4, height: 3 },
+      frame: { width: 4, height: 3 },
+    });
     const runner = new FakeRunner();
-    runner.outputs = [JSON.stringify({ captured: 'x' })];
+    runner.outputs = [reply, reply];
     runner.onRun = (command, args) => {
       const file = args[0];
       if (command === 'capture' && file !== undefined) writeFileSync(file, Buffer.from([1, 2, 3]));
     };
-    const frame = await new WindowsDesktop({ runner }).capture();
-    expect([...frame]).toEqual([1, 2, 3]);
+    const desktop = new WindowsDesktop({ runner });
+    expect([...(await desktop.capture())]).toEqual([1, 2, 3]);
+    const captured = await desktop.captureFrame();
+    expect([...captured.png]).toEqual([1, 2, 3]);
+    expect(captured.geometry).toEqual({
+      bounds: { x: 0, y: 0, width: 4, height: 3 },
+      frame: { width: 4, height: 3 },
+      scale: 1,
+    });
+  });
+
+  it('reports geometry for a GDI capture of a mixed-DPI virtual desktop', async () => {
+    const runner = new FakeRunner();
+    runner.outputs = [
+      JSON.stringify({
+        captured: 'x',
+        method: 'gdi',
+        // A 200% primary screen plus a 100% monitor to its left.
+        bounds: { x: -1920, y: 0, width: 4800, height: 1800 },
+        frame: { width: 4800, height: 1800 },
+      }),
+    ];
+    runner.onRun = (command, args) => {
+      if (command === 'capture') writeFileSync(args[0], Buffer.from([1, 2, 3]));
+    };
+    const captured = await new WindowsDesktop({ runner }).captureFrame();
+    expect(captured.geometry).toEqual({
+      bounds: { x: -1920, y: 0, width: 4800, height: 1800 },
+      frame: { width: 4800, height: 1800 },
+      scale: 1,
+    });
+    expect(framePointToScreen({ x: 120, y: 100 }, captured.geometry)).toEqual({
+      x: -1800,
+      y: 100,
+    });
+  });
+
+  it('reports the geometry of a capture on an offset, scaled desktop', async () => {
+    const runner = new FakeRunner();
+    runner.outputs = [
+      JSON.stringify({
+        captured: 'x',
+        method: 'ddagrab',
+        bounds: { x: -1920, y: -120, width: 3840, height: 2160 },
+        frame: { width: 1920, height: 1080 },
+      }),
+    ];
+    runner.onRun = (command, args) => {
+      if (command === 'capture') writeFileSync(args[0], Buffer.from([1, 2, 3]));
+    };
+    const captured = await new WindowsDesktop({ runner }).captureFrame();
+    expect(captured.geometry).toEqual({
+      bounds: { x: -1920, y: -120, width: 3840, height: 2160 },
+      frame: { width: 1920, height: 1080 },
+      scale: 2,
+    });
+  });
+
+  it('refuses a capture whose helper reported no geometry', async () => {
+    const runner = new FakeRunner();
+    runner.outputs = [JSON.stringify({ captured: 'x' })];
+    runner.onRun = (command, args) => {
+      if (command === 'capture') writeFileSync(args[0], Buffer.from([1, 2, 3]));
+    };
+    await expect(new WindowsDesktop({ runner }).captureFrame()).rejects.toThrow('geometry');
   });
 
   it('reuses one window listing within the cache window', async () => {
@@ -464,4 +603,118 @@ describe('createPowerShellRunner', () => {
     expect(helper.killed).toBe(1);
     await expect(runner.run('windows')).rejects.toThrow('The Windows helper was disposed');
   });
+});
+
+/**
+ * True when a non-interlaced 8-bit PNG's filtered pixel bytes (ignoring each
+ * scanline's filter marker) contain something other than zero. A zeroed capture
+ * - an all-black frame - stays all zero after any PNG filter, so it fails here
+ * even when its dimensions and signature are correct.
+ */
+function pngHasVisiblePixels(png: Buffer): boolean {
+  const width = png.readUInt32BE(16);
+  const height = png.readUInt32BE(20);
+  const bitDepth = png[24];
+  const colorType = png[25];
+  const interlace = png[28];
+  const channelsByColorType: Record<number, number> = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
+  const channels = channelsByColorType[colorType ?? -1];
+  if (bitDepth !== 8 || interlace !== 0 || channels === undefined) {
+    throw new Error(
+      `Unexpected PNG format: depth ${bitDepth}, color ${colorType}, interlace ${interlace}`,
+    );
+  }
+  const idat: Buffer[] = [];
+  let offset = 8;
+  while (offset + 8 <= png.length) {
+    const length = png.readUInt32BE(offset);
+    const type = png.toString('ascii', offset + 4, offset + 8);
+    if (type === 'IDAT') idat.push(png.subarray(offset + 8, offset + 8 + length));
+    offset += 12 + length;
+  }
+  const raw = inflateSync(Buffer.concat(idat));
+  const stride = width * channels + 1;
+  if (raw.length !== height * stride) {
+    throw new Error('Unexpected PNG scanline layout');
+  }
+  for (let row = 0; row < height; row++) {
+    for (let i = 1; i < stride; i++) {
+      if ((raw[row * stride + i] ?? 0) !== 0) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * The helper prefers FFmpeg's ddagrab filter and falls back to GDI when it is
+ * unavailable. This live check hides ddagrab behind a PATH shim, so the real
+ * PowerShell helper takes the GDI branch against the current desktop. It
+ * changes process.env.PATH for the helper it spawns, so it needs the tests in
+ * this file to stay sequential (the vitest default).
+ */
+describe.skipIf(process.platform !== 'win32')('Windows helper GDI capture', () => {
+  it('captures the virtual desktop through GDI when ddagrab is unavailable', async (context) => {
+    const dir = mkdtempSync(join(tmpdir(), 'journey-gdi-shim-'));
+    const out = join(dir, 'gdi.png');
+    const originalPath = process.env.PATH;
+    let runner: PersistentHelperRunner | undefined;
+    try {
+      // A fake ffmpeg whose filter list has no ddagrab makes the helper choose GDI.
+      writeFileSync(join(dir, 'ffmpeg.cmd'), '@echo off\r\necho Filters:\r\nexit /b 0\r\n');
+      process.env.PATH = `${dir}${delimiter}${originalPath ?? ''}`;
+      runner = await createPowerShellRunner();
+
+      let reply: HelperOutput;
+      try {
+        reply = await runner.run('capture', out);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        // A locked or headless session has no screen for CopyFromScreen. Skip
+        // only that environment, not a broken capture; the CI job sets
+        // JOURNEY_REQUIRE_LIVE_HELPER=1 so a missing desktop fails there.
+        const requireLiveHelper = process.env.JOURNEY_REQUIRE_LIVE_HELPER === '1';
+        if (
+          !requireLiveHelper &&
+          /The handle is invalid|generic error occurred in GDI\+/i.test(message)
+        ) {
+          context.skip(`No interactive desktop for the GDI capture: ${message}`);
+        }
+        throw error;
+      }
+      const parsed = JSON.parse(reply.stdout) as {
+        captured: string;
+        method: string;
+        bounds: { x: number; y: number; width: number; height: number };
+        frame: { width: number; height: number };
+      };
+      expect(parsed.method).toBe('gdi');
+      expect(parsed.captured).toBe(out);
+      expect(parsed.bounds.width).toBeGreaterThan(0);
+      expect(parsed.bounds.height).toBeGreaterThan(0);
+
+      const png = readFileSync(out);
+      expect(png.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+      expect({ width: png.readUInt32BE(16), height: png.readUInt32BE(20) }).toEqual(parsed.frame);
+      expect(parsed.frame.width).toBe(parsed.bounds.width);
+      expect(parsed.frame.height).toBe(parsed.bounds.height);
+      expect(png.length).toBeGreaterThan(1000);
+      expect(pngHasVisiblePixels(png)).toBe(true);
+
+      const captured = await new WindowsDesktop({ runner }).captureFrame();
+      expect(captured.geometry).toEqual({
+        bounds: parsed.bounds,
+        frame: parsed.frame,
+        scale: 1,
+      });
+      expect(captured.png.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+    } finally {
+      try {
+        runner?.dispose();
+      } finally {
+        if (originalPath === undefined) delete process.env.PATH;
+        else process.env.PATH = originalPath;
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  }, 60_000);
 });

@@ -36,7 +36,7 @@ rediscovered.
 - The Windows capture command prefers FFmpeg's `ddagrab` (DXGI Desktop Duplication) and falls back
   to GDI only when `ddagrab` is unavailable. A live run listed 9 windows, found the front window
   and captured a 680 KB frame. The real Electron overlay was later verified absent from both
-  `ddagrab` and GDI `CopyFromScreen` on Windows 11 build 26300, with an unprotected copy visible
+  `ddagrab` and GDI `CopyFromScreen` on Windows 11 Home build 26300, with an unprotected copy visible
   in both; see [ADR 0008](../decisions/0008-desktop-capture-method.md#verification).
 - The Windows input adapter is covered by unit tests with a fake runner; it has not been exercised
   end to end on a live desktop in this environment.

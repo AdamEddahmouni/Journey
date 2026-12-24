@@ -52,8 +52,9 @@ is `stopped`.
 Without `--script`, the command needs the same OpenAI-compatible endpoint as AI planning:
 `JOURNEY_AI_BASE_URL`, `JOURNEY_AI_API_KEY` and `JOURNEY_AI_MODEL` (see
 [CLI reference - environment variables](cli-reference.md#environment-variables)). The endpoint is
-reported before the session starts. `--script` needs no model; `--no-frames` only affects the
-model planner and is accepted (and ignored) with `--script`.
+reported before the session starts. `--script` needs no model; `--no-frames` is accepted and
+ignored with `--script`. With a model, `--no-frames` disables every screenshot: the one sent with
+each proposal and the one used by the pixel fallback.
 
 ## What happens in a session
 
@@ -74,8 +75,11 @@ allowed (or you confirmed) is dispatched.
 
 Each proposal request contains the instruction, the front window, the list of open windows with
 their titles, the last ten journaled actions with their results, and - unless `--no-frames` - one
-PNG frame of the screen. Window titles and on-screen content are untrusted data: the model is
-instructed to propose actions, and the loop, not the model, decides what may run.
+PNG frame of the screen. When accessibility grounding refuses an element target as `not-found`
+and frames are enabled, one extra request sends a screenshot to locate the point; an
+unverified click needs confirmation and is denied when unattended. Window titles and on-screen
+content are untrusted data: the model is instructed to propose actions, and the loop, not the
+model, decides what may run.
 
 ## The session journal (`agent.session`)
 
@@ -93,17 +97,24 @@ printed with `--json` and written with `--out`; it never stores frames or other 
 | `model`         | `{ provider, name }` - `script`/`scripted` for `--script`       |
 | `entries`       | The action journal, in order                                    |
 | `outcome`       | `completed`, `stopped` or `failed`                              |
+| `outcomeDetail` | Why the session stopped or failed, when it did not complete     |
 
-Each entry records:
+Each action entry records:
 
 | Field        | Meaning                                                             |
 | ------------ | ------------------------------------------------------------------- |
 | `action`     | The validated action, with the loop-assigned id                     |
 | `app`        | Application that was in front, recorded by the agent, not the model |
+| `startedAt`  | When the entry was journaled, from the agent's clock                |
 | `risk`       | `observe`, `navigate`, `reversible` or `consequential`              |
 | `decision`   | `allow`, `confirm` or `deny`                                        |
 | `result`     | `executed`, `refused`, `failed` or `cancelled`                      |
 | `durationMs` | How long the action took, when it was performed                     |
+| `grounding`  | How an element target was resolved (strategy, element, confidence)  |
+
+An element proposal that grounding refuses is journaled as its own entry shape with `refused`
+(the target query, gesture and refusal reason), `app`, `startedAt` and `result: "refused"`; it has
+no action, risk or decision because nothing was classified or performed.
 
 Action ids are unique within a session, and a `deny` entry can only be recorded as `refused` -
 both invariants are enforced when the document is parsed.
@@ -111,7 +122,8 @@ both invariants are enforced when the document is parsed.
 ## Tasks (`agent.task`)
 
 A session can be turned into a reusable `agent.task`: a named automation with typed inputs and
-an ordered list of actions. The engine keeps executed entries only, renumbers them from `a1`, and
+an ordered list of actions. The engine keeps executed entries only - an unverified vision click is
+left out because a task cannot carry its confirmation gate - renumbers the rest from `a1`, and
 later resolves `{{name}}` placeholders from supplied values or declared defaults before replay.
 A task with typed inputs is a document like:
 
@@ -207,12 +219,15 @@ session, and read the journal afterwards. Use `--fake` to rehearse a script safe
 
 ## Experimental status and known limits
 
-- **Capture exclusion is verified on one Windows 11 configuration.** On Windows 11 build 26300,
+- **Capture exclusion is verified on one Windows 11 configuration.** On Windows 11 Home build 26300,
   the real Electron overlay was absent from both FFmpeg `ddagrab` and GDI `CopyFromScreen`
   frames, while an unprotected copy appeared in both. Other Windows builds, multi-monitor layouts
   and Windows Graphics Capture remain unverified; see
   [ADR 0008](../decisions/0008-desktop-capture-method.md#verification). Rerun the check on Windows
   with `pnpm check:overlay-capture`.
+- **Multi-monitor and mixed-DPI capture is geometry-tested only.** Both capture paths report
+  the physical virtual desktop, but the GDI fallback has been exercised live only on a single
+  display. A real multi-monitor, mixed-DPI layout still needs a hardware check.
 - **Input is not qualified on a live desktop.** The Windows input adapter is covered by unit
   tests with a fake runner; it has not been exercised end to end against real windows here.
 - **Model grounding is unproven.** General-purpose vision models are poor at UI grounding (the

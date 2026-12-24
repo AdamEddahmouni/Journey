@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { agentActionSchema, journalEntrySchema } from '@journey/protocol';
+import {
+  agentActionSchema,
+  journalEntrySchema,
+  type AgentAction,
+  type JournalEntry,
+} from '@journey/protocol';
 import {
   InputArbiter,
   REAL_INPUT_COOLDOWN_MS,
@@ -115,6 +120,60 @@ describe('decidePolicy', () => {
   });
 });
 
+const unverified = {
+  strategy: 'vision-unverified' as const,
+  role: 'Button',
+  name: 'Save',
+  bounds: { x: 10, y: 10, width: 20, height: 20 },
+  confidence: 'low' as const,
+};
+
+describe('decidePolicy with vision grounding', () => {
+  it('confirms an unverified vision click when attended', () => {
+    const result = decidePolicy(click, { app: 'notepad.exe', grounding: unverified });
+    expect(result.decision).toBe('confirm');
+    expect(result.reasons).toContain('an unverified click needs confirmation');
+  });
+
+  it('denies an unverified vision click when unattended', () => {
+    const result = decidePolicy(click, {
+      app: 'notepad.exe',
+      grounding: unverified,
+      unattended: true,
+    });
+    expect(result.decision).toBe('deny');
+    expect(result.reasons).toContain('an unverified click is never taken unattended');
+  });
+
+  it('allows a vision-verified click like any reversible click', () => {
+    const verified = {
+      ...unverified,
+      strategy: 'vision-verified' as const,
+      confidence: 'medium' as const,
+    };
+    const result = decidePolicy(click, { app: 'notepad.exe', grounding: verified });
+    expect(result).toEqual({
+      risk: 'reversible',
+      decision: 'allow',
+      reasons: ['click is reversible by the user'],
+    });
+  });
+
+  it('keeps an unverified move or scroll allowed', () => {
+    expect(decidePolicy(move, { app: 'notepad.exe', grounding: unverified }).decision).toBe(
+      'allow',
+    );
+    const scroll = action({
+      kind: 'pointer',
+      id: 's1',
+      gesture: { type: 'scroll', point: { x: 10, y: 10 }, deltaX: 0, deltaY: -100 },
+    });
+    expect(decidePolicy(scroll, { app: 'notepad.exe', grounding: unverified }).decision).toBe(
+      'allow',
+    );
+  });
+});
+
 describe('InputArbiter', () => {
   it('dispatches when idle', () => {
     expect(new InputArbiter().canDispatch(0)).toBe(true);
@@ -145,17 +204,21 @@ describe('redactJournalEntry', () => {
       decision: 'allow',
       result: 'executed',
     });
+  const actionOf = (journal: JournalEntry): AgentAction => {
+    if (!('action' in journal)) throw new Error('expected an action entry');
+    return journal.action;
+  };
 
   it('redacts text typed into a high-risk application', () => {
     const redacted = redactJournalEntry(entry({ action: text, app: 'bitwarden.exe' }));
-    expect(redacted.action).toMatchObject({
+    expect(actionOf(redacted)).toMatchObject({
       input: { type: 'text', text: '[redacted 5 chars]' },
     });
   });
 
   it('keeps text typed into an ordinary application', () => {
     const kept = redactJournalEntry(entry({ action: text, app: 'notepad.exe' }));
-    expect(kept.action).toMatchObject({ input: { type: 'text', text: 'hello' } });
+    expect(actionOf(kept)).toMatchObject({ input: { type: 'text', text: 'hello' } });
   });
 
   it('redacts window title matches', () => {
@@ -167,6 +230,6 @@ describe('redactJournalEntry', () => {
       titleMatch: 'salary-review.txt',
     });
     const redacted = redactJournalEntry(entry({ action: window, app: 'notepad.exe' }));
-    expect(redacted.action).toMatchObject({ titleMatch: '[redacted]' });
+    expect(actionOf(redacted)).toMatchObject({ titleMatch: '[redacted]' });
   });
 });
