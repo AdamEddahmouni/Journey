@@ -297,6 +297,7 @@ describe('agentSessionSchema', () => {
   it('parses a session that journals a refused proposal', () => {
     const mixed = { ...session, entries: [session.entries[0], refused] };
     const parsed = parseAgentSession(mixed);
+    expect(parsed.schemaVersion).toBe(1);
     expect(parsed.entries.map((entry) => entry.result)).toEqual(['executed', 'refused']);
     expect(agentSessionSchema.parse(JSON.parse(JSON.stringify(parsed)))).toEqual(parsed);
   });

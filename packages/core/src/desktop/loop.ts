@@ -47,8 +47,9 @@ export interface PlannerInput {
 
 /**
  * A refused element target and why. It is the only extra context a repair call
- * gets: the planner sees the typed refusal, including every candidate when the
- * match was ambiguous, and may correct the target or fall back to a point.
+ * gets: the planner sees the typed refusal, with the candidate list when the
+ * match was ambiguous (the model prompt lists a bounded number), and may
+ * correct the target or fall back to a point.
  */
 export interface GroundingRepair {
   /** The element query that was refused. */

@@ -156,6 +156,10 @@ export function journaledAction(entry: JournalEntry): AgentAction | undefined {
   return 'action' in entry ? entry.action : undefined;
 }
 
+/**
+ * Schema version for agent session documents. A new journal entry variant is
+ * additive: action-only version 1 sessions stay valid, so the version stays 1.
+ */
 export const AGENT_SESSION_VERSION = 1;
 
 /**

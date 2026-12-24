@@ -28,20 +28,29 @@ const ACTION_SET = `Allowed actions (JSON):
 - {"kind":"waitFor","id":"p1","condition":{"type":"window","app":"notepad.exe"},"timeoutMs":5000}
 Coordinates are pixels in the screenshot. An element target names a control by app, optional windowTitleMatch, role and accessible name (automationId only narrows a tie); the grounder resolves it to one point. Prefer an element when the accessibility excerpt shows the control, and a point otherwise. Never invent an action outside this list.`;
 
+/** Most ambiguity candidates the repair prompt lists; the rest are counted, not shown. */
+export const MAX_REPAIR_CANDIDATES = 5;
+
 /** The repair context, rendered only on the one call after a refusal. */
 function repairSection(repair: GroundingRepair): string {
-  const candidates =
-    repair.refusal.candidates
-      ?.map(
-        (candidate) =>
-          `${candidate.role} "${candidate.name}" at ${candidate.bounds.x},${candidate.bounds.y} ` +
-          `${candidate.bounds.width}x${candidate.bounds.height}` +
-          (candidate.automationId === undefined ? '' : ` (automationId ${candidate.automationId})`),
-      )
-      .join('; ') ?? '';
+  const all = repair.refusal.candidates ?? [];
+  const shown = all.slice(0, MAX_REPAIR_CANDIDATES);
+  const candidates = shown
+    .map(
+      (candidate) =>
+        `${candidate.role} "${candidate.name}" at ${candidate.bounds.x},${candidate.bounds.y} ` +
+        `${candidate.bounds.width}x${candidate.bounds.height}` +
+        (candidate.automationId === undefined ? '' : ` (automationId ${candidate.automationId})`),
+    )
+    .join('; ');
+  const omitted = all.length - shown.length;
+  const heading =
+    omitted > 0
+      ? `Matching candidates (first ${shown.length} of ${all.length}): `
+      : 'Matching candidates: ';
   return `Your previous element target was refused (${repair.refusal.kind}): ${repair.refusal.detail}
 Target: ${JSON.stringify(repair.query)}
-${candidates === '' ? '' : `Matching candidates: ${candidates}\n`}Correct it with a more specific role, name or automationId, or use a concrete point.
+${shown.length === 0 ? '' : `${heading}${candidates}\n`}Correct it with a more specific role, name or automationId, or use a concrete point.
 `;
 }
 

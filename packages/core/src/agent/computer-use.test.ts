@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { FakeDesktop } from '../desktop/fake.js';
 import { runAgentSession } from '../desktop/loop.js';
 import {
+  MAX_REPAIR_CANDIDATES,
   buildComputerUseMessages,
   createModelPlanner,
   parseComputerUseReply,
@@ -162,6 +163,34 @@ describe('buildComputerUseMessages', () => {
     expect(user).toContain('refused (ambiguous): 2 nodes matched');
     expect(user).toContain('Button "Save" at 0,0 10x10 (automationId FileSave)');
     expect(user).toContain('Button "Save" at 50,50 10x10');
+  });
+
+  it('caps the candidate list and counts the ones left out', () => {
+    const candidates = Array.from({ length: MAX_REPAIR_CANDIDATES + 2 }, (_, index) => ({
+      role: 'Button',
+      name: `Save ${index + 1}`,
+      bounds: { x: index, y: 0, width: 10, height: 10 },
+    }));
+    const messages = buildComputerUseMessages({
+      ...request,
+      repair: {
+        query: { app: 'notepad.exe', role: 'Button', name: 'Save' },
+        refusal: {
+          ok: false,
+          kind: 'ambiguous',
+          detail: `${candidates.length} nodes matched; refusing to pick one.`,
+          candidates,
+        },
+      },
+    });
+    const user = userText(messages);
+    expect(user).toContain(
+      `Matching candidates (first ${MAX_REPAIR_CANDIDATES} of ${candidates.length}): `,
+    );
+    expect(user).toContain('"Save 1"');
+    expect(user).toContain(`"Save ${MAX_REPAIR_CANDIDATES}"`);
+    expect(user).not.toContain(`"Save ${MAX_REPAIR_CANDIDATES + 1}"`);
+    expect(user).not.toContain(`"Save ${candidates.length}"`);
   });
 
   it('renders a journaled refusal in the history', () => {

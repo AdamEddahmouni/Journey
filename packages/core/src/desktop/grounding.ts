@@ -173,7 +173,8 @@ export function matchesElementQuery(node: AxNode, query: ElementQuery): boolean 
 /**
  * `automationId` narrows an ambiguous name match, never creates one: with a
  * single match it is ignored, and a value that matches nothing leaves the
- * ambiguity intact so a repair still sees the full candidate list.
+ * ambiguity intact so the refusal still carries every candidate (the model
+ * repair prompt shows a bounded number of them).
  */
 function breakTieByAutomationId(matches: AxNode[], automationId: string | undefined): AxNode[] {
   if (automationId === undefined || matches.length <= 1) return matches;
