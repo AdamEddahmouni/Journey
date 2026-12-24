@@ -133,7 +133,10 @@ export function registerCommands(program: Command): void {
         });
         if (options.json) {
           // In CI mode the envelope is the only document on stdout.
-          if (!runtime.ci) console.log(JSON.stringify(result, null, 2));
+          if (!runtime.ci) {
+            console.log(JSON.stringify(result, null, 2));
+            return;
+          }
         } else {
           runtime.info(`\nDiscovered ${result.pages.length} page(s):`);
           for (const page of result.pages) {
@@ -153,32 +156,32 @@ export function registerCommands(program: Command): void {
               const observed = page.transitions.filter((entry) => entry.observed).length;
               runtime.info(`    transitions: ${page.transitions.length} (${observed} observed)`);
             }
+            if (page.featureGroups?.length) {
+              runtime.info(`    feature groups: ${page.featureGroups.length}`);
+            }
           }
-          if (page.featureGroups?.length) {
-            console.log(`    feature groups: ${page.featureGroups.length}`);
-          }
-        }
-        const diagnostics = result.diagnostics;
-        if (diagnostics) {
-          console.log(
-            `\nDiscovery: ${diagnostics.pagesVisited} page(s), ${diagnostics.pagesSkipped} skipped, ${(diagnostics.elapsedMs / 1_000).toFixed(1)}s, stopped: ${diagnostics.stopReason}`,
-          );
-          if (diagnostics.probes) {
-            const probes = diagnostics.probes;
-            console.log(
-              `  probes: ${probes.attempted} attempted, ${probes.observed} observed, ${probes.restored} restored${probes.failedRestore > 0 ? `, ${probes.failedRestore} NOT restored` : ''}`,
+          const diagnostics = result.diagnostics;
+          if (diagnostics) {
+            runtime.info(
+              `\nDiscovery: ${diagnostics.pagesVisited} page(s), ${diagnostics.pagesSkipped} skipped, ${(diagnostics.elapsedMs / 1_000).toFixed(1)}s, stopped: ${diagnostics.stopReason}`,
             );
-          }
-          if (
-            diagnostics.inaccessible.viewsWithoutControl > 0 ||
-            diagnostics.inaccessible.hiddenElementsWithoutPrerequisite > 0
-          ) {
-            console.log(
-              `  inaccessible: ${diagnostics.inaccessible.viewsWithoutControl} view(s) without a control, ${diagnostics.inaccessible.hiddenElementsWithoutPrerequisite} hidden control(s) without a prerequisite`,
-            );
-          }
-          for (const message of diagnostics.unsupportedInteractions.slice(0, 8)) {
-            console.log(`  unsupported: ${message}`);
+            if (diagnostics.probes) {
+              const probes = diagnostics.probes;
+              runtime.info(
+                `  probes: ${probes.attempted} attempted, ${probes.observed} observed, ${probes.restored} restored${probes.failedRestore > 0 ? `, ${probes.failedRestore} NOT restored` : ''}`,
+              );
+            }
+            if (
+              diagnostics.inaccessible.viewsWithoutControl > 0 ||
+              diagnostics.inaccessible.hiddenElementsWithoutPrerequisite > 0
+            ) {
+              runtime.info(
+                `  inaccessible: ${diagnostics.inaccessible.viewsWithoutControl} view(s) without a control, ${diagnostics.inaccessible.hiddenElementsWithoutPrerequisite} hidden control(s) without a prerequisite`,
+              );
+            }
+            for (const message of diagnostics.unsupportedInteractions.slice(0, 8)) {
+              runtime.info(`  unsupported: ${message}`);
+            }
           }
         }
         runtime.report('discover', { ok: true, result });
