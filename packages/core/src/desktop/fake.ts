@@ -1,4 +1,5 @@
 import type { AgentAction } from '@journey/protocol';
+import type { AxSnapshot, AxSource } from './perception/ax.js';
 import type { DesktopSurface, DesktopWindow, PerformResult } from './surface.js';
 
 /** A 1x1 transparent PNG, enough for tests that only need a frame. */
@@ -7,14 +8,36 @@ const TINY_PNG = Buffer.from(
   'base64',
 );
 
+/**
+ * One scripted accessibility tree: a single snapshot, a sequence served one
+ * per call (the last repeats), or a live provider. A sequence scripts a stale
+ * snapshot followed by a fresh one; a provider returning undefined simulates a
+ * tree that is unavailable.
+ */
+export type FakeAxTree = AxSnapshot | AxSnapshot[] | (() => AxSnapshot | undefined);
+
+export interface FakeDesktopOptions {
+  /**
+   * Accessibility trees keyed by window handle, or by app identity when the
+   * window has no handle. A handle key is tried before the app key.
+   */
+  axTrees?: Record<string, FakeAxTree>;
+}
+
 /** An in-memory desktop with deterministic windows and a full action log. */
-export class FakeDesktop implements DesktopSurface {
+export class FakeDesktop implements DesktopSurface, AxSource {
   windows: DesktopWindow[];
   frontIndex = 0;
   performed: AgentAction[] = [];
+  axTrees: Record<string, FakeAxTree>;
+  private axCursors = new Map<string, number>();
 
-  constructor(windows: DesktopWindow[] = [{ app: 'notepad.exe', title: 'Untitled - Notepad' }]) {
+  constructor(
+    windows: DesktopWindow[] = [{ app: 'notepad.exe', title: 'Untitled - Notepad' }],
+    options: FakeDesktopOptions = {},
+  ) {
     this.windows = [...windows];
+    this.axTrees = { ...options.axTrees };
   }
 
   async frontWindow(): Promise<DesktopWindow | undefined> {
@@ -47,5 +70,36 @@ export class FakeDesktop implements DesktopSurface {
 
   async capture(): Promise<Buffer> {
     return TINY_PNG;
+  }
+
+  /** Replace or remove one window's scripted tree; its sequence starts over. */
+  setAxTree(key: string, tree: FakeAxTree | undefined): void {
+    if (tree === undefined) {
+      delete this.axTrees[key];
+    } else {
+      this.axTrees[key] = tree;
+    }
+    this.axCursors.delete(key);
+  }
+
+  private scriptedTree(window: DesktopWindow): { key: string; tree: FakeAxTree } | undefined {
+    const keys = window.handle === undefined ? [window.app] : [window.handle, window.app];
+    for (const key of keys) {
+      const tree = this.axTrees[key];
+      if (tree !== undefined) return { key, tree };
+    }
+    return undefined;
+  }
+
+  async axSnapshot(window: DesktopWindow): Promise<AxSnapshot | undefined> {
+    const scripted = this.scriptedTree(window);
+    if (scripted === undefined) return undefined;
+    const { key, tree } = scripted;
+    if (typeof tree === 'function') return tree();
+    if (!Array.isArray(tree)) return tree;
+    if (tree.length === 0) return undefined;
+    const index = Math.min(this.axCursors.get(key) ?? 0, tree.length - 1);
+    this.axCursors.set(key, index + 1);
+    return tree[index];
   }
 }
