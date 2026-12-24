@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Box, TimelineEvent } from '../timeline.js';
 import {
+  applyKeyframeMotion,
   cameraAt,
   cameraForBox,
   clickRipples,
@@ -230,6 +231,41 @@ describe('motion math', () => {
     expect(cursorAt(plan, 5_000).opacity).toBe(1);
   });
 
+  it('keeps the resting cursor visible until the next move starts', () => {
+    const plan = planCursor(
+      [
+        pointer('click', 1_000, box(100, 100, 80, 30)),
+        pointer('click', 2_000, box(400, 300, 80, 30)),
+        { type: 'navigate', tMs: 3_000, url: 'http://localhost:3001' },
+        pointer('click', 5_000, box(1_200, 700, 120, 40)),
+      ],
+      viewport,
+    );
+    // Between the second interaction and the page change the cursor rests on
+    // the second target. The next move's fade-in must not hide it early or
+    // teleport it to the next approach point.
+    const resting = cursorAt(plan, 2_500);
+    expect(resting.opacity).toBe(1);
+    expect(resting.x).toBeCloseTo(440, 5);
+    expect(resting.y).toBeCloseTo(315, 5);
+  });
+
+  it('fades the cursor back in only when the next move starts', () => {
+    const plan = planCursor(
+      [
+        pointer('click', 1_000, box(100, 100, 80, 30)),
+        { type: 'navigate', tMs: 2_000, url: 'http://localhost:3001' },
+        pointer('click', 4_000, box(1_200, 700, 120, 40)),
+      ],
+      viewport,
+    );
+    const next = plan.moves[1]!;
+    const fade = DEFAULT_MOTION_PROFILE.cursorFadeMs;
+    expect(cursorAt(plan, next.startAtMs).opacity).toBe(0);
+    expect(cursorAt(plan, next.startAtMs + fade / 2).opacity).toBeCloseTo(0.5, 5);
+    expect(cursorAt(plan, next.startAtMs + fade).opacity).toBe(1);
+  });
+
   it('does not drag the cursor across a page change', () => {
     const plan = planCursor(
       [
@@ -272,6 +308,24 @@ describe('motion math', () => {
     const plan = planCursor(events, viewport, profile);
     expect(plan.moves.every((move) => move.travelMs === 0)).toBe(true);
     expect(cursorAt(plan, 1_000, profile).x).toBeCloseTo(400, 5);
+  });
+
+  it('keeps the resting cursor visible until the next move starts', () => {
+    const plan = planCursor(
+      [
+        pointer('click', 1_000, box(100, 100, 80, 30)),
+        pointer('click', 2_000, box(400, 300, 80, 30)),
+        { type: 'navigate', tMs: 3_000, url: 'http://localhost:3001' },
+        pointer('click', 5_000, box(1_200, 700, 120, 40)),
+      ],
+      viewport,
+    );
+    // Between the second interaction and the page change the cursor rests on
+    // the second target. The next move's fade-in must not hide it early.
+    const resting = cursorAt(plan, 2_500);
+    expect(resting.opacity).toBe(1);
+    expect(resting.x).toBeCloseTo(440, 5);
+    expect(resting.y).toBeCloseTo(315, 5);
   });
 
   it('does not hide the cursor forever after a same-millisecond page change', () => {
@@ -348,5 +402,294 @@ describe('motion math', () => {
     expect(cursor.x).toBeCloseTo(ripple.x, 5);
     expect(cursor.y).toBeCloseTo(ripple.y, 5);
     expect(cursor.opacity).toBe(1);
+  });
+});
+
+describe('per-step motion keyframes (ADR 0004)', () => {
+  const withKeyframes = (
+    keyframes: Array<{
+      atMs: number;
+      zoom?: number;
+      cursorX?: number;
+      cursorY?: number;
+      easing?: 'linear' | 'cubic' | 'minimum-jerk';
+    }>,
+    durationMs = 800,
+  ): TimelineEvent[] => [
+    { type: 'navigate', tMs: 0, url: 'http://localhost:3000' },
+    {
+      ...pointer('click', 1_000, box(300, 250, 200, 100), { durationMs }),
+      motion: { durationMs, keyframes },
+    },
+  ];
+
+  it('returns the planned motion untouched when there are no keyframes', () => {
+    const camera = planCamera(events, viewport);
+    const cursor = planCursor(events, viewport);
+    const result = applyKeyframeMotion(events, camera, cursor, viewport);
+    expect(result.camera).toBe(camera);
+    expect(result.cursor).toBe(cursor);
+  });
+
+  it('drives the camera zoom at the keyframe time', () => {
+    const keyframed = withKeyframes([
+      { atMs: 0, zoom: 1.0 },
+      { atMs: 400, zoom: 1.4, easing: 'cubic' },
+      { atMs: 800, zoom: 1.1 },
+    ]);
+    const camera = planCamera(keyframed, viewport);
+    const cursor = planCursor(keyframed, viewport);
+    const result = applyKeyframeMotion(keyframed, camera, cursor, viewport);
+    expect(cameraAt(result.camera, 1_400).zoom).toBeCloseTo(1.4, 5);
+    expect(cameraAt(result.camera, 1_800).zoom).toBeCloseTo(1.1, 5);
+    // Between keyframes the easing interpolates rather than jumping.
+    const middle = cameraAt(result.camera, 1_200).zoom;
+    expect(middle).toBeGreaterThan(1.0);
+    expect(middle).toBeLessThan(1.4);
+  });
+
+  it('keeps the planned framing centre when only zoom is keyframed', () => {
+    // A large target gets a modest planned zoom, leaving room for the
+    // keyframe to raise it.
+    const large: TimelineEvent[] = [
+      { type: 'navigate', tMs: 0, url: 'http://localhost:3000' },
+      {
+        ...pointer('click', 1_000, box(100, 100, 1_200, 700), { durationMs: 800 }),
+        motion: { durationMs: 800, keyframes: [{ atMs: 200, zoom: 1.4 }] },
+      },
+    ];
+    const camera = planCamera(large, viewport);
+    const result = applyKeyframeMotion(large, camera, planCursor(large, viewport), viewport);
+    const before = cameraAt(camera, 1_200);
+    const after = cameraAt(result.camera, 1_200);
+    expect(after.cx).toBeCloseTo(before.cx, 5);
+    expect(after.cy).toBeCloseTo(before.cy, 5);
+    expect(after.zoom).toBeCloseTo(1.4, 5);
+    expect(after.zoom).toBeGreaterThan(before.zoom);
+  });
+
+  it('moves the cursor through positioned keyframes with their easing', () => {
+    const keyframed = withKeyframes([
+      { atMs: 0, cursorX: 400, cursorY: 300 },
+      { atMs: 400, cursorX: 800, cursorY: 600, easing: 'linear' },
+    ]);
+    const result = applyKeyframeMotion(
+      keyframed,
+      planCamera(keyframed, viewport),
+      planCursor(keyframed, viewport),
+      viewport,
+    );
+    const at = cursorAt(result.cursor, 1_200);
+    // Linear midpoint between (400,300) and (800,600).
+    expect(at.x).toBeCloseTo(600, 0);
+    expect(at.y).toBeCloseTo(450, 0);
+    const end = cursorAt(result.cursor, 1_400);
+    expect(end.x).toBeCloseTo(800, 5);
+    expect(end.y).toBeCloseTo(600, 5);
+  });
+
+  it('clamps keyframe times to the step span', () => {
+    const keyframed = withKeyframes([{ atMs: 5_000, zoom: 1.5 }], 300);
+    const camera = planCamera(keyframed, viewport);
+    const result = applyKeyframeMotion(
+      keyframed,
+      camera,
+      planCursor(keyframed, viewport),
+      viewport,
+    );
+    expect(cameraAt(result.camera, 1_300).zoom).toBeCloseTo(1.5, 5);
+  });
+
+  it('resolves an equal-time conflict in favour of the explicit keyframe', () => {
+    // The planned camera always has an overview keyframe at t=0; a keyframe at
+    // the same time must win instead of being sorted away.
+    const atZero: TimelineEvent[] = [
+      {
+        ...pointer('click', 0, box(300, 250, 200, 100), { durationMs: 800 }),
+        motion: { durationMs: 800, keyframes: [{ atMs: 0, zoom: 1.45 }] },
+      },
+    ];
+    const camera = planCamera(atZero, viewport);
+    const result = applyKeyframeMotion(atZero, camera, planCursor(atZero, viewport), viewport);
+    expect(cameraAt(result.camera, 0).zoom).toBeCloseTo(1.45, 5);
+  });
+
+  it('respects the reduced-motion profile', () => {
+    const keyframed = withKeyframes([{ atMs: 200, zoom: 1.4, cursorX: 10, cursorY: 10 }]);
+    const reduced = {
+      ...DEFAULT_MOTION_PROFILE,
+      cameraEnabled: false,
+      cursorAnimated: false,
+    };
+    const camera = planCamera(keyframed, viewport, reduced);
+    const cursor = planCursor(keyframed, viewport, reduced);
+    const result = applyKeyframeMotion(keyframed, camera, cursor, viewport, reduced);
+    expect(result.camera).toBe(camera);
+    expect(result.cursor).toBe(cursor);
+  });
+
+  it('re-clamps the framing centre when a keyframe lowers the zoom', () => {
+    // A target at the left edge frames with cx near the left clamp; lowering
+    // the zoom must widen the clamp, not keep the old centre.
+    const edge: TimelineEvent[] = [
+      { type: 'navigate', tMs: 0, url: 'http://localhost:3000' },
+      {
+        ...pointer('click', 1_000, box(0, 400, 140, 40), { durationMs: 800 }),
+        motion: { durationMs: 800, keyframes: [{ atMs: 400, zoom: 1.0 }] },
+      },
+    ];
+    const result = applyKeyframeMotion(
+      edge,
+      planCamera(edge, viewport),
+      planCursor(edge, viewport),
+      viewport,
+    );
+    const camera = cameraAt(result.camera, 1_400);
+    expect(camera.zoom).toBe(1);
+    // At zoom 1 the whole viewport is visible, so the centre is the middle.
+    expect(camera.cx).toBe(viewport.width / 2);
+    expect(camera.cy).toBe(viewport.height / 2);
+  });
+
+  it('never lets a cursor keyframe overlap the next planned move', () => {
+    const twoClicks: TimelineEvent[] = [
+      { type: 'navigate', tMs: 0, url: 'http://localhost:3000' },
+      {
+        ...pointer('click', 1_000, box(200, 200, 100, 40), { durationMs: 800 }),
+        motion: {
+          durationMs: 800,
+          keyframes: [{ atMs: 800, cursorX: 50, cursorY: 50 }],
+        },
+      },
+      pointer('click', 1_900, box(1_200, 700, 120, 40)),
+    ];
+    const result = applyKeyframeMotion(
+      twoClicks,
+      planCamera(twoClicks, viewport),
+      planCursor(twoClicks, viewport),
+      viewport,
+    );
+    // The second click's arrival point wins over the stale keyframe.
+    const atSecond = cursorAt(result.cursor, 1_900);
+    expect(atSecond.x).toBeCloseTo(1_260, 0);
+    expect(atSecond.y).toBeCloseTo(720, 0);
+    // Moves stay ordered and non-overlapping, which cursorAt relies on.
+    for (let index = 1; index < result.cursor.moves.length; index += 1) {
+      expect(result.cursor.moves[index]!.atMs).toBeGreaterThanOrEqual(
+        result.cursor.moves[index - 1]!.atMs,
+      );
+    }
+  });
+});
+
+describe('cinematic scenarios', () => {
+  const scenarios: Array<[string, Box]> = [
+    ['a small target', box(900, 500, 24, 18)],
+    ['a large section', box(100, 100, 1_400, 700)],
+    ['a target at the left edge', box(0, 300, 120, 40)],
+    ['a target at the right edge', box(1_480, 300, 120, 40)],
+    ['a target at the top edge', box(600, 0, 200, 30)],
+    ['a target at the bottom edge', box(600, 870, 200, 30)],
+    ['a dense interface target', box(760, 420, 80, 24)],
+  ];
+
+  it.each(scenarios)('keeps %s fully inside the frame', (_name, target) => {
+    const events: TimelineEvent[] = [
+      { type: 'navigate', tMs: 0, url: 'http://localhost:3000' },
+      pointer('click', 1_000, target),
+    ];
+    const state = cameraAt(planCamera(events, viewport), 1_000);
+    const halfWidth = viewport.width / (2 * state.zoom);
+    const halfHeight = viewport.height / (2 * state.zoom);
+    const margin = 0.5;
+    expect(target.x).toBeGreaterThanOrEqual(state.cx - halfWidth - margin);
+    expect(target.y).toBeGreaterThanOrEqual(state.cy - halfHeight - margin);
+    expect(target.x + target.width).toBeLessThanOrEqual(state.cx + halfWidth + margin);
+    expect(target.y + target.height).toBeLessThanOrEqual(state.cy + halfHeight + margin);
+    expect(state.zoom).toBeLessThanOrEqual(DEFAULT_MOTION_PROFILE.zoomMax + 1e-9);
+    expect(state.zoom).toBeGreaterThanOrEqual(DEFAULT_MOTION_PROFILE.zoomMin - 1e-9);
+  });
+
+  it('returns to the overview across a page navigation', () => {
+    const events: TimelineEvent[] = [
+      { type: 'navigate', tMs: 0, url: 'http://localhost:3000' },
+      pointer('click', 1_000, box(900, 500, 100, 40)),
+      { type: 'navigate', tMs: 2_000, url: 'http://localhost:3000/next' },
+      pointer('click', 3_000, box(300, 200, 100, 40)),
+    ];
+    const camera = planCamera(events, viewport);
+    expect(cameraAt(camera, 2_000)).toMatchObject({ zoom: 1 });
+  });
+
+  it('produces no hard cuts in a mixed scenario', () => {
+    const events: TimelineEvent[] = [
+      { type: 'navigate', tMs: 0, url: 'http://localhost:3000' },
+      pointer('type', 700, box(200, 200, 300, 40)),
+      pointer('click', 1_400, box(1_200, 700, 80, 30)),
+      { type: 'scroll', tMs: 2_000, fromY: 0, toY: 600, durationMs: 400 },
+      pointer('click', 2_600, box(400, 100, 120, 40)),
+      pointer('click', 2_700, box(1_300, 780, 60, 24)),
+    ];
+    const camera = planCamera(events, viewport);
+    const profile = DEFAULT_MOTION_PROFILE;
+    for (let index = 1; index < camera.length; index += 1) {
+      const previous = camera[index - 1]!;
+      const current = camera[index]!;
+      const span = current.atMs - previous.atMs;
+      if (span <= 0) continue;
+      const centreSpeed = Math.hypot(current.cx - previous.cx, current.cy - previous.cy) / span;
+      // A cut would move the centre a large share of the viewport in one frame.
+      expect(centreSpeed * (1_000 / 30)).toBeLessThan(viewport.width * 0.08);
+      expect(Math.abs(current.zoom - previous.zoom)).toBeLessThanOrEqual(profile.zoomMax);
+    }
+  });
+});
+
+describe('cinematic direction', () => {
+  it('frames a form field tighter than an action and a page wider', () => {
+    const target = box(400, 250, 700, 400);
+    const focus = cameraForBox(target, viewport, DEFAULT_MOTION_PROFILE, undefined, 'focus');
+    const follow = cameraForBox(target, viewport, DEFAULT_MOTION_PROFILE, undefined, 'follow');
+    const establish = cameraForBox(
+      target,
+      viewport,
+      DEFAULT_MOTION_PROFILE,
+      undefined,
+      'establish',
+    );
+    expect(focus.zoom).toBeGreaterThan(follow.zoom);
+    expect(establish.zoom).toBeLessThan(follow.zoom);
+    // Every kind still keeps the whole target inside the frame.
+    for (const camera of [focus, follow, establish]) {
+      const halfWidth = viewport.width / (2 * camera.zoom);
+      const halfHeight = viewport.height / (2 * camera.zoom);
+      expect(target.x).toBeGreaterThanOrEqual(camera.cx - halfWidth);
+      expect(target.y).toBeGreaterThanOrEqual(camera.cy - halfHeight);
+      expect(target.x + target.width).toBeLessThanOrEqual(camera.cx + halfWidth);
+      expect(target.y + target.height).toBeLessThanOrEqual(camera.cy + halfHeight);
+    }
+  });
+
+  it('does not recentre for a move the viewer cannot see', () => {
+    const events: TimelineEvent[] = [
+      { type: 'navigate', tMs: 0, url: 'http://localhost:3000' },
+      pointer('click', 1_000, box(500, 300, 600, 300)),
+      pointer('click', 2_000, box(510, 310, 600, 300)),
+    ];
+    const camera = planCamera(events, viewport);
+    expect(cameraAt(camera, 1_000).cx).toBeCloseTo(cameraAt(camera, 2_000).cx, 5);
+    expect(cameraAt(camera, 1_000).cy).toBeCloseTo(cameraAt(camera, 2_000).cy, 5);
+  });
+
+  it('keeps one readable frame when two interactions arrive too close together', () => {
+    const events: TimelineEvent[] = [
+      { type: 'navigate', tMs: 0, url: 'http://localhost:3000' },
+      pointer('type', 1_000, box(300, 300, 400, 60)),
+      pointer('type', 1_120, box(1_100, 650, 400, 60)),
+    ];
+    const camera = planCamera(events, viewport);
+    // The second shot cannot settle in 120 ms; the camera holds the first.
+    expect(cameraAt(camera, 1_120).cx).toBeCloseTo(cameraAt(camera, 1_000).cx, 5);
+    expect(cameraAt(camera, 1_120).cy).toBeCloseTo(cameraAt(camera, 1_000).cy, 5);
   });
 });

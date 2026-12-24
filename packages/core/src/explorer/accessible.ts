@@ -7,6 +7,8 @@
  * candidate's role and name and only parses the resulting one-line YAML here.
  */
 
+import { normalizeWhitespace } from '../identity.js';
+
 export interface AriaIdentity {
   role: string;
   name: string;
@@ -27,10 +29,7 @@ export function parseAriaSnapshot(snapshot: string): AriaIdentity | null {
 }
 
 function unescapeYamlString(value: string): string {
-  return value
-    .replace(/\\"/g, '"')
-    .replace(/\\\\/g, '\\')
-    .replace(/\\n/g, '\n')
-    .replace(/\s+/g, ' ')
-    .trim();
+  return normalizeWhitespace(
+    value.replace(/\\"/g, '"').replace(/\\\\/g, '\\').replace(/\\n/g, '\n'),
+  );
 }

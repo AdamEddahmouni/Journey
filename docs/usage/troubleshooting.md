@@ -28,16 +28,17 @@ Start with `journey doctor` (add a project path to validate it too). It checks N
 
 ## Execution
 
-| Symptom                                             | Fix                                                                                                                 |
-| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `Element not found` during preview/record           | Prefer `role`, `label`, `heading` or `testId` targets; the element may be hidden or renamed.                        |
-| `Recovered ... -> ...` messages                     | Informational: Journey waited for a delayed target or used one uniquely equivalent control.                         |
-| `... controls are equivalent ... refusing to guess` | Two controls match; update the step target to a unique accessible name.                                             |
-| `Navigation ... is outside the approved origins`    | Keep the demonstration on the project's target origin, or split it into separate projects.                          |
-| `Refusing consequential action`                     | Journey blocks purchase/delete/submit-style clicks; use `--allow-consequential-actions` only on a safe environment. |
-| Recording stops at 180 seconds                      | The 180 s recording bound is a design limit; split the demonstration into shorter projects.                         |
-| Run status is `captured`                            | `--no-export` was used or export did not run; re-export with `journey export <run>`.                                |
-| Run status is `failed` or `cancelled`               | Read `error` and `failureStage` in `run.json`; frames and the partial timeline are kept.                            |
+| Symptom                                             | Fix                                                                                                                                                                       |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Element not found` during preview/record           | Prefer `role`, `label`, `heading` or `testId` targets; the element may be hidden or renamed.                                                                              |
+| `Recovered ... -> ...` messages                     | Informational: Journey waited for a delayed target or used one uniquely equivalent control.                                                                               |
+| `... controls are equivalent ... refusing to guess` | Two controls match; update the step target to a unique accessible name.                                                                                                   |
+| `The page changed after [step-...] ...`             | A select/click/type earlier in the plan changed the page and the target is gone; update the target or move the state change after the steps that depend on the old state. |
+| `Navigation ... is outside the approved origins`    | Keep the demonstration on the project's target origin, or split it into separate projects.                                                                                |
+| `Refusing consequential action`                     | Journey blocks purchase/delete/submit-style clicks; use `--allow-consequential-actions` only on a safe environment.                                                       |
+| Recording stops at 180 seconds                      | The 180 s recording bound is a design limit; split the demonstration into shorter projects.                                                                               |
+| Run status is `captured`                            | `--no-export` was used or export did not run; re-export with `journey export <run>`.                                                                                      |
+| Run status is `failed` or `cancelled`               | Read `error` and `failureStage` in `run.json`; frames and the partial timeline are kept.                                                                                  |
 
 ## Sessions
 

@@ -16,6 +16,9 @@ artifacts/
 recordings/
 exports/
 
+# Local spike scratch space (committed only on dedicated spike branches)
+/spikes/
+
 # Environment
 .env
 .env.*

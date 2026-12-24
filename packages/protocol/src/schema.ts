@@ -166,10 +166,62 @@ export type ElementTarget = z.infer<typeof targetSchema>;
  * Per-step cinematic overrides. `zoom` caps the camera framing for the step
  * (1 = overview; the engine never crops the target to honour it) and
  * `durationMs` overrides the hold on the step's result.
+ *
+ * `keyframes` is an optional, additive refinement (ADR 0004): each entry sets
+ * the camera zoom and/or the cursor position at a time relative to the step's
+ * interaction. A step without keyframes behaves exactly as before, so old
+ * projects remain valid and no schema-version migration is needed.
  */
+export const EASING_NAMES = ['linear', 'cubic', 'minimum-jerk'] as const;
+
+export type EasingName = (typeof EASING_NAMES)[number];
+
+/** At most this many keyframes per step: a bounded refinement, not a timeline. */
+export const MAX_KEYFRAMES_PER_STEP = 20;
+
+export const motionKeyframeSchema = z
+  .object({
+    /** Milliseconds from the step's interaction. Times are non-decreasing. */
+    atMs: z.number().int().min(0).max(30_000),
+    zoom: z.number().min(1).max(1.5).optional(),
+    /** Cursor position in application viewport CSS pixels; both or neither. */
+    cursorX: z.number().min(0).max(7_680).optional(),
+    cursorY: z.number().min(0).max(4_320).optional(),
+    /** How the value is approached from the previous keyframe. */
+    easing: z.enum(EASING_NAMES).optional(),
+  })
+  .superRefine((keyframe, context) => {
+    const hasZoom = keyframe.zoom !== undefined;
+    const hasCursor = keyframe.cursorX !== undefined || keyframe.cursorY !== undefined;
+    if (!hasZoom && !hasCursor) {
+      context.addIssue({
+        code: 'custom',
+        message: 'A keyframe must set zoom, a cursor position, or both.',
+      });
+    }
+    if ((keyframe.cursorX === undefined) !== (keyframe.cursorY === undefined)) {
+      context.addIssue({
+        code: 'custom',
+        message: 'A cursor keyframe needs both cursorX and cursorY.',
+      });
+    }
+  });
+
+export type MotionKeyframe = z.infer<typeof motionKeyframeSchema>;
+
+const keyframesSchema = z
+  .array(motionKeyframeSchema)
+  .max(MAX_KEYFRAMES_PER_STEP)
+  .refine(
+    (frames) =>
+      frames.every((frame, index) => index === 0 || frame.atMs >= frames[index - 1]!.atMs),
+    { message: 'Keyframe times must be non-decreasing.' },
+  );
+
 export const motionSchema = z.object({
   zoom: z.number().min(1).max(1.5).optional(),
   durationMs: z.number().int().min(0).max(5_000).optional(),
+  keyframes: keyframesSchema.optional(),
 });
 
 export type StepMotion = z.infer<typeof motionSchema>;
@@ -240,6 +292,105 @@ export const stepSchema = z.discriminatedUnion('action', [
 
 export type JourneyStep = z.infer<typeof stepSchema>;
 
+/**
+ * A region of the application viewport, in CSS pixels (the same space as a
+ * captured target box), for highlights and callouts.
+ */
+const regionSchema = z.object({
+  x: z.number().min(0).max(20_000),
+  y: z.number().min(0).max(20_000),
+  width: z.number().min(1).max(20_000),
+  height: z.number().min(1).max(20_000),
+});
+
+const elementBase = {
+  id: idSchema,
+  /** Start on the composition clock. Ignored when `anchor` is `end`. */
+  fromMs: z.number().int().min(0).max(3_600_000).optional(),
+  /** How long it stays; the kind has a documented default. */
+  durationMs: z.number().int().min(100).max(120_000).optional(),
+  /** `end` places the element so it finishes with the composition. */
+  anchor: z.enum(['start', 'end']).optional(),
+  /** Draw order: higher is drawn later, on top. */
+  layer: z.number().int().min(0).max(20).optional(),
+  /** Normalized anchor within the stage (0..1). Kind-specific defaults. */
+  x: z.number().min(0).max(1).optional(),
+  y: z.number().min(0).max(1).optional(),
+};
+
+/**
+ * A structured presentation element drawn over the demonstration. Elements
+ * are data, not baked pixels: they stay editable in the project, are resolved
+ * against the composition clock and are rendered by the compositor. All of
+ * them are optional and additive, so a project without elements renders
+ * exactly as before.
+ */
+export const presentationElementSchema = z.discriminatedUnion('kind', [
+  z.object({
+    ...elementBase,
+    kind: z.literal('title'),
+    text: z.string().min(1).max(120),
+    subtitle: z.string().max(200).optional(),
+  }),
+  z.object({
+    ...elementBase,
+    kind: z.literal('end'),
+    text: z.string().min(1).max(120),
+    subtitle: z.string().max(200).optional(),
+  }),
+  z.object({ ...elementBase, kind: z.literal('chapter'), text: z.string().min(1).max(80) }),
+  z.object({ ...elementBase, kind: z.literal('caption'), text: z.string().min(1).max(200) }),
+  z.object({
+    ...elementBase,
+    kind: z.literal('lower-third'),
+    text: z.string().min(1).max(80),
+    subtitle: z.string().max(120).optional(),
+  }),
+  z.object({
+    ...elementBase,
+    kind: z.literal('callout'),
+    text: z.string().min(1).max(160),
+    /** What the callout points at; the bubble follows `x`/`y`.
+     *  A region is required: an unanchored callout is just a caption. */
+    region: regionSchema,
+  }),
+  z.object({
+    ...elementBase,
+    kind: z.literal('highlight'),
+    text: z.string().max(120).optional(),
+    region: regionSchema,
+  }),
+  z.object({
+    ...elementBase,
+    kind: z.literal('step'),
+    index: z.number().int().min(1).max(99),
+    text: z.string().max(160).optional(),
+  }),
+]);
+
+export type PresentationElement = z.infer<typeof presentationElementSchema>;
+export type PresentationElementKind = PresentationElement['kind'];
+
+/** Brand configuration shared by every element and the persistent mark. */
+export const brandSchema = z.object({
+  /** Product or team name; also the default logo text. */
+  name: z.string().min(1).max(60).optional(),
+  /** Six-digit hex accent used by elements and the logo. */
+  accent: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/, 'Use a six-digit hex colour such as "#38bdf8"')
+    .optional(),
+  font: z.enum(['system', 'serif', 'mono']).optional(),
+  logo: z
+    .object({
+      text: z.string().min(1).max(40),
+      position: z.enum(['top-left', 'top-right', 'bottom-left', 'bottom-right']).optional(),
+    })
+    .optional(),
+});
+
+export type Brand = z.infer<typeof brandSchema>;
+
 export const presentationSchema = z.object({
   /**
    * Output stage size, in pixels. The application viewport is independent of
@@ -252,6 +403,42 @@ export const presentationSchema = z.object({
   theme: z.enum(['light', 'dark']),
   /** `smooth` animates camera and cursor; `none` keeps the overview and snaps the cursor. */
   motion: z.enum(['smooth', 'none']),
+  /**
+   * Appearance of the stage behind the application window. Every field is
+   * optional: an absent field is exactly the v0.2.0 look.
+   */
+  stage: z
+    .object({
+      /** `theme` follows the presentation theme; the others are fixed. */
+      background: z.enum(['theme', 'dark', 'light', 'grid']).optional(),
+      /** Window corner radius in design pixels (0 is a square window). */
+      radius: z.number().int().min(0).max(48).optional(),
+    })
+    .optional(),
+  /** Cursor shape; `arrow` is the existing one. */
+  cursor: z.enum(['arrow', 'dot']).optional(),
+  /** Structured overlays: title and end cards, chapters, captions, callouts... */
+  elements: z
+    .array(presentationElementSchema)
+    .max(40)
+    .superRefine((elements, context) => {
+      // Ids are the editing and layering identity; a duplicate silently makes
+      // one element uneditable in Studio.
+      const seen = new Set<string>();
+      elements.forEach((element, index) => {
+        if (seen.has(element.id)) {
+          context.addIssue({
+            code: 'custom',
+            message: `Duplicate presentation element id "${element.id}".`,
+            path: [index, 'id'],
+          });
+        }
+        seen.add(element.id);
+      });
+    })
+    .optional(),
+  /** Brand configuration for elements and the persistent mark. */
+  brand: brandSchema.optional(),
 });
 
 export type Presentation = z.infer<typeof presentationSchema>;

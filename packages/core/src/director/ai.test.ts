@@ -35,6 +35,8 @@ const discovery: DiscoveryResult = {
   pages: [
     {
       url: 'http://localhost:3000/',
+      parentUrl: null,
+      depth: 0,
       title: 'Home',
       headings: ['Welcome'],
       headingDetails: [{ text: 'Welcome', level: 1, top: 80 }],
@@ -57,6 +59,8 @@ interface StubReply {
   content?: string;
   /** Raw response body sent verbatim (for oversized or malformed bodies). */
   raw?: string;
+  /** Wait before answering, for cancellation tests. */
+  delayMs?: number;
 }
 
 const servers: Server[] = [];
@@ -76,19 +80,24 @@ async function startStub(replies: StubReply[]): Promise<{
         requests.push({ messages: [] });
       }
       const reply = replies[Math.min(requests.length - 1, replies.length - 1)] ?? {};
-      if (reply.status && reply.status >= 400) {
-        response.writeHead(reply.status).end('provider error');
-        return;
-      }
-      if (reply.raw !== undefined) {
-        response.writeHead(200, { 'content-type': 'application/json' }).end(reply.raw);
-        return;
-      }
-      response.writeHead(200, { 'content-type': 'application/json' }).end(
-        JSON.stringify({
-          choices: [{ message: { content: reply.content ?? '{"steps":[]}' } }],
-        }),
-      );
+      const send = () => {
+        if (response.destroyed) return;
+        if (reply.status && reply.status >= 400) {
+          response.writeHead(reply.status).end('provider error');
+          return;
+        }
+        if (reply.raw !== undefined) {
+          response.writeHead(200, { 'content-type': 'application/json' }).end(reply.raw);
+          return;
+        }
+        response.writeHead(200, { 'content-type': 'application/json' }).end(
+          JSON.stringify({
+            choices: [{ message: { content: reply.content ?? '{"steps":[]}' } }],
+          }),
+        );
+      };
+      if (reply.delayMs) setTimeout(send, reply.delayMs).unref();
+      else send();
     });
   });
   servers.push(server);
@@ -133,6 +142,23 @@ describe('AI-assisted planning', () => {
     expect(result.planner).toBe('ai');
     expect(result.steps.map((step) => step.action)).toEqual(['navigate', 'type', 'click']);
     expect(result.steps.map((step) => step.id)).toEqual(['step-001', 'step-002', 'step-003']);
+  });
+
+  it('rejects instead of falling back when cancelled during the AI request', async () => {
+    const stub = await startStub([
+      { content: JSON.stringify({ steps: [navigate, clickStart] }), delayMs: 5_000 },
+    ]);
+    const controller = new AbortController();
+    const pending = plan({
+      url: discovery.startUrl,
+      mode: 'ai',
+      discovery,
+      ai: { baseUrl: stub.baseUrl, apiKey: 'test', model: 'stub' },
+      signal: controller.signal,
+    });
+    setTimeout(() => controller.abort(new Error('client cancelled')), 100);
+    // A cancelled plan must reject, not quietly return the deterministic plan.
+    await expect(pending).rejects.toThrow(/cancelled/i);
   });
 
   it('repairs once when the first response is invalid', async () => {

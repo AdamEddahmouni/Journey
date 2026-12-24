@@ -15,7 +15,7 @@ export function presetFor(width: number, height: number): string {
 }
 
 const fieldClass =
-  'min-h-9 w-full rounded-md border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 placeholder:text-neutral-500 focus:border-neutral-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-neutral-500';
+  'min-h-9 w-full rounded-md border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 placeholder:text-neutral-400 focus:border-neutral-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-neutral-500';
 
 /**
  * A bounded numeric input that can actually be typed into. The committed value
@@ -139,6 +139,50 @@ export function PresentationControls({
               <option value="none">Reduced</option>
             </select>
           </label>
+          <label className="grid min-w-0 gap-1 text-xs text-neutral-400">
+            Stage background
+            <select
+              aria-label="Stage background"
+              className={fieldClass}
+              value={presentation.stage?.background ?? 'theme'}
+              onChange={(event) =>
+                onChange({
+                  stage: {
+                    ...presentation.stage,
+                    background: event.target.value as NonNullable<
+                      JourneyProject['presentation']['stage']
+                    >['background'],
+                  },
+                })
+              }
+            >
+              <option value="theme">Theme</option>
+              <option value="dark">Dark</option>
+              <option value="light">Light</option>
+              <option value="grid">Grid</option>
+            </select>
+          </label>
+          <label className="grid min-w-0 gap-1 text-xs text-neutral-400">
+            Cursor
+            <select
+              aria-label="Cursor style"
+              className={fieldClass}
+              value={presentation.cursor ?? 'arrow'}
+              onChange={(event) =>
+                onChange({ cursor: event.target.value as JourneyProject['presentation']['cursor'] })
+              }
+            >
+              <option value="arrow">Arrow</option>
+              <option value="dot">Dot</option>
+            </select>
+          </label>
+          <NumberField
+            label="Window corner radius"
+            value={presentation.stage?.radius ?? 16}
+            min={0}
+            max={48}
+            onCommit={(radius) => onChange({ stage: { ...presentation.stage, radius } })}
+          />
         </div>
         <div className="w-full shrink-0 sm:w-32">
           <span className="text-xs text-neutral-400">Stage preview</span>
@@ -149,7 +193,7 @@ export function PresentationControls({
               style={preview}
             />
           </div>
-          <p className="mt-1 text-center text-[11px] leading-tight text-neutral-500">
+          <p className="mt-1 text-center text-[11px] leading-tight text-neutral-400">
             {presentation.width} × {presentation.height}
             <br />
             {presentation.fps} fps
