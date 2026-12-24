@@ -6,8 +6,14 @@
  * stable selectors - never by screen coordinates alone.
  */
 
-import type { ElementTarget, JourneyStep } from '@journey/protocol';
-import type { Locator, Page } from 'playwright';
+import {
+  describeTarget,
+  interactionHoldMs,
+  type ElementTarget,
+  type JourneyStep,
+} from '@journey/protocol';
+import type { ElementHandle, Locator, Page } from 'playwright';
+import { equivalentName, normalizeName, normalizeWhitespace } from '../identity.js';
 import { clamp, motionProfileForPace, type Pace } from '../motion/index.js';
 import {
   assertActionAllowed,
@@ -24,9 +30,19 @@ import {
   type PointerMotion,
   type TimelineEvent,
 } from '../timeline.js';
+import { findVisibleLabel, inspectClickTarget } from './activation.js';
 
 export class ActorAbortError extends Error {
   override name = 'ActorAbortError';
+}
+
+/**
+ * A click target that cannot be activated as resolved: it is disabled, hidden
+ * from the user, or visually hidden with no visible label to activate. This is
+ * a specific refusal with the reason, never a forced click or a bare timeout.
+ */
+export class HiddenControlError extends Error {
+  override name = 'HiddenControlError';
 }
 
 export interface ActorOptions {
@@ -69,6 +85,12 @@ export class Actor {
   private readonly options: ActorOptions;
   private readonly events: TimelineEvent[] = [];
   private readonly recoveryLog: RecoveryDecision[] = [];
+  /**
+   * The last completed step that may have changed the page (click, select,
+   * type). A later target that no longer resolves is reported against it
+   * instead of a generic "the application may have changed".
+   */
+  private lastStateChange: JourneyStep | null = null;
 
   constructor(page: Page, options: ActorOptions) {
     this.page = page;
@@ -131,6 +153,14 @@ export class Actor {
       this.assertApprovedPage();
       this.options.onStepComplete?.(step);
 
+      // Track the step a later failure can be attributed to. A navigation
+      // re-establishes the context, so the previous page's state change is
+      // no longer a plausible cause.
+      if (step.action === 'navigate') this.lastStateChange = null;
+      else if (step.action === 'click' || step.action === 'select' || step.action === 'type') {
+        this.lastStateChange = step;
+      }
+
       if (step.action !== 'wait' && effective) {
         // A step's explicit duration overrides the default hold; otherwise
         // each action type gets its own viewing time.
@@ -151,16 +181,74 @@ export class Actor {
 
   private async click(target: ElementTarget, motion?: PointerMotion): Promise<void> {
     const beforeUrl = this.page.url();
-    const locator = await this.prepare(target, 'click');
-    const label = await this.describe(locator);
+    const resolved = await this.resolve(target, 'click');
+    const label = await this.describe(resolved);
     assertActionAllowed(label, this.options.policy);
-    const event = await this.recordPointer('click', locator, label, motion);
-    await this.armDispatchProbe();
-    await locator.click({ timeout: this.timeout });
-    await this.readDispatchProbe(event);
+    const clickTarget = await this.activateTarget(resolved, label);
+    try {
+      await clickTarget.scrollIntoViewIfNeeded({ timeout: this.timeout });
+      const event = await this.recordPointer('click', clickTarget, label, motion);
+      await this.armDispatchProbe();
+      await clickTarget.click({ timeout: this.timeout });
+      await this.readDispatchProbe(event);
+    } finally {
+      // A label handle discovered in the page is ours to release; a plain
+      // locator has nothing to dispose.
+      if ('dispose' in clickTarget) await clickTarget.dispose().catch(() => {});
+    }
     await this.page.waitForLoadState('domcontentloaded', { timeout: 3_000 }).catch(() => {});
     await this.settle();
     this.recordNavigation(beforeUrl);
+  }
+
+  /**
+   * The element a click step should actually click.
+   *
+   * A visually hidden control (the sr-only checkbox pattern) is activated
+   * through its visible label: a real click on something the user can see.
+   * Without a visible label the step fails with HiddenControlError naming the
+   * hidden-control reason instead of a generic click timeout. A disabled or
+   * genuinely hidden control is always refused; Journey never forces a click.
+   */
+  private async activateTarget(locator: Locator, label: string): Promise<Locator | ElementHandle> {
+    const inspection = await locator.evaluate(inspectClickTarget);
+    if (inspection.disabled) {
+      throw new HiddenControlError(
+        `Refusing to click "${label}": the control is disabled, so a click could not activate it.`,
+      );
+    }
+    if (inspection.notRendered) {
+      throw new HiddenControlError(
+        `Refusing to click "${label}": the control is hidden from the user (display:none, visibility:hidden or zero opacity).`,
+      );
+    }
+    if (!inspection.visuallyHidden) return locator;
+
+    const labelHandle = await locator.evaluateHandle(findVisibleLabel);
+    const activator = labelHandle.asElement();
+    if (!activator) {
+      await labelHandle.dispose().catch(() => {});
+      const aria = inspection.ariaHidden ? ' It is also aria-hidden.' : '';
+      throw new HiddenControlError(
+        `Refusing to click "${label}": the control is visually hidden (${inspection.hiddenReason}) and has no visible label or associated element to activate.${aria}`,
+      );
+    }
+    const text = await activator
+      .evaluate((el) => ((el as HTMLElement).innerText ?? '').replace(/\s+/g, ' ').trim())
+      .catch(() => '');
+    // The label is the user-facing description of the same action, so the
+    // safety policy must see it too - activating through the label must not
+    // bypass the check made on the control's own accessible name.
+    try {
+      assertActionAllowed(`${label} ${text}`, this.options.policy);
+    } catch (error) {
+      await activator.dispose().catch(() => {});
+      throw error;
+    }
+    this.options.onProgress?.(
+      `Activated hidden control ${label} through its visible label${text ? ` "${text}"` : ''}.`,
+    );
+    return activator;
   }
 
   private async hover(target: ElementTarget, motion?: PointerMotion): Promise<void> {
@@ -454,8 +542,22 @@ export class Actor {
     throw new Error(
       `Timeout ${Math.round(
         (this.options.recoveryBudgetMs ?? 5_000) / 1_000,
-      )}s exceeded: could not resolve ${describeTarget(target)} for "${action}" and no unique equivalent control was found. The application may have changed; update the step target.`,
+      )}s exceeded: could not resolve ${describeTarget(target)} for "${action}" and no unique equivalent control was found.${this.stateChangeHint()}`,
     );
+  }
+
+  /**
+   * The closing sentence of a resolution failure. When an earlier step in
+   * this run changed the page, name it: a target that disappears is usually
+   * planned against the state before that step, and "the application may
+   * have changed" alone gives the author nothing to act on.
+   */
+  private stateChangeHint(): string {
+    const step = this.lastStateChange;
+    if (!step || !('target' in step)) {
+      return ' The application may have changed; update the step target.';
+    }
+    return ` The page changed after [${step.id}] ${step.action} on ${describeTarget(step.target)}; the target may have been removed by it. Update the step target or run the state change after the steps that depend on the old state.`;
   }
 
   /**
@@ -591,18 +693,18 @@ export class Actor {
     const accessibleName =
       snapshot.match(/^\s*-\s*[^\n"]*"((?:[^"\\]|\\.)*)"/)?.[1]?.replace(/\\"/g, '"') ?? '';
     const parts = [ariaLabel ?? '', accessibleName, text]
-      .map((part) => part.replace(/\s+/g, ' ').trim())
+      .map((part) => normalizeWhitespace(part))
       .filter((part) => part.length > 0);
     return [...new Set(parts)].join(' ') || '(unlabeled element)';
   }
 
   private async recordPointer(
     type: 'click' | 'hover' | 'type' | 'select' | 'focus',
-    locator: Locator,
+    target: Locator | ElementHandle,
     label: string,
     motion?: PointerMotion,
   ): Promise<PointerActionEvent> {
-    const box: Box | null = await locator.boundingBox();
+    const box: Box | null = await target.boundingBox();
     const point = box ? centerOf(box) : { x: 0, y: 0 };
     // The safety policy checked the full label; the timeline keeps a short one.
     const event: PointerActionEvent = {
@@ -619,21 +721,39 @@ export class Actor {
   }
 
   /**
-   * Observe when the browser actually delivers the next trusted click.
-   * `tMs` is recorded before Playwright's actionability checks and input
-   * dispatch, a gap measured at tens to hundreds of milliseconds; the
-   * indicator must not claim the click happened earlier than it did. The
-   * marker is read-only and removes itself. A click that navigates discards
-   * it, in which case the event keeps its recorded time.
+   * Observe when and where the browser actually delivers the next trusted
+   * click. `tMs` and the box centre are recorded before Playwright's
+   * actionability checks and input dispatch, a gap measured at tens to
+   * hundreds of milliseconds during which the element can move; the indicator
+   * must mark the real input, not the earlier intent. The marker is read-only
+   * and removes itself. A click that navigates discards it, in which case the
+   * event keeps its recorded time and point.
    */
   private async armDispatchProbe(): Promise<void> {
     await this.page
       .evaluate(() => {
-        const state = window as unknown as { __journeyDispatchAt?: number | null };
+        const state = window as unknown as {
+          __journeyDispatchAt?: number | null;
+          __journeyDispatchPoint?: { x: number; y: number } | null;
+          __journeyDispatchBox?: { x: number; y: number; width: number; height: number } | null;
+        };
         state.__journeyDispatchAt = null;
+        state.__journeyDispatchPoint = null;
+        state.__journeyDispatchBox = null;
         const handler = (event: MouseEvent): void => {
           if (!event.isTrusted) return;
           state.__journeyDispatchAt = Date.now();
+          state.__journeyDispatchPoint = { x: event.clientX, y: event.clientY };
+          const target = event.target instanceof Element ? event.target : null;
+          const rect = target?.getBoundingClientRect();
+          if (rect) {
+            state.__journeyDispatchBox = {
+              x: rect.x,
+              y: rect.y,
+              width: rect.width,
+              height: rect.height,
+            };
+          }
           document.removeEventListener('click', handler, true);
         };
         document.addEventListener('click', handler, true);
@@ -642,19 +762,34 @@ export class Actor {
   }
 
   private async readDispatchProbe(event: PointerActionEvent): Promise<void> {
-    const dispatched = await this.page
-      .evaluate(
-        () =>
-          (window as unknown as { __journeyDispatchAt?: number | null }).__journeyDispatchAt ??
-          null,
-      )
+    const probe = await this.page
+      .evaluate(() => {
+        const state = window as unknown as {
+          __journeyDispatchAt?: number | null;
+          __journeyDispatchPoint?: { x: number; y: number } | null;
+          __journeyDispatchBox?: { x: number; y: number; width: number; height: number } | null;
+        };
+        return {
+          at: state.__journeyDispatchAt ?? null,
+          point: state.__journeyDispatchPoint ?? null,
+          box: state.__journeyDispatchBox ?? null,
+        };
+      })
       .catch(() => null);
-    if (typeof dispatched !== 'number') return;
+    if (typeof probe?.at !== 'number') return;
     // The page and Node share the system clock: measure how long ago the
     // browser dispatched, then place it on the run's monotonic clock.
-    const elapsed = Date.now() - dispatched;
+    const elapsed = Date.now() - probe.at;
     const atMs = this.now() - elapsed;
     if (Number.isFinite(atMs) && atMs >= event.tMs) event.dispatchedAtMs = Math.round(atMs);
+    // The click landed where the browser delivered it, which can differ from
+    // the centre read before the actionability wait. The box moves with it so
+    // the highlight and the camera frame the same control as the ripple.
+    if (probe.point && Number.isFinite(probe.point.x) && Number.isFinite(probe.point.y)) {
+      event.x = probe.point.x;
+      event.y = probe.point.y;
+    }
+    if (probe.box && probe.box.width > 0 && probe.box.height > 0) event.box = probe.box;
   }
 
   private record(event: TimelineEvent): void {
@@ -766,87 +901,10 @@ export class Actor {
  * already consumed time while the text appeared.
  */
 function holdForAction(action: JourneyStep['action'], pace?: Pace): number {
-  const base = motionProfileForPace(pace ?? 'normal').postInteractionHoldMs;
-  const factor =
-    action === 'click'
-      ? 1.15
-      : action === 'select'
-        ? 1.1
-        : action === 'type'
-          ? 0.6
-          : action === 'hover'
-            ? 0.5
-            : action === 'focus'
-              ? 0.6
-              : action === 'scroll'
-                ? 0.45
-                : action === 'navigate'
-                  ? 0.8
-                  : action === 'assert'
-                    ? 0.3
-                    : 1;
-  return Math.round(base * factor);
+  // One definition of the hold, shared with the planner's duration estimate.
+  return interactionHoldMs(action, motionProfileForPace(pace ?? 'normal').postInteractionHoldMs);
 }
 
 /** Human-readable form of a target, used in errors and recovery reports. */
-export function describeTarget(target: ElementTarget): string {
-  switch (target.strategy) {
-    case 'role':
-      return `${target.role} "${target.name}"`;
-    case 'label':
-      return `label "${target.name}"`;
-    case 'heading':
-      return `heading "${target.name}"`;
-    case 'testId':
-      return `test id "${target.value}"`;
-    case 'text':
-      return `text "${target.text}"`;
-    case 'css':
-      return `css "${target.selector}"`;
-    default:
-      return 'unknown target';
-  }
-}
-
-/** Case, whitespace and punctuation do not identify a control. */
-export function normalizeName(value: string): string {
-  return value
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim();
-}
-
-/**
- * Whether two normalized accessible names identify the same control. Exact
- * equality, or one name extending the other with a small edit distance (a
- * plural, a suffix, a typo) - never two different words of similar length.
- */
-export function equivalentName(a: string, b: string): boolean {
-  if (a.length === 0 || b.length === 0) return false;
-  if (a === b) return true;
-  const shortest = Math.min(a.length, b.length);
-  const longest = Math.max(a.length, b.length);
-  if (shortest < 4) return false;
-  const [shorter, longer] = a.length <= b.length ? [a, b] : [b, a];
-  // "Save changes" extends "Save change"; "Edit" does not extend "Exit".
-  if (!longer.startsWith(shorter)) return false;
-  return editDistance(a, b) <= Math.max(1, Math.floor(longest * 0.2));
-}
-
-function editDistance(a: string, b: string): number {
-  const rows = a.length + 1;
-  const cols = b.length + 1;
-  let previous = Array.from({ length: cols }, (_, index) => index);
-  for (let row = 1; row < rows; row += 1) {
-    const current = [row];
-    for (let col = 1; col < cols; col += 1) {
-      current[col] = Math.min(
-        (previous[col] ?? 0) + 1,
-        (current[col - 1] ?? 0) + 1,
-        (previous[col - 1] ?? 0) + (a[row - 1] === b[col - 1] ? 0 : 1),
-      );
-    }
-    previous = current;
-  }
-  return previous[cols - 1] ?? 0;
-}
+export { describeTarget };
+export { equivalentName, normalizeName };

@@ -47,6 +47,23 @@ export function orderFramesForComposition(frames: readonly CapturedFrame[]): Cap
 }
 
 /**
+ * Frames that can belong to the application: a frame presented before the
+ * first navigation is the browser's blank or pre-application paint. New runs
+ * no longer store it, but older runs might, and composition must not show it.
+ * A timeline with no navigation, or one that would leave nothing, keeps every
+ * frame.
+ */
+export function applicationFrames(
+  frames: readonly CapturedFrame[],
+  timeline: { events: readonly { type: string; tMs: number }[] },
+): CapturedFrame[] {
+  const firstNavigate = timeline.events.find((event) => event.type === 'navigate');
+  if (!firstNavigate) return [...frames];
+  const application = frames.filter((frame) => framePresentationMs(frame) >= firstNavigate.tMs);
+  return application.length > 0 ? application : [...frames];
+}
+
+/**
  * The frame that was on screen at `tMs`: the newest frame at or before it, or
  * `undefined` before the first frame. Never returns a frame from the future.
  */

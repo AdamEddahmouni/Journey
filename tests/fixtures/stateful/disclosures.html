@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Disclosure fixture</title>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        margin: 2rem;
+      }
+      [hidden] {
+        display: none;
+      }
+      [role='dialog'],
+      [role='menu'],
+      #extra-links {
+        border: 1px solid #888;
+        padding: 0.5rem;
+        margin: 0.5rem 0;
+      }
+    </style>
+  </head>
+  <body>
+    <!--
+      A stateful application used by discovery tests: native details/summary
+      disclosures (nested), a menu and a dialog opened by explicit controls,
+      and a control that reveals a navigation link only after interaction.
+      Nothing here is destructive and nothing writes state.
+    -->
+    <header><h1>Settings workspace</h1></header>
+    <main>
+      <details>
+        <summary>Outer section</summary>
+        <p>Outer content.</p>
+        <details>
+          <summary>Inner section</summary>
+          <button>Inner action</button>
+        </details>
+      </details>
+
+      <button aria-haspopup="menu" aria-controls="app-menu" aria-expanded="false">Actions</button>
+      <div role="menu" id="app-menu" aria-label="Actions menu" hidden>
+        <button role="menuitem">Export</button>
+        <button role="menuitem">Duplicate</button>
+      </div>
+
+      <button aria-controls="settings-dialog" aria-expanded="false">Open settings</button>
+      <div role="dialog" id="settings-dialog" aria-label="Settings" hidden>
+        <h2>Settings</h2>
+        <label for="nickname">Nickname</label>
+        <input id="nickname" type="text" />
+        <button>Apply</button>
+      </div>
+
+      <button id="show-links" aria-controls="extra-links" aria-expanded="false">
+        Show related
+      </button>
+      <div id="extra-links" hidden>
+        <a href="/stateful/reports.html">Related report</a>
+      </div>
+    </main>
+    <script>
+      function toggle(button, target) {
+        button.addEventListener('click', () => {
+          const open = button.getAttribute('aria-expanded') === 'true';
+          button.setAttribute('aria-expanded', String(!open));
+          target.hidden = open;
+        });
+      }
+      toggle(
+        document.querySelector('[aria-controls="app-menu"]'),
+        document.getElementById('app-menu'),
+      );
+      toggle(
+        document.querySelector('[aria-controls="settings-dialog"]'),
+        document.getElementById('settings-dialog'),
+      );
+      toggle(document.getElementById('show-links'), document.getElementById('extra-links'));
+    </script>
+  </body>
+</html>

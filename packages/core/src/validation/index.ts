@@ -30,6 +30,8 @@ export type ValidationCode =
   | 'too-long'
   | 'redundant-action'
   | 'weak-assertion'
+  | 'keyframe-out-of-span'
+  | 'keyframe-ineffective'
   | 'unsupported-presentation';
 
 export interface PlanValidationIssue {
@@ -144,6 +146,33 @@ export function validateSteps(
     }
 
     if (step.action === 'wait') declaredWaitMs += step.durationMs;
+
+    // Keyframes are a per-step refinement of the interaction's motion. The
+    // schema already proves the bounds and the ordering; here we check that
+    // they can actually apply: inside the step's declared span, and on an
+    // action that produces a pointer event.
+    const keyframes = step.motion?.keyframes;
+    if (keyframes && keyframes.length > 0) {
+      const span = step.motion?.durationMs;
+      if (span !== undefined && keyframes.some((keyframe) => keyframe.atMs > span)) {
+        issues.push({
+          code: 'keyframe-out-of-span',
+          severity: 'error',
+          message: `Step "${id}" has a keyframe after its ${span} ms duration; shorten the keyframe time or raise durationMs.`,
+          stepId: id,
+          index,
+        });
+      }
+      if (!['click', 'hover', 'type', 'select', 'focus'].includes(step.action)) {
+        issues.push({
+          code: 'keyframe-ineffective',
+          severity: 'warning',
+          message: `Step "${id}" is a ${step.action} action: keyframes only affect pointer interactions and will be ignored.`,
+          stepId: id,
+          index,
+        });
+      }
+    }
 
     if ('target' in step) {
       const target = step.target;

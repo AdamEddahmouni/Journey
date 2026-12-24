@@ -78,6 +78,40 @@ manifest and asserts the media contract with `ffprobe`. It is a **gate**, not a 
 watch the output. `pnpm record:e2e:keep` retains the MP4 and frames under `artifacts/e2e/` (gitignored) for
 inspection, and the CI recording job uploads the same directory as a short-lived artifact.
 
+### Replay fidelity
+
+Replay re-renders a run from its stored frames and timeline. It is expected to reproduce the original
+recording, but the video is lossy, so the two files are never compared bit for bit. `pnpm replay:fidelity`
+records the smallest fixture run (the landing fixture: navigate, one click, a short wait at 1280x720,
+10 fps), re-exports it with the default replay settings, decodes both videos with FFmpeg and compares them
+frame by frame. No recording is committed - generated media is not - so the run is recorded from the
+committed HTML fixture on demand.
+
+- **Metric** - per frame pair, the mean absolute RGB channel difference normalized to 0..1 (0 means
+  identical, 1 means every channel is opposite). It is dependency-free, directly interpretable and
+  insensitive to codec rounding, while a structural drift (a shifted frame, a different motion profile)
+  dominates codec noise by orders of magnitude. `changedPixels` (pixels with a channel off by more than
+  16/255) is reported for diagnosis.
+- **Report** - compared frames, mean, nearest-rank p95, worst frame with its index and presentation time,
+  the tolerance and pass/fail. The check fails when any tolerance bound is exceeded or the two videos have
+  different frame counts.
+- **Tolerance** - mean ≤ 0.5%, p95 ≤ 1%, worst frame ≤ 2% (`REPLAY_FIDELITY_TOLERANCE` in
+  `packages/core/src/replay/fidelity.ts`). A default record/replay pair measures 0, so these bounds are
+  headroom for codec and FFmpeg-build variation, not for a changed render.
+
+The measurement needs Chromium and FFmpeg, so it is opt-in: `pnpm test` and CI run only the metric's unit
+tests (`packages/core/src/replay/fidelity.test.ts`). Run `pnpm replay:fidelity` on a qualification machine;
+`pnpm replay:fidelity:keep` retains the run and `fidelity-report.json` under `artifacts/replay-fidelity/`.
+Each invocation records a new run, so numbers are per-run, not comparable across runs. `run.json` stores
+neither the record-time pace nor a theme override, so a run recorded with those flags must be re-exported
+with matching flags - the check compares defaults on both sides.
+
+Baseline on Windows (2026-12-23, FFmpeg 9.0, Chromium via Playwright 1.65): 37 frames compared, mean 0,
+p95 0, worst frame 0 - the replay re-export is byte-identical at the frame level for a default run. As a
+negative control, re-exporting that same run with `--pace fast` measured mean 0.32%, p95 2.72% and worst
+frame 3.03%, failing the p95 and max bounds: the tolerance separates a changed replay setting from codec
+noise.
+
 ## 5. Software quality
 
 | Criterion            | Question                                                                                                             |
@@ -127,6 +161,7 @@ Journey's identity (logo, palette, direction) is liked and preserved. Refinement
 | Protocol / schema             | `pnpm verify`; round-trip and backward-compatibility tests                      |
 | Planner / explorer / actor    | `pnpm verify`; integration test against fixtures; watch a preview               |
 | Motion / compositor / capture | `pnpm verify`; `pnpm record:e2e`; inspect frames and `ffprobe`; watch the video |
+| Replay / export               | `pnpm verify`; `pnpm replay:fidelity`; compare the printed drift report         |
 | CLI                           | `pnpm verify`; run the affected commands manually                               |
 | Studio UI/API                 | `pnpm verify`; keyboard + error-state check; screenshot                         |
 | CI / tooling                  | Validate workflow syntax; run the equivalent local command; check permissions   |

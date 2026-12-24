@@ -1,6 +1,6 @@
 {
   "name": "@journey/studio",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "Journey Studio Lite: the lightweight local graphical interface.",
   "license": "Apache-2.0",
@@ -16,8 +16,8 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "node ../../scripts/clean.mjs dist dist-server \u0026\u0026 tsc -p tsconfig.json --noEmit \u0026\u0026 vite build \u0026\u0026 tsc -p tsconfig.server.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit \u0026\u0026 tsc -p tsconfig.server.json --noEmit",
+    "build": "node ../../scripts/clean.mjs dist dist-server && tsc -p tsconfig.json --noEmit && vite build && tsc -p tsconfig.server.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.server.json --noEmit",
     "preview": "vite preview",
     "server": "node dist-server/server/main.js"
   },

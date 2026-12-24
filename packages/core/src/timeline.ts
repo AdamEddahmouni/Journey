@@ -1,5 +1,7 @@
 /** Shared runtime types for a recorded Journey run. */
 
+import type { MotionKeyframe } from '@journey/protocol';
+
 export interface Box {
   x: number;
   y: number;
@@ -23,6 +25,8 @@ export const APPLICATION_VIEWPORT: ViewportSize = { width: 1_920, height: 1_080 
 export interface PointerMotion {
   zoom?: number | undefined;
   durationMs?: number | undefined;
+  /** Optional per-step motion keyframes (ADR 0004). */
+  keyframes?: MotionKeyframe[] | undefined;
 }
 
 export interface PointerActionEvent {
@@ -35,6 +39,12 @@ export interface PointerActionEvent {
    * the event could not be observed (for example a click that navigated).
    */
   dispatchedAtMs?: number;
+  /**
+   * The viewport point where the browser delivered the input, when it could
+   * be observed. Before dispatch this is the centre of the element's box; the
+   * element can move during the actionability wait, so a consumer that marks
+   * the input should trust these coordinates over the earlier box.
+   */
   x: number;
   y: number;
   box: Box | null;

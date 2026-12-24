@@ -10,7 +10,7 @@ no remote issue or setting was changed.
 - Repository: `AdamEddahmouni/Journey` (private, default branch `main`)
 - Local baseline: `release/v0.2.0-acceptance-corrections` at `565d6e1`
 - Work branch: `docs/github-polish` (based on the baseline above)
-- Founder package: `C:\Users\adame\Desktop\Journey-GitHub-Polish-Acceptance.zip` (+ `.sha256`)
+- Founder package: `Journey-GitHub-Polish-Acceptance.zip` (+ `.sha256`)
 
 ## 1. Initial and final state
 
@@ -207,6 +207,6 @@ license), four issue scope updates, discussion categories, security toggles, and
 ## 13. Local artifacts
 
 - Branch: `docs/github-polish`
-- Founder package: `C:\Users\adame\Desktop\Journey-GitHub-Polish-Acceptance.zip` and `.sha256`
+- Founder package: `Journey-GitHub-Polish-Acceptance.zip` and `.sha256`
 - Rendered previews: `artifacts/preview/` (dark, light, narrow README renders; site screenshot)
 - Brand renders: `.github/assets/` from `node scripts/render-brand.mjs`

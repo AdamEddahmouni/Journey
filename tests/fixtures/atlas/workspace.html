@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Atlas - Workspace</title>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        margin: 0;
+        color: #1b1f24;
+      }
+      header {
+        border-bottom: 1px solid #d6dbe1;
+        padding: 0.75rem 2rem;
+      }
+      nav a {
+        margin-right: 1.25rem;
+        color: #12496f;
+      }
+      main {
+        padding: 1.5rem 2rem;
+        max-width: 62rem;
+      }
+      [role='tablist'] button {
+        margin-right: 0.5rem;
+        padding: 0.4rem 0.9rem;
+      }
+      [role='tabpanel'] {
+        border: 1px solid #d6dbe1;
+        border-radius: 8px;
+        padding: 1rem;
+        margin-top: 0.75rem;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      .row {
+        display: flex;
+        gap: 0.75rem;
+        align-items: end;
+        margin: 0.5rem 0;
+        flex-wrap: wrap;
+      }
+      .muted {
+        color: #5b6672;
+      }
+      menu {
+        border: 1px solid #d6dbe1;
+        padding: 0.5rem;
+        width: 14rem;
+      }
+      menu button {
+        display: block;
+        width: 100%;
+        text-align: left;
+        margin: 0.25rem 0;
+      }
+      dialog {
+        border: 1px solid #d6dbe1;
+        border-radius: 8px;
+        padding: 1rem;
+      }
+      .scroll-area {
+        max-height: 8rem;
+        overflow-y: auto;
+        border: 1px dashed #d6dbe1;
+        padding: 0.5rem;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <nav aria-label="Primary">
+        <a href="/atlas/workspace.html">Workspace</a>
+        <a href="/atlas/projects.html">Projects</a>
+        <a href="/atlas/docs.html">Docs</a>
+        <a href="/atlas/blog.html">Blog</a>
+      </nav>
+    </header>
+    <main>
+      <h1>Workspace</h1>
+      <p class="muted">Everything about this workspace, in three views.</p>
+
+      <div role="tablist" aria-label="Workspace views">
+        <button role="tab" id="tab-overview" aria-controls="panel-overview" aria-selected="true">
+          Overview
+        </button>
+        <button role="tab" id="tab-members" aria-controls="panel-members" aria-selected="false">
+          Members
+        </button>
+        <button role="tab" id="tab-settings" aria-controls="panel-settings" aria-selected="false">
+          Settings
+        </button>
+      </div>
+
+      <section role="tabpanel" id="panel-overview" aria-labelledby="tab-overview">
+        <h2>Workspace overview</h2>
+        <p>3 projects, 5 members, seeded last week.</p>
+        <details>
+          <summary>Advanced filters</summary>
+          <div class="row">
+            <label for="owner-filter">Owner</label>
+            <input id="owner-filter" type="text" />
+            <label for="status-filter">Status</label>
+            <select id="status-filter">
+              <option value="">Any status</option>
+              <option value="active">Active</option>
+              <option value="archived">Archived</option>
+            </select>
+            <button id="apply-filters">Apply filters</button>
+          </div>
+        </details>
+        <div class="row">
+          <button id="invite-open" aria-controls="invite-dialog" aria-expanded="false">
+            Invite member
+          </button>
+          <button
+            id="open-actions"
+            aria-haspopup="menu"
+            aria-controls="actions-menu"
+            aria-expanded="false"
+          >
+            Actions
+          </button>
+          <menu id="actions-menu" aria-label="Workspace actions" hidden>
+            <button role="menuitem">Export workspace</button>
+            <button role="menuitem">Archive workspace</button>
+          </menu>
+        </div>
+        <div class="scroll-area" aria-label="Recent activity">
+          <p>Member Ana joined.</p>
+          <p>Project Roadmap created.</p>
+          <p>Project Launch renamed.</p>
+          <p>Member Bo invited.</p>
+          <p>Project Roadmap archived.</p>
+          <p>Settings changed by Ana.</p>
+          <p>Member Cy joined.</p>
+          <p>Project Launch exported.</p>
+        </div>
+      </section>
+
+      <section role="tabpanel" id="panel-members" aria-labelledby="tab-members" hidden>
+        <h2>Members</h2>
+        <label for="member-filter">Filter members</label>
+        <input id="member-filter" type="text" />
+        <ul>
+          <li>Ana - owner <button>Save</button></li>
+          <li>Bo - editor <button>Save</button></li>
+          <li>Cy - viewer <button>Save</button></li>
+        </ul>
+        <p class="muted">
+          Three Save buttons share one name, so none of them can be targeted safely.
+        </p>
+      </section>
+
+      <section role="tabpanel" id="panel-settings" aria-labelledby="tab-settings" hidden>
+        <h2>Workspace settings</h2>
+        <form>
+          <div class="row">
+            <label for="workspace-name">Workspace name</label>
+            <input id="workspace-name" type="text" />
+          </div>
+          <div class="row">
+            <label for="plan-select">Plan</label>
+            <select id="plan-select">
+              <option value="seed">Seed</option>
+              <option value="team">Team</option>
+              <option value="scale">Scale</option>
+            </select>
+          </div>
+          <div class="row">
+            <input id="email-notifications" type="checkbox" />
+            <label for="email-notifications">Email notifications</label>
+          </div>
+          <div class="row">
+            <button type="submit">Save settings</button>
+            <button type="button" id="delete-workspace">Delete workspace</button>
+            <button type="button" id="upgrade-plan">Upgrade plan</button>
+          </div>
+        </form>
+        <div class="row">
+          <label for="notes">Notes (autosaved)</label>
+          <textarea id="notes" rows="3" cols="50"></textarea>
+          <span id="save-state" class="muted">Saved</span>
+        </div>
+      </section>
+
+      <dialog id="invite-dialog" aria-label="Invite member">
+        <h2>Invite member</h2>
+        <form method="dialog">
+          <div class="row">
+            <label for="invite-email">Invite email</label>
+            <input id="invite-email" type="email" />
+          </div>
+          <div class="row">
+            <label for="invite-role">Role</label>
+            <select id="invite-role">
+              <option value="viewer">Viewer</option>
+              <option value="editor">Editor</option>
+              <option value="owner">Owner</option>
+            </select>
+          </div>
+          <div class="row">
+            <button type="submit" id="send-invite">Send invite</button>
+            <button type="button" id="invite-cancel">Cancel</button>
+          </div>
+        </form>
+      </dialog>
+    </main>
+    <script>
+      const tabs = [...document.querySelectorAll('[role="tab"]')];
+      function select(tab) {
+        for (const candidate of tabs) {
+          const selected = candidate === tab;
+          candidate.setAttribute('aria-selected', String(selected));
+          document.getElementById(candidate.getAttribute('aria-controls')).hidden = !selected;
+        }
+      }
+      for (const tab of tabs) tab.addEventListener('click', () => select(tab));
+
+      const actionsButton = document.getElementById('open-actions');
+      const actionsMenu = document.getElementById('actions-menu');
+      actionsButton.addEventListener('click', () => {
+        const open = actionsButton.getAttribute('aria-expanded') === 'true';
+        actionsButton.setAttribute('aria-expanded', String(!open));
+        actionsMenu.hidden = open;
+      });
+
+      const inviteButton = document.getElementById('invite-open');
+      const inviteDialog = document.getElementById('invite-dialog');
+      inviteButton.addEventListener('click', () => {
+        inviteButton.setAttribute('aria-expanded', 'true');
+        inviteDialog.showModal();
+      });
+      document.getElementById('invite-cancel').addEventListener('click', () => {
+        inviteButton.setAttribute('aria-expanded', 'false');
+        inviteDialog.close();
+      });
+      document.getElementById('send-invite').addEventListener('click', () => {
+        inviteButton.setAttribute('aria-expanded', 'false');
+      });
+
+      const notes = document.getElementById('notes');
+      const saveState = document.getElementById('save-state');
+      notes.addEventListener('input', () => {
+        saveState.textContent = 'Saving...';
+        localStorage.setItem('atlas-notes', notes.value);
+        setTimeout(() => (saveState.textContent = 'Saved'), 150);
+      });
+      notes.value = localStorage.getItem('atlas-notes') ?? '';
+
+      document.getElementById('delete-workspace').addEventListener('click', () => {
+        document.body.textContent = 'This workspace would be deleted.';
+      });
+    </script>
+  </body>
+</html>
