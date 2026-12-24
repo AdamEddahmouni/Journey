@@ -47,3 +47,9 @@ export * from './agent/share.js';
 export * from './agent/session-manager.js';
 export * from './agent/session-review.js';
 export * from './agent/skill-pack.js';
+
+/**
+ * Multi-clip composition (ADR 0006) stays namespaced and experimental: it is
+ * not part of the v1 project schema and may change without a major version.
+ */
+export * as experimentalCompose from './compose/index.js';

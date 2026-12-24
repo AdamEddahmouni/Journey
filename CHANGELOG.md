@@ -8,6 +8,11 @@ Desktop agent program work from main; not part of the v0.3.0 release candidate.
 
 ### Added
 
+- `journey compose <file>` renders the experimental multi-clip composition document (ADR 0006)
+  to one MP4, through a namespaced `experimentalCompose` core export. It is not part of the
+  release surface. The module also edits clips without touching source assets (`duplicateClip`,
+  `removeClip`, `moveClip`, `splitClip`) and fingerprints a composition and its source frames
+  (`compositionFingerprint`) for future render caching.
 - The desktop agent action protocol in `packages/protocol`: the `agent` action set (pointer, keys,
   window, waitFor) plus the `agent.session` and `agent.task` documents, per ADR 0007 (desktop agent
   OS automation).

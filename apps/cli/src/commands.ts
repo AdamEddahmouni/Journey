@@ -12,6 +12,7 @@ import {
   DEFAULT_EXPLORER_OPTIONS,
   describeAiEndpoint,
   discover,
+  experimentalCompose,
   exportRun,
   FakeDesktop,
   MINIMUM_NODE_VERSION,
@@ -327,6 +328,25 @@ export function registerCommands(program: Command): void {
         console.log(`\nExported ${output}`);
       },
     );
+
+  program
+    .command('compose <file>')
+    .description('Render a multi-clip composition document (experimental, ADR 0006)')
+    .option('-o, --out <file>', 'output video file', 'composition.mp4')
+    .action(async (file: string, options: { out: string }) => {
+      const composition = experimentalCompose.readComposition(resolve(file));
+      progress('Composing clips', 0);
+      const result = await withInterruptCancellation((signal) =>
+        experimentalCompose.exportComposition(composition, {
+          outputPath: resolve(options.out),
+          signal,
+          onProgress: (fraction) => progress('Composing clips', fraction),
+        }),
+      );
+      console.log(
+        `\nComposed ${result.frames} frames (${(result.durationMs / 1_000).toFixed(1)} s) into ${result.outputPath}`,
+      );
+    });
 
   addSessionOption(
     addRecordingOptions(

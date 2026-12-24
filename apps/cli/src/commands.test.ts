@@ -1,4 +1,5 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -9,6 +10,8 @@ import { createProgram } from './index.js';
  * CLI contract tests that need no browser: manual planning is file-based, and
  * validate reports the shared semantic issues.
  */
+
+const hasFfmpeg = spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status === 0;
 
 const dirs: string[] = [];
 
@@ -281,4 +284,32 @@ describe('journey CLI', () => {
       log.mockRestore();
     }
   });
+
+  it.skipIf(!hasFfmpeg)(
+    'renders an experimental composition document through the CLI',
+    async () => {
+      const dir = tempDir();
+      const compositionFile = join(dir, 'composition.json');
+      const outFile = join(dir, 'composition.mp4');
+      writeFileSync(
+        compositionFile,
+        JSON.stringify({
+          schemaVersion: 2,
+          name: 'CLI composition',
+          stage: { width: 320, height: 240, fps: 10 },
+          theme: 'dark',
+          clips: [{ id: 'intro', kind: 'card', card: { title: 'Hello', durationMs: 200 } }],
+        }),
+      );
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+      try {
+        await run(['compose', compositionFile, '-o', outFile]);
+        expect(existsSync(outFile)).toBe(true);
+        expect(log.mock.calls.flat().join(' ')).toMatch(/Composed \d+ frames/);
+      } finally {
+        log.mockRestore();
+      }
+    },
+    60_000,
+  );
 });

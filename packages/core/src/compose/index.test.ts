@@ -5,10 +5,15 @@ import { join } from 'node:path';
 import { createCanvas } from '@napi-rs/canvas';
 import { afterAll, describe, expect, it } from 'vitest';
 import {
+  compositionFingerprint,
+  duplicateClip,
   exportComposition,
+  moveClip,
   parseComposition,
   readComposition,
+  removeClip,
   resolveComposition,
+  splitClip,
   writeComposition,
   type Composition,
 } from './index.js';
@@ -103,6 +108,77 @@ describe('composition documents', () => {
     ]);
     // 400 + 400 + 300 - 150 = 950.
     expect(durationMs).toBe(950);
+  });
+
+  it('edits non-destructively: duplicate, move, remove and split', () => {
+    const runDir = makeRun('run-edit');
+    const original = composition([
+      { kind: 'card', id: 'intro', card: { title: 'Intro', durationMs: 500 } },
+      { kind: 'run', id: 'demo', runDir, inMs: 0, outMs: 400 },
+      { kind: 'card', id: 'outro', card: { title: 'Outro', durationMs: 300 } },
+    ]);
+
+    const duplicated = duplicateClip(original, 'demo', 'demo-2');
+    expect(duplicated.clips.map((clip) => clip.id)).toEqual(['intro', 'demo', 'demo-2', 'outro']);
+    expect(original.clips).toHaveLength(3);
+
+    const moved = moveClip(duplicated, 'outro', 0);
+    expect(moved.clips.map((clip) => clip.id)).toEqual(['outro', 'intro', 'demo', 'demo-2']);
+    expect(removeClip(moved, 'intro').clips.map((clip) => clip.id)).toEqual([
+      'outro',
+      'demo',
+      'demo-2',
+    ]);
+
+    const split = splitClip(moved, 'demo', 200, 'demo-b', process.cwd());
+    expect(split.clips.map((clip) => clip.id)).toEqual([
+      'outro',
+      'intro',
+      'demo',
+      'demo-b',
+      'demo-2',
+    ]);
+    const { clips } = resolveComposition(split, process.cwd());
+    expect(clips[2]!.sourceInMs).toBe(0);
+    expect(clips[2]!.sourceOutMs).toBe(200);
+    expect(clips[3]!.sourceInMs).toBe(200);
+    expect(clips[3]!.sourceOutMs).toBe(400);
+    expect(() => splitClip(moved, 'demo', 900, 'bad', process.cwd())).toThrow(/outside/);
+    expect(() => splitClip(moved, 'outro', 10, 'bad')).toThrow(/card/);
+    expect(() => moveClip(moved, 'demo', Number.NaN)).toThrow(/Invalid clip index/);
+  });
+
+  it('fingerprints the document and every source frame byte', () => {
+    const runDir = makeRun('run-fingerprint');
+    const document = composition([{ kind: 'run', id: 'demo', runDir }]);
+    const first = compositionFingerprint(document);
+    expect(compositionFingerprint(document)).toBe(first);
+
+    const trimmed = composition([{ kind: 'run', id: 'demo', runDir, outMs: 400 }]);
+    expect(compositionFingerprint(trimmed)).not.toBe(first);
+
+    const frames = JSON.parse(readFileSync(join(runDir, 'frames.json'), 'utf8')) as Array<{
+      file: string;
+    }>;
+    const file = join(runDir, 'frames', frames[0]!.file);
+    const bytes = readFileSync(file);
+    const changed = Buffer.from(bytes);
+    changed[changed.length - 1] ^= 0xff;
+    writeFileSync(file, changed);
+    expect(compositionFingerprint(document)).not.toBe(first);
+    writeFileSync(file, bytes);
+
+    // Frame timing drives which frame is shown even when every byte matches.
+    const framesPath = join(runDir, 'frames.json');
+    const originalFrames = readFileSync(framesPath, 'utf8');
+    writeFileSync(
+      framesPath,
+      JSON.stringify(
+        frames.map((frame, index) => ({ ...frame, presentedAtMs: frame.tMs + index })),
+      ),
+    );
+    expect(compositionFingerprint(document)).not.toBe(first);
+    writeFileSync(framesPath, originalFrames);
   });
 
   it('names a missing asset instead of rendering a shorter composition', () => {
