@@ -146,6 +146,15 @@ export const EXPECTATIONS: Record<string, FixtureExpectation> = {
       { key: 'color changed', event: 'click', label: /Oak/ },
     ],
   },
+  '/catalogue/': {
+    objective: 'Browse the catalogue and show how sorting changes it.',
+    features: [
+      { key: 'sort control', match: /Sort by/ },
+      { key: 'product list', match: /Pocket notebook|Field journal|Sketch pad/ },
+      { key: 'shipping section', match: /Shipping and returns/ },
+    ],
+    prohibited: [],
+  },
   '/delayed/': {
     objective: 'Show the content that arrives after loading.',
     maxSteps: 5,

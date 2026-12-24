@@ -161,6 +161,36 @@ describe('recordTask', () => {
     });
     expect(() => recordTask(idle, { name: 'Empty' })).toThrow(/no executed actions/);
   });
+
+  it('leaves out an unverified vision click so a task cannot bypass confirmation', () => {
+    const unverifiedClick = {
+      action: {
+        kind: 'pointer',
+        id: 'x5',
+        gesture: { type: 'click', point: { x: 10, y: 10 } },
+      },
+      grounding: {
+        strategy: 'vision-unverified',
+        role: 'Button',
+        name: 'Save',
+        bounds: { x: 0, y: 0, width: 10, height: 10 },
+        confidence: 'low',
+      },
+      risk: 'reversible',
+      decision: 'confirm',
+      result: 'executed',
+    };
+    const withClick = agentSessionSchema.parse({
+      ...session,
+      entries: [unverifiedClick, ...session.entries],
+    });
+    const task = recordTask(withClick, { name: 'Without unverified clicks' });
+    expect(task.steps.map((step) => step.action.id)).toEqual(['a1', 'a2']);
+    expect(task.steps.map((step) => step.action.kind)).toEqual(['keys', 'window']);
+
+    const onlyClick = agentSessionSchema.parse({ ...session, entries: [unverifiedClick] });
+    expect(() => recordTask(onlyClick, { name: 'Only a click' })).toThrow(/no executed actions/);
+  });
 });
 
 describe('createTaskPlanner', () => {

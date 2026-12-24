@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { JournalEntry } from '@journey/protocol';
+import { journaledAction, type JournalEntry } from '@journey/protocol';
 import { SessionManager } from './session-manager.js';
 
 /** A controllable clock so ordering is tested deterministically. */
@@ -61,8 +61,8 @@ describe('SessionManager', () => {
     manager.recordEntry('a', entry('a1'));
     manager.recordEntry('b', entry('b1'));
     manager.recordEntry('b', entry('b2'));
-    expect(manager.entries('a').map((item) => item.action.id)).toEqual(['a1']);
-    expect(manager.entries('b').map((item) => item.action.id)).toEqual(['b1', 'b2']);
+    expect(manager.entries('a').map((item) => journaledAction(item)?.id)).toEqual(['a1']);
+    expect(manager.entries('b').map((item) => journaledAction(item)?.id)).toEqual(['b1', 'b2']);
   });
 
   it('returns copies of the journal', () => {
@@ -72,7 +72,7 @@ describe('SessionManager', () => {
     const journal = manager.entries('a');
     expect(journal).not.toBe(manager.entries('a'));
     journal.push(entry('a2'));
-    expect(manager.entries('a').map((item) => item.action.id)).toEqual(['a1']);
+    expect(manager.entries('a').map((item) => journaledAction(item)?.id)).toEqual(['a1']);
   });
 
   it('removes a lane with its journal', () => {

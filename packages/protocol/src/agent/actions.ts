@@ -74,7 +74,11 @@ export const waitConditionSchema = z.discriminatedUnion('type', [
     app: appIdentitySchema,
     titleMatch: z.string().min(1).max(200).optional(),
   }),
-  z.object({
+  /**
+   * Only the fields the Windows helper checks live here. Other element-query
+   * fields belong to grounding proposals and are rejected rather than ignored.
+   */
+  z.strictObject({
     type: z.literal('element'),
     app: appIdentitySchema,
     name: z.string().min(1).max(200),
