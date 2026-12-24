@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { agentActionSchema } from './actions.js';
-import { agentIdSchema, appIdentitySchema, timestampSchema } from './primitives.js';
+import { agentIdSchema, appIdentitySchema, pointSchema, timestampSchema } from './primitives.js';
 
 /** Risk classes, computed by the policy engine from the action and its context. */
 export const riskClassSchema = z.enum(['observe', 'navigate', 'reversible', 'consequential']);
@@ -13,6 +13,39 @@ export type RiskClass = z.infer<typeof riskClassSchema>;
 export type PolicyDecision = z.infer<typeof policyDecisionSchema>;
 export type ActionResult = z.infer<typeof actionResultSchema>;
 
+/** How a proposed target was resolved to a point. */
+export const groundingStrategySchema = z.enum([
+  'ax-exact',
+  'ax-normalized',
+  'ax-unique-name',
+  'vision-verified',
+  'vision-unverified',
+]);
+
+/** Confidence in the recorded grounding, derived from the resolver's evidence. */
+export const groundingConfidenceSchema = z.enum(['high', 'medium', 'low']);
+
+/** The resolved element's screen rectangle in physical pixels. */
+export const groundingBoundsSchema = pointSchema.extend({
+  width: z.number().int().min(0).max(65_535),
+  height: z.number().int().min(0).max(65_535),
+});
+
+/**
+ * What the agent did to resolve a proposed target, recorded after the fact by
+ * the agent. It is evidence, never model-supplied policy: it cannot change the
+ * risk class or the policy decision, and entries without it stay valid.
+ */
+export const groundingEvidenceSchema = z.object({
+  strategy: groundingStrategySchema,
+  role: z.string().min(1).max(60),
+  name: z.string().min(1).max(200),
+  bounds: groundingBoundsSchema.optional(),
+  confidence: groundingConfidenceSchema,
+});
+
+export type GroundingEvidence = z.infer<typeof groundingEvidenceSchema>;
+
 /**
  * One journal entry: what was proposed, how it was classified, what the policy
  * decided and what happened. The model never supplies the risk or the decision.
@@ -24,6 +57,8 @@ export const journalEntrySchema = z
     app: appIdentitySchema.optional(),
     /** When the action was journaled, from the agent's clock. */
     startedAt: timestampSchema.optional(),
+    /** How the target was grounded, recorded by the agent, not the model. */
+    grounding: groundingEvidenceSchema.optional(),
     risk: riskClassSchema,
     decision: policyDecisionSchema,
     result: actionResultSchema,
