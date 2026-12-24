@@ -14,8 +14,8 @@ without it, video export cannot run. macOS and ARM64 are not qualified. See
 ## Install and build
 
 ```sh
-git clone https://github.com/AdamEddahmouni/journey
-cd journey
+git clone https://github.com/AdamEddahmouni/Journey
+cd Journey
 pnpm install
 pnpm build
 pnpm --filter @journey/core exec playwright install chromium
