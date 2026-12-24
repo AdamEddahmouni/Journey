@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Atlas - Documentation</title>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        margin: 0;
+        color: #1b1f24;
+      }
+      header {
+        border-bottom: 1px solid #d6dbe1;
+        padding: 0.75rem 2rem;
+      }
+      nav a {
+        margin-right: 1.25rem;
+        color: #12496f;
+      }
+      main {
+        display: flex;
+        gap: 2rem;
+        padding: 1.5rem 2rem;
+        max-width: 66rem;
+      }
+      aside {
+        width: 16rem;
+        flex-shrink: 0;
+      }
+      article {
+        min-width: 0;
+      }
+      .muted {
+        color: #5b6672;
+      }
+      details {
+        margin: 0.35rem 0;
+      }
+      summary {
+        cursor: pointer;
+        font-weight: 600;
+      }
+      details ul {
+        margin: 0.25rem 0 0.5rem 1rem;
+        padding: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <nav aria-label="Primary">
+        <a href="/atlas/workspace.html">Workspace</a>
+        <a href="/atlas/projects.html">Projects</a>
+        <a href="/atlas/docs.html">Docs</a>
+        <a href="/atlas/blog.html">Blog</a>
+      </nav>
+    </header>
+    <main>
+      <aside aria-label="Documentation navigation">
+        <h2>Contents</h2>
+        <details open>
+          <summary>Getting started</summary>
+          <ul>
+            <li><a href="#install">Install</a></li>
+            <li><a href="#quickstart">Quickstart</a></li>
+          </ul>
+        </details>
+        <details>
+          <summary>Guides</summary>
+          <ul>
+            <li><a href="#recording">Recording a demonstration</a></li>
+            <li><a href="#export">Exporting a video</a></li>
+          </ul>
+        </details>
+        <details>
+          <summary>Reference</summary>
+          <ul>
+            <li><a href="#protocol">Project protocol</a></li>
+            <li><a href="#safety">Safety policy</a></li>
+          </ul>
+        </details>
+      </aside>
+
+      <article>
+        <h1>Atlas documentation</h1>
+        <section id="install" aria-labelledby="install-heading">
+          <h2 id="install-heading">Install</h2>
+          <p class="muted">Clone the repository and run the local server.</p>
+        </section>
+        <section id="quickstart" aria-labelledby="quickstart-heading">
+          <h2 id="quickstart-heading">Quickstart</h2>
+          <p class="muted">Open the workspace and invite one member.</p>
+        </section>
+        <section id="recording" aria-labelledby="recording-heading">
+          <h2 id="recording-heading">Recording a demonstration</h2>
+          <p>
+            A recording drives a real browser and stores its frames and timeline separately. The
+            project file stays the source of truth.
+          </p>
+        </section>
+        <section id="export" aria-labelledby="export-heading">
+          <h2 id="export-heading">Exporting a video</h2>
+          <p>
+            Export re-composes the stored frames into MP4, WebM or GIF without repeating the browser
+            interactions.
+          </p>
+        </section>
+        <section id="protocol" aria-labelledby="protocol-heading">
+          <h2 id="protocol-heading">Project protocol</h2>
+          <p class="muted">Nine closed actions, one compatibility boundary.</p>
+        </section>
+        <section id="safety" aria-labelledby="safety-heading">
+          <h2 id="safety-heading">Safety policy</h2>
+          <p class="muted">Consequential actions are blocked by default.</p>
+        </section>
+      </article>
+    </main>
+  </body>
+</html>

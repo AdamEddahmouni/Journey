@@ -43,17 +43,35 @@ Confirmed defects and accepted review follow-ups only; no new features ride alon
 
 The patch procedure is in the launch package; a v0.2.1 milestone tracks the confirmed items.
 
-## v0.3.0 - broader capability
+## v0.3.0 - instrumented demonstrations
 
-The next minor release, tracked in the v0.3 milestone:
+Prepared as a release candidate on its own branch; not published. See the
+[v0.3.0 release notes](../release/v0.3.0.md).
 
-- Timeline editor with per-step keyframes, per-step motion editing, and multi-clip composition
-  and trimming (#6, #7, #9).
-- Discovery bounds exposed in the CLI and Studio (#47).
-- Replay visual fidelity measured against the original recording (#48).
-- Safety probes against real applications for autosave side effects (#50).
-- Accessibility audit and keyboard-first Studio workflow (#33).
-- Compatibility qualification beyond the current independent applications (#49).
+- Multi-page narrative planning with value scoring, clause order, prerequisites, duration
+  targeting and explanations.
+- Application map, exclusions, discovery budgets and grounded step insertion in Studio.
+- Timeline with draggable/snapped/keyboard-operated keyframes and a motion inspector.
+- Structured presentation elements, brand configuration and templates.
+- Export quality profiles, two-pass GIF palette, export cache and qualified hardware encoding.
+- Browser-level Studio interaction and accessibility qualification.
+- Independent application evidence for documentation, admin, project-management and
+  e-commerce shapes, with the failures recorded.
+
+## v0.3.1 and later - hardening and depth
+
+Dependency-ordered, tracked in the issue tracker (no duplicate backlog here):
+
+1. Fix the application-compatibility findings from v0.3.0: `sr-only` checkbox activation,
+   state-dependent plan targets, and overridden heading names.
+2. Cross-run export caching and incremental compositing.
+3. Keyboard action integration after ADR 0005 acceptance.
+4. Multi-clip composition after ADR 0006 acceptance (#9).
+5. Replay visual-fidelity measurement (#48) and frame-cadence budgets (#30).
+6. More application categories as disposable environments allow (#49), and the remaining
+   safety probes (#50).
+7. Advanced timeline controls (#6, #7) and reusable presentation components.
+8. Longer-duration optimization and further cinematic quality (#7).
 
 ## v0.4.0 and later - the desktop agent program (main line)
 

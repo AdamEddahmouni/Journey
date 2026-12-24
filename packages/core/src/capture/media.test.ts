@@ -1,5 +1,13 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createCanvas } from '@napi-rs/canvas';
@@ -291,6 +299,34 @@ describe.skipIf(!hasFfmpeg)('media export', () => {
     expect(Number(media.format?.duration)).toBeCloseTo(3.7, 1);
   }, 60_000);
 
+  it('encodes GIF identically through the one-pass and two-pass palettes', async () => {
+    const runDir = await makeRun({
+      frameTimes: [0, 200, 400],
+      endedAtMs: 600,
+      presentation: { width: 640, height: 360, fps: 10 },
+    });
+    const single = join(runDir, 'single.gif');
+    const two = join(runDir, 'two.gif');
+    await exportRun(runDir, {
+      outputPath: single,
+      format: 'gif',
+      fps: 10,
+      gifPalette: 'single-pass',
+      cache: false,
+    });
+    await exportRun(runDir, {
+      outputPath: two,
+      format: 'gif',
+      fps: 10,
+      gifPalette: 'two-pass',
+      cache: false,
+    });
+    // The two-pass path is a memory optimization: same palette, same bytes.
+    expect(readFileSync(two)).toEqual(readFileSync(single));
+    expect(existsSync(`${two}.palette.png`)).toBe(false);
+    expect(probe(two).streams?.[0]?.codec_name).toBe('gif');
+  }, 120_000);
+
   it('reconciles a failed export when a re-export succeeds', async () => {
     const runDir = await makeRun({ frameTimes: [0, 200], endedAtMs: 300 });
     const manifestPath = join(runDir, 'run.json');
@@ -335,5 +371,87 @@ describe.skipIf(!hasFfmpeg)('media export', () => {
     expect(updated.status).toBe('failed');
     expect(updated.error).toBe('The browser crashed');
     expect(updated.video).toBe('demo.mp4');
+  }, 60_000);
+});
+
+describe.skipIf(!hasFfmpeg)('export cache integration', () => {
+  it('reuses an identical export and reports the hit', async () => {
+    const runDir = await makeRun({ frameTimes: [0, 200], endedAtMs: 300 });
+    const first = join(runDir, 'first.mp4');
+    const second = join(runDir, 'second.mp4');
+    const hits: boolean[] = [];
+    await exportRun(runDir, { outputPath: first, onCache: (hit) => hits.push(hit) });
+    const started = Date.now();
+    await exportRun(runDir, { outputPath: second, onCache: (hit) => hits.push(hit) });
+    const elapsed = Date.now() - started;
+    expect(hits).toEqual([false, true]);
+    expect(readFileSync(second)).toEqual(readFileSync(first));
+    // A hit copies bytes instead of composing frames.
+    expect(elapsed).toBeLessThan(5_000);
+  }, 120_000);
+
+  it('re-encodes when the settings, the project or the source frames change', async () => {
+    const runDir = await makeRun({ frameTimes: [0, 200], endedAtMs: 300 });
+    const hits: boolean[] = [];
+    const cache = (hit: boolean): void => void hits.push(hit);
+    await exportRun(runDir, { outputPath: join(runDir, 'a.mp4'), onCache: cache });
+    await exportRun(runDir, {
+      outputPath: join(runDir, 'b.mp4'),
+      quality: 'draft',
+      onCache: cache,
+    });
+
+    // The project's presentation is part of the key.
+    const projectPath = join(runDir, 'demo.journey.json');
+    const project = JSON.parse(readFileSync(projectPath, 'utf8')) as Record<string, unknown>;
+    const presentation = project.presentation as Record<string, unknown>;
+    writeFileSync(
+      projectPath,
+      JSON.stringify({ ...project, presentation: { ...presentation, theme: 'light' } }),
+    );
+    await exportRun(runDir, { outputPath: join(runDir, 'c.mp4'), onCache: cache });
+
+    // Frame content, not just its name, is part of the key.
+    const framePath = join(runDir, 'frames', '00001.jpg');
+    writeFileSync(framePath, Buffer.concat([readFileSync(framePath), Buffer.from([0])]));
+    await exportRun(runDir, { outputPath: join(runDir, 'd.mp4'), onCache: cache });
+
+    expect(hits).toEqual([false, false, false, false]);
+  }, 180_000);
+
+  it('recovers from a corrupted or missing cached artifact', async () => {
+    const runDir = await makeRun({ frameTimes: [0, 200], endedAtMs: 300 });
+    const hits: boolean[] = [];
+    const cache = (hit: boolean): void => void hits.push(hit);
+    await exportRun(runDir, { outputPath: join(runDir, 'a.mp4'), onCache: cache });
+    const cacheDir = join(runDir, '.journey-cache', 'exports');
+    const artifact = readdirSync(cacheDir).find((file) => file.endsWith('.mp4'))!;
+    writeFileSync(join(cacheDir, artifact), 'corrupted');
+    await exportRun(runDir, { outputPath: join(runDir, 'b.mp4'), onCache: cache });
+    rmSync(join(cacheDir, artifact));
+    await exportRun(runDir, { outputPath: join(runDir, 'c.mp4'), onCache: cache });
+    expect(hits).toEqual([false, false, false]);
+    expect(existsSync(join(runDir, 'c.mp4'))).toBe(true);
+  }, 180_000);
+
+  it('keeps concurrent identical exports correct', async () => {
+    const runDir = await makeRun({ frameTimes: [0, 200], endedAtMs: 300 });
+    const outputs = [join(runDir, 'one.mp4'), join(runDir, 'two.mp4')];
+    await Promise.all(outputs.map((outputPath) => exportRun(runDir, { outputPath })));
+    expect(readFileSync(outputs[0]!)).toEqual(readFileSync(outputs[1]!));
+  }, 120_000);
+
+  it('leaves no cache entry for an interrupted export', async () => {
+    const runDir = await makeRun({ frameTimes: [0, 200], endedAtMs: 300 });
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      exportRun(runDir, {
+        outputPath: join(runDir, 'cancelled.mp4'),
+        signal: controller.signal,
+      }),
+    ).rejects.toThrow(/cancelled/i);
+    const cacheDir = join(runDir, '.journey-cache', 'exports');
+    expect(existsSync(cacheDir) ? readdirSync(cacheDir) : []).toEqual([]);
   }, 60_000);
 });

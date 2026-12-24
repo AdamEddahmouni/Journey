@@ -55,16 +55,23 @@ Runs bounded, read-only discovery and prints pages, headings, element counts (in
 controls), and, when present, views and transitions. It never submits forms or follows links that
 look consequential.
 
-| Option                   | Meaning                                                                |
-| ------------------------ | ---------------------------------------------------------------------- |
-| `--json`                 | Print the raw discovery result instead of the summary                  |
-| `--probe-states`         | Activate up to four safe view controls per page to observe transitions |
-| `--storage-state <file>` | Authorized session state for a signed-in application                   |
+| Option                    | Meaning                                                                |
+| ------------------------- | ---------------------------------------------------------------------- |
+| `--json`                  | Print the raw discovery result instead of the summary                  |
+| `--probe-states`          | Activate up to four safe view controls per page to observe transitions |
+| `--max-pages <count>`     | Maximum pages to discover (default 10)                                 |
+| `--max-depth <depth>`     | Maximum link depth to discover (default 2)                             |
+| `--discovery-timeout <s>` | Discovery budget in seconds (default 60)                               |
+| `--storage-state <file>`  | Authorized session state for a signed-in application                   |
 
-Discovery is bounded to 10 pages, depth 2 and 60 seconds by default. State probing is opt-in:
+Discovery is bounded to 10 pages, depth 2 and 60 seconds by default; the three budget options
+lower or raise those bounds for larger or smaller applications. State probing is opt-in:
 without `--probe-states`, views and transitions are read from the DOM (declared), not activated.
 Probing clicks only safe view controls, skips potentially destructive labels, and reloads the page
 to restore its default state afterwards.
+
+Each discovered page reports its `depth` and `parentUrl`: the page that linked it (null for the
+start page). That hierarchy is what the planner uses to choose a related page.
 
 ## `plan <url>`
 
@@ -74,21 +81,29 @@ journey plan [options] <url>
 
 Discovers the application, plans a sequence and writes a complete project file.
 
-| Option                   | Default                 | Meaning                                                      |
-| ------------------------ | ----------------------- | ------------------------------------------------------------ |
-| `-o, --out`              | `demo.journey.json`     | Output project file                                          |
-| `--name`                 | `Product demonstration` | Project name                                                 |
-| `--goal`                 | none                    | Demonstration objective, e.g. "Show the onboarding flow"     |
-| `--planner`              | `automatic`             | `automatic`, `ai` (experimental) or `manual`                 |
-| `--max-steps`            | `16`                    | Maximum generated steps (manual plans keep their own length) |
-| `--steps <file>`         | none                    | Manual mode: a project file or a JSON array of steps         |
-| `--storage-state <file>` | none                    | Authorized session state for a signed-in application         |
+| Option                    | Default                 | Meaning                                                                   |
+| ------------------------- | ----------------------- | ------------------------------------------------------------------------- |
+| `-o, --out`               | `demo.journey.json`     | Output project file                                                       |
+| `--name`                  | `Product demonstration` | Project name                                                              |
+| `--goal`                  | none                    | Demonstration objective, e.g. "Show the onboarding flow"                  |
+| `--planner`               | `automatic`             | `automatic`, `ai` (experimental) or `manual`                              |
+| `--max-steps`             | `16`                    | Maximum generated steps (manual plans keep their own length)              |
+| `--target-duration <s>`   | none                    | Rough demonstration length; scales how much of each page is toured        |
+| `--exclude <target>`      | none                    | Serialized step target to leave out (repeatable; Studio's map makes them) |
+| `--steps <file>`          | none                    | Manual mode: a project file or a JSON array of steps                      |
+| `--max-pages <count>`     | `10`                    | Maximum pages to discover                                                 |
+| `--max-depth <depth>`     | `2`                     | Maximum link depth to discover                                            |
+| `--discovery-timeout <s>` | `60`                    | Discovery budget in seconds                                               |
+| `--storage-state <file>`  | none                    | Authorized session state for a signed-in application                      |
+| `--json`                  | off                     | Print the plan, notes and narrative diagnostics as one JSON document      |
 
 Planning modes:
 
 - **automatic** - deterministic, no model. The goal narrows which page sections are toured; the
   planner demonstrates tabs, forms, selects, checkboxes and radios with synthetic values, switches
-  one view, follows one related page, and paces late content. It has no minimum length.
+  one view, walks a coherent narrative through up to three discovered pages, and paces late
+  content. It has no minimum length. The narrative is exposed as structured scenes and scoring
+  decisions (`planNarrativeDeterministic`, or `journey plan --json`).
 - **ai** (experimental) - one bounded request to an OpenAI-compatible provider, validated through
   the same plan boundary, with at most one repair request and a deterministic fallback. The CLI
   prints what leaves the machine before planning. Requires `JOURNEY_AI_*` (see below). The
@@ -97,7 +112,8 @@ Planning modes:
 - **manual** - uses the steps you supply, validates them, and needs no browser or model.
 
 `--max-steps` only applies to generated plans. `--steps` accepts a full project (only its steps are
-used) or a bare JSON array; an invalid step is reported by position.
+used) or a bare JSON array; an invalid step is reported by position. With `--json` the file is
+still written; the JSON document goes to stdout and the file note to stderr.
 
 ## `validate <file>`
 
@@ -169,19 +185,34 @@ journey export [options] <run>
 Re-composes a recorded run from its stored frames and timeline, without repeating browser
 interactions.
 
-| Option      | Default      | Meaning                                   |
-| ----------- | ------------ | ----------------------------------------- |
-| `--theme`   | stored theme | `light` or `dark`                         |
-| `--pace`    | `normal`     | `fast`, `normal` or `slow`                |
-| `--size`    | stored stage | Output size override, e.g. `1280x720`     |
-| `--format`  | `mp4`        | `mp4`, `webm` or `gif`                    |
-| `--fps`     | stored fps   | Output frame rate override (integer >= 1) |
-| `-o, --out` | auto-named   | Output video file                         |
+| Option          | Default      | Meaning                                                 |
+| --------------- | ------------ | ------------------------------------------------------- |
+| `--theme`       | stored theme | `light` or `dark`                                       |
+| `--pace`        | `normal`     | `fast`, `normal` or `slow`                              |
+| `--size`        | stored stage | Output size override, e.g. `1280x720`                   |
+| `--format`      | `mp4`        | `mp4`, `webm` or `gif`                                  |
+| `--fps`         | stored fps   | Output frame rate override (integer >= 1)               |
+| `--quality`     | `balanced`   | `draft`, `balanced` or `high`                           |
+| `--gif-palette` | `auto`       | GIF palette: `auto`, `single-pass` or `two-pass`        |
+| `--no-cache`    | cache on     | Re-encode instead of reusing an identical cached export |
+| `-o, --out`     | auto-named   | Output video file                                       |
 
 Without `-o`, the export is written inside the run directory as `export-<timestamp>.<format>`. An
 output extension that conflicts with `--format` is refused. MP4 (H.264) is the primary qualified
 format; WebM is VP9; GIF is bounded to 1280x720 at 20 fps and its 10 ms frame delay quantizes
 timing. See [Export formats](#export-formats).
+
+`--quality` trades time for detail without changing the presentation: `draft` uses the fastest
+x264 preset (crf 26) for iteration, `balanced` is the previous default (medium, crf 18) and
+`high` uses the slow preset (crf 16) for the final output. For WebM the same three levels map to
+VP9 crf 38/32/26 and a faster or slower `cpu-used`.
+
+Exports are content-addressed and cached per run: an identical export (same timeline, frames,
+project presentation, overlays, branding and settings) copies the verified artifact instead of
+encoding again, and `--no-cache` forces a fresh encode. A corrupt or missing cached artifact is a
+miss, never wrong output. GIF's `--gif-palette auto` uses the one-pass filter graph for short clips
+and a bounded two-pass palette when the raw frames would exceed 512 MiB; both produce identical
+bytes (measured), the two-pass path just uses far less memory.
 
 ## `generate <url>`
 

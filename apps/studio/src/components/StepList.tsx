@@ -1,12 +1,31 @@
 import {
   ACTION_NAMES,
+  EASING_NAMES,
   stepSchema,
   type ActionName,
   type ElementTarget,
   type JourneyStep,
+  type MotionKeyframe,
 } from '@journey/protocol';
-import { Fragment, useEffect, useRef, useState, type FormEvent } from 'react';
+import {
+  Fragment,
+  useEffect,
+  useRef,
+  useState,
+  type DragEvent,
+  type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from 'react';
 import { describeStep, newStepId } from '@/lib/steps';
+import {
+  duplicateSelected,
+  moveSelected,
+  removeSelected,
+  reorderByDrag,
+  selectRange,
+  toggleSelection,
+  type Selection,
+} from '@/lib/step-selection';
 import { errorMessage } from '@/lib/utils';
 
 const TARGET_STRATEGIES = ['heading', 'role', 'label', 'testId', 'text', 'css'] as const;
@@ -26,6 +45,90 @@ export function StepList({
 }) {
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
   const [renamingScene, setRenamingScene] = useState<string | null>(null);
+  /** Multi-selection by position; group operations run as one edit each. */
+  const [selection, setSelection] = useState<Selection>(new Set());
+  const [anchor, setAnchor] = useState<number | null>(null);
+  const [dragIndex, setDragIndex] = useState<number | null>(null);
+  const [dropIndex, setDropIndex] = useState<number | null>(null);
+  const [groupScene, setGroupScene] = useState('');
+  const [groupHold, setGroupHold] = useState('');
+
+  const groupSteps = useRef<JourneyStep[] | null>(null);
+  const applyGroup = (result: { steps: JourneyStep[]; selection: Set<number> } | null) => {
+    if (!result) return;
+    // The selection this edit produced is valid for exactly these steps.
+    groupSteps.current = result.steps;
+    onChange(result.steps);
+    setSelection(result.selection);
+    // The old anchor is a position in the old list; extending from it after a
+    // move or removal would select the wrong range.
+    setAnchor(null);
+    // The open editor is positional; after a reorder it would silently point
+    // at a different step.
+    setEditingIndex(null);
+  };
+
+  useEffect(() => {
+    if (groupSteps.current === steps) {
+      // Redo can restore the exact same array; consume the marker so a later
+      // selection is still cleared by the next ordinary edit.
+      groupSteps.current = null;
+      return;
+    }
+    // Any other edit - a row move, a scene rename, a form save, undo/redo -
+    // changes what a position means, so a positional selection must not
+    // survive it.
+    setSelection(new Set());
+    setAnchor(null);
+  }, [steps]);
+
+  const select = (index: number, extend: boolean) => {
+    setSelection((current) =>
+      extend && anchor !== null
+        ? selectRange(current, anchor, index)
+        : toggleSelection(current, index),
+    );
+    setAnchor(index);
+  };
+
+  /** One edit for the whole selection: a single undo entry, selection kept. */
+  const setSceneForSelection = () => {
+    const scene = groupScene.trim();
+    if (!scene || selection.size === 0) return;
+    applyGroup({
+      steps: steps.map((step, index) => (selection.has(index) ? { ...step, scene } : step)),
+      selection: new Set(selection),
+    });
+    setGroupScene('');
+  };
+
+  /** Extend (or shorten) the hold of every selected step, bounded by the schema. */
+  const setHoldForSelection = () => {
+    if (groupHold.trim() === '') return;
+    const hold = Number(groupHold);
+    if (!Number.isInteger(hold) || hold < 0 || hold > 5_000 || selection.size === 0) return;
+    applyGroup({
+      steps: steps.map((step, index) =>
+        selection.has(index) ? { ...step, motion: { ...step.motion, durationMs: hold } } : step,
+      ),
+      selection: new Set(selection),
+    });
+    setGroupHold('');
+  };
+
+  const onRowKeyDown = (event: ReactKeyboardEvent, index: number) => {
+    if (!event.altKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;
+    event.preventDefault();
+    const active = selection.has(index) ? selection : new Set([index]);
+    applyGroup(moveSelected(steps, active, event.key === 'ArrowUp' ? -1 : 1));
+  };
+
+  const onDrop = (event: DragEvent, target: number) => {
+    event.preventDefault();
+    if (dragIndex !== null) applyGroup(reorderByDrag(steps, selection, dragIndex, target));
+    setDragIndex(null);
+    setDropIndex(null);
+  };
 
   const move = (index: number, delta: number) => {
     const next = [...steps];
@@ -52,6 +155,17 @@ export function StepList({
     }
     onChange(steps.map((existing, index) => (index === editingIndex ? step : existing)));
     setEditingIndex(null);
+  };
+
+  /** Copy every step of a scene, with fresh ids, right after the scene. */
+  const duplicateScene = (scene: string) => {
+    const members = steps.filter((step) => step.scene === scene);
+    if (members.length === 0) return;
+    const last = steps.findLastIndex((step) => step.scene === scene);
+    const copies = members.map((step) => ({ ...step, id: newStepId() }) as JourneyStep);
+    const next = [...steps];
+    next.splice(last + 1, 0, ...copies);
+    onChange(next);
   };
 
   /** Rename (or clear) a scene across every step that belongs to it. */
@@ -99,6 +213,105 @@ export function StepList({
           </button>
         </div>
       )}
+      {selection.size > 0 && (
+        <div
+          role="toolbar"
+          aria-label="Selected steps"
+          className="flex min-w-0 flex-wrap items-center gap-2 rounded-md border border-neutral-700 bg-neutral-900/70 px-3 py-2 text-xs text-neutral-300"
+        >
+          <span aria-live="polite" className="font-medium text-neutral-200">
+            {selection.size} selected
+          </span>
+          <button
+            type="button"
+            className={smallButtonClass}
+            aria-label="Move selected steps up"
+            onClick={() => applyGroup(moveSelected(steps, selection, -1))}
+          >
+            ↑
+          </button>
+          <button
+            type="button"
+            className={smallButtonClass}
+            aria-label="Move selected steps down"
+            onClick={() => applyGroup(moveSelected(steps, selection, 1))}
+          >
+            ↓
+          </button>
+          <button
+            type="button"
+            className={smallButtonClass}
+            aria-label="Duplicate selected steps"
+            onClick={() => applyGroup(duplicateSelected(steps, selection, newStepId))}
+          >
+            ⧉
+          </button>
+          <button
+            type="button"
+            className={smallButtonClass}
+            aria-label="Remove selected steps"
+            onClick={() => {
+              const next = removeSelected(steps, selection);
+              if (next) {
+                onChange(next);
+                setSelection(new Set());
+                setEditingIndex(null);
+              }
+            }}
+          >
+            ✕
+          </button>
+          <span className="mx-1 h-4 w-px bg-neutral-700" />
+          <label className="flex items-center gap-1">
+            Scene
+            <input
+              aria-label="Scene for selected steps"
+              className={`${fieldClass} w-28 py-0.5 text-xs`}
+              value={groupScene}
+              onChange={(event) => setGroupScene(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') setSceneForSelection();
+              }}
+            />
+          </label>
+          <button
+            type="button"
+            className={smallButtonClass}
+            aria-label="Set the scene for the selected steps"
+            onClick={setSceneForSelection}
+          >
+            Set
+          </button>
+          <label className="flex items-center gap-1">
+            Hold ms
+            <input
+              aria-label="Motion hold for selected steps"
+              inputMode="numeric"
+              className={`${fieldClass} w-16 py-0.5 text-xs`}
+              value={groupHold}
+              onChange={(event) => setGroupHold(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') setHoldForSelection();
+              }}
+            />
+          </label>
+          <button
+            type="button"
+            className={smallButtonClass}
+            aria-label="Set the hold for the selected steps"
+            onClick={setHoldForSelection}
+          >
+            Set
+          </button>
+          <button
+            type="button"
+            className={`${smallButtonClass} ml-auto`}
+            onClick={() => setSelection(new Set())}
+          >
+            Clear
+          </button>
+        </div>
+      )}
       <ol className="grid gap-2">
         {steps.map((step, index) => (
           <Fragment key={`${step.id}-${index}`}>
@@ -135,6 +348,32 @@ export function StepList({
                 )}
                 <button
                   type="button"
+                  aria-label={`Select scene ${step.scene}`}
+                  className="rounded px-1 hover:text-neutral-300"
+                  title="Select the scene's steps"
+                  onClick={() =>
+                    setSelection(
+                      new Set(
+                        steps.flatMap((candidate, index) =>
+                          candidate.scene === step.scene ? [index] : [],
+                        ),
+                      ),
+                    )
+                  }
+                >
+                  ◻
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Duplicate scene ${step.scene}`}
+                  className="rounded px-1 hover:text-neutral-300"
+                  title="Copy the scene's steps"
+                  onClick={() => duplicateScene(step.scene as string)}
+                >
+                  ⧉
+                </button>
+                <button
+                  type="button"
                   aria-label={`Clear scene ${step.scene}`}
                   className="rounded px-1 hover:text-neutral-300"
                   title="Clear scene from its steps"
@@ -147,8 +386,39 @@ export function StepList({
             )}
             <li
               data-step
-              className="flex min-w-0 flex-wrap items-center gap-3 rounded-md border border-neutral-800 bg-neutral-950/60 px-3 py-2 text-sm"
+              draggable
+              onDragStart={() => setDragIndex(index)}
+              onDragOver={(event) => {
+                event.preventDefault();
+                setDropIndex(index);
+              }}
+              onDrop={(event) => onDrop(event, index)}
+              onDragEnd={() => {
+                setDragIndex(null);
+                setDropIndex(null);
+              }}
+              onKeyDown={(event) => onRowKeyDown(event, index)}
+              className={`flex min-w-0 flex-wrap items-center gap-3 rounded-md border bg-neutral-950/60 px-3 py-2 text-sm ${
+                dropIndex === index && dragIndex !== null
+                  ? 'border-sky-500'
+                  : selection.has(index)
+                    ? 'border-neutral-500'
+                    : 'border-neutral-800'
+              }`}
             >
+              <input
+                type="checkbox"
+                aria-label={`Select step ${index + 1}`}
+                className="h-4 w-4 shrink-0 accent-neutral-300"
+                checked={selection.has(index)}
+                onChange={(event) => {
+                  // The change is synthesized from the click for a checkbox,
+                  // so the modifier is read from the native event: one path,
+                  // and a shift-click cannot both extend the range and toggle
+                  // the box off.
+                  select(index, (event.nativeEvent as MouseEvent).shiftKey);
+                }}
+              />
               <span className="w-5 shrink-0 text-right text-xs text-neutral-400">{index + 1}</span>
               <span className="w-20 shrink-0 rounded bg-neutral-800 px-2 py-0.5 text-center text-[11px] font-medium uppercase tracking-wide text-neutral-300">
                 {step.action}
@@ -287,6 +557,7 @@ function StepForm({
   const [motionDuration, setMotionDuration] = useState(
     initial?.motion?.durationMs === undefined ? '' : String(initial.motion.durationMs),
   );
+  const [keyframes, setKeyframes] = useState<MotionKeyframe[]>(initial?.motion?.keyframes ?? []);
   const [assertState, setAssertState] = useState(
     initial?.action === 'assert' ? (initial.state ?? '') : '',
   );
@@ -304,7 +575,10 @@ function StepForm({
   // nothing happened: bring it into view and put the keyboard in it.
   useEffect(() => {
     if (!autoFocus || !formRef.current) return;
-    formRef.current.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    formRef.current.scrollIntoView({
+      block: 'nearest',
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+    });
     formRef.current.querySelector<HTMLElement>('select, input')?.focus({ preventScroll: true });
   }, [autoFocus]);
 
@@ -334,10 +608,15 @@ function StepForm({
       const motion = (() => {
         const parsedZoom = zoom.trim() === '' ? undefined : Number(zoom);
         const parsedDuration = motionDuration.trim() === '' ? undefined : Number(motionDuration);
-        if (parsedZoom === undefined && parsedDuration === undefined) return undefined;
+        // A keyframe is stored sorted by time; the protocol validates the rest.
+        const ordered = [...keyframes].sort((a, b) => a.atMs - b.atMs);
+        if (parsedZoom === undefined && parsedDuration === undefined && ordered.length === 0) {
+          return undefined;
+        }
         return {
           ...(parsedZoom === undefined ? {} : { zoom: parsedZoom }),
           ...(parsedDuration === undefined ? {} : { durationMs: parsedDuration }),
+          ...(ordered.length === 0 ? {} : { keyframes: ordered }),
         };
       })();
       const withMeta = {
@@ -567,6 +846,8 @@ function StepForm({
           onChange={(event) => setMotionDuration(event.target.value)}
         />
 
+        <KeyframeEditor keyframes={keyframes} onChange={setKeyframes} />
+
         <button
           type="submit"
           className="rounded-md border border-neutral-600 px-3 py-1.5 text-sm font-medium text-neutral-200 hover:border-neutral-400"
@@ -580,5 +861,139 @@ function StepForm({
         </p>
       )}
     </form>
+  );
+}
+
+/**
+ * Bounded per-step keyframe editor (ADR 0004). Each row sets a time relative
+ * to the step and any of zoom, cursor position or easing; the protocol schema
+ * is the only validator, so the form cannot drift from the contract.
+ */
+export function KeyframeEditor({
+  keyframes,
+  onChange,
+  maxMs = 30_000,
+}: {
+  keyframes: MotionKeyframe[];
+  onChange: (next: MotionKeyframe[]) => void;
+  /** The step span: a keyframe time is relative to it and cannot exceed it. */
+  maxMs?: number;
+}) {
+  const [expanded, setExpanded] = useState(keyframes.length > 0);
+  const update = (index: number, patch: Partial<MotionKeyframe>) => {
+    onChange(
+      keyframes.map((entry, position) => (position === index ? { ...entry, ...patch } : entry)),
+    );
+  };
+  const show = (value: number | undefined) => (value === undefined ? '' : String(value));
+  const parse = (raw: string): number | undefined => (raw.trim() === '' ? undefined : Number(raw));
+
+  return (
+    <details
+      className="w-full rounded-md border border-neutral-800 px-3 py-2"
+      open={expanded}
+      onToggle={(event) => setExpanded(event.currentTarget.open)}
+    >
+      <summary className="cursor-pointer text-xs font-medium uppercase tracking-wide text-neutral-400">
+        Motion keyframes ({keyframes.length})
+      </summary>
+      <div className="mt-2 grid gap-2">
+        {keyframes.map((keyframe, index) => (
+          <div key={index} className="flex flex-wrap items-center gap-2">
+            <input
+              aria-label={`Keyframe ${index + 1} time`}
+              type="number"
+              min={0}
+              max={maxMs}
+              className={`${fieldClass} w-24`}
+              placeholder="at ms"
+              value={keyframe.atMs}
+              onChange={(event) =>
+                update(index, {
+                  atMs: Math.max(0, Math.min(maxMs, Number(event.target.value))),
+                })
+              }
+            />
+            <input
+              aria-label={`Keyframe ${index + 1} zoom`}
+              type="number"
+              step="0.05"
+              min={1}
+              max={1.5}
+              className={`${fieldClass} w-24`}
+              placeholder="zoom"
+              value={show(keyframe.zoom)}
+              onChange={(event) => update(index, { zoom: parse(event.target.value) })}
+            />
+            <input
+              aria-label={`Keyframe ${index + 1} cursor X`}
+              type="number"
+              min={0}
+              className={`${fieldClass} w-24`}
+              placeholder="cursorX"
+              value={show(keyframe.cursorX)}
+              onChange={(event) => update(index, { cursorX: parse(event.target.value) })}
+            />
+            <input
+              aria-label={`Keyframe ${index + 1} cursor Y`}
+              type="number"
+              min={0}
+              className={`${fieldClass} w-24`}
+              placeholder="cursorY"
+              value={show(keyframe.cursorY)}
+              onChange={(event) => update(index, { cursorY: parse(event.target.value) })}
+            />
+            <select
+              aria-label={`Keyframe ${index + 1} easing`}
+              className={fieldClass}
+              value={keyframe.easing ?? ''}
+              onChange={(event) =>
+                update(index, {
+                  easing:
+                    event.target.value === ''
+                      ? undefined
+                      : (event.target.value as MotionKeyframe['easing']),
+                })
+              }
+            >
+              <option value="">default easing</option>
+              {EASING_NAMES.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              aria-label={`Remove keyframe ${index + 1}`}
+              className={smallButtonClass}
+              onClick={() => onChange(keyframes.filter((_, position) => position !== index))}
+            >
+              ✕
+            </button>
+          </div>
+        ))}
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            className={smallButtonClass}
+            onClick={() =>
+              onChange([
+                ...keyframes,
+                {
+                  atMs: Math.min(maxMs, (keyframes[keyframes.length - 1]?.atMs ?? 0) + 200),
+                  zoom: 1.2,
+                },
+              ])
+            }
+          >
+            + Keyframe
+          </button>
+          <span className="text-xs text-neutral-400">
+            Times are relative to the step; a keyframe sets zoom, a cursor position, or both.
+          </span>
+        </div>
+      </div>
+    </details>
   );
 }

@@ -14,6 +14,12 @@ describe('safety policy', () => {
     expect(isPotentiallyDestructive('Buy now')).toBe(true);
     expect(isPotentiallyDestructive('Delete account')).toBe(true);
     expect(isPotentiallyDestructive('Place order')).toBe(true);
+    expect(isPotentiallyDestructive('Wipe data')).toBe(true);
+    expect(isPotentiallyDestructive('Upgrade plan')).toBe(true);
+    expect(isPotentiallyDestructive('Subscribe now')).toBe(true);
+    // Benign uses of the same words are not purchases.
+    expect(isPotentiallyDestructive('Subscribe')).toBe(false);
+    expect(isPotentiallyDestructive('Upgrade guide')).toBe(false);
     expect(isPotentiallyDestructive('Read more')).toBe(false);
   });
 
@@ -26,6 +32,7 @@ describe('safety policy', () => {
     expect(isPotentiallyDestructiveUrl('http://localhost:3000/account/reset.password')).toBe(true);
     expect(isPotentiallyDestructiveUrl('http://localhost:3000/cart/buy')).toBe(true);
     expect(isPotentiallyDestructiveUrl('http://localhost:3000/orders/refund')).toBe(true);
+    expect(isPotentiallyDestructiveUrl('http://localhost:3000/probe/wipe.html')).toBe(true);
     expect(isPotentiallyDestructiveUrl('http://localhost:3000/docs/getting-started')).toBe(false);
     expect(isPotentiallyDestructiveUrl('http://localhost:3000/payment-methods')).toBe(false);
     expect(isPotentiallyDestructiveUrl('not a url')).toBe(false);

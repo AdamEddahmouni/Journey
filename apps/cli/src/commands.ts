@@ -27,6 +27,7 @@ import {
   type AgentPlanner,
   type AiProviderConfig,
   type DesktopSurface,
+  type ExportQuality,
   type PlannerMode,
   type Pace,
   type PlanResult,
@@ -36,11 +37,11 @@ import {
 } from '@journey/core';
 import {
   DEFAULT_PRESENTATION,
+  describeTarget,
   parseProject,
   projectSchema,
   stepSchema,
   type AgentAction,
-  type ElementTarget,
   type JourneyProject,
   type JourneyStep,
 } from '@journey/protocol';
@@ -79,17 +80,44 @@ export function registerCommands(program: Command): void {
     .option('--json', 'print the raw discovery result')
     .option('--probe-states', 'activate up to four safe view controls per page to observe them')
     .option(
+      '--max-pages <count>',
+      'maximum pages to discover',
+      String(DEFAULT_EXPLORER_OPTIONS.maxPages),
+    )
+    .option(
+      '--max-depth <depth>',
+      'maximum link depth to discover',
+      String(DEFAULT_EXPLORER_OPTIONS.maxDepth),
+    )
+    .option(
+      '--discovery-timeout <seconds>',
+      'discovery budget in seconds',
+      String(DEFAULT_EXPLORER_OPTIONS.timeoutMs / 1_000),
+    )
+    .option(
       '--storage-state <file>',
       'authorized browser session state for a logged-in application',
     )
     .action(
       async (
         url: string,
-        options: { json?: boolean; probeStates?: boolean; storageState?: string },
+        options: {
+          json?: boolean;
+          probeStates?: boolean;
+          storageState?: string;
+          maxPages: string;
+          maxDepth: string;
+          discoveryTimeout: string;
+        },
       ) => {
-        progress(`Discovering ${url}`);
+        // --json promises machine-readable output: the progress line would
+        // corrupt it, so it is only printed for the human-readable form.
+        if (!options.json) progress(`Discovering ${url}`);
         const result = await discover(url, {
           ...DEFAULT_EXPLORER_OPTIONS,
+          maxPages: parseInteger(options.maxPages, 'max-pages', 1),
+          maxDepth: parseInteger(options.maxDepth, 'max-depth', 0),
+          timeoutMs: parseInteger(options.discoveryTimeout, 'discovery-timeout', 1) * 1_000,
           ...(options.probeStates ? { maxProbesPerPage: 4 } : {}),
           storageState: options.storageState,
         });
@@ -115,6 +143,32 @@ export function registerCommands(program: Command): void {
             const observed = page.transitions.filter((entry) => entry.observed).length;
             console.log(`    transitions: ${page.transitions.length} (${observed} observed)`);
           }
+          if (page.featureGroups?.length) {
+            console.log(`    feature groups: ${page.featureGroups.length}`);
+          }
+        }
+        const diagnostics = result.diagnostics;
+        if (diagnostics) {
+          console.log(
+            `\nDiscovery: ${diagnostics.pagesVisited} page(s), ${diagnostics.pagesSkipped} skipped, ${(diagnostics.elapsedMs / 1_000).toFixed(1)}s, stopped: ${diagnostics.stopReason}`,
+          );
+          if (diagnostics.probes) {
+            const probes = diagnostics.probes;
+            console.log(
+              `  probes: ${probes.attempted} attempted, ${probes.observed} observed, ${probes.restored} restored${probes.failedRestore > 0 ? `, ${probes.failedRestore} NOT restored` : ''}`,
+            );
+          }
+          if (
+            diagnostics.inaccessible.viewsWithoutControl > 0 ||
+            diagnostics.inaccessible.hiddenElementsWithoutPrerequisite > 0
+          ) {
+            console.log(
+              `  inaccessible: ${diagnostics.inaccessible.viewsWithoutControl} view(s) without a control, ${diagnostics.inaccessible.hiddenElementsWithoutPrerequisite} hidden control(s) without a prerequisite`,
+            );
+          }
+          for (const message of diagnostics.unsupportedInteractions.slice(0, 8)) {
+            console.log(`  unsupported: ${message}`);
+          }
         }
       },
     );
@@ -125,15 +179,36 @@ export function registerCommands(program: Command): void {
         .command('plan <url>')
         .description('Generate a demonstration sequence')
         .option('-o, --out <file>', 'output project file', 'demo.journey.json')
-        .option('--name <name>', 'project name', 'Product demonstration'),
+        .option('--name <name>', 'project name', 'Product demonstration')
+        .option('--json', 'print the plan, notes and narrative diagnostics as JSON'),
     ),
-  ).action(async (url: string, options: PlanOptions & { out: string; name: string }) => {
-    const result = await planFromOptions(url, options);
-    const project = buildProject(url, options.name, result.steps);
-    writeFileSync(resolve(options.out), `${JSON.stringify(project, null, 2)}\n`);
-    printPlan(result.steps, result.notes);
-    console.log(`\nWrote ${options.out}`);
-  });
+  ).action(
+    async (url: string, options: PlanOptions & { out: string; name: string; json?: boolean }) => {
+      const result = await planFromOptions(url, options);
+      const project = buildProject(url, options.name, result.steps);
+      writeFileSync(resolve(options.out), `${JSON.stringify(project, null, 2)}\n`);
+      if (options.json) {
+        // One JSON document on stdout; the file note goes to stderr so a pipe
+        // stays machine-readable.
+        console.log(
+          JSON.stringify(
+            {
+              planner: result.planner,
+              steps: result.steps,
+              notes: result.notes,
+              narrative: result.narrative ?? null,
+            },
+            null,
+            2,
+          ),
+        );
+        console.error(`Wrote ${options.out}`);
+        return;
+      }
+      printPlan(result.steps, result.notes);
+      console.log(`\nWrote ${options.out}`);
+    },
+  );
 
   program
     .command('validate <file>')
@@ -210,6 +285,9 @@ export function registerCommands(program: Command): void {
     .option('--size <WxH>', 'output size override, e.g. 1280x720')
     .option('--format <format>', 'mp4 | webm | gif', 'mp4')
     .option('--fps <fps>', 'output frame rate override')
+    .option('--quality <quality>', 'draft | balanced | high', 'balanced')
+    .option('--gif-palette <mode>', 'GIF palette: auto | single-pass | two-pass')
+    .option('--no-cache', 're-encode instead of reusing an identical cached export')
     .option('-o, --out <file>', 'output video file')
     .action(
       async (
@@ -220,6 +298,9 @@ export function registerCommands(program: Command): void {
           size?: string;
           format?: string;
           fps?: string;
+          quality?: string;
+          gifPalette?: string;
+          cache?: boolean;
           out?: string;
         },
       ) => {
@@ -232,8 +313,14 @@ export function registerCommands(program: Command): void {
             stage,
             format: parseVideoFormat(options.format),
             fps: options.fps === undefined ? undefined : parseInteger(options.fps, 'fps', 1),
+            quality: parseQuality(options.quality),
+            gifPalette: parseGifPalette(options.gifPalette),
+            cache: options.cache === false ? false : undefined,
             outputPath: options.out ? resolve(options.out) : undefined,
             signal,
+            onCache: (hit) => {
+              if (hit) console.log('Reused a cached export for identical inputs.');
+            },
             onProgress: (fraction) => progress('Composing video', fraction),
           }),
         );
@@ -460,10 +547,18 @@ interface PlanOptions {
   goal?: string | undefined;
   planner: string;
   maxSteps: string;
+  /** Rough demonstration length in seconds. */
+  targetDuration?: string | undefined;
+  /** Serialized step targets to leave out (the application map's format). */
+  exclude?: string[] | undefined;
   /** Steps for manual planning: a project file or a JSON array. */
   steps?: string | undefined;
   /** Authorized session state file for a logged-in application. */
   storageState?: string | undefined;
+  /** Discovery budgets, as command-line strings. */
+  maxPages: string;
+  maxDepth: string;
+  discoveryTimeout: string;
 }
 
 interface RecordOptions {
@@ -485,7 +580,29 @@ function addPlanOptions(command: Command): Command {
       'maximum generated steps (manual plans keep their own length)',
       '16',
     )
-    .option('--steps <file>', 'manual mode: a project file or a JSON array of steps');
+    .option('--target-duration <seconds>', 'rough demonstration length; scales page budgets')
+    .option(
+      '--exclude <target>',
+      'serialized step target to leave out (repeatable; Studio maps produce them)',
+      (value: string, previous: string[] = []) => [...previous, value],
+      [],
+    )
+    .option('--steps <file>', 'manual mode: a project file or a JSON array of steps')
+    .option(
+      '--max-pages <count>',
+      'maximum pages to discover',
+      String(DEFAULT_EXPLORER_OPTIONS.maxPages),
+    )
+    .option(
+      '--max-depth <depth>',
+      'maximum link depth to discover',
+      String(DEFAULT_EXPLORER_OPTIONS.maxDepth),
+    )
+    .option(
+      '--discovery-timeout <seconds>',
+      'discovery budget in seconds',
+      String(DEFAULT_EXPLORER_OPTIONS.timeoutMs / 1_000),
+    );
 }
 
 /** Options shared by every command that records a demonstration. */
@@ -524,6 +641,14 @@ async function planFromOptions(url: string, options: PlanOptions): Promise<PlanR
     goal: options.goal,
     mode,
     maxSteps: parseInteger(options.maxSteps, 'max-steps', 1),
+    targetDurationMs:
+      options.targetDuration === undefined
+        ? undefined
+        : parseInteger(options.targetDuration, 'target-duration', 1) * 1_000,
+    ...(options.exclude && options.exclude.length > 0 ? { exclude: options.exclude } : {}),
+    explorerMaxPages: parseInteger(options.maxPages, 'max-pages', 1),
+    explorerMaxDepth: parseInteger(options.maxDepth, 'max-depth', 0),
+    explorerTimeoutMs: parseInteger(options.discoveryTimeout, 'discovery-timeout', 1) * 1_000,
     ai,
     storageState: options.storageState,
   });
@@ -658,25 +783,6 @@ function describeStep(step: JourneyStep): string {
   }
 }
 
-function describeTarget(target: ElementTarget): string {
-  switch (target.strategy) {
-    case 'role':
-      return `${target.role} "${target.name}"`;
-    case 'label':
-      return `label "${target.name}"`;
-    case 'heading':
-      return `heading "${target.name}"`;
-    case 'testId':
-      return `test id "${target.value}"`;
-    case 'text':
-      return `text "${target.text}"`;
-    case 'css':
-      return `css "${target.selector}"`;
-    default:
-      return assertNever(target);
-  }
-}
-
 function assertNever(_value: never): never {
   throw new Error('Unhandled variant.');
 }
@@ -702,6 +808,20 @@ function parseVideoFormat(value: string | undefined): VideoFormat | undefined {
   if (value === undefined) return undefined;
   if (value === 'mp4' || value === 'webm' || value === 'gif') return value;
   return fail(`Unknown format "${value}". Use mp4, webm or gif.`);
+}
+
+function parseQuality(value: string | undefined): ExportQuality | undefined {
+  if (value === undefined) return undefined;
+  if (value === 'draft' || value === 'balanced' || value === 'high') return value;
+  return fail(`Unknown quality "${value}". Use draft, balanced or high.`);
+}
+
+function parseGifPalette(
+  value: string | undefined,
+): 'auto' | 'single-pass' | 'two-pass' | undefined {
+  if (value === undefined) return undefined;
+  if (value === 'auto' || value === 'single-pass' || value === 'two-pass') return value;
+  return fail(`Unknown GIF palette mode "${value}". Use auto, single-pass or two-pass.`);
 }
 
 function parseStageSize(value: string): { width: number; height: number } {

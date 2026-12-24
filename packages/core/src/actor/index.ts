@@ -6,7 +6,12 @@
  * stable selectors - never by screen coordinates alone.
  */
 
-import type { ElementTarget, JourneyStep } from '@journey/protocol';
+import {
+  describeTarget,
+  interactionHoldMs,
+  type ElementTarget,
+  type JourneyStep,
+} from '@journey/protocol';
 import type { Locator, Page } from 'playwright';
 import { clamp, motionProfileForPace, type Pace } from '../motion/index.js';
 import {
@@ -619,21 +624,39 @@ export class Actor {
   }
 
   /**
-   * Observe when the browser actually delivers the next trusted click.
-   * `tMs` is recorded before Playwright's actionability checks and input
-   * dispatch, a gap measured at tens to hundreds of milliseconds; the
-   * indicator must not claim the click happened earlier than it did. The
-   * marker is read-only and removes itself. A click that navigates discards
-   * it, in which case the event keeps its recorded time.
+   * Observe when and where the browser actually delivers the next trusted
+   * click. `tMs` and the box centre are recorded before Playwright's
+   * actionability checks and input dispatch, a gap measured at tens to
+   * hundreds of milliseconds during which the element can move; the indicator
+   * must mark the real input, not the earlier intent. The marker is read-only
+   * and removes itself. A click that navigates discards it, in which case the
+   * event keeps its recorded time and point.
    */
   private async armDispatchProbe(): Promise<void> {
     await this.page
       .evaluate(() => {
-        const state = window as unknown as { __journeyDispatchAt?: number | null };
+        const state = window as unknown as {
+          __journeyDispatchAt?: number | null;
+          __journeyDispatchPoint?: { x: number; y: number } | null;
+          __journeyDispatchBox?: { x: number; y: number; width: number; height: number } | null;
+        };
         state.__journeyDispatchAt = null;
+        state.__journeyDispatchPoint = null;
+        state.__journeyDispatchBox = null;
         const handler = (event: MouseEvent): void => {
           if (!event.isTrusted) return;
           state.__journeyDispatchAt = Date.now();
+          state.__journeyDispatchPoint = { x: event.clientX, y: event.clientY };
+          const target = event.target instanceof Element ? event.target : null;
+          const rect = target?.getBoundingClientRect();
+          if (rect) {
+            state.__journeyDispatchBox = {
+              x: rect.x,
+              y: rect.y,
+              width: rect.width,
+              height: rect.height,
+            };
+          }
           document.removeEventListener('click', handler, true);
         };
         document.addEventListener('click', handler, true);
@@ -642,19 +665,34 @@ export class Actor {
   }
 
   private async readDispatchProbe(event: PointerActionEvent): Promise<void> {
-    const dispatched = await this.page
-      .evaluate(
-        () =>
-          (window as unknown as { __journeyDispatchAt?: number | null }).__journeyDispatchAt ??
-          null,
-      )
+    const probe = await this.page
+      .evaluate(() => {
+        const state = window as unknown as {
+          __journeyDispatchAt?: number | null;
+          __journeyDispatchPoint?: { x: number; y: number } | null;
+          __journeyDispatchBox?: { x: number; y: number; width: number; height: number } | null;
+        };
+        return {
+          at: state.__journeyDispatchAt ?? null,
+          point: state.__journeyDispatchPoint ?? null,
+          box: state.__journeyDispatchBox ?? null,
+        };
+      })
       .catch(() => null);
-    if (typeof dispatched !== 'number') return;
+    if (typeof probe?.at !== 'number') return;
     // The page and Node share the system clock: measure how long ago the
     // browser dispatched, then place it on the run's monotonic clock.
-    const elapsed = Date.now() - dispatched;
+    const elapsed = Date.now() - probe.at;
     const atMs = this.now() - elapsed;
     if (Number.isFinite(atMs) && atMs >= event.tMs) event.dispatchedAtMs = Math.round(atMs);
+    // The click landed where the browser delivered it, which can differ from
+    // the centre read before the actionability wait. The box moves with it so
+    // the highlight and the camera frame the same control as the ripple.
+    if (probe.point && Number.isFinite(probe.point.x) && Number.isFinite(probe.point.y)) {
+      event.x = probe.point.x;
+      event.y = probe.point.y;
+    }
+    if (probe.box && probe.box.width > 0 && probe.box.height > 0) event.box = probe.box;
   }
 
   private record(event: TimelineEvent): void {
@@ -766,47 +804,12 @@ export class Actor {
  * already consumed time while the text appeared.
  */
 function holdForAction(action: JourneyStep['action'], pace?: Pace): number {
-  const base = motionProfileForPace(pace ?? 'normal').postInteractionHoldMs;
-  const factor =
-    action === 'click'
-      ? 1.15
-      : action === 'select'
-        ? 1.1
-        : action === 'type'
-          ? 0.6
-          : action === 'hover'
-            ? 0.5
-            : action === 'focus'
-              ? 0.6
-              : action === 'scroll'
-                ? 0.45
-                : action === 'navigate'
-                  ? 0.8
-                  : action === 'assert'
-                    ? 0.3
-                    : 1;
-  return Math.round(base * factor);
+  // One definition of the hold, shared with the planner's duration estimate.
+  return interactionHoldMs(action, motionProfileForPace(pace ?? 'normal').postInteractionHoldMs);
 }
 
 /** Human-readable form of a target, used in errors and recovery reports. */
-export function describeTarget(target: ElementTarget): string {
-  switch (target.strategy) {
-    case 'role':
-      return `${target.role} "${target.name}"`;
-    case 'label':
-      return `label "${target.name}"`;
-    case 'heading':
-      return `heading "${target.name}"`;
-    case 'testId':
-      return `test id "${target.value}"`;
-    case 'text':
-      return `text "${target.text}"`;
-    case 'css':
-      return `css "${target.selector}"`;
-    default:
-      return 'unknown target';
-  }
-}
+export { describeTarget };
 
 /** Case, whitespace and punctuation do not identify a control. */
 export function normalizeName(value: string): string {

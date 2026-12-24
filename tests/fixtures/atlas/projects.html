@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Atlas - Projects</title>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        margin: 0;
+        color: #1b1f24;
+      }
+      header {
+        border-bottom: 1px solid #d6dbe1;
+        padding: 0.75rem 2rem;
+      }
+      nav a {
+        margin-right: 1.25rem;
+        color: #12496f;
+      }
+      main {
+        padding: 1.5rem 2rem;
+        max-width: 62rem;
+      }
+      .row {
+        display: flex;
+        gap: 0.75rem;
+        align-items: end;
+        margin: 0.5rem 0;
+        flex-wrap: wrap;
+      }
+      .muted {
+        color: #5b6672;
+      }
+      ul.projects {
+        list-style: none;
+        padding: 0;
+      }
+      ul.projects li {
+        border: 1px solid #d6dbe1;
+        border-radius: 8px;
+        padding: 0.75rem;
+        margin: 0.5rem 0;
+      }
+      fieldset {
+        border: 1px solid #d6dbe1;
+        border-radius: 8px;
+      }
+      [hidden] {
+        display: none !important;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <nav aria-label="Primary">
+        <a href="/atlas/workspace.html">Workspace</a>
+        <a href="/atlas/projects.html">Projects</a>
+        <a href="/atlas/docs.html">Docs</a>
+        <a href="/atlas/blog.html">Blog</a>
+      </nav>
+    </header>
+    <main>
+      <h1>Projects</h1>
+      <p class="muted">Everything the team is working on.</p>
+
+      <section aria-labelledby="filter-heading">
+        <h2 id="filter-heading">Filter</h2>
+        <div class="row">
+          <label for="project-filter">Filter projects</label>
+          <input id="project-filter" type="text" />
+          <label for="project-status">Status</label>
+          <select id="project-status">
+            <option value="">Any</option>
+            <option value="active">Active</option>
+            <option value="archived">Archived</option>
+          </select>
+          <button id="apply-project-filter">Apply filter</button>
+        </div>
+      </section>
+
+      <section aria-labelledby="new-project-heading">
+        <h2 id="new-project-heading">New project</h2>
+        <form>
+          <div class="row">
+            <label for="project-name">Project name</label>
+            <input id="project-name" type="text" required />
+          </div>
+          <div class="row">
+            <label for="project-template">Template</label>
+            <select id="project-template">
+              <option value="blank">Blank</option>
+              <option value="roadmap">Roadmap</option>
+              <option value="launch">Launch plan</option>
+            </select>
+          </div>
+          <div class="row">
+            <input id="include-sample" type="checkbox" />
+            <label for="include-sample">Include sample data</label>
+          </div>
+          <div class="row">
+            <button type="submit">Create project</button>
+          </div>
+        </form>
+      </section>
+
+      <section aria-labelledby="list-heading">
+        <h2 id="list-heading">Your projects</h2>
+        <ul class="projects">
+          <li>
+            <h3>Roadmap</h3>
+            <p class="muted">12 open items, updated today.</p>
+            <button>Open</button>
+            <button>Archive</button>
+          </li>
+          <li>
+            <h3>Launch plan</h3>
+            <p class="muted">4 open items, updated yesterday.</p>
+            <button>Open</button>
+            <button>Archive</button>
+          </li>
+          <li>
+            <h3>Support queue</h3>
+            <p class="muted">31 open items, updated last week.</p>
+            <button>Open</button>
+            <button>Archive</button>
+          </li>
+        </ul>
+        <details>
+          <summary>Bulk actions</summary>
+          <fieldset>
+            <legend>Choose projects</legend>
+            <label><input type="checkbox" /> Roadmap</label>
+            <label><input type="checkbox" /> Launch plan</label>
+            <label><input type="checkbox" /> Support queue</label>
+          </fieldset>
+          <button id="archive-selected">Archive selected</button>
+          <a href="/atlas/projects-archive.html">Open the archive</a>
+        </details>
+      </section>
+    </main>
+  </body>
+</html>

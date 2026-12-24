@@ -4,20 +4,10 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
-Post-candidate development improvements integrated in Phase 1; the v0.2.0 notes below still describe
-the candidate.
+Desktop agent program work from main; not part of the v0.3.0 release candidate.
 
 ### Added
 
-- `JOURNEY_AI_TIMEOUT_MS` and `JOURNEY_AI_MAX_TOKENS` configure the AI request timeout and token cap
-  (the 30 s / 2000-token defaults are unchanged when unset or invalid).
-- The website has an FAQ, a copy button for install commands and a documentation entry point.
-- An examples cookbook index and an MCP usage skill for coding agents.
-- A Linux x64 CLI archive was built and exercised under WSL2 Ubuntu (version, doctor, validation,
-  recording, WebM/GIF export); see [linux-cli-qualification.md](docs/engineering/linux-cli-qualification.md).
-- Behavioral regression tests for the shared browser context: service workers never install or intercept, downloads never reach disk, contexts share no storage, a session file is the only storage input, and closing releases the context.
-- Studio Origin enforcement tests for missing, empty, `null`, malformed, non-HTTP, duplicated and unapproved origins.
-- Unit tests for the Node.js support floor and for atomic, owner-only session-file writes.
 - The desktop agent action protocol in `packages/protocol`: the `agent` action set (pointer, keys,
   window, waitFor) plus the `agent.session` and `agent.task` documents, per ADR 0007 (desktop agent
   OS automation).
@@ -30,14 +20,102 @@ the candidate.
 - The Electron shell in `apps/desktop` for the agent overlay (confirmation cards, status and stop).
 - `journey agent <instruction>` in the CLI to run a bounded desktop agent session.
 
+### Fixed
+
+- GDI capture was replaced by DXGI (ffmpeg `ddagrab`) with a GDI fallback, per ADR 0008 (second
+  capture method for desktop perception).
+
+## [0.3.0] - 2026-12-18
+
+"Instrumented demonstrations": application understanding, editorial planning, a creative timeline and
+measured media, built on the qualified v0.2.0 engine. The v0.2.1 patch findings are prepared on their
+own branch and are not part of this line.
+
+### Added
+
+- Browser-level Studio qualification of the editing surface: drag-and-drop and `Alt+Arrow`
+  reordering, shift-click range selection, group move/duplicate/remove/scene/hold, timeline
+  keyframe dragging with snapping and keyboard editing, application-map discovery with exclusions
+  and grounded step insertion, planning explanations, a saved-project round trip and a real
+  recording, all in Chromium against the built UI.
+- An accessibility audit in the same suite: accessible names for every control, labelled form
+  fields, document tab order, visible focus indicators, WCAG AA text contrast, 200% text scaling
+  and reflow at 320, 390, 768 and 1280 px.
+- Independent application qualification for v0.3.0: MkDocs Material 9.7.7 (documentation),
+  PocketBase 0.40.6 (admin), Vikunja 2.8.0 (project management) and Django Oscar 4.2.1
+  (e-commerce and dashboard), each recorded as pass with limitations or fail in
+  [compatibility.md](docs/product/compatibility.md).
+- Real-application safety probes for issue #50: destructive controls refused with the target intact,
+  ordinary state changes shown to persist server-side after a run, and no autosave observed from
+  typing in three applications; recorded in [SECURITY.md](SECURITY.md).
+
+- `journey export --quality draft|balanced|high` selects encoder effort; `balanced` is exactly
+  the previous default, so an export without the option is unchanged.
+- Structured presentation elements: title and end cards, chapter markers, manual captions,
+  lower thirds, anchored callouts, highlight regions and numbered steps, with a brand
+  configuration (name, accent, typography, logo mark). They are additive project data, drawn by
+  the compositor, editable in Studio with undo/redo, shown in a timeline lane and reusable
+  through presentation templates.
+- The harder planning benchmark: a multi-page held-out application where every case passes its
+  objective to the planner, with expected outcomes defined first, and summary metrics for
+  duration accuracy and narrative continuity. The deterministic planner now opens and tours
+  several views in turn, ends a page inside a modal dialog or dismisses it safely, respects the
+  objective's clause order, filters unreachable controls, and can target a native summary by its
+  unique text.
+- Studio timeline keyframes are draggable, keyboard-nudgeable and deletable on a zoomable,
+  scrollable track, with snapping inside the step span; continuous edits coalesce into one undo
+  entry.
+- Deterministic narrative planning decomposes a multi-part objective into ordered clauses, does
+  not repeat a control already shown, opens a disclosure before touring what it reveals, unlocks
+  a nested prerequisite chain in order, scores pages by semantic feature groups with one bounded
+  lookahead step, stops at a requested duration and reports a confidence with its reasons.
+- Discovery models native and ARIA disclosures, menus and dialogs as views, records an
+  element's full prerequisite chain and the page's feature groups, and reports bounded-run
+  diagnostics. Opt-in probing fingerprints the state before and after, verifies that a reload
+  restored it, and records navigation revealed only by interaction.
+- The camera frames by shot purpose (form field, action, page), keeps a centre dead zone, and
+  holds each framing long enough to read. `scripts/media-quality.mjs` measures the real camera
+  plan and the exported video for hard cuts, clipped targets, short reading holds, blank frames
+  and frame-difference spikes.
+- Presentation accepts optional stage appearance (`stage.background`, `stage.radius`) and a
+  `cursor` style (`arrow` or `dot`); absent fields render exactly as before.
+- `scripts/benchmark-encoders.mjs --run <run>` qualifies encoders against a real Journey
+  recording; on the Grafana walkthrough QSV kept its speed and CPU advantage over libx264.
+- `JOURNEY_AI_TIMEOUT_MS` and `JOURNEY_AI_MAX_TOKENS` configure the AI request timeout and token cap
+  (the 30 s / 2000-token defaults are unchanged when unset or invalid).
+- The website has an FAQ, a copy button for install commands and a documentation entry point.
+- An examples cookbook index and an MCP usage skill for coding agents.
+- A Linux x64 CLI archive was built and exercised under WSL2 Ubuntu (version, doctor, validation,
+  recording, WebM/GIF export); see [linux-cli-qualification.md](docs/engineering/linux-cli-qualification.md).
+- Behavioral regression tests for the shared browser context: service workers never install or intercept, downloads never reach disk, contexts share no storage, a session file is the only storage input, and closing releases the context.
+- Studio Origin enforcement tests for missing, empty, `null`, malformed, non-HTTP, duplicated and unapproved origins.
+- Unit tests for the Node.js support floor and for atomic, owner-only session-file writes.
+
 ### Changed
 
+- Timeline scene colours are bounded in lightness and their labels raised in opacity so every hue
+  meets WCAG AA at the block's small text size; secondary hints that used `neutral-500` on the dark
+  stage moved to `neutral-400`.
+- The step editor's scroll-into-view honours `prefers-reduced-motion`.
+- The test suite runs as two Vitest projects: the unit project is capped at two workers and the
+  direct-browser suites run one file at a time, bounding concurrent Chromium instances; E2E
+  recordings run serially. `docs/engineering/resource-profiles.md` documents which profile to run
+  when.
+- Studio planning is a cancellable job, and closing the Studio server aborts running jobs and waits for their cleanup.
+- One shared target wording (`describeTarget` in the protocol package) and one control identity (`elementKey`) replace the duplicated copies in the engine, CLI and Studio.
 - The AI planning prompt shows each action as an explicit JSON shape with one complete valid example, so local models stop returning shorthand steps that fail protocol validation. Qualified locally with Qwen2.5 7B (see [ai-qualification.md](docs/engineering/ai-qualification.md)).
 - TodoMVC (jQuery example) is qualified as a second independent application; see
   [application-qualification.md](docs/engineering/application-qualification.md).
 
 ### Fixed
 
+- Group scene and hold edits no longer drop the multi-selection (they are one undo entry like the
+  other group operations).
+- Shift-click range selection no longer toggles the clicked checkbox off as well as extending the
+  range.
+- `pnpm release:cut` works when the changelog has a title and intro before the `[Unreleased]`
+  section.
+- A recording no longer opens on the pre-application blank frame, click indicators mark the browser's actual input point, and the cursor no longer vanishes between moves.
 - AI provider responses are streamed through a 1 MB bound and cancelled past it instead of being
   buffered whole before the size check.
 - Studio stored projects are read with a 5 MB limit and saved atomically (temporary file plus
@@ -49,8 +127,6 @@ the candidate.
 - Runtime action safety resolves the browser's accessible name, so an `<label for>` field can no longer be typed into through an innocuous CSS selector.
 - Studio refuses a present but invalid `Origin` header (empty, `null`, malformed, non-HTTP) instead of treating it as absent.
 - Session files are written atomically (temporary file plus rename) and created owner-only on POSIX instead of being chmodded after a plain write.
-- GDI capture was replaced by DXGI (ffmpeg `ddagrab`) with a GDI fallback, per ADR 0008 (second
-  capture method for desktop perception).
 
 ## [0.2.0] - 2026-12-15
 

@@ -17,9 +17,13 @@ export interface Job {
   error: string | null;
 }
 
-/** In-memory registry for preview, record and export jobs. */
+/** In-memory registry for plan, preview, record and export jobs. */
 export class JobManager {
   private readonly jobs = new Map<string, Job>();
+  /** The promise of each running job, so shutdown can wait for cleanup. */
+  private readonly running = new Map<string, Promise<unknown>>();
+  /** Once true, a job tracked late is aborted instead of starting. */
+  private shuttingDown = false;
 
   /** Bound per-job event history: a long session must not grow forever. */
   static readonly MAX_EVENTS = 500;
@@ -96,6 +100,45 @@ export class JobManager {
     if (!job || job.status !== 'running') return false;
     job.controller.abort();
     return true;
+  }
+
+  /**
+   * Keep a job's promise so shutdown can wait for its cleanup. The promise is
+   * settled by the job itself (complete/fail), never rejected to the caller.
+   * A job tracked while shutdown is already running is aborted at once and
+   * still awaited, so nothing escapes the drain.
+   */
+  track(job: Job, promise: Promise<unknown>): void {
+    if (this.shuttingDown) job.controller.abort();
+    this.running.set(
+      job.id,
+      promise.catch(() => {}).finally(() => this.running.delete(job.id)),
+    );
+  }
+
+  /** Jobs that are still running, for shutdown and diagnostics. */
+  runningJobs(): Job[] {
+    return [...this.jobs.values()].filter((job) => job.status === 'running');
+  }
+
+  /**
+   * Graceful shutdown: abort every running job and wait for its own cleanup
+   * (browser close, partial-file removal) before the server exits. A job that
+   * ignores the signal cannot hang the process forever: the wait is bounded,
+   * and the caller is told whether everything drained.
+   */
+  async shutdown(timeoutMs = 15_000): Promise<boolean> {
+    this.shuttingDown = true;
+    for (const job of this.runningJobs()) job.controller.abort();
+    if (this.running.size === 0) return true;
+    const settled = Promise.allSettled([...this.running.values()]);
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, timeoutMs);
+    });
+    await Promise.race([settled, timeout]);
+    if (timer) clearTimeout(timer);
+    return this.running.size === 0;
   }
 
   summary(job: Job): JobSummary {

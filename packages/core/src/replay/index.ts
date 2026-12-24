@@ -6,6 +6,7 @@
  * final video. Also re-exports an existing run without touching the browser.
  */
 
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { projectSchema, type JourneyProject, type Presentation } from '@journey/protocol';
@@ -24,6 +25,8 @@ import {
   composeVideo,
   THEMES,
   videoFormatFromPath,
+  type ComposeResult,
+  type ExportQuality,
   type ThemeName,
   type VideoFormat,
 } from '../capture/compositor.js';
@@ -33,6 +36,7 @@ import { createSafetyPolicy } from '../safety/index.js';
 import { newJourneyContext } from '../browser.js';
 import { APPLICATION_VIEWPORT, type Timeline, type TimelineEvent } from '../timeline.js';
 import { assertValidProject } from '../validation/index.js';
+import { ExportCache, exportCacheKey, type ExportCacheOptions } from './cache.js';
 
 export interface RecordOptions {
   /** Directory that receives one subdirectory per run. */
@@ -197,8 +201,9 @@ export async function recordProject(
     let captureReady = !startsWithNavigate;
     const capture = await startFrameCapture(page, framesDir, clock, {
       ...DEFAULT_CAPTURE_SETTINGS,
-      // Do not store the pre-navigation blank document either: the composed
-      // opening uses the stage backdrop until the first real application frame.
+      // Do not store the pre-navigation blank document: the composed opening
+      // uses the stage backdrop until the first real application frame, and
+      // composition also drops any legacy pre-navigation frame.
       shouldStoreFrame: () => captureReady && page.url() !== 'about:blank',
     });
     // Let the first frame arrive before interactions start so the timeline
@@ -282,6 +287,17 @@ export async function recordProject(
           theme: presentationTheme,
           fps: project.presentation.fps,
           stage: { width: project.presentation.width, height: project.presentation.height },
+          appearance: {
+            ...(project.presentation.stage?.background
+              ? { background: project.presentation.stage.background }
+              : {}),
+            ...(project.presentation.stage?.radius !== undefined
+              ? { radius: project.presentation.stage.radius }
+              : {}),
+            ...(project.presentation.cursor ? { cursor: project.presentation.cursor } : {}),
+          },
+          ...(project.presentation.elements ? { elements: project.presentation.elements } : {}),
+          ...(project.presentation.brand ? { brand: project.presentation.brand } : {}),
           profile: motionProfileForMode(options.pace ?? 'normal', project.presentation.motion),
           signal: options.signal,
           onProgress: (fraction) =>
@@ -369,7 +385,7 @@ export interface PreviewOptions {
 export async function previewProject(
   projectInput: JourneyProject,
   options: PreviewOptions = {},
-): Promise<{ events: TimelineEvent[]; recoveries: RecoveryDecision[] }> {
+): Promise<{ events: TimelineEvent[]; recoveries: RecoveryDecision[]; endedAtMs: number }> {
   const project = projectSchema.parse(projectInput);
   assertValidProject(project, {
     allowConsequentialActions: options.allowConsequentialActions,
@@ -400,7 +416,13 @@ export async function previewProject(
       onProgress: options.onProgress,
     });
     await actor.run(project.steps);
-    return { events: [...actor.recordedEvents], recoveries: [...actor.recoveries] };
+    return {
+      events: [...actor.recordedEvents],
+      recoveries: [...actor.recoveries],
+      // The recorded span, including the final action and its hold: the last
+      // event's timestamp alone would end before the run did.
+      endedAtMs: Math.round(clock.now()),
+    };
   } finally {
     await browser.close();
   }
@@ -411,6 +433,10 @@ export interface ExportOptions {
   outputPath?: string | undefined;
   /** Container to encode. Defaults to the output path's extension, then MP4. */
   format?: VideoFormat | undefined;
+  /** Encoding effort: draft, balanced (default) or high. */
+  quality?: ExportQuality | undefined;
+  /** GIF palette strategy; `auto` (default) bounds memory by clip length. */
+  gifPalette?: 'auto' | 'single-pass' | 'two-pass' | undefined;
   theme?: ThemeName | undefined;
   fps?: number | undefined;
   /** Override the stored presentation size (for example a legacy run). */
@@ -418,12 +444,23 @@ export interface ExportOptions {
   pace?: Pace | undefined;
   /** Override the project's `presentation.motion` setting. */
   motion?: 'smooth' | 'none' | undefined;
+  /**
+   * Reuse a verified encoded artifact for identical inputs. `true`/omitted
+   * uses the bounded per-run cache; `false` disables it; an object tunes the
+   * directory and limits. A cache never changes the produced video.
+   */
+  cache?: boolean | ExportCacheOptions | undefined;
+  /** Reports whether this export came from the cache, for CLI/Studio display. */
+  onCache?: ((hit: boolean) => void) | undefined;
   onProgress?: ((fraction: number) => void) | undefined;
   signal?: AbortSignal | undefined;
 }
 
 /** Re-compose an existing run from its stored frames and timeline. */
 export async function exportRun(runDirInput: string, options: ExportOptions = {}): Promise<string> {
+  // A cancelled export is cancelled even when a cached artifact exists: the
+  // caller asked to stop, not to be handed a result.
+  if (options.signal?.aborted) throw new Error('Export cancelled.');
   const runDir = resolve(runDirInput);
   const timelinePath = join(runDir, 'timeline.json');
   const framesPath = join(runDir, 'frames.json');
@@ -433,9 +470,11 @@ export async function exportRun(runDirInput: string, options: ExportOptions = {}
 
   // Run artifacts are untrusted input: validate the shape and bounds before
   // the timeline drives the render loop, and never trust run.json blindly.
-  const timeline = JSON.parse(readFileSync(timelinePath, 'utf8')) as Timeline;
+  const timelineRaw = readFileSync(timelinePath, 'utf8');
+  const timeline = JSON.parse(timelineRaw) as Timeline;
   timelineSchema.parse(timeline);
-  const frames = parseFrameList(JSON.parse(readFileSync(framesPath, 'utf8')));
+  const framesRaw = readFileSync(framesPath, 'utf8');
+  const frames = parseFrameList(JSON.parse(framesRaw));
   const manifestPath = join(runDir, 'run.json');
   // A manifest is metadata: a corrupt one must not block re-export.
   const manifest = readManifest(manifestPath);
@@ -457,20 +496,83 @@ export async function exportRun(runDirInput: string, options: ExportOptions = {}
   }
   const format = options.format ?? fromPath ?? 'mp4';
   const outputPath = options.outputPath ?? join(runDir, `export-${timestampId()}.${format}`);
+  // Fail before hashing frames or starting an encoder if the requested output
+  // cannot be produced at all.
+  assertSupportedStage(stage);
+  const appearance = {
+    ...(stored?.stage?.background ? { background: stored.stage.background } : {}),
+    ...(stored?.stage?.radius !== undefined ? { radius: stored.stage.radius } : {}),
+    ...(stored?.cursor ? { cursor: stored.cursor } : {}),
+  };
+  const pace = options.pace ?? 'normal';
 
-  const composed = await composeVideo({
-    runDir,
-    frames,
-    timeline,
-    outputPath,
-    format,
-    theme,
-    fps,
-    stage,
-    profile: motionProfileForMode(options.pace ?? 'normal', motion),
-    signal: options.signal,
-    onProgress: options.onProgress,
-  });
+  // Content-addressed reuse. Every input that can change the bytes is in the
+  // key; the artifact is verified before it is used (see cache.ts).
+  const cacheOption = options.cache;
+  const cacheConfig = typeof cacheOption === 'object' ? cacheOption : {};
+  const cache =
+    cacheOption === false || cacheConfig.enabled === false
+      ? null
+      : new ExportCache(runDir, cacheConfig);
+  const framesDigest = sha256(
+    [
+      framesRaw,
+      ...frames.map(
+        (frame) =>
+          `${frame.file}\u0000${frame.tMs}\u0000${sha256(
+            readFileSync(join(runDir, 'frames', frame.file)),
+          )}`,
+      ),
+    ].join('\n'),
+  );
+  const cacheKey = cache
+    ? exportCacheKey({
+        format,
+        quality: options.quality ?? 'balanced',
+        gifPalette: options.gifPalette ?? 'auto',
+        theme,
+        fps,
+        stage,
+        motion,
+        pace,
+        appearance,
+        elements: stored?.elements ?? [],
+        brand: stored?.brand ?? null,
+        timelineDigest: sha256(timelineRaw),
+        framesDigest,
+      })
+    : null;
+  const cached = cache && cacheKey ? cache.get(cacheKey, format, outputPath) : null;
+
+  let composed: ComposeResult;
+  if (cached?.media) {
+    composed = cached.media;
+    options.onCache?.(true);
+    options.onProgress?.(1);
+  } else {
+    composed = await composeVideo({
+      runDir,
+      frames,
+      timeline,
+      outputPath,
+      format,
+      ...(options.quality ? { quality: options.quality } : {}),
+      ...(options.gifPalette ? { gifPalette: options.gifPalette } : {}),
+      theme,
+      fps,
+      stage,
+      appearance,
+      ...(stored?.elements ? { elements: stored.elements } : {}),
+      ...(stored?.brand ? { brand: stored.brand } : {}),
+      profile: motionProfileForMode(pace, motion),
+      signal: options.signal,
+      onProgress: options.onProgress,
+    });
+    options.onCache?.(false);
+    if (cache && cacheKey) {
+      cache.put(cacheKey, format, outputPath, composed);
+    }
+  }
 
   if (manifest) {
     // Record only videos that live inside the run directory: the Studio serves
@@ -645,6 +747,11 @@ function readManifest(path: string): RunManifest | null {
  */
 function timestampId(): string {
   return new Date().toISOString().replace(/[:.]/g, '-').slice(0, 23);
+}
+
+/** Content digest for cache identity: never a timestamp or a path. */
+function sha256(value: string | Buffer): string {
+  return createHash('sha256').update(value).digest('hex');
 }
 
 function slug(value: string): string {

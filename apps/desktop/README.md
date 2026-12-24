@@ -16,6 +16,10 @@ windows, IPC and the agent engine together, and the decision logic lives in smal
   global shortcut, and registers the `agent:*` IPC handlers. `agent:start` builds a
   `WindowsDesktop` (via `createPowerShellRunner`) and a model planner (via `aiProviderFromEnv` and
   `createOpenAiCompatibleProvider`), then runs one session under an `AbortController`.
+- `src/overlay-geometry.ts` - overlay size, margin and placement at the bottom-right of the primary
+  work area.
+- `src/overlay-window.ts` - the overlay window flags, web preferences and setup, shared by the
+  desktop shell and the capture exclusion check's unprotected control overlay.
 - `src/preload.ts` - the context bridge that exposes `window.journey` (`start`, `onStatus`,
   `onConfirm`, `respond`, `stop`). The renderer gets no Node access.
 - `src/preload.mts` - the preload entry point Electron actually loads (see the ESM note below).
@@ -54,6 +58,14 @@ Tests (no display or Electron needed):
 pnpm exec vitest run apps/desktop/src
 ```
 
+Overlay capture exclusion check (Windows, real overlay, needs FFmpeg with `ddagrab` on `PATH`):
+
+```sh
+pnpm check:overlay-capture
+```
+
+Keep the pointer away from the overlay area while the check runs.
+
 ## Behaviour notes
 
 - **Starting a run**: the control window's instruction field calls `agent:start`. Only one run can be
@@ -84,4 +96,5 @@ pnpm exec vitest run apps/desktop/src
   as a classic script. Chromium blocks `file://` module scripts.
 - **Not wired yet**: screen frames are not sent to the model (the default OpenAI-compatible
   provider is text-only), so the planner works from the window list and journal history. Electron
-  itself is not started in tests or CI because it needs a display.
+  itself is not started in automated tests or CI because it needs a display; the overlay capture
+  exclusion check above is an on-demand Windows check.

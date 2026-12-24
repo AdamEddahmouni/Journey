@@ -18,7 +18,7 @@ excellence; human evaluation remains pending (see the J016 and J017 rubrics).
 
 ## Preservation and integration state
 
-- Local backups in `C:\Users\adame\Desktop\journey-backups\`:
+- Local backups in `journey-backups\`:
   `campaign-history-2026-12-10.bundle` (all local refs through J016, 2,711,037
   bytes) and `campaign-history-2026-12-11-j017.bundle` (through J017,
   2,762,303 bytes). Both were verified with `git bundle verify` ("records a

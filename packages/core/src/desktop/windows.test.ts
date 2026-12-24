@@ -10,6 +10,7 @@ import {
   type HelperProcess,
   type HelperRunner,
 } from './windows.js';
+import { WINDOWS_HELPER } from './windows-helper.js';
 
 class FakeRunner implements HelperRunner {
   calls: string[][] = [];
@@ -77,6 +78,18 @@ const windowsJson = JSON.stringify([
 ]);
 
 const action = (input: unknown) => agentActionSchema.parse(input);
+
+describe('Windows helper capture script', () => {
+  it('uses the physical virtual desktop for both capture paths', () => {
+    // The GDI fallback must cover every monitor, not only PrimaryScreen.
+    expect(WINDOWS_HELPER).not.toContain('PrimaryScreen');
+    for (const metric of [76, 77, 78, 79]) {
+      expect(WINDOWS_HELPER).toContain(`GetSystemMetrics(${metric})`);
+    }
+    const capture = WINDOWS_HELPER.slice(WINDOWS_HELPER.indexOf("'capture' {"));
+    expect(capture.match(/Get-VirtualDesktopBounds/g) ?? []).toHaveLength(2);
+  });
+});
 
 describe('escapeSendKeys and chordToSendKeys', () => {
   it('escapes SendKeys syntax characters', () => {

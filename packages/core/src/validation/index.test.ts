@@ -120,6 +120,59 @@ describe('plan validation', () => {
     expect(codes(plan)).toEqual(expect.arrayContaining(['redundant-action', 'weak-assertion']));
   });
 
+  it('rejects a keyframe after the step’s declared span', () => {
+    const plan = [
+      navigate,
+      step({
+        id: 'kf',
+        action: 'click',
+        target: { strategy: 'role', role: 'button', name: 'Open' },
+        motion: {
+          durationMs: 400,
+          keyframes: [
+            { atMs: 100, zoom: 1.2 },
+            { atMs: 600, zoom: 1.4 },
+          ],
+        },
+      }),
+    ];
+    expect(codes(plan)).toContain('keyframe-out-of-span');
+  });
+
+  it('warns that keyframes on a non-pointer action have no effect', () => {
+    const plan = [
+      navigate,
+      step({
+        id: 'wait',
+        action: 'wait',
+        durationMs: 500,
+        motion: { keyframes: [{ atMs: 100, zoom: 1.2 }] },
+      }),
+    ];
+    expect(codes(plan)).toContain('keyframe-ineffective');
+  });
+
+  it('accepts keyframes inside the span on a pointer action', () => {
+    const plan = [
+      navigate,
+      step({
+        id: 'kf',
+        action: 'click',
+        target: { strategy: 'role', role: 'button', name: 'Open' },
+        motion: {
+          durationMs: 800,
+          keyframes: [
+            { atMs: 0, zoom: 1 },
+            { atMs: 400, cursorX: 100, cursorY: 200, easing: 'cubic' },
+            { atMs: 800, zoom: 1.1 },
+          ],
+        },
+      }),
+    ];
+    expect(codes(plan)).not.toContain('keyframe-out-of-span');
+    expect(codes(plan)).not.toContain('keyframe-ineffective');
+  });
+
   it('throws a readable error with the blocking issues', () => {
     expect(() => assertValidPlan([])).toThrow(PlanValidationError);
     try {

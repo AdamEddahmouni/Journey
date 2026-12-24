@@ -17,13 +17,11 @@ import {
   WindowsDesktop,
 } from '@journey/core';
 import { ConfirmationQueue } from './confirm.js';
+import { createOverlayWindow } from './overlay-window.js';
 import type { StartResult } from './preload.js';
 import { runDesktopSession, type SessionStatus } from './session.js';
 
 const TOGGLE_SHORTCUT = 'CommandOrControl+Shift+Space';
-const OVERLAY_WIDTH = 420;
-const OVERLAY_HEIGHT = 360;
-const WINDOW_MARGIN = 24;
 
 // A 16x16 Journey mark embedded as a PNG data URL, so the tray needs no asset file.
 const TRAY_ICON =
@@ -54,48 +52,12 @@ function rendererPreferences(): Electron.WebPreferences {
   };
 }
 
-function loadRenderer(window: BrowserWindow, surface: 'overlay' | 'control'): void {
-  void window.loadFile(rendererEntry(), { query: { surface } }).catch((error: unknown) => {
-    console.error(`Failed to load the ${surface} renderer.`, error);
-  });
-}
-
-function createOverlayWindow(): BrowserWindow {
-  const window = new BrowserWindow({
-    width: OVERLAY_WIDTH,
-    height: OVERLAY_HEIGHT,
-    show: false,
-    transparent: true,
-    frame: false,
-    alwaysOnTop: true,
-    skipTaskbar: true,
-    focusable: false,
-    hasShadow: false,
-    resizable: false,
-    minimizable: false,
-    maximizable: false,
-    fullscreenable: false,
-    webPreferences: rendererPreferences(),
-  });
-
-  // Click-through by default; publishPending() flips this while a card is waiting.
-  window.setIgnoreMouseEvents(true, { forward: true });
-  // Keep the overlay out of screen recordings and screenshots.
-  window.setContentProtection(true);
-  window.setAlwaysOnTop(true, 'screen-saver');
-
-  const { workArea } = screen.getPrimaryDisplay();
-  window.setPosition(
-    workArea.x + workArea.width - OVERLAY_WIDTH - WINDOW_MARGIN,
-    workArea.y + workArea.height - OVERLAY_HEIGHT - WINDOW_MARGIN,
-  );
-
-  window.on('closed', () => {
-    overlay = null;
-  });
-
-  loadRenderer(window, 'overlay');
-  return window;
+function loadControlRenderer(window: BrowserWindow): void {
+  void window
+    .loadFile(rendererEntry(), { query: { surface: 'control' } })
+    .catch((error: unknown) => {
+      console.error('Failed to load the control renderer.', error);
+    });
 }
 
 function createControlWindow(): BrowserWindow {
@@ -115,7 +77,7 @@ function createControlWindow(): BrowserWindow {
     control = null;
   });
 
-  loadRenderer(window, 'control');
+  loadControlRenderer(window);
   return window;
 }
 
@@ -285,8 +247,16 @@ function registerIpcHandlers(): void {
 void app.whenReady().then(() => {
   registerIpcHandlers();
 
-  const overlayWindow = createOverlayWindow();
+  const overlayWindow = createOverlayWindow({
+    preload: preloadEntry(),
+    renderer: rendererEntry(),
+    protect: true,
+    workArea: screen.getPrimaryDisplay().workArea,
+  });
   overlay = overlayWindow;
+  overlayWindow.on('closed', () => {
+    overlay = null;
+  });
   overlayWindow.once('ready-to-show', () => {
     overlayWindow.showInactive();
   });

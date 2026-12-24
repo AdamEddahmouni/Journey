@@ -1,6 +1,6 @@
 {
   "name": "@journey/desktop",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "Journey Desktop: the overlay and control shell for guided demonstrations.",
   "license": "Apache-2.0",
