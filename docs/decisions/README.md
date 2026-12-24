@@ -19,5 +19,7 @@ supersedes the old one.
 | [0004](0004-motion-keyframes.md)                | Motion keyframes as an additive, bounded protocol field    | accepted in principle (2026-12-17); the vertical slice is implemented and awaiting independent review | 2026-12-17 |
 | [0005](0005-keyboard-actions.md)                | Semantic keyboard actions for common application workflows | proposed (research only; no protocol change is made until it is accepted)                             | 2026-12-17 |
 | [0006](0006-multi-clip-composition.md)          | Multi-clip presentation composition                        | proposed (design recorded; a prototype stays isolated until accepted)                                 | 2026-12-17 |
+| [0007](0007-desktop-agent-os-automation.md)     | Desktop agent OS automation                                | accepted                                                                                              | 2026-12-22 |
+| [0008](0008-desktop-capture-method.md)          | Second capture method for desktop perception               | accepted                                                                                              | 2026-12-22 |
 
 <!-- decisions-index:end -->

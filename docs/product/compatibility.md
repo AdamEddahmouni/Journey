@@ -36,6 +36,11 @@ and a lower older count is not a failure.
 - **Runs.** Older run directories can still be re-exported (`journey export <run>`), as long as
   `frames.json`, `timeline.json` and the frames exist.
 - **The closed action protocol.** No action was added or changed in v0.2.0.
+- **Agent session documents.** Desktop agent sessions are recorded as `agent.session`
+  documents, not Journey projects. They have their own schema version and never enter
+  `demo.journey.json`: the project schema stays at `schemaVersion` 1 while only browser steps
+  exist. Desktop actions enter a project only when a session is converted into a demonstration,
+  with an explicit schema version decision and a migration note.
 
 ## Applications
 

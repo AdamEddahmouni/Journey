@@ -1,0 +1,29 @@
+{
+  "name": "@journey/desktop",
+  "version": "0.3.0",
+  "private": true,
+  "description": "Journey Desktop: the overlay and control shell for guided demonstrations.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": "^22.13.0 || ^24.0.0 || ^26.0.0"
+  },
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "electron .",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@journey/core": "workspace:*",
+    "@journey/protocol": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "electron": "^45.0.0"
+  },
+  "files": [
+    "dist"
+  ]
+}

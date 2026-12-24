@@ -6,23 +6,32 @@ import {
   aiEndpointIssue,
   aiProviderFromEnv,
   checkChromium,
+  createModelPlanner,
+  createOpenAiCompatibleProvider,
+  createPowerShellRunner,
   DEFAULT_EXPLORER_OPTIONS,
   describeAiEndpoint,
   discover,
   exportRun,
+  FakeDesktop,
   MINIMUM_NODE_VERSION,
   plan,
   presentProject,
   previewProject,
   recordProject,
+  runAgentSession,
   saveAuthorizedSession,
   supportsNodeVersion,
   validateProject,
+  WindowsDesktop,
+  type AgentPlanner,
   type AiProviderConfig,
+  type DesktopSurface,
   type ExportQuality,
   type PlannerMode,
   type Pace,
   type PlanResult,
+  type PersistentHelperRunner,
   type ThemeName,
   type VideoFormat,
 } from '@journey/core';
@@ -32,6 +41,7 @@ import {
   parseProject,
   projectSchema,
   stepSchema,
+  type AgentAction,
   type JourneyProject,
   type JourneyStep,
 } from '@journey/protocol';
@@ -434,6 +444,47 @@ export function registerCommands(program: Command): void {
       });
       await handle.close();
     });
+
+  program
+    .command('agent <instruction>')
+    .description('Run a bounded desktop agent session (experimental)')
+    .option('--max-actions <count>', 'maximum dispatched actions', '10')
+    .option('--script <file>', 'JSON array of proposed actions instead of a model')
+    .option('--fake', 'run against the in-memory fake desktop')
+    .option('--no-frames', 'do not send screen frames to the model')
+    .option('--out <file>', 'write the session journal')
+    .option('--json', 'print the session document')
+    .action(
+      async (
+        instruction: string,
+        options: {
+          maxActions: string;
+          script?: string;
+          fake?: boolean;
+          frames?: boolean;
+          out?: string;
+          json?: boolean;
+        },
+      ) => {
+        const session = await runAgentCommand(instruction, options);
+        if (options.json) {
+          console.log(JSON.stringify(session, null, 2));
+        } else {
+          console.log(
+            `\nSession ${session.id}: ${session.outcome} (${session.entries.length} action(s))`,
+          );
+          for (const entry of session.entries) {
+            console.log(
+              `  ${entry.risk.padEnd(13)} ${entry.decision.padEnd(7)} ${entry.result.padEnd(10)} ${entry.action.kind}`,
+            );
+          }
+        }
+        if (options.out) {
+          writeFileSync(resolve(options.out), `${JSON.stringify(session, null, 2)}\n`);
+          console.log(`Wrote ${options.out}`);
+        }
+      },
+    );
 
   program
     .command('doctor [project]')
@@ -929,6 +980,120 @@ function formatError(error: unknown): string {
       .join('; ');
   }
   return error instanceof Error ? error.message : String(error);
+}
+
+interface AgentCommandOptions {
+  maxActions: string;
+  script?: string | undefined;
+  fake?: boolean | undefined;
+  /** False only when --no-frames was passed. */
+  frames?: boolean | undefined;
+  out?: string | undefined;
+  json?: boolean | undefined;
+}
+
+/** How much of the action JSON the confirmation line shows before cutting it. */
+const CONFIRMATION_ACTION_LIMIT = 200;
+
+/**
+ * One-line confirmation prompt: the policy's reasons, then the exact action as
+ * compact JSON. The action is untrusted model output, so the JSON is bounded
+ * and the kind is read defensively instead of assumed.
+ */
+export function formatConfirmation(action: unknown, reasons: string[]): string {
+  const kind =
+    typeof action === 'object' &&
+    action !== null &&
+    'kind' in action &&
+    typeof action.kind === 'string'
+      ? action.kind
+      : 'action';
+  const json = compactJson(action);
+  const bounded =
+    json.length > CONFIRMATION_ACTION_LIMIT
+      ? `${json.slice(0, CONFIRMATION_ACTION_LIMIT)}...`
+      : json;
+  return `Allow ${kind} (${reasons.join('; ')}): ${bounded}`;
+}
+
+function compactJson(value: unknown): string {
+  try {
+    return JSON.stringify(value) ?? String(value);
+  } catch {
+    return String(value);
+  }
+}
+
+/**
+ * Run one bounded session from the CLI. With `--script` it replays a JSON array
+ * of proposed actions, so the loop and the policy can be exercised without a
+ * model; otherwise it uses the configured OpenAI-compatible endpoint, sending
+ * one screenshot per proposal unless `--no-frames` is passed.
+ */
+export async function runAgentCommand(instruction: string, options: AgentCommandOptions) {
+  let planner: AgentPlanner;
+  let model = { provider: 'script', name: 'scripted' };
+  let runner: PersistentHelperRunner | undefined;
+  let surface: DesktopSurface;
+  if (options.fake) {
+    surface = new FakeDesktop();
+  } else {
+    runner = await createPowerShellRunner();
+    surface = new WindowsDesktop({ runner });
+  }
+
+  if (options.script) {
+    const proposed = JSON.parse(readFileSync(resolve(options.script), 'utf8')) as unknown;
+    if (!Array.isArray(proposed)) fail('The script must be a JSON array of actions.');
+    const queue = [...proposed];
+    planner = { propose: async () => queue.shift() };
+  } else {
+    const ai = aiProviderFromEnv();
+    if (!ai) {
+      fail(
+        'The agent needs a model. Configure an OpenAI-compatible endpoint (JOURNEY_AI_*) or pass --script.',
+      );
+    }
+    discloseAi(ai);
+    const provider = createOpenAiCompatibleProvider({
+      id: 'agent',
+      ai,
+      capabilities: { vision: true },
+    });
+    model = { provider: 'agent', name: ai.model };
+    planner = createModelPlanner(
+      provider,
+      options.frames === false ? {} : { capture: () => surface.capture() },
+    );
+  }
+
+  const readline = process.stdin.isTTY
+    ? createInterface({ input: process.stdin, output: process.stdout })
+    : undefined;
+
+  try {
+    return await runAgentSession({
+      sessionId: `session-${Date.now().toString(36)}`,
+      instruction,
+      surface,
+      planner,
+      model,
+      maxActions: parseInteger(options.maxActions, 'max-actions', 1),
+      ...(readline
+        ? {
+            confirm: async (action: AgentAction, reasons: string[]) => {
+              const answer = await readline.question(
+                `${formatConfirmation(action, reasons)} [y/N] `,
+              );
+              return /^y(es)?$/i.test(answer.trim());
+            },
+          }
+        : {}),
+    });
+  } finally {
+    readline?.close();
+    runner?.dispose();
+  }
 }
 
 /**

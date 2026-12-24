@@ -57,13 +57,21 @@ Start where you are:
 | decisions    | [0004 - Motion keyframes as an additive, bounded protocol field](decisions/0004-motion-keyframes.md)                                |
 | decisions    | [0005 - Semantic keyboard actions for common application workflows](decisions/0005-keyboard-actions.md)                             |
 | decisions    | [0006 - Multi-clip presentation composition](decisions/0006-multi-clip-composition.md)                                              |
+| decisions    | [0007 - Desktop agent OS automation](decisions/0007-desktop-agent-os-automation.md)                                                 |
+| decisions    | [0008 - Second capture method for desktop perception](decisions/0008-desktop-capture-method.md)                                     |
 | decisions    | [Decision records](decisions/README.md)                                                                                             |
 | decisions    | [NNNN - Short decision title](decisions/template.md)                                                                                |
 | engineering  | [Engineering](engineering/README.md)                                                                                                |
+| engineering  | [Journey agent implementation roadmap](engineering/agent-implementation-roadmap.md)                                                 |
+| engineering  | [Agent M0 spike implementation plan](engineering/agent-m0-spike-plan.md)                                                            |
+| engineering  | [Agent M1 progress](engineering/agent-m1-progress.md)                                                                               |
+| engineering  | [Agent protocol slice implementation plan (M1 part 1)](engineering/agent-m1-protocol-plan.md)                                       |
+| engineering  | [Journey desktop agent master plan](engineering/agent-master-plan.md)                                                               |
 | engineering  | [Local AI planning qualification (U03)](engineering/ai-qualification.md)                                                            |
 | engineering  | [Independent application qualification - TodoMVC (U04)](engineering/application-qualification.md)                                   |
 | engineering  | [Development workflow](engineering/development-workflow.md)                                                                         |
 | engineering  | [Journey Engineering Standard](engineering/engineering-standard.md)                                                                 |
+| engineering  | [Grounding qualification: can a local VLM click the right element?](engineering/grounding-qualification.md)                         |
 | engineering  | [Planning-quality benchmark](engineering/intelligence-benchmark.md)                                                                 |
 | engineering  | [J015 qualification - demonstration intelligence](engineering/j015-qualification.md)                                                |
 | engineering  | [J016 qualification - cinematic motion and presentation](engineering/j016-qualification.md)                                         |
@@ -114,6 +122,7 @@ Start where you are:
 | release      | [v0.3.0 release handoff](release/v0.3.0-handoff.md)                                                                                 |
 | release      | [Journey v0.3.0 release candidate](release/v0.3.0-rc.md)                                                                            |
 | release      | [Journey v0.3.0 - Instrumented demonstrations](release/v0.3.0.md)                                                                   |
+| usage        | [Desktop agent (`journey agent`)](usage/agent.md)                                                                                   |
 | usage        | [Public API and package entry points](usage/api.md)                                                                                 |
 | usage        | [CLI reference](usage/cli-reference.md)                                                                                             |
 | usage        | [MCP adapter](usage/mcp.md)                                                                                                         |
@@ -122,5 +131,5 @@ Start where you are:
 | usage        | [Studio guide](usage/studio.md)                                                                                                     |
 | usage        | [Troubleshooting](usage/troubleshooting.md)                                                                                         |
 
-_71 documents, generated from the tree._
+_80 documents, generated from the tree._
 <!-- docs-catalog:end -->
