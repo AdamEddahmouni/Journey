@@ -6,6 +6,7 @@ import {
   type AgentTask,
 } from '@journey/protocol';
 import type { AgentPlanner } from '../desktop/loop.js';
+import { isUnverifiedClick } from '../desktop/policy.js';
 
 /** A supplied input value; numbers and booleans are stringified on use. */
 export type TaskValues = Record<string, string | number | boolean>;
@@ -51,13 +52,17 @@ export function resolveTask(task: AgentTask, values: TaskValues): AgentAction[] 
 
 /**
  * Record the executed part of a session as a task. Refused, failed and
- * cancelled entries are left out, and actions are re-numbered from a1 so the
- * task has its own stable ids. A session with nothing executed cannot become a
- * task, because a task needs at least one step.
+ * cancelled entries are left out, and so is an unverified vision click because
+ * a task cannot carry its confirmation gate; actions are re-numbered from a1
+ * so the task has its own stable ids. A session with nothing executed cannot
+ * become a task, because a task needs at least one step.
  */
 export function recordTask(session: AgentSession, meta: { name: string }): AgentTask {
   const executed = session.entries.filter(
-    (entry): entry is ActionJournalEntry => entry.result === 'executed' && 'action' in entry,
+    (entry): entry is ActionJournalEntry =>
+      entry.result === 'executed' &&
+      'action' in entry &&
+      !isUnverifiedClick(entry.action, entry.grounding),
   );
   if (executed.length === 0) {
     throw new Error('Cannot record a task from a session with no executed actions');

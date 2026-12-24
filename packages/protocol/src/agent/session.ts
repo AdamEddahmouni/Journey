@@ -55,7 +55,8 @@ export type GroundingEvidence = z.infer<typeof groundingEvidenceSchema>;
 /**
  * Why a proposed element target could not be grounded, mirrored from the
  * resolver. A refusal is never a guess: each kind names a target that could
- * not be resolved to exactly one usable point.
+ * not be resolved to exactly one usable point. `offscreen` covers a node
+ * scrolled out of view and a front window outside the captured screen frame.
  */
 export const groundingRefusalKindSchema = z.enum([
   'not-found',
@@ -130,6 +131,7 @@ const actionJournalEntrySchema = z
 const refusedProposalJournalEntrySchema = z.strictObject({
   refused: refusedProposalSchema,
   app: appIdentitySchema.optional(),
+  /** When the refusal was journaled, from the agent's clock. */
   startedAt: timestampSchema.optional(),
   result: z.literal('refused'),
   durationMs: z.number().int().min(0).max(600_000).optional(),
@@ -154,6 +156,10 @@ export function journaledAction(entry: JournalEntry): AgentAction | undefined {
   return 'action' in entry ? entry.action : undefined;
 }
 
+/**
+ * Schema version for agent session documents. A new journal entry variant is
+ * additive: action-only version 1 sessions stay valid, so the version stays 1.
+ */
 export const AGENT_SESSION_VERSION = 1;
 
 /**

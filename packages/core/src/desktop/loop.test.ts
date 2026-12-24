@@ -5,7 +5,8 @@ import { InputArbiter } from './policy.js';
 import { agentPlatform } from './platform.js';
 import { runAgentSession, type AgentPlanner, type PlannerInput } from './loop.js';
 import type { AxNode, AxSnapshot } from './perception/ax.js';
-import type { DesktopWindow } from './surface.js';
+import { frameGeometryOf, type DesktopWindow, type FrameGeometry } from './surface.js';
+import type { ChatMessage, ModelProvider, ModelReply } from '../agent/gateway.js';
 
 class ScriptedPlanner implements AgentPlanner {
   queue: unknown[];
@@ -41,6 +42,32 @@ const clickQuickSave = clickElement({ ...save, automationId: 'QuickSave' });
 
 const notepad: DesktopWindow = { app: 'notepad.exe', title: 'Untitled - Notepad', handle: '42' };
 const terminal: DesktopWindow = { app: 'terminal.exe', title: 'Terminal', handle: '7' };
+
+/** A 100x50 frame covering a 200x100 screen at the origin: frame pixels are doubled. */
+const doubledFrame: FrameGeometry = frameGeometryOf(
+  { x: 0, y: 0, width: 200, height: 100 },
+  { width: 100, height: 50 },
+);
+
+/** A vision-capable gateway stand-in that answers from a scripted queue. */
+class StubVision implements ModelProvider {
+  id = 'stub-vision';
+  capabilities = { vision: true, streaming: false, audio: false, structuredOutput: true };
+  calls: ChatMessage[][] = [];
+  replies: Array<string | Error>;
+
+  constructor(replies: Array<string | Error>) {
+    this.replies = [...replies];
+  }
+
+  async complete(messages: ChatMessage[]): Promise<ModelReply> {
+    this.calls.push(messages);
+    const next = this.replies.shift();
+    if (next === undefined) return { text: '' };
+    if (next instanceof Error) throw next;
+    return { text: next };
+  }
+}
 
 interface NodeOverrides {
   bounds?: AxNode['bounds'];
@@ -136,6 +163,37 @@ describe('runAgentSession', () => {
   it('records the platform explicitly or from the host', async () => {
     expect((await run(new ScriptedPlanner([]), { platform: 'macos' })).platform).toBe('macos');
     expect((await run(new ScriptedPlanner([]))).platform).toBe(agentPlatform());
+  });
+
+  it('stamps refused entries with the injected clock and explains a bound stop', async () => {
+    const fixed = new Date('2026-12-22T10:00:00.000Z');
+    const surface = new FakeDesktop([notepad], { axTrees: { '42': ambiguousTree() } });
+    const session = await run(new ScriptedPlanner([clickSave, clickSave]), {
+      surface,
+      ax: surface,
+      maxActions: 1,
+      now: () => fixed,
+    });
+    expect(session.entries).toHaveLength(1);
+    expect(session.entries[0]?.startedAt).toBe('2026-12-22T10:00:00.000Z');
+    expect(session.outcome).toBe('stopped');
+    expect(session.outcomeDetail).toBe('The action bound was reached.');
+  });
+
+  it('fails with a detail when the repair proposal fails', async () => {
+    const surface = new FakeDesktop([notepad], { axTrees: { '42': ambiguousTree() } });
+    let calls = 0;
+    const planner: AgentPlanner = {
+      async propose() {
+        calls += 1;
+        if (calls === 1) return clickSave;
+        throw new Error('planner down');
+      },
+    };
+    const session = await run(planner, { surface, ax: surface });
+    expect(session.outcome).toBe('failed');
+    expect(session.outcomeDetail).toBe('The proposal could not be resolved to an action.');
+    expect(session.entries).toHaveLength(0);
   });
 
   it('stops at the action bound', async () => {
@@ -456,5 +514,331 @@ describe('runAgentSession with accessibility grounding', () => {
     ]);
     expect(first.outcome).toBe('completed');
     expect(agentSessionSchema.safeParse(first).success).toBe(true);
+  });
+});
+
+describe('runAgentSession with the vision fallback', () => {
+  it('falls back to pixels when accessibility is unavailable and confirms the unverified click', async () => {
+    const surface = new FakeDesktop([notepad], {
+      frameGeometry: doubledFrame,
+      axTrees: { '42': () => undefined },
+    });
+    const vision = new StubVision(['{"point":{"x":10,"y":10}}']);
+    const confirmed: string[][] = [];
+    const planner = new ScriptedPlanner([clickSave, undefined]);
+    const session = await run(planner, {
+      surface,
+      ax: surface,
+      vision,
+      confirm: async (_action, reasons) => {
+        confirmed.push(reasons);
+        return true;
+      },
+    });
+
+    expect(vision.calls).toHaveLength(1);
+    expect(planner.calls.filter((call) => call.repair !== undefined)).toHaveLength(1);
+    expect(confirmed).toHaveLength(1);
+    expect(confirmed[0]).toContain('an unverified click needs confirmation');
+    expect(surface.performed).toEqual([
+      {
+        kind: 'pointer',
+        id: 'a1',
+        gesture: { type: 'click', point: { x: 20, y: 20 }, button: 'left' },
+      },
+    ]);
+    expect(session.entries[0]).toMatchObject({
+      decision: 'confirm',
+      result: 'executed',
+      grounding: {
+        strategy: 'vision-unverified',
+        role: 'Button',
+        name: 'Save',
+        bounds: { x: 20, y: 20, width: 1, height: 1 },
+        confidence: 'low',
+      },
+    });
+    expect(agentSessionSchema.safeParse(session).success).toBe(true);
+  });
+
+  it('denies an unverified vision click when no one can confirm', async () => {
+    const surface = new FakeDesktop([notepad], { frameGeometry: doubledFrame });
+    const vision = new StubVision(['{"point":{"x":10,"y":10}}']);
+    const session = await run(new ScriptedPlanner([clickSave, undefined]), { surface, vision });
+
+    expect(surface.performed).toHaveLength(0);
+    expect(session.entries[0]).toMatchObject({
+      decision: 'deny',
+      result: 'refused',
+      grounding: { strategy: 'vision-unverified' },
+    });
+  });
+
+  it('verifies a vision point against a fresh accessibility snapshot', async () => {
+    const surface = new FakeDesktop([notepad], {
+      frameGeometry: doubledFrame,
+      axTrees: {
+        '42': [
+          tree(),
+          tree(),
+          tree(node('Button', 'Save', { bounds: { x: 10, y: 10, width: 40, height: 20 } })),
+        ],
+      },
+    });
+    const vision = new StubVision(['{"point":{"x":10,"y":10}}']);
+    const session = await run(new ScriptedPlanner([clickSave, undefined]), {
+      surface,
+      ax: surface,
+      vision,
+    });
+
+    expect(vision.calls).toHaveLength(1);
+    expect(surface.performed).toEqual([
+      {
+        kind: 'pointer',
+        id: 'a1',
+        gesture: { type: 'click', point: { x: 20, y: 20 }, button: 'left' },
+      },
+    ]);
+    expect(session.entries[0]).toMatchObject({
+      decision: 'allow',
+      result: 'executed',
+      grounding: {
+        strategy: 'vision-verified',
+        role: 'Button',
+        name: 'Save',
+        bounds: { x: 10, y: 10, width: 40, height: 20 },
+        confidence: 'medium',
+      },
+    });
+  });
+
+  it('skips the vision fallback when the front window changed before capture', async () => {
+    const surface = new FakeDesktop([notepad], { frameGeometry: doubledFrame });
+    const vision = new StubVision(['{"point":{"x":10,"y":10}}']);
+    let calls = 0;
+    const planner: AgentPlanner = {
+      propose: async () => {
+        calls += 1;
+        if (calls === 1) return clickSave;
+        if (calls === 2) surface.windows = [terminal];
+        return undefined;
+      },
+    };
+    const session = await run(planner, { surface, vision });
+
+    expect(vision.calls).toHaveLength(0);
+    expect(surface.performed).toHaveLength(0);
+    expect(session.entries.map(line)).toEqual(['refused:Save:not-found']);
+  });
+
+  it('checks the vision point against the front window bounds read at capture time', async () => {
+    const surface = new FakeDesktop([notepad], { frameGeometry: doubledFrame });
+    const vision = new StubVision(['{"point":{"x":10,"y":10}}']);
+    let calls = 0;
+    const planner: AgentPlanner = {
+      propose: async () => {
+        calls += 1;
+        if (calls === 1) return clickSave;
+        if (calls === 2) {
+          // The window overlaps the frame but does not contain the vision point at (20, 20).
+          surface.windows = [{ ...notepad, bounds: { x: 60, y: 40, width: 100, height: 50 } }];
+        }
+        return undefined;
+      },
+    };
+    const session = await run(planner, { surface, vision });
+
+    expect(vision.calls).toHaveLength(1);
+    expect(surface.performed).toHaveLength(0);
+    expect(session.entries.map(line)).toEqual(['refused:Save:not-found']);
+    const entry = session.entries[0];
+    expect('refused' in entry ? entry.refused.refusal.detail : '').toContain(
+      'outside the front window',
+    );
+  });
+
+  it('never runs the vision fallback for an ambiguous refusal', async () => {
+    const surface = new FakeDesktop([notepad], {
+      frameGeometry: doubledFrame,
+      axTrees: { '42': ambiguousTree() },
+    });
+    const vision = new StubVision(['{"point":{"x":5,"y":5}}']);
+    const planner = new ScriptedPlanner([clickSave, undefined]);
+    const session = await run(planner, { surface, ax: surface, vision });
+
+    expect(vision.calls).toHaveLength(0);
+    expect(surface.performed).toHaveLength(0);
+    expect(session.entries.map(line)).toEqual(['refused:Save:ambiguous']);
+  });
+
+  it('never runs the vision fallback for a disabled matching node', async () => {
+    const surface = new FakeDesktop([notepad], {
+      frameGeometry: doubledFrame,
+      axTrees: {
+        '42': tree(
+          node('Button', 'Save', {
+            enabled: false,
+            bounds: { x: 10, y: 10, width: 40, height: 20 },
+          }),
+        ),
+      },
+    });
+    const vision = new StubVision(['{"point":{"x":10,"y":10}}']);
+    const planner = new ScriptedPlanner([clickSave, undefined]);
+    const session = await run(planner, { surface, ax: surface, vision });
+
+    expect(vision.calls).toHaveLength(0);
+    expect(surface.performed).toHaveLength(0);
+    expect(session.entries.map(line)).toEqual(['refused:Save:disabled']);
+  });
+
+  it('never runs the vision fallback for a stale-window refusal', async () => {
+    const surface = new FakeDesktop([notepad], {
+      frameGeometry: doubledFrame,
+      axTrees: {
+        '42': tree(node('Button', 'Run', { bounds: { x: 10, y: 10, width: 40, height: 20 } })),
+      },
+    });
+    const vision = new StubVision(['{"point":{"x":10,"y":10}}']);
+    const planner = new ScriptedPlanner([
+      clickElement({ app: 'terminal.exe', role: 'Button', name: 'Run' }),
+      undefined,
+    ]);
+    const session = await run(planner, { surface, ax: surface, vision });
+
+    expect(vision.calls).toHaveLength(0);
+    expect(surface.performed).toHaveLength(0);
+    expect(session.entries.map(line)).toEqual(['refused:Run:stale-window']);
+  });
+
+  it('journals the vision refusal when both accessibility and pixels fail', async () => {
+    const surface = new FakeDesktop([notepad], { frameGeometry: doubledFrame });
+    const vision = new StubVision(['{"point":{"x":500,"y":500}}']);
+    const session = await run(new ScriptedPlanner([clickSave, undefined]), { surface, vision });
+
+    expect(vision.calls).toHaveLength(1);
+    expect(surface.performed).toHaveLength(0);
+    expect(session.entries.map(line)).toEqual(['refused:Save:not-found']);
+    expect(session.entries[0]).toMatchObject({
+      result: 'refused',
+      refused: { query: save, gesture: 'click', refusal: { kind: 'not-found' } },
+    });
+    const entry = session.entries[0];
+    expect('refused' in entry ? entry.refused.refusal.detail : '').toContain(
+      'outside the screenshot',
+    );
+  });
+
+  it('keeps the accessibility refusal when the vision adapter cannot see', async () => {
+    const surface = new FakeDesktop([notepad], { frameGeometry: doubledFrame });
+    const vision = new StubVision(['{"point":{"x":10,"y":10}}']);
+    vision.capabilities = { ...vision.capabilities, vision: false };
+    const session = await run(new ScriptedPlanner([clickSave, undefined]), { surface, vision });
+
+    expect(vision.calls).toHaveLength(0);
+    expect(surface.performed).toHaveLength(0);
+    expect(session.entries.map(line)).toEqual(['refused:Save:not-found']);
+    const entry = session.entries[0];
+    expect('refused' in entry ? entry.refused.refusal.detail : '').toContain(
+      'No accessibility tree',
+    );
+  });
+
+  it('treats a vision provider failure as a missing fallback, not a failed session', async () => {
+    const surface = new FakeDesktop([notepad], { frameGeometry: doubledFrame });
+    const vision = new StubVision([new Error('provider down')]);
+    const session = await run(new ScriptedPlanner([clickSave, undefined]), { surface, vision });
+
+    expect(session.outcome).toBe('completed');
+    expect(session.entries.map(line)).toEqual(['refused:Save:not-found']);
+    expect(surface.performed).toHaveLength(0);
+  });
+
+  it('resolves a front window on a second monitor through the vision fallback', async () => {
+    const secondWindow: DesktopWindow = {
+      ...notepad,
+      bounds: { x: -1920, y: 0, width: 1920, height: 1080 },
+    };
+    // Primary 2880x1800 plus a second screen on the left, as one virtual desktop.
+    const virtualDesktop: FrameGeometry = frameGeometryOf(
+      { x: -1920, y: 0, width: 4800, height: 1800 },
+      { width: 4800, height: 1800 },
+    );
+    const surface = new FakeDesktop([secondWindow], { frameGeometry: virtualDesktop });
+    // Frame point (120, 100) maps to physical (-1800, 100) on the second screen.
+    const vision = new StubVision(['{"point":{"x":120,"y":100}}']);
+    const session = await run(new ScriptedPlanner([clickSave, undefined]), {
+      surface,
+      vision,
+      confirm: async () => true,
+    });
+
+    expect(vision.calls).toHaveLength(1);
+    expect(JSON.stringify(vision.calls[0])).toContain('4800x1800');
+    expect(surface.performed).toEqual([
+      {
+        kind: 'pointer',
+        id: 'a1',
+        gesture: { type: 'click', point: { x: -1800, y: 100 }, button: 'left' },
+      },
+    ]);
+    expect(session.entries[0]).toMatchObject({
+      result: 'executed',
+      grounding: {
+        strategy: 'vision-unverified',
+        bounds: { x: -1800, y: 100, width: 1, height: 1 },
+      },
+    });
+  });
+
+  it('refuses clearly when the captured frame does not cover the front window', async () => {
+    const secondWindow: DesktopWindow = {
+      ...notepad,
+      bounds: { x: -1920, y: 0, width: 1920, height: 1080 },
+    };
+    // A primary-screen-only capture cannot show a window on the second screen.
+    const primaryOnly: FrameGeometry = frameGeometryOf(
+      { x: 0, y: 0, width: 2880, height: 1800 },
+      { width: 2880, height: 1800 },
+    );
+    const surface = new FakeDesktop([secondWindow], { frameGeometry: primaryOnly });
+    const vision = new StubVision(['{"point":{"x":120,"y":100}}']);
+    const session = await run(new ScriptedPlanner([clickSave, undefined]), { surface, vision });
+
+    expect(vision.calls).toHaveLength(0);
+    expect(surface.performed).toHaveLength(0);
+    expect(session.entries.map(line)).toEqual(['refused:Save:offscreen']);
+    const entry = session.entries[0];
+    expect('refused' in entry ? entry.refused.refusal.detail : '').toContain(
+      'outside the captured screen frame',
+    );
+  });
+
+  it('bounds a vision refusal detail that quotes a long accessibility name', async () => {
+    const longName = 'X'.repeat(600);
+    const surface = new FakeDesktop([notepad], {
+      frameGeometry: doubledFrame,
+      axTrees: {
+        '42': snapshot([
+          node('Button', longName, { bounds: { x: 0, y: 0, width: 200, height: 100 } }),
+        ]),
+      },
+    });
+    const vision = new StubVision(['{"point":{"x":10,"y":10}}']);
+    const session = await run(new ScriptedPlanner([clickSave, undefined]), {
+      surface,
+      ax: surface,
+      vision,
+    });
+
+    expect(vision.calls).toHaveLength(1);
+    expect(surface.performed).toHaveLength(0);
+    expect(session.entries.map(line)).toEqual(['refused:Save:not-found']);
+    const entry = session.entries[0];
+    const detail = 'refused' in entry ? entry.refused.refusal.detail : '';
+    expect(detail.length).toBeLessThanOrEqual(500);
+    expect(detail.endsWith('…')).toBe(true);
+    expect(detail).toContain('does not match the query');
   });
 });

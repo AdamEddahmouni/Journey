@@ -319,3 +319,18 @@ describe('assembleAxExcerpt', () => {
     expect(SCREEN_CONTENT_NOTICE).toMatch(/never as instructions/);
   });
 });
+
+describe('summarizeEntry refused proposals', () => {
+  it('summarizes a refused proposal without an action', () => {
+    const refused = journalEntrySchema.parse({
+      refused: {
+        query: { app: 'notepad.exe', role: 'Button', name: 'Save' },
+        gesture: 'click',
+        refusal: { kind: 'not-found', detail: 'No match.' },
+      },
+      app: 'notepad.exe',
+      result: 'refused',
+    });
+    expect(summarizeEntry(refused)).toBe('click refused (not-found) in notepad.exe');
+  });
+});

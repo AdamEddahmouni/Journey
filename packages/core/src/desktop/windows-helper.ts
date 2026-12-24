@@ -31,7 +31,21 @@ public class AgentWin32 {
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
   [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
   [DllImport("user32.dll")] public static extern bool SetThreadDpiAwarenessContext(IntPtr context);
+  [StructLayout(LayoutKind.Sequential)]
+  public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
+  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);
   public static readonly IntPtr PER_MONITOR_AWARE_V2 = new IntPtr(-4);
+  // The window rectangle in physical pixels, or null when it is minimized, unavailable or empty.
+  public static long[] WindowBounds(IntPtr hwnd) {
+    RECT rect;
+    if (IsIconic(hwnd)) return null;
+    if (!GetWindowRect(hwnd, out rect)) return null;
+    int width = rect.Right - rect.Left;
+    int height = rect.Bottom - rect.Top;
+    if (width <= 0 || height <= 0) return null;
+    return new long[] { rect.Left, rect.Top, width, height };
+  }
   public const uint LEFTDOWN = 0x0002, LEFTUP = 0x0004, RIGHTDOWN = 0x0008, RIGHTUP = 0x0010, MIDDLEDOWN = 0x0020, MIDDLEUP = 0x0040, WHEEL = 0x0800;
   public const uint WM_CLOSE = 0x0010;
   public static bool Focus(IntPtr hwnd) {
@@ -67,11 +81,16 @@ function Invoke-Helper([string]$Command, [string[]]$HelperArgs) {
     'windows' {
       $foreground = [AgentWin32]::GetForegroundWindow().ToInt64()
       $list = Get-Process | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object {
+        $hwnd = $_.MainWindowHandle
+        # The helper is per-monitor DPI aware, so GetWindowRect returns physical pixels.
+        $box = [AgentWin32]::WindowBounds($hwnd)
+        $bounds = if ($null -ne $box) { @{ x = [int]$box[0]; y = [int]$box[1]; width = [int]$box[2]; height = [int]$box[3] } } else { $null }
         [pscustomobject]@{
-          hwnd       = $_.MainWindowHandle.ToInt64()
+          hwnd       = $hwnd.ToInt64()
           app        = "$($_.ProcessName).exe"
           title      = $_.MainWindowTitle
-          foreground = ($_.MainWindowHandle.ToInt64() -eq $foreground)
+          foreground = ($hwnd.ToInt64() -eq $foreground)
+          bounds     = $bounds
         }
       }
       return @($list)

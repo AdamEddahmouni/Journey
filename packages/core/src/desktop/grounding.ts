@@ -16,15 +16,19 @@ export interface GroundingBounds extends GroundingPoint {
 
 /**
  * The fine-grained evidence level of one resolution, mirroring the journal's
- * strategy enum. The two vision levels are defined here for the fallback that
- * will produce them; this AX resolver only ever returns the first three.
+ * strategy enum. This AX resolver returns the first three; the vision resolver
+ * returns the last two.
  */
 export type GroundingStrategy = GroundingEvidence['strategy'];
 
 /** Coarse confidence recorded next to a strategy in the journal. */
 export type GroundingConfidence = GroundingEvidence['confidence'];
 
-/** Why a target could not be resolved to exactly one point. */
+/**
+ * Why a target could not be resolved to exactly one usable point. `offscreen`
+ * covers both a matching node scrolled out of view and a front window outside
+ * the captured screen frame.
+ */
 export type GroundingRefusalKind =
   'not-found' | 'ambiguous' | 'disabled' | 'offscreen' | 'stale-window';
 
@@ -59,6 +63,18 @@ export interface GroundingRefusal {
 export type GroundingResult = GroundingSuccess | GroundingRefusal;
 
 /**
+ * Whether an accessibility refusal may degrade to the pixel fallback.
+ *
+ * Only `not-found` is eligible: the tree had no usable answer for the target.
+ * A tree that found the target and refused it - ambiguous, disabled, offscreen
+ * or a stale window - is a disagreement the weaker pixel path must not
+ * override by picking a winner or rewriting the reason.
+ */
+export function allowsVisionFallback(refusal: GroundingRefusal): boolean {
+  return refusal.kind === 'not-found';
+}
+
+/**
  * How much to trust each strategy. An AX match with a role is strong evidence,
  * a name-only match is weaker, and a vision match is only as good as its
  * verifier.
@@ -77,15 +93,25 @@ export function confidenceForStrategy(strategy: GroundingStrategy): GroundingCon
 }
 
 /**
+ * Remove Windows accelerator markers while keeping literal ampersands. `&&`
+ * displays one literal "&"; a single "&" before a non-space character marks an
+ * accelerator unless it sits between two word characters. "Properties (&P)"
+ * keeps "P" and "R&D" stays distinct from "RD". A mid-word accelerator such
+ * as "E&xit" is treated as a literal ampersand.
+ */
+function stripAccelerators(name: string): string {
+  return name.replace(/&&|(?<!\w)&(?=\S)/g, (match) => (match === '&&' ? '&' : ''));
+}
+
+/**
  * Normalize an accessible name for semantic comparison. Real toolkits differ in
- * ways that do not change meaning: casing, runs of whitespace, "&" accelerator
- * markers and a trailing ellipsis that means "opens a dialog". Nothing else is
- * stripped, so two different names stay different - the comparison is equality
- * after normalization, never fuzzy matching.
+ * ways that do not change meaning: casing, runs of whitespace, accelerator
+ * markers and a trailing ellipsis that means "opens a dialog". Literal
+ * ampersands are kept, so two different names stay different - the comparison
+ * is equality after normalization, never fuzzy matching.
  */
 export function normalizeAxName(name: string): string {
-  return name
-    .replace(/&/g, '')
+  return stripAccelerators(name)
     .replace(/\s+/g, ' ')
     .trim()
     .replace(/(?:\.\.\.|\u2026)$/, '')
@@ -108,7 +134,7 @@ function sameApp(left: string, right: string): boolean {
 }
 
 /** Two window records describe the same window: same app, and same handle when both know it. */
-function sameWindow(left: DesktopWindow, right: DesktopWindow): boolean {
+export function sameWindowIdentity(left: DesktopWindow, right: DesktopWindow): boolean {
   if (!sameApp(left.app, right.app)) return false;
   if (left.handle !== undefined && right.handle !== undefined && left.handle !== right.handle) {
     return false;
@@ -116,11 +142,13 @@ function sameWindow(left: DesktopWindow, right: DesktopWindow): boolean {
   return true;
 }
 
-function flatten(nodes: AxNode[]): AxNode[] {
-  return nodes.flatMap((node) => [node, ...flatten(node.children)]);
+/** Every node of a tree, parents before children. */
+export function flattenAxNodes(nodes: AxNode[]): AxNode[] {
+  return nodes.flatMap((node) => [node, ...flattenAxNodes(node.children)]);
 }
 
-function excerptOf(node: AxNode): AxNodeExcerpt {
+/** The part of a node safe to journal or show back to a model. */
+export function excerptOfNode(node: AxNode): AxNodeExcerpt {
   return {
     role: node.role,
     name: node.name,
@@ -136,7 +164,8 @@ function centerOf(bounds: AxNode['bounds']): GroundingPoint {
   };
 }
 
-function matchesQuery(node: AxNode, query: ElementQuery): boolean {
+/** Whether a node's role and normalized name agree with an element query. */
+export function matchesElementQuery(node: AxNode, query: ElementQuery): boolean {
   if (query.role !== undefined && node.role !== query.role) return false;
   return normalizeAxName(node.name) === normalizeAxName(query.name);
 }
@@ -144,7 +173,8 @@ function matchesQuery(node: AxNode, query: ElementQuery): boolean {
 /**
  * `automationId` narrows an ambiguous name match, never creates one: with a
  * single match it is ignored, and a value that matches nothing leaves the
- * ambiguity intact so a repair still sees the full candidate list.
+ * ambiguity intact so the refusal still carries every candidate (the model
+ * repair prompt shows a bounded number of them).
  */
 function breakTieByAutomationId(matches: AxNode[], automationId: string | undefined): AxNode[] {
   if (automationId === undefined || matches.length <= 1) return matches;
@@ -170,7 +200,7 @@ async function readFreshSnapshot(source: AxSource, window: DesktopWindow): Promi
   for (let attempt = 0; attempt < MAX_SNAPSHOT_READS; attempt++) {
     const snapshot = await source.axSnapshot(window);
     if (snapshot === undefined) return { stale: false };
-    if (sameWindow(snapshot.window, window)) return { snapshot, stale: false };
+    if (sameWindowIdentity(snapshot.window, window)) return { snapshot, stale: false };
   }
   return { stale: true };
 }
@@ -250,7 +280,7 @@ export async function resolveElement(
     };
   }
 
-  const matches = flatten(snapshot.nodes).filter((node) => matchesQuery(node, query));
+  const matches = flattenAxNodes(snapshot.nodes).filter((node) => matchesElementQuery(node, query));
   const narrowed = breakTieByAutomationId(matches, query.automationId);
   if (narrowed.length === 0) {
     return { ok: false, kind: 'not-found', detail: 'No accessibility node matched the query.' };
@@ -262,7 +292,7 @@ export async function resolveElement(
       ok: false,
       kind: 'ambiguous',
       detail: `${candidates.length} nodes matched; refusing to pick one.`,
-      candidates: candidates.map(excerptOf),
+      candidates: candidates.map(excerptOfNode),
     };
   }
   const node = candidates[0];
@@ -274,7 +304,7 @@ export async function resolveElement(
   return {
     ok: true,
     point: centerOf(node.bounds),
-    node: excerptOf(node),
+    node: excerptOfNode(node),
     strategy,
     confidence: confidenceForStrategy(strategy),
   };

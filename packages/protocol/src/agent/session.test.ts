@@ -33,6 +33,20 @@ describe('journalEntrySchema', () => {
     ).toBe(false);
   });
 
+  it('accepts startedAt on a refused proposal entry', () => {
+    expect(
+      journalEntrySchema.safeParse({
+        refused: {
+          query: { app: 'notepad.exe', role: 'Button', name: 'Save' },
+          gesture: 'click',
+          refusal: { kind: 'not-found', detail: 'No match.' },
+        },
+        startedAt: '2026-12-22T10:00:00.000Z',
+        result: 'refused',
+      }).success,
+    ).toBe(true);
+  });
+
   it('rejects an unknown risk class', () => {
     expect(
       journalEntrySchema.safeParse({
@@ -283,6 +297,7 @@ describe('agentSessionSchema', () => {
   it('parses a session that journals a refused proposal', () => {
     const mixed = { ...session, entries: [session.entries[0], refused] };
     const parsed = parseAgentSession(mixed);
+    expect(parsed.schemaVersion).toBe(1);
     expect(parsed.entries.map((entry) => entry.result)).toEqual(['executed', 'refused']);
     expect(agentSessionSchema.parse(JSON.parse(JSON.stringify(parsed)))).toEqual(parsed);
   });

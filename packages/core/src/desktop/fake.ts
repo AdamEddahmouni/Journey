@@ -1,11 +1,24 @@
 import type { AgentAction } from '@journey/protocol';
 import type { AxSnapshot, AxSource } from './perception/ax.js';
-import type { DesktopSurface, DesktopWindow, PerformResult } from './surface.js';
+import {
+  frameGeometryOf,
+  type ScreenFrame,
+  type DesktopSurface,
+  type DesktopWindow,
+  type FrameGeometry,
+  type PerformResult,
+} from './surface.js';
 
 /** A 1x1 transparent PNG, enough for tests that only need a frame. */
 const TINY_PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
   'base64',
+);
+
+/** The frame is one pixel, so the default geometry is one pixel at the origin. */
+const DEFAULT_FRAME_GEOMETRY = frameGeometryOf(
+  { x: 0, y: 0, width: 1, height: 1 },
+  { width: 1, height: 1 },
 );
 
 /**
@@ -22,6 +35,8 @@ export interface FakeDesktopOptions {
    * window has no handle. A handle key is tried before the app key.
    */
   axTrees?: Record<string, FakeAxTree>;
+  /** Geometry reported by captureFrame; defaults to a 1x1 frame at the origin. */
+  frameGeometry?: FrameGeometry;
 }
 
 /** An in-memory desktop with deterministic windows and a full action log. */
@@ -30,6 +45,8 @@ export class FakeDesktop implements DesktopSurface, AxSource {
   frontIndex = 0;
   performed: AgentAction[] = [];
   axTrees: Record<string, FakeAxTree>;
+  /** What captureFrame reports; tests set a realistic screen to exercise mapping. */
+  frameGeometry: FrameGeometry;
   private axCursors = new Map<string, number>();
 
   constructor(
@@ -38,6 +55,7 @@ export class FakeDesktop implements DesktopSurface, AxSource {
   ) {
     this.windows = [...windows];
     this.axTrees = { ...options.axTrees };
+    this.frameGeometry = options.frameGeometry ?? DEFAULT_FRAME_GEOMETRY;
   }
 
   async frontWindow(): Promise<DesktopWindow | undefined> {
@@ -70,6 +88,10 @@ export class FakeDesktop implements DesktopSurface, AxSource {
 
   async capture(): Promise<Buffer> {
     return TINY_PNG;
+  }
+
+  async captureFrame(): Promise<ScreenFrame> {
+    return { png: TINY_PNG, geometry: this.frameGeometry };
   }
 
   /** Replace or remove one window's scripted tree; its sequence starts over. */
