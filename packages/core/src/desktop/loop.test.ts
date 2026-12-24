@@ -582,6 +582,41 @@ describe('runAgentSession with the vision fallback', () => {
     });
   });
 
+  it('never runs the vision fallback for an ambiguous refusal', async () => {
+    const surface = new FakeDesktop([notepad], {
+      frameGeometry: doubledFrame,
+      axTrees: { '42': ambiguousTree() },
+    });
+    const vision = new StubVision(['{"point":{"x":5,"y":5}}']);
+    const planner = new ScriptedPlanner([clickSave, undefined]);
+    const session = await run(planner, { surface, ax: surface, vision });
+
+    expect(vision.calls).toHaveLength(0);
+    expect(surface.performed).toHaveLength(0);
+    expect(session.entries.map(line)).toEqual(['refused:Save:ambiguous']);
+  });
+
+  it('never runs the vision fallback for a disabled matching node', async () => {
+    const surface = new FakeDesktop([notepad], {
+      frameGeometry: doubledFrame,
+      axTrees: {
+        '42': tree(
+          node('Button', 'Save', {
+            enabled: false,
+            bounds: { x: 10, y: 10, width: 40, height: 20 },
+          }),
+        ),
+      },
+    });
+    const vision = new StubVision(['{"point":{"x":10,"y":10}}']);
+    const planner = new ScriptedPlanner([clickSave, undefined]);
+    const session = await run(planner, { surface, ax: surface, vision });
+
+    expect(vision.calls).toHaveLength(0);
+    expect(surface.performed).toHaveLength(0);
+    expect(session.entries.map(line)).toEqual(['refused:Save:disabled']);
+  });
+
   it('never runs the vision fallback for a stale-window refusal', async () => {
     const surface = new FakeDesktop([notepad], {
       frameGeometry: doubledFrame,

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { elementQuerySchema, type ElementQuery } from '@journey/protocol';
 import { FakeDesktop, type FakeAxTree } from './fake.js';
 import {
+  allowsVisionFallback,
   confidenceForStrategy,
   normalizeAxName,
   resolveElement,
@@ -458,5 +459,14 @@ describe('resolveElementWithRepair', () => {
       },
     );
     expect(result).toMatchObject({ ok: true });
+  });
+});
+
+describe('allowsVisionFallback', () => {
+  it('allows only a not-found refusal to degrade to pixels', () => {
+    expect(allowsVisionFallback({ ok: false, kind: 'not-found', detail: 'x' })).toBe(true);
+    for (const kind of ['ambiguous', 'disabled', 'offscreen', 'stale-window'] as const) {
+      expect(allowsVisionFallback({ ok: false, kind, detail: 'x' })).toBe(false);
+    }
   });
 });

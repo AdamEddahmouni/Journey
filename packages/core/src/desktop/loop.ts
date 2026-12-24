@@ -13,6 +13,7 @@ import {
 import { assembleAxExcerpt, type AxExcerpt } from '../agent/context.js';
 import type { ModelProvider } from '../agent/gateway.js';
 import {
+  allowsVisionFallback,
   resolveElementWithRepair,
   sameWindowIdentity,
   type GroundingBounds,
@@ -250,11 +251,11 @@ type ProposalResolution =
  * An element target is resolved against the live tree before the policy ever
  * sees it, with at most one repair: the planner is asked once with the typed
  * refusal (and the candidate list for ambiguity) and may return a corrected
- * element or a concrete action. When accessibility still refuses, one pixel
- * fallback runs before the refusal is journaled - except for a stale-window
- * refusal, because the target is not in the front window and its pixels cannot
- * resolve it. The fallback never gets a repair of its own, so the repair budget
- * is shared rather than doubled.
+ * element or a concrete action. When accessibility still refuses with
+ * `not-found`, one pixel fallback runs before the refusal is journaled; any
+ * other refusal is a tree disagreement that the pixel path must not override.
+ * The fallback never gets a repair of its own, so the repair budget is shared
+ * rather than doubled.
  */
 async function groundProposal(input: {
   proposal: AgentProposal;
@@ -318,13 +319,17 @@ async function groundProposal(input: {
   }
 
   // A repair may replace the element target with an already concrete action.
-  const finalProposal = repairProposal ?? input.proposal;
-  const finalTarget = elementTargetOf(finalProposal);
-  if (repairProposal !== undefined && finalTarget === undefined) {
-    const action = concreteActionOf(repairProposal);
-    return action === undefined ? { status: 'failed' } : { status: 'action', action };
+  let finalProposal = input.proposal;
+  let refusedTarget = target;
+  if (repairProposal !== undefined) {
+    const repairedTarget = elementTargetOf(repairProposal);
+    if (repairedTarget === undefined) {
+      const action = concreteActionOf(repairProposal);
+      return action === undefined ? { status: 'failed' } : { status: 'action', action };
+    }
+    finalProposal = repairProposal;
+    refusedTarget = repairedTarget;
   }
-  const refusedTarget = finalTarget ?? target;
 
   // Accessibility is exhausted, including its one repair. Try the pixel
   // fallback once before journaling the refusal; it is strictly weaker
@@ -361,9 +366,11 @@ async function groundProposal(input: {
  * usable answer; a returned refusal is real evidence that the pixel path
  * failed, and it is journaled instead of the accessibility refusal.
  *
- * A stale-window refusal never falls back to pixels: it means the proposed
- * application or title is not the front window, so a screenshot of the front
- * window cannot resolve the target.
+ * Only a refusal that allows the pixel fallback is eligible (see
+ * `allowsVisionFallback`): a target the tree refused as ambiguous, disabled,
+ * offscreen or stale stays refused with its own reason. Window containment is
+ * checked when the surface reports window bounds; without them an unverified
+ * point depends on the policy's confirmation gate.
  */
 async function visionFallback(input: {
   provider: ModelProvider | undefined;
@@ -374,7 +381,7 @@ async function visionFallback(input: {
   refusal: GroundingRefusal;
 }): Promise<GroundingResult | undefined> {
   const { provider, front, query, refusal, source, surface } = input;
-  if (refusal.kind === 'stale-window') return undefined;
+  if (!allowsVisionFallback(refusal)) return undefined;
   if (provider === undefined || !provider.capabilities.vision) return undefined;
   if (surface.captureFrame === undefined) return undefined;
   let frame: ScreenFrame;

@@ -59,6 +59,18 @@ export interface GroundingRefusal {
 export type GroundingResult = GroundingSuccess | GroundingRefusal;
 
 /**
+ * Whether an accessibility refusal may degrade to the pixel fallback.
+ *
+ * Only `not-found` is eligible: the tree had no usable answer for the target.
+ * A tree that found the target and refused it - ambiguous, disabled, offscreen
+ * or a stale window - is a disagreement the weaker pixel path must not
+ * override by picking a winner or rewriting the reason.
+ */
+export function allowsVisionFallback(refusal: GroundingRefusal): boolean {
+  return refusal.kind === 'not-found';
+}
+
+/**
  * How much to trust each strategy. An AX match with a role is strong evidence,
  * a name-only match is weaker, and a vision match is only as good as its
  * verifier.
