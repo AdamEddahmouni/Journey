@@ -4,7 +4,14 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AgentAction } from '@journey/protocol';
-import type { DesktopSurface, DesktopWindow, PerformResult } from './surface.js';
+import {
+  frameGeometryOf,
+  type ScreenFrame,
+  type DesktopSurface,
+  type DesktopWindow,
+  type PerformResult,
+  type ScreenRectangle,
+} from './surface.js';
 import { WINDOWS_HELPER } from './windows-helper.js';
 
 export interface HelperOutput {
@@ -138,6 +145,31 @@ interface RawWindow {
   app: string;
   title: string;
   foreground: boolean;
+  bounds?: ScreenRectangle | null;
+}
+
+/** Bounds reported by the helper, when they are finite and non-empty. */
+function validBounds(bounds: ScreenRectangle | null | undefined): ScreenRectangle | undefined {
+  if (bounds === undefined || bounds === null) return undefined;
+  const { x, y, width, height } = bounds;
+  if (
+    ![x, y, width, height].every((value) => typeof value === 'number' && Number.isFinite(value))
+  ) {
+    return undefined;
+  }
+  if (width <= 0 || height <= 0) return undefined;
+  return { x, y, width, height };
+}
+
+/** One helper window record in the surface shape, with bounds when the helper reported them. */
+function windowRecord(window: RawWindow): DesktopWindow {
+  const bounds = validBounds(window.bounds);
+  return {
+    app: window.app,
+    title: window.title,
+    handle: String(window.hwnd),
+    ...(bounds === undefined ? {} : { bounds }),
+  };
 }
 
 /** One reply from the helper's uia command. */
@@ -170,6 +202,14 @@ function uiaFound(stdout: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** The capture helper's reply: where the frame came from and what it covers. */
+interface RawCapture {
+  captured?: string;
+  method?: string;
+  bounds?: ScreenRectangle;
+  frame?: { width: number; height: number };
 }
 
 /**
@@ -303,8 +343,8 @@ const NAMED_KEYS: Record<string, string> = {
 
 /**
  * Translate a protocol chord into SendKeys syntax. Returns undefined for keys
- * SendKeys cannot send (the Win modifier), so the caller can refuse instead of
- * sending something wrong.
+ * SendKeys cannot send (the Win, Meta and Cmd modifiers), so the caller can
+ * refuse instead of sending something wrong.
  */
 export function chordToSendKeys(chord: string): string | undefined {
   const parts = chord.split('+');
@@ -362,17 +402,12 @@ export class WindowsDesktop implements DesktopSurface {
   }
 
   async listWindows(): Promise<DesktopWindow[]> {
-    return (await this.rawWindows()).map((window) => ({
-      app: window.app,
-      title: window.title,
-      handle: String(window.hwnd),
-    }));
+    return (await this.rawWindows()).map(windowRecord);
   }
 
   async frontWindow(): Promise<DesktopWindow | undefined> {
     const front = (await this.rawWindows()).find((window) => window.foreground);
-    if (!front) return undefined;
-    return { app: front.app, title: front.title, handle: String(front.hwnd) };
+    return front === undefined ? undefined : windowRecord(front);
   }
 
   private async findWindow(action: Extract<AgentAction, { kind: 'window' }>) {
@@ -498,10 +533,26 @@ export class WindowsDesktop implements DesktopSurface {
   }
 
   async capture(): Promise<Buffer> {
+    return (await this.captureFrame()).png;
+  }
+
+  /**
+   * Capture one frame and the geometry the helper reports for it. The helper
+   * runs DPI-aware, so its bounds are physical pixels; a downscale by a future
+   * adapter is folded into the scale by frameGeometryOf.
+   */
+  async captureFrame(): Promise<ScreenFrame> {
     const file = join(tmpdir(), `journey-frame-${process.pid}-${Date.now()}.png`);
-    await this.runner.run('capture', file);
-    const frame = await readFile(file);
-    await rm(file, { force: true });
-    return frame;
+    try {
+      const { stdout } = await this.runner.run('capture', file);
+      const png = await readFile(file);
+      const parsed = JSON.parse(stdout.trim() || '{}') as RawCapture;
+      if (parsed.bounds === undefined || parsed.frame === undefined) {
+        throw new Error('The capture helper did not report the frame geometry');
+      }
+      return { png, geometry: frameGeometryOf(parsed.bounds, parsed.frame) };
+    } finally {
+      await rm(file, { force: true });
+    }
   }
 }

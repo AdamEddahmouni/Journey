@@ -1,0 +1,158 @@
+{
+  "window": {
+    "app": "notepad.exe",
+    "title": "Untitled - Notepad",
+    "handle": "132744",
+    "bounds": { "x": 120, "y": 80, "width": 920, "height": 640 }
+  },
+  "capturedAt": 1798000000000,
+  "nodes": [
+    {
+      "role": "Window",
+      "name": "Untitled - Notepad",
+      "bounds": { "x": 120, "y": 80, "width": 920, "height": 640 },
+      "enabled": true,
+      "focused": false,
+      "offscreen": false,
+      "automationId": "NotepadWindow",
+      "children": [
+        {
+          "role": "TitleBar",
+          "name": "Untitled - Notepad",
+          "bounds": { "x": 120, "y": 80, "width": 920, "height": 32 },
+          "enabled": true,
+          "focused": false,
+          "offscreen": false,
+          "children": [
+            {
+              "role": "Button",
+              "name": "Minimize",
+              "bounds": { "x": 900, "y": 84, "width": 44, "height": 24 },
+              "enabled": true,
+              "focused": false,
+              "offscreen": false,
+              "automationId": "Minimize",
+              "children": []
+            },
+            {
+              "role": "Button",
+              "name": "Maximize",
+              "bounds": { "x": 946, "y": 84, "width": 44, "height": 24 },
+              "enabled": true,
+              "focused": false,
+              "offscreen": false,
+              "automationId": "Maximize",
+              "children": []
+            },
+            {
+              "role": "Button",
+              "name": "Close",
+              "bounds": { "x": 992, "y": 84, "width": 44, "height": 24 },
+              "enabled": true,
+              "focused": false,
+              "offscreen": false,
+              "automationId": "Close",
+              "children": []
+            }
+          ]
+        },
+        {
+          "role": "MenuBar",
+          "name": "Application",
+          "bounds": { "x": 120, "y": 112, "width": 920, "height": 24 },
+          "enabled": true,
+          "focused": false,
+          "offscreen": false,
+          "children": [
+            {
+              "role": "MenuItem",
+              "name": "File",
+              "bounds": { "x": 124, "y": 114, "width": 36, "height": 20 },
+              "enabled": true,
+              "focused": false,
+              "offscreen": false,
+              "children": [
+                {
+                  "role": "MenuItem",
+                  "name": "Save",
+                  "bounds": { "x": 0, "y": 0, "width": 0, "height": 0 },
+                  "enabled": true,
+                  "focused": false,
+                  "offscreen": true,
+                  "automationId": "FileSave",
+                  "children": []
+                }
+              ]
+            },
+            {
+              "role": "MenuItem",
+              "name": "Edit",
+              "bounds": { "x": 160, "y": 114, "width": 36, "height": 20 },
+              "enabled": true,
+              "focused": false,
+              "offscreen": false,
+              "children": []
+            },
+            {
+              "role": "MenuItem",
+              "name": "Format",
+              "bounds": { "x": 196, "y": 114, "width": 52, "height": 20 },
+              "enabled": true,
+              "focused": false,
+              "offscreen": false,
+              "children": []
+            },
+            {
+              "role": "MenuItem",
+              "name": "View",
+              "bounds": { "x": 248, "y": 114, "width": 40, "height": 20 },
+              "enabled": true,
+              "focused": false,
+              "offscreen": false,
+              "children": []
+            },
+            {
+              "role": "MenuItem",
+              "name": "Help",
+              "bounds": { "x": 288, "y": 114, "width": 40, "height": 20 },
+              "enabled": true,
+              "focused": false,
+              "offscreen": false,
+              "children": []
+            }
+          ]
+        },
+        {
+          "role": "Edit",
+          "name": "Text Editor",
+          "value": "Hello from Journey.",
+          "bounds": { "x": 120, "y": 136, "width": 920, "height": 560 },
+          "enabled": true,
+          "focused": true,
+          "offscreen": false,
+          "automationId": "15",
+          "children": []
+        },
+        {
+          "role": "StatusBar",
+          "name": "Status Bar",
+          "bounds": { "x": 120, "y": 696, "width": 920, "height": 24 },
+          "enabled": true,
+          "focused": false,
+          "offscreen": false,
+          "children": [
+            {
+              "role": "Text",
+              "name": "Ln 1, Col 1",
+              "bounds": { "x": 128, "y": 698, "width": 120, "height": 18 },
+              "enabled": true,
+              "focused": false,
+              "offscreen": false,
+              "children": []
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -8,7 +8,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
-import { projectSchema, type JourneyProject } from '@journey/protocol';
+import { projectSchema, slug, type JourneyProject } from '@journey/protocol';
 import type { StoredProjectSummary } from '../shared/types.js';
 
 /** A stored project is small; anything larger is not one of ours. */
@@ -57,7 +57,9 @@ export class ProjectStore {
 
   save(projectInput: JourneyProject, id?: string): StoredProjectSummary {
     const project = projectSchema.parse(projectInput);
-    const projectId = id ? assertId(id) : `${slug(project.name)}-${Date.now().toString(36)}`;
+    const projectId = id
+      ? assertId(id)
+      : `${slug(project.name, 'project')}-${Date.now().toString(36)}`;
     const stored: StoredFile = { savedAt: new Date().toISOString(), project };
     const target = join(this.directory, `${projectId}.journey.json`);
     // Atomic replace: a crash mid-write must not truncate a saved project.
@@ -90,14 +92,4 @@ export class ProjectStore {
 function assertId(id: string): string {
   if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(id)) throw new Error(`Invalid project id "${id}".`);
   return id;
-}
-
-function slug(value: string): string {
-  return (
-    value
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '')
-      .slice(0, 40) || 'project'
-  );
 }

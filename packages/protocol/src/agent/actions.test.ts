@@ -49,12 +49,24 @@ describe('keysActionSchema', () => {
     ).toBe(true);
   });
 
+  it('accepts Meta and Cmd chords', () => {
+    for (const chord of ['Meta+S', 'Cmd+Shift+S']) {
+      expect(
+        keysActionSchema.safeParse({
+          kind: 'keys',
+          id: 'k1',
+          input: { type: 'chord', chord },
+        }).success,
+      ).toBe(true);
+    }
+  });
+
   it('rejects an unknown key name', () => {
     expect(
       keysActionSchema.safeParse({
         kind: 'keys',
         id: 'k1',
-        input: { type: 'chord', chord: 'Ctrl+Meta+S' },
+        input: { type: 'chord', chord: 'Ctrl+Hyper+S' },
       }).success,
     ).toBe(false);
   });
@@ -107,6 +119,47 @@ describe('waitForActionSchema', () => {
         id: 'p1',
         condition: { type: 'window', app: 'notepad.exe' },
         timeoutMs: 60_000,
+      }).success,
+    ).toBe(false);
+  });
+
+  it('rejects element fields the Windows helper does not check', () => {
+    for (const extra of [{ windowTitleMatch: 'Untitled' }, { automationId: 'saveButton' }]) {
+      expect(
+        waitForActionSchema.safeParse({
+          kind: 'waitFor',
+          id: 'p1',
+          condition: {
+            type: 'element',
+            app: 'notepad.exe',
+            role: 'button',
+            name: 'Save',
+            ...extra,
+          },
+          timeoutMs: 5000,
+        }).success,
+      ).toBe(false);
+    }
+  });
+
+  it('accepts an element condition with app, name and role', () => {
+    expect(
+      waitForActionSchema.safeParse({
+        kind: 'waitFor',
+        id: 'p1',
+        condition: { type: 'element', app: 'notepad.exe', name: 'Save', role: 'button' },
+        timeoutMs: 5000,
+      }).success,
+    ).toBe(true);
+  });
+
+  it('requires a name for an element condition', () => {
+    expect(
+      waitForActionSchema.safeParse({
+        kind: 'waitFor',
+        id: 'p1',
+        condition: { type: 'element', app: 'notepad.exe', role: 'button' },
+        timeoutMs: 5000,
       }).success,
     ).toBe(false);
   });

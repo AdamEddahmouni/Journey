@@ -6,6 +6,7 @@ import {
   DEFAULT_MOTION_PROFILE,
   planCamera,
   planCursor,
+  type CursorPlan,
 } from '../motion/index.js';
 import type { TimelineEvent } from '../timeline.js';
 import {
@@ -500,5 +501,87 @@ describe('compositor rendering', () => {
       if (dot[index] !== theme[index]) cursorChanged += 1;
     }
     expect(cursorChanged).toBeGreaterThan(10);
+  });
+
+  it('keeps the resting cursor at its last target instead of the next move', async () => {
+    const layout = stageLayout({ width: 1_920, height: 1_080 }, viewport);
+    const profile = DEFAULT_MOTION_PROFILE;
+    const events: TimelineEvent[] = [
+      { type: 'navigate', tMs: 0, url: 'http://localhost:3000' },
+      {
+        type: 'click',
+        tMs: 1_000,
+        x: 200,
+        y: 200,
+        box: { x: 160, y: 180, width: 80, height: 40 },
+        label: null,
+      },
+      {
+        type: 'click',
+        tMs: 2_000,
+        x: 900,
+        y: 500,
+        box: { x: 860, y: 480, width: 80, height: 40 },
+        label: null,
+      },
+      { type: 'navigate', tMs: 3_000, url: 'http://localhost:3001' },
+      {
+        type: 'click',
+        tMs: 5_000,
+        x: 1_800,
+        y: 1_000,
+        box: { x: 1_760, y: 980, width: 80, height: 40 },
+        label: null,
+      },
+    ];
+    const at = 2_500;
+    const render = (cursorPlan: CursorPlan) => {
+      const canvas = createCanvas(1_920, 1_080);
+      const context = canvas.getContext('2d');
+      drawStage(context, {
+        image: null,
+        layout,
+        viewport,
+        tMs: at,
+        theme: THEMES.dark,
+        caption: 'example.test',
+        profile,
+        cameraKeyframes: planCamera(events, viewport, profile),
+        cursorPlan,
+        ripples: [],
+      });
+      return context;
+    };
+    const before = render({ moves: [], hidden: [] }).getImageData(0, 0, 1_920, 1_080).data;
+    const after = render(planCursor(events, viewport, profile)).getImageData(0, 0, 1_920, 1_080);
+    let minX = 1_920;
+    let minY = 1_080;
+    let changed = 0;
+    for (let y = 0; y < 1_080; y += 1) {
+      for (let x = 0; x < 1_920; x += 1) {
+        const index = (y * 1_920 + x) * 4;
+        const delta =
+          Math.abs(before[index]! - after.data[index]!) +
+          Math.abs(before[index + 1]! - after.data[index + 1]!) +
+          Math.abs(before[index + 2]! - after.data[index + 2]!);
+        // The white pointer fill, not its faint shadow.
+        if (delta > 60) {
+          changed += 1;
+          minX = Math.min(minX, x);
+          minY = Math.min(minY, y);
+        }
+      }
+    }
+    // The cursor is visible while it rests, and its tip is on the second
+    // target - not on the approach point of the move after the page change.
+    expect(changed).toBeGreaterThan(0);
+    const transform = stageTransform(
+      viewport,
+      cameraAt(planCamera(events, viewport), at),
+      layout.page,
+    );
+    const resting = stagePoint(transform, layout.page, 900, 500);
+    expect(Math.abs(minX - resting.x)).toBeLessThanOrEqual(3);
+    expect(Math.abs(minY - resting.y)).toBeLessThanOrEqual(3);
   });
 });

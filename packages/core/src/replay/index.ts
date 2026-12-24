@@ -9,7 +9,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { projectSchema, type JourneyProject, type Presentation } from '@journey/protocol';
+import { projectSchema, slug, type JourneyProject, type Presentation } from '@journey/protocol';
 import { chromium } from 'playwright';
 import { z } from 'zod';
 import { Actor, ActorAbortError, type RecoveryDecision } from '../actor/index.js';
@@ -126,7 +126,10 @@ export async function recordProject(
 
   // One run directory per run, never shared: a same-millisecond pair of runs
   // gets a numeric suffix instead of overwriting frames and manifests.
-  const runDir = createRunDirectory(options.outputDir, `${timestampId()}-${slug(project.name)}`);
+  const runDir = createRunDirectory(
+    options.outputDir,
+    `${timestampId()}-${slug(project.name, 'demo')}`,
+  );
   const runId = basename(runDir);
   const framesDir = join(runDir, 'frames');
   mkdirSync(framesDir);
@@ -199,12 +202,19 @@ export async function recordProject(
     // paints are not part of the application state being demonstrated.
     const startsWithNavigate = project.steps[0]?.action === 'navigate';
     let captureReady = !startsWithNavigate;
+    // Run-clock time before which frames belong to the blank or pre-application
+    // stage. Gating on the frame's own presentation time (not on the URL at
+    // delivery) matters: Chromium can deliver a queued blank frame after the
+    // navigation has already changed the URL.
+    let captureFloorMs: number | null = null;
     const capture = await startFrameCapture(page, framesDir, clock, {
       ...DEFAULT_CAPTURE_SETTINGS,
-      // Do not store the pre-navigation blank document: the composed opening
-      // uses the stage backdrop until the first real application frame, and
-      // composition also drops any legacy pre-navigation frame.
-      shouldStoreFrame: () => captureReady && page.url() !== 'about:blank',
+      // Do not store the pre-navigation blank document either: the composed
+      // opening uses the stage backdrop until the first real application frame.
+      shouldStoreFrame: (presentedAtMs) =>
+        captureReady &&
+        page.url() !== 'about:blank' &&
+        (captureFloorMs === null || presentedAtMs === undefined || presentedAtMs >= captureFloorMs),
     });
     // Let the first frame arrive before interactions start so the timeline
     // and footage share an origin.
@@ -216,7 +226,14 @@ export async function recordProject(
       signal: options.signal,
       onProgress: (message) => options.onProgress?.(`Executing: ${message}`),
       onStepComplete: (step) => {
-        if (step.action === 'navigate') captureReady = true;
+        if (step.action !== 'navigate') return;
+        // Only the opening navigation sets the floor: later navigations are
+        // real content changes, and frames from the page before them are
+        // legitimate. Everything presented before the application first
+        // finished loading is the blank or pre-application stage.
+        if (captureReady) return;
+        captureReady = true;
+        captureFloorMs = Math.round(now());
       },
     });
 
@@ -752,14 +769,4 @@ function timestampId(): string {
 /** Content digest for cache identity: never a timestamp or a path. */
 function sha256(value: string | Buffer): string {
   return createHash('sha256').update(value).digest('hex');
-}
-
-function slug(value: string): string {
-  return (
-    value
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '')
-      .slice(0, 40) || 'demo'
-  );
 }

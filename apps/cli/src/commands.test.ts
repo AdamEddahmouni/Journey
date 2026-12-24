@@ -1,4 +1,7 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -9,6 +12,8 @@ import { createProgram } from './index.js';
  * CLI contract tests that need no browser: manual planning is file-based, and
  * validate reports the shared semantic issues.
  */
+
+const hasFfmpeg = spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status === 0;
 
 const dirs: string[] = [];
 
@@ -164,7 +169,7 @@ describe('journey CLI', () => {
     }
   });
 
-  it('validate reports semantic errors and sets a failing exit code', async () => {
+  it('validate reports a safety refusal with the safety exit code', async () => {
     const dir = tempDir();
     const file = join(dir, 'project.json');
     writeFileSync(
@@ -190,7 +195,7 @@ describe('journey CLI', () => {
       await run(['validate', file]);
       expect(log.mock.calls.flat().join('\n')).toMatch(/Refusing consequential action/);
       expect(error.mock.calls.flat().join('\n')).toMatch(/Invalid project/);
-      expect(process.exitCode).toBe(1);
+      expect(process.exitCode).toBe(3);
     } finally {
       log.mockRestore();
       error.mockRestore();
@@ -280,5 +285,162 @@ describe('journey CLI', () => {
     } finally {
       log.mockRestore();
     }
+  });
+
+  it.skipIf(!hasFfmpeg)(
+    'renders an experimental composition document through the CLI',
+    async () => {
+      const dir = tempDir();
+      const compositionFile = join(dir, 'composition.json');
+      const outFile = join(dir, 'composition.mp4');
+      writeFileSync(
+        compositionFile,
+        JSON.stringify({
+          schemaVersion: 2,
+          name: 'CLI composition',
+          stage: { width: 320, height: 240, fps: 10 },
+          theme: 'dark',
+          clips: [{ id: 'intro', kind: 'card', card: { title: 'Hello', durationMs: 200 } }],
+        }),
+      );
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+      try {
+        await run(['compose', compositionFile, '-o', outFile]);
+        expect(existsSync(outFile)).toBe(true);
+        expect(log.mock.calls.flat().join(' ')).toMatch(/Composed \d+ frames/);
+      } finally {
+        log.mockRestore();
+      }
+    },
+    60_000,
+  );
+  it('gives the agent session the model as its vision provider', async () => {
+    const requests: Array<{ messages?: unknown }> = [];
+    const server = createServer((req, res) => {
+      let body = '';
+      req.on('data', (chunk: Buffer) => {
+        body += chunk.toString('utf8');
+      });
+      req.on('end', () => {
+        const payload = JSON.parse(body) as { messages?: unknown };
+        requests.push(payload);
+        const text = JSON.stringify(payload.messages);
+        let content: string;
+        if (text.includes('You are locating one control')) {
+          content = '{"point":{"x":0,"y":0}}';
+        } else if (requests.length === 1) {
+          content = JSON.stringify({
+            action: {
+              kind: 'pointer',
+              id: 'x',
+              gesture: {
+                type: 'click',
+                element: { app: 'notepad.exe', role: 'Button', name: 'Save' },
+              },
+            },
+          });
+        } else {
+          content = '{"done":true,"summary":"done"}';
+        }
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ choices: [{ message: { content } }] }));
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+    vi.stubEnv('JOURNEY_AI_BASE_URL', `http://127.0.0.1:${port}/v1`);
+    vi.stubEnv('JOURNEY_AI_API_KEY', 'test-key');
+    vi.stubEnv('JOURNEY_AI_MODEL', 'test-model');
+    const dir = tempDir();
+    const out = join(dir, 'session.json');
+    const printed: string[] = [];
+    const log = vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => {
+      printed.push(args.map(String).join(' '));
+    });
+    try {
+      await run(['agent', 'click Save', '--fake', '--out', out, '--json']);
+    } finally {
+      log.mockRestore();
+      vi.unstubAllEnvs();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+
+    const disclosure = printed.join('\n');
+    expect(disclosure).toContain('Desktop agent: sending');
+    expect(disclosure).toContain('a screenshot of the desktop');
+    expect(disclosure).not.toContain('no typed values, cookies or screenshots');
+    const session = JSON.parse(readFileSync(out, 'utf8')) as {
+      entries: Array<{ decision?: string; result: string; grounding?: { strategy: string } }>;
+    };
+    expect(
+      requests.some((request) =>
+        JSON.stringify(request.messages).includes('You are locating one control'),
+      ),
+    ).toBe(true);
+    expect(session.entries).toHaveLength(1);
+    expect(session.entries[0]).toMatchObject({
+      decision: 'deny',
+      result: 'refused',
+      grounding: { strategy: 'vision-unverified' },
+    });
+  });
+  it('agent --no-frames keeps every screenshot from leaving the machine', async () => {
+    const requests: Array<{ messages?: unknown }> = [];
+    const server = createServer((req, res) => {
+      let body = '';
+      req.on('data', (chunk: Buffer) => {
+        body += chunk.toString('utf8');
+      });
+      req.on('end', () => {
+        const payload = JSON.parse(body) as { messages?: unknown };
+        requests.push(payload);
+        const content =
+          requests.length === 1
+            ? JSON.stringify({
+                action: {
+                  kind: 'pointer',
+                  id: 'x',
+                  gesture: {
+                    type: 'click',
+                    element: { app: 'notepad.exe', role: 'Button', name: 'Save' },
+                  },
+                },
+              })
+            : '{"done":true,"summary":"done"}';
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ choices: [{ message: { content } }] }));
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+    vi.stubEnv('JOURNEY_AI_BASE_URL', `http://127.0.0.1:${port}/v1`);
+    vi.stubEnv('JOURNEY_AI_API_KEY', 'test-key');
+    vi.stubEnv('JOURNEY_AI_MODEL', 'test-model');
+    const dir = tempDir();
+    const out = join(dir, 'session.json');
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      await run(['agent', 'click Save', '--fake', '--no-frames', '--out', out, '--json']);
+    } finally {
+      log.mockRestore();
+      vi.unstubAllEnvs();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+
+    expect(requests.length).toBeGreaterThanOrEqual(2);
+    expect(requests.some((request) => JSON.stringify(request.messages).includes('image_url'))).toBe(
+      false,
+    );
+    expect(
+      requests.some((request) =>
+        JSON.stringify(request.messages).includes('You are locating one control'),
+      ),
+    ).toBe(false);
+    const session = JSON.parse(readFileSync(out, 'utf8')) as {
+      entries: Array<{ result: string; grounding?: unknown }>;
+    };
+    expect(session.entries).toHaveLength(1);
+    expect(session.entries[0]).toMatchObject({ result: 'refused' });
+    expect(session.entries[0]?.grounding).toBeUndefined();
   });
 });

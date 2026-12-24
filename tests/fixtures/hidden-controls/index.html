@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Hidden controls fixture</title>
+    <style>
+      /*
+        The visually-hidden pattern real applications use (Vikunja's
+        is-sr-only): the control stays in the accessibility tree but has no
+        usable click point of its own.
+      */
+      .is-sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border: 0;
+      }
+      .task {
+        display: inline-flex;
+        gap: 0.5rem;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <!--
+      Intended behavior: a visually hidden but valid control is activated
+      through the element the user can actually click, and anything the user
+      cannot see or use is refused with a specific reason.
+      Known features: sr-only checkbox with a wrapping label, sr-only control
+      without any label, display:none control, disabled control, zero-opacity
+      control and a consequential sr-only control.
+      Expected state: "report ready" after the first checkbox is activated; the
+      others never change state because they are refused.
+    -->
+    <h1>Hidden controls</h1>
+
+    <label class="task">
+      <input id="report" class="is-sr-only" type="checkbox" />
+      <span>Mark report ready</span>
+    </label>
+    <p id="report-state">report pending</p>
+
+    <input id="orphan" class="is-sr-only" type="checkbox" aria-label="Orphan control" />
+
+    <label><input id="invisible" type="checkbox" style="display: none" /> Invisible control</label>
+
+    <label><input id="disabled" type="checkbox" disabled /> Disabled control</label>
+
+    <label>
+      <input id="transparent" type="checkbox" style="opacity: 0" />
+      Transparent control
+    </label>
+
+    <label class="task">
+      <input id="delete" class="is-sr-only" type="checkbox" />
+      <span>Delete account</span>
+    </label>
+
+    <script>
+      document.getElementById('report').addEventListener('change', (event) => {
+        document.getElementById('report-state').textContent = event.target.checked
+          ? 'report ready'
+          : 'report pending';
+      });
+    </script>
+  </body>
+</html>

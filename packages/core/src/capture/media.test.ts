@@ -10,7 +10,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createCanvas } from '@napi-rs/canvas';
+import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { afterAll, describe, expect, it } from 'vitest';
 import { exportRun } from '../replay/index.js';
 
@@ -34,6 +34,10 @@ interface RunOptions {
   frameTimes: number[];
   endedAtMs: number;
   presentation?: { width: number; height: number; fps: number };
+  /** Paint the first frame as the browser's blank white document. */
+  blankOpeningFrame?: boolean;
+  /** Timeline events, so composition can tell application frames from blanks. */
+  events?: Array<Record<string, unknown>>;
 }
 
 /** A run directory as the recorder leaves it: real JPEG frames and manifests. */
@@ -46,10 +50,16 @@ async function makeRun(options: RunOptions): Promise<string> {
   const frames = options.frameTimes.map((tMs, index) => {
     const canvas = createCanvas(1_920, 1_080);
     const context = canvas.getContext('2d');
-    context.fillStyle = '#101820';
-    context.fillRect(0, 0, 1_920, 1_080);
-    context.fillStyle = ['#e4572e', '#17bebb', '#ffc914'][index % 3]!;
-    context.fillRect(200 + index * 300, 300, 400, 300);
+    if (options.blankOpeningFrame && index === 0) {
+      // The browser's default document: uniform white.
+      context.fillStyle = '#ffffff';
+      context.fillRect(0, 0, 1_920, 1_080);
+    } else {
+      context.fillStyle = '#101820';
+      context.fillRect(0, 0, 1_920, 1_080);
+      context.fillStyle = ['#e4572e', '#17bebb', '#ffc914'][index % 3]!;
+      context.fillRect(200 + index * 300, 300, 400, 300);
+    }
     const file = `${String(index + 1).padStart(5, '0')}.jpg`;
     writeFileSync(join(framesDir, file), canvas.toBuffer('image/jpeg', 90));
     // Arrival is slightly later than presentation, as in a real capture.
@@ -61,7 +71,7 @@ async function makeRun(options: RunOptions): Promise<string> {
     JSON.stringify({
       viewport: { width: 1_920, height: 1_080 },
       endedAtMs: options.endedAtMs,
-      events: [],
+      events: options.events ?? [],
     }),
   );
   const presentation = options.presentation ?? { width: 1_280, height: 720, fps: 30 };
@@ -123,6 +133,38 @@ function probe(file: string): Probe {
   return JSON.parse(result.stdout) as Probe;
 }
 
+let extractedFrame = 0;
+
+/** Decode one frame of the encoded video and read a pixel from it. */
+async function framePixel(
+  video: string,
+  atSeconds: number,
+  x: number,
+  y: number,
+): Promise<[number, number, number]> {
+  extractedFrame += 1;
+  const png = join(directory, `extracted-${extractedFrame}.png`);
+  const extract = spawnSync('ffmpeg', [
+    '-v',
+    'error',
+    '-ss',
+    String(atSeconds),
+    '-i',
+    video,
+    '-frames:v',
+    '1',
+    '-y',
+    png,
+  ]);
+  expect(extract.status).toBe(0);
+  const image = await loadImage(readFileSync(png));
+  const canvas = createCanvas(image.width, image.height);
+  const context = canvas.getContext('2d');
+  context.drawImage(image, 0, 0);
+  const data = context.getImageData(x, y, 1, 1).data;
+  return [data[0]!, data[1]!, data[2]!];
+}
+
 describe.skipIf(!hasFfmpeg)('media export', () => {
   it('encodes the configured presentation size with matching metadata', async () => {
     const runDir = await makeRun({ frameTimes: [0, 200, 400], endedAtMs: 600 });
@@ -158,6 +200,22 @@ describe.skipIf(!hasFfmpeg)('media export', () => {
     expect(manifest.video).toBe('demo.mp4');
     expect(manifest.durationMs).toBeCloseTo(1_800, 5);
     expect(manifest.output).toEqual({ width: 1_280, height: 720, fps: 30, frames: 54 });
+  }, 60_000);
+
+  it('never shows a blank frame captured before the first navigation', async () => {
+    const runDir = await makeRun({
+      frameTimes: [60, 450, 950],
+      endedAtMs: 1_200,
+      blankOpeningFrame: true,
+      events: [{ type: 'navigate', tMs: 400, url: 'http://localhost:3000' }],
+    });
+    const output = await exportRun(runDir, { outputPath: join(runDir, 'demo.mp4') });
+    // At 100 ms the stored blank frame would still be on screen if kept.
+    const [red, green, blue] = await framePixel(output, 0.1, 640, 360);
+    // The composed opening is the stage backdrop, never the white document.
+    expect(red).toBeLessThan(40);
+    expect(green).toBeLessThan(40);
+    expect(blue).toBeLessThan(40);
   }, 60_000);
 
   it('encodes square and portrait presentation outputs at the requested stage', async () => {

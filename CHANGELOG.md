@@ -8,6 +8,11 @@ Desktop agent program work from main; not part of the v0.3.0 release candidate.
 
 ### Added
 
+- `journey compose <file>` renders the experimental multi-clip composition document (ADR 0006)
+  to one MP4, through a namespaced `experimentalCompose` core export. It is not part of the
+  release surface. The module also edits clips without touching source assets (`duplicateClip`,
+  `removeClip`, `moveClip`, `splitClip`) and fingerprints a composition and its source frames
+  (`compositionFingerprint`) for future render caching.
 - The desktop agent action protocol in `packages/protocol`: the `agent` action set (pointer, keys,
   window, waitFor) plus the `agent.session` and `agent.task` documents, per ADR 0007 (desktop agent
   OS automation).
@@ -81,6 +86,9 @@ own branch and are not part of this line.
   `cursor` style (`arrow` or `dot`); absent fields render exactly as before.
 - `scripts/benchmark-encoders.mjs --run <run>` qualifies encoders against a real Journey
   recording; on the Grafana walkthrough QSV kept its speed and CPU advantage over libx264.
+- `journey --ci` runs any command unattended: stdin is never read, stdout carries one JSON
+  document, human logs move to stderr, and exit codes distinguish validation errors (2) and
+  safety refusals (3) from runtime failures (1).
 - `JOURNEY_AI_TIMEOUT_MS` and `JOURNEY_AI_MAX_TOKENS` configure the AI request timeout and token cap
   (the 30 s / 2000-token defaults are unchanged when unset or invalid).
 - The website has an FAQ, a copy button for install commands and a documentation entry point.
@@ -90,6 +98,8 @@ own branch and are not part of this line.
 - Behavioral regression tests for the shared browser context: service workers never install or intercept, downloads never reach disk, contexts share no storage, a session file is the only storage input, and closing releases the context.
 - Studio Origin enforcement tests for missing, empty, `null`, malformed, non-HTTP, duplicated and unapproved origins.
 - Unit tests for the Node.js support floor and for atomic, owner-only session-file writes.
+- A replay fidelity measurement (`pnpm replay:fidelity`) that re-exports a small recorded run and compares it
+  frame by frame against the original recording with a documented metric and tolerance.
 
 ### Changed
 
@@ -116,6 +126,10 @@ own branch and are not part of this line.
 - `pnpm release:cut` works when the changelog has a title and intro before the `[Unreleased]`
   section.
 - A recording no longer opens on the pre-application blank frame, click indicators mark the browser's actual input point, and the cursor no longer vanishes between moves.
+- A deterministic plan no longer targets elements that an earlier step's state change removed: a
+  select, checkbox/radio/switch or search box is planned after the targets discovered in the old
+  state, and the tour then leaves the page by navigation instead of a possibly removed link. A
+  resolution failure names the earlier state-changing step.
 - AI provider responses are streamed through a 1 MB bound and cancelled past it instead of being
   buffered whole before the size check.
 - Studio stored projects are read with a 5 MB limit and saved atomically (temporary file plus

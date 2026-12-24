@@ -23,11 +23,11 @@ export { estimateStepDurationMs };
 import {
   discover,
   DEFAULT_EXPLORER_OPTIONS,
-  elementKey,
   type DiscoveredElement,
   type DiscoveredPage,
   type DiscoveryResult,
 } from '../explorer/index.js';
+import { elementKey, normalizeName } from '../identity.js';
 import { stripFragment } from '../url.js';
 import {
   createAiUrlRedaction,
@@ -1023,8 +1023,8 @@ function tourPage(
     const fields = targets
       .filter(
         (element) =>
-          inside.has(keyOf(element)) &&
-          !usedTargetKeys.has(keyOf(element)) &&
+          inside.has(elementKey(element)) &&
+          !usedTargetKeys.has(elementKey(element)) &&
           isDemonstrableField(element),
       )
       .map((element, index, eligible) => ({
@@ -1040,7 +1040,7 @@ function tourPage(
     for (const { element } of fields) {
       // The page field budget is shared with the document-order pass.
       if (reachedTarget() || fieldsUsed >= options.fieldBudget) break;
-      usedTargetKeys.add(keyOf(element));
+      usedTargetKeys.add(elementKey(element));
       if (addFieldStep(push, element)) fieldsUsed += 1;
     }
   };
@@ -1068,13 +1068,13 @@ function tourPage(
     const worthOpening = (element: DiscoveredElement): boolean => {
       const inside = new Set(viewOf(element)?.elements ?? []);
       const goalInside = context.intent.controls.some((key) => inside.has(key));
-      const namedByGoal = context.intent.controls.includes(keyOf(element));
+      const namedByGoal = context.intent.controls.includes(elementKey(element));
       return goalInside || namedByGoal || wantsExploration || wantsLength || !hasDirectFields;
     };
     const candidates = targets.filter(
       (element) =>
         isReachable(element) &&
-        !usedTargetKeys.has(keyOf(element)) &&
+        !usedTargetKeys.has(elementKey(element)) &&
         worthOpening(element) &&
         ((isViewSwitch(element) && element.state.selected !== true) ||
           (revealsView(element) && element.state.expanded !== true)),
@@ -1096,11 +1096,11 @@ function tourPage(
       })
       .sort((a, b) => a.rank - b.rank || b.score - a.score || a.element.top - b.element.top);
     const choice = ranked[0]!.element;
-    usedTargetKeys.add(keyOf(choice));
+    usedTargetKeys.add(elementKey(choice));
     if (!push({ action: 'click', target: targetFor(choice) })) break;
     lastTop = choice.top;
     // The switch may reveal a view whose controls were previously excluded.
-    activated.add(prerequisiteKey({ role: choice.role, name: choice.name }));
+    activated.add(elementKey({ role: choice.role, name: choice.name }));
     const view = viewOf(choice);
     if (view) openView(view);
     targets = uniqueTargets(page, activated, context.shown).filter(
@@ -1122,7 +1122,7 @@ function tourPage(
         modalOpened = true;
         break;
       }
-      usedTargetKeys.add(keyOf(dismiss));
+      usedTargetKeys.add(elementKey(dismiss));
       if (!push({ action: 'click', target: targetFor(dismiss) })) {
         modalOpened = true;
         break;
@@ -1141,7 +1141,7 @@ function tourPage(
   // When the goal names specific controls, show those instead of every field.
   const goalControls =
     context.intent.controls.length > 0
-      ? targets.filter((element) => context.intent.controls.includes(keyOf(element)))
+      ? targets.filter((element) => context.intent.controls.includes(elementKey(element)))
       : [];
   const fieldTargets = goalControls.length > 0 ? goalControls : targets;
 
@@ -1162,7 +1162,7 @@ function tourPage(
   // document order still sequences them so the tour moves down the page.
   const selectedFieldKeys = new Set(
     fieldTargets
-      .filter((element) => !usedTargetKeys.has(keyOf(element)) && isDemonstrableField(element))
+      .filter((element) => !usedTargetKeys.has(elementKey(element)) && isDemonstrableField(element))
       .map((element, index, eligible) => ({
         element,
         score: scoreCandidate(element, {
@@ -1173,17 +1173,29 @@ function tourPage(
       }))
       .sort((a, b) => b.score - a.score || a.element.top - b.element.top)
       .slice(0, options.fieldBudget)
-      .map((entry) => keyOf(entry.element)),
+      .map((entry) => elementKey(entry.element)),
   );
   for (const element of fieldTargets) {
-    if (usedTargetKeys.has(keyOf(element))) continue;
+    if (usedTargetKeys.has(elementKey(element))) continue;
     if (!isDemonstrableField(element)) continue;
-    if (!selectedFieldKeys.has(keyOf(element))) continue;
+    if (!selectedFieldKeys.has(elementKey(element))) continue;
     moments.push({ top: element.top, kind: 'field', element });
   }
   moments.sort((a, b) => a.top - b.top || a.kind.localeCompare(b.kind));
 
-  for (const moment of moments) {
+  // A field that commits state (a select, a checkbox/radio/switch, a search
+  // box) can change what the rest of the page shows. Every moment above was
+  // read from the state before it, so they are shown first and the committing
+  // fields run last.
+  const closesScene = (moment: Moment): boolean =>
+    moment.kind === 'field' && moment.element !== undefined && commitsState(moment.element);
+  const ordered = [
+    ...moments.filter((moment) => !closesScene(moment)),
+    ...moments.filter(closesScene),
+  ];
+
+  let sceneClosed = false;
+  for (const moment of ordered) {
     if (remaining() <= 0 || reachedTarget()) return;
     if (moment.kind === 'section') {
       const heading = moment.heading;
@@ -1197,35 +1209,53 @@ function tourPage(
     }
     const element = moment.element;
     if (!element || fieldsUsed >= options.fieldBudget) continue;
-    usedTargetKeys.add(keyOf(element));
+    usedTargetKeys.add(elementKey(element));
     if (addFieldStep(push, element)) {
       fieldsUsed += 1;
       lastTop = element.top;
+      if (commitsState(element)) sceneClosed = true;
     }
   }
 
   // A modal dialog ends the page: everything behind it is unreachable.
   if (modalOpened) return;
 
-  // 3. Unlock one target behind a chain of collapsed prerequisites: activate
+  // 3. A state change ends the scene: the snapshot this tour was planned from
+  //    no longer describes the page, so nothing else on it is a trustworthy
+  //    target. Continue on the next page by navigating to it directly - even
+  //    the link that led there may have been removed by the change.
+  if (sceneClosed) {
+    if (!options.allowNavigation || remaining() <= 0) return;
+    const next = chooseNextPage(context, page, activated, lastTop, isReachable);
+    if (!next) return;
+    context.visited.add(next.page.url);
+    if (!push({ action: 'navigate', url: next.page.url })) return;
+    tourPage(context, next.page, push, {
+      allowNavigation: false,
+      sectionBudget: 1,
+      fieldBudget: 1,
+    });
+    return;
+  }
+
+  // 4. Unlock one target behind a chain of collapsed prerequisites: activate
   //    each missing control in order, then demonstrate what it hid. Bounded by
   //    the remaining budget and only for safe, targetable controls.
   const blocked = page.elements.filter((element) => {
     if (!element.targetable || element.sensitive) return false;
     if (isExcluded(context, element)) return false;
-    if (usedTargetKeys.has(keyOf(element)) || context.shown.has(keyOf(element))) return false;
+    if (usedTargetKeys.has(elementKey(element)) || context.shown.has(elementKey(element)))
+      return false;
     const chain = element.requiresChain ?? [];
     return (
       chain.length > 1 &&
-      chain.some((control) => !activated.has(prerequisiteKey(control))) &&
+      chain.some((control) => !activated.has(elementKey(control))) &&
       (isDemonstrableField(element) || isToggle(element))
     );
   });
   const unlocked = reachedTarget() ? undefined : bestByScore(blocked, context.intent.controls);
   if (unlocked && unlocked.requiresChain) {
-    const missing = unlocked.requiresChain.filter(
-      (control) => !activated.has(prerequisiteKey(control)),
-    );
+    const missing = unlocked.requiresChain.filter((control) => !activated.has(elementKey(control)));
     if (missing.length > 0 && remaining() > missing.length + 1) {
       let opened = true;
       for (const control of missing) {
@@ -1244,8 +1274,8 @@ function tourPage(
           opened = false;
           break;
         }
-        activated.add(prerequisiteKey(control));
-        usedTargetKeys.add(keyOf(mapped));
+        activated.add(elementKey(control));
+        usedTargetKeys.add(elementKey(mapped));
         const openedView = (page.views ?? []).find(
           (view) => view.control?.role === control.role && view.control.name === control.name,
         );
@@ -1254,7 +1284,7 @@ function tourPage(
       // The target is only demonstrated if it is really on screen after the
       // chain was opened.
       if (opened && isReachable(unlocked)) {
-        usedTargetKeys.add(keyOf(unlocked));
+        usedTargetKeys.add(elementKey(unlocked));
         if (isToggle(unlocked)) push({ action: 'click', target: targetFor(unlocked) });
         else addFieldStep(push, unlocked);
       }
@@ -1268,12 +1298,14 @@ function tourPage(
   const toggle = bestByScore(
     targets.filter(
       (element) =>
-        !usedTargetKeys.has(keyOf(element)) && isToggle(element) && element.state.expanded !== true,
+        !usedTargetKeys.has(elementKey(element)) &&
+        isToggle(element) &&
+        element.state.expanded !== true,
     ),
     context.intent.controls,
   );
   if (toggle && remaining() > 1 && fieldsUsed === 0 && sectionsUsed === 0 && !reachedTarget()) {
-    usedTargetKeys.add(keyOf(toggle));
+    usedTargetKeys.add(elementKey(toggle));
     push({ action: 'click', target: targetFor(toggle) });
     return;
   }
@@ -1427,10 +1459,6 @@ function targetFor(element: DiscoveredElement): ElementTarget {
   return { strategy: 'role', role: element.role, name: element.name };
 }
 
-function keyOf(element: DiscoveredElement): string {
-  return elementKey(element);
-}
-
 /** Stable identity of a planned target, independent of its locator strategy. */
 function targetIdentity(target: ElementTarget): string {
   switch (target.strategy) {
@@ -1496,14 +1524,12 @@ function uniqueTargets(
     // An element behind an inactive view is not reachable until the control
     // that reveals it has been activated in this tour; planning it earlier
     // would produce a step the viewer cannot see and replay cannot find.
-    if (element.requires && !activated.has(prerequisiteKey(element.requires))) continue;
-    const key = keyOf(element);
+    if (element.requires && !activated.has(elementKey(element.requires))) continue;
+    const key = elementKey(element);
     // Every prerequisite of a nested disclosure must be open, not just the
     // nearest: the chain is ordered outermost first.
     if (
-      element.requiresChain
-        ?.slice(0, -1)
-        .some((control) => !activated.has(prerequisiteKey(control)))
+      element.requiresChain?.slice(0, -1).some((control) => !activated.has(elementKey(control)))
     ) {
       continue;
     }
@@ -1512,10 +1538,6 @@ function uniqueTargets(
     result.push(element);
   }
   return result;
-}
-
-function prerequisiteKey(control: { role: string; name: string }): string {
-  return elementKey(control);
 }
 
 function isViewSwitch(element: DiscoveredElement): boolean {
@@ -1528,6 +1550,25 @@ function isToggle(element: DiscoveredElement): boolean {
     element.state.pressed !== undefined ||
     element.role === 'menuitem'
   );
+}
+
+/**
+ * A field whose activation commits application state beyond its own value.
+ *
+ * Discovery records a select's options and a checkbox's checked state, and a
+ * search box exists to filter; none of their post-activation DOM is modeled,
+ * so a target planned after one could be an element it removed. Plain text
+ * entry is deliberately not included: it accumulates a value without by
+ * itself restructuring the page's controls. A live filter typed into a plain
+ * textbox is still covered by the Actor's bounded recovery and its explicit
+ * error.
+ */
+function commitsState(element: DiscoveredElement): boolean {
+  if (element.role === 'combobox' || element.tag === 'select') return true;
+  if (element.role === 'checkbox' || element.role === 'radio' || element.role === 'switch') {
+    return true;
+  }
+  return element.role === 'searchbox' || element.inputType === 'search';
 }
 
 function isDemonstrableField(element: DiscoveredElement): boolean {
@@ -1584,7 +1625,7 @@ export function scoreCandidate(
     score += 1;
     reasons.push('navigation');
   }
-  if (context.goalControls?.includes(keyOf(element))) {
+  if (context.goalControls?.includes(elementKey(element))) {
     score += 4;
     reasons.push('matches the objective');
   }
@@ -1730,7 +1771,7 @@ function chooseNextPage(
     // The user chose not to demonstrate this control.
     if (isExcluded(context, element)) continue;
     // A link behind an unopened view cannot be clicked yet.
-    if (element.requires && !activated.has(prerequisiteKey(element.requires))) continue;
+    if (element.requires && !activated.has(elementKey(element.requires))) continue;
     // Nor can one in a view that was opened and then superseded.
     if (!isReachable(element)) continue;
     const targetPage = byUrl.get(urlKey(element.href));
@@ -1856,9 +1897,8 @@ const STOP_WORDS = new Set([
 function words(text: string | undefined): Set<string> {
   if (!text) return new Set();
   return new Set(
-    text
-      .toLowerCase()
-      .split(/[^a-z0-9]+/)
+    normalizeName(text)
+      .split(' ')
       .filter((word) => word.length >= 4 && !STOP_WORDS.has(word)),
   );
 }

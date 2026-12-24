@@ -13,13 +13,16 @@ import {
   aiProviderFromEnv,
   createModelPlanner,
   createOpenAiCompatibleProvider,
-  createPowerShellRunner,
-  WindowsDesktop,
 } from '@journey/core';
 import { ConfirmationQueue } from './confirm.js';
 import { createOverlayWindow } from './overlay-window.js';
 import type { StartResult } from './preload.js';
-import { runDesktopSession, type SessionStatus } from './session.js';
+import {
+  createShellSurface,
+  runDesktopSession,
+  type SessionStatus,
+  type ShellSurface,
+} from './session.js';
 
 const TOGGLE_SHORTCUT = 'CommandOrControl+Shift+Space';
 
@@ -182,18 +185,18 @@ function registerIpcHandlers(): void {
 
     const controller = new AbortController();
     activeRun = controller;
+    let shellSurface: ShellSurface | undefined;
 
     try {
       publishStatus({ state: 'planning', caption: 'Starting the agent…' });
 
-      const runner = await createPowerShellRunner();
-      const surface = new WindowsDesktop({ runner });
+      shellSurface = await createShellSurface();
       const provider = createOpenAiCompatibleProvider({ id: 'desktop', ai });
       const planner = createModelPlanner(provider);
 
       await runDesktopSession(
         {
-          surface,
+          surface: shellSurface.surface,
           planner,
           confirmations,
           onStatus: publishStatus,
@@ -210,6 +213,7 @@ function registerIpcHandlers(): void {
       }
       return { ok: false, error: message };
     } finally {
+      shellSurface?.dispose();
       if (activeRun === controller) {
         activeRun = null;
       }

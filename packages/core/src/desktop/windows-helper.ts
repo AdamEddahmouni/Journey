@@ -31,7 +31,21 @@ public class AgentWin32 {
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
   [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
   [DllImport("user32.dll")] public static extern bool SetThreadDpiAwarenessContext(IntPtr context);
+  [StructLayout(LayoutKind.Sequential)]
+  public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
+  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);
   public static readonly IntPtr PER_MONITOR_AWARE_V2 = new IntPtr(-4);
+  // The window rectangle in physical pixels, or null when it is minimized, unavailable or empty.
+  public static long[] WindowBounds(IntPtr hwnd) {
+    RECT rect;
+    if (IsIconic(hwnd)) return null;
+    if (!GetWindowRect(hwnd, out rect)) return null;
+    int width = rect.Right - rect.Left;
+    int height = rect.Bottom - rect.Top;
+    if (width <= 0 || height <= 0) return null;
+    return new long[] { rect.Left, rect.Top, width, height };
+  }
   public const uint LEFTDOWN = 0x0002, LEFTUP = 0x0004, RIGHTDOWN = 0x0008, RIGHTUP = 0x0010, MIDDLEDOWN = 0x0020, MIDDLEUP = 0x0040, WHEEL = 0x0800;
   public const uint WM_CLOSE = 0x0010;
   public static bool Focus(IntPtr hwnd) {
@@ -67,11 +81,16 @@ function Invoke-Helper([string]$Command, [string[]]$HelperArgs) {
     'windows' {
       $foreground = [AgentWin32]::GetForegroundWindow().ToInt64()
       $list = Get-Process | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object {
+        $hwnd = $_.MainWindowHandle
+        # The helper is per-monitor DPI aware, so GetWindowRect returns physical pixels.
+        $box = [AgentWin32]::WindowBounds($hwnd)
+        $bounds = if ($null -ne $box) { @{ x = [int]$box[0]; y = [int]$box[1]; width = [int]$box[2]; height = [int]$box[3] } } else { $null }
         [pscustomobject]@{
-          hwnd       = $_.MainWindowHandle.ToInt64()
+          hwnd       = $hwnd.ToInt64()
           app        = "$($_.ProcessName).exe"
           title      = $_.MainWindowTitle
-          foreground = ($_.MainWindowHandle.ToInt64() -eq $foreground)
+          foreground = ($hwnd.ToInt64() -eq $foreground)
+          bounds     = $bounds
         }
       }
       return @($list)
@@ -170,6 +189,136 @@ function Invoke-Helper([string]$Command, [string[]]$HelperArgs) {
         return @{ found = $false; error = "$($_.Exception.Message)" }
       }
     }
+  'uia-tree' {
+    # uia-tree [hwnd] [budgetMs]: dump one window's UI Automation tree.
+    Add-Type -AssemblyName UIAutomationClient
+    Add-Type -AssemblyName UIAutomationTypes
+    $refs = @(
+      [System.Windows.Automation.AutomationElement].Assembly.Location
+      [System.Windows.Automation.ControlType].Assembly.Location
+      [System.Windows.Rect].Assembly.Location
+    )
+    $uiaCode = @"
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Windows.Automation;
+
+public class AgentUiaBounds {
+  public int x { get; set; }
+  public int y { get; set; }
+  public int width { get; set; }
+  public int height { get; set; }
+}
+
+public class AgentUiaNode {
+  public string role { get; set; }
+  public string name { get; set; }
+  public string value { get; set; }
+  public AgentUiaBounds bounds { get; set; }
+  public bool enabled { get; set; }
+  public bool focused { get; set; }
+  public bool offscreen { get; set; }
+  public string automationId { get; set; }
+  public List<AgentUiaNode> children { get; set; }
+  public AgentUiaNode() { children = new List<AgentUiaNode>(); }
+}
+
+public class AgentUia {
+  private readonly int maxDepth;
+  private readonly int maxNodes;
+  private readonly int budgetMs;
+  private readonly Stopwatch clock = new Stopwatch();
+  private int count;
+
+  public AgentUia(int maxDepth, int maxNodes, int budgetMs) {
+    this.maxDepth = maxDepth;
+    this.maxNodes = maxNodes;
+    this.budgetMs = budgetMs;
+  }
+
+  public bool Truncated { get; private set; }
+
+  private static int Pixels(double value) {
+    if (double.IsNaN(value) || double.IsInfinity(value)) return 0;
+    return (int)Math.Round(value);
+  }
+
+  private bool Exhausted() {
+    if (count >= maxNodes || clock.ElapsedMilliseconds > budgetMs) {
+      Truncated = true;
+      return true;
+    }
+    return false;
+  }
+
+  public AgentUiaNode Walk(IntPtr hwnd) {
+    AutomationElement root = AutomationElement.FromHandle(hwnd);
+    if (root == null) return null;
+    var cache = new CacheRequest();
+    cache.Add(AutomationElement.NameProperty);
+    cache.Add(AutomationElement.ControlTypeProperty);
+    cache.Add(AutomationElement.BoundingRectangleProperty);
+    cache.Add(AutomationElement.IsEnabledProperty);
+    cache.Add(AutomationElement.HasKeyboardFocusProperty);
+    cache.Add(AutomationElement.IsOffscreenProperty);
+    cache.Add(AutomationElement.AutomationIdProperty);
+    cache.Add(ValuePattern.ValueProperty);
+    cache.TreeFilter = Automation.ControlViewCondition;
+    clock.Start();
+    using (cache.Activate()) {
+      return Read(root, 0);
+    }
+  }
+
+  private AgentUiaNode Read(AutomationElement element, int depth) {
+    if (Exhausted()) return null;
+    count++;
+    AutomationElement.AutomationElementInformation info;
+    try { info = element.Cached; } catch (Exception) { return null; }
+    var node = new AgentUiaNode();
+    node.role = info.ControlType == null ? "Unknown" : info.ControlType.ProgrammaticName.Replace("ControlType.", "");
+    node.name = info.Name == null ? "" : info.Name;
+    node.enabled = info.IsEnabled;
+    node.focused = info.HasKeyboardFocus;
+    node.offscreen = info.IsOffscreen;
+    node.automationId = info.AutomationId == null ? "" : info.AutomationId;
+    System.Windows.Rect rect = info.BoundingRectangle;
+    node.bounds = new AgentUiaBounds();
+    node.bounds.x = Pixels(rect.X);
+    node.bounds.y = Pixels(rect.Y);
+    node.bounds.width = Math.Max(0, Pixels(rect.Width));
+    node.bounds.height = Math.Max(0, Pixels(rect.Height));
+    try {
+      var value = (ValuePattern)element.GetCachedPattern(ValuePattern.Pattern);
+      if (value != null) node.value = value.Cached.Value;
+    } catch (Exception) { }
+    if (depth >= maxDepth) return node;
+    TreeWalker walker = TreeWalker.ControlViewWalker;
+    AutomationElement child;
+    try { child = walker.GetFirstChild(element); } catch (Exception) { return node; }
+    while (child != null) {
+      if (Exhausted()) break;
+      AgentUiaNode parsed = Read(child, depth + 1);
+      if (parsed != null) node.children.Add(parsed);
+      try { child = walker.GetNextSibling(child); } catch (Exception) { break; }
+    }
+    return node;
+  }
+}
+"@
+    Add-Type -TypeDefinition $uiaCode -ReferencedAssemblies $refs
+    $hwnd = if ($HelperArgs[0]) { [IntPtr]([long]$HelperArgs[0]) } else { [AgentWin32]::GetForegroundWindow() }
+    $budget = if ($HelperArgs[1]) { [int]$HelperArgs[1] } else { 2000 }
+    $reader = [AgentUia]::new(8, 500, $budget)
+    $tree = $reader.Walk($hwnd)
+    try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
+    if ($null -eq $tree) {
+      return @{ nodes = @(); truncated = $false }
+    } else {
+      return @{ nodes = @($tree); truncated = $reader.Truncated }
+    }
+  }
     'focus' {
       $hwnd = [IntPtr]([long]$HelperArgs[0])
       $ok = [AgentWin32]::Focus($hwnd)
@@ -268,9 +417,9 @@ while (($line = [Console]::In.ReadLine()) -ne $null) {
     }
     $output = Invoke-Helper $command $helperArgs
     if ($null -eq $output) { $output = @() }
-    $reply = @{ id = $id; ok = $true; output = $output } | ConvertTo-Json -Compress -Depth 10
+    $reply = @{ id = $id; ok = $true; output = $output } | ConvertTo-Json -Compress -Depth 32
   } catch {
-    $reply = @{ id = $id; ok = $false; error = "$($_.Exception.Message)" } | ConvertTo-Json -Compress -Depth 10
+    $reply = @{ id = $id; ok = $false; error = "$($_.Exception.Message)" } | ConvertTo-Json -Compress -Depth 32
   }
   [Console]::Out.WriteLine($reply)
   [Console]::Out.Flush()
