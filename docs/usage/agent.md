@@ -6,8 +6,9 @@ consequential, and Journey performs it on the desktop and journals the result. I
 path from the browser demonstration pipeline: no browser or Journey project is involved.
 
 Status: **experimental**. The loop, policy, protocol and fake desktop are covered by tests; the
-real Windows input path has not been qualified on a live desktop, and capture exclusion is not
-fully verified. Read [Security posture](#security-posture) before pointing it at a real machine.
+real Windows input path has not been qualified on a live desktop, and overlay capture exclusion
+is verified only on one Windows 11 configuration. Read
+[Security posture](#security-posture) before pointing it at a real machine.
 
 ## Run it
 
@@ -206,9 +207,12 @@ session, and read the journal afterwards. Use `--fake` to rehearse a script safe
 
 ## Experimental status and known limits
 
-- **Capture exclusion is unverified for the shipping methods.** The Windows helper prefers
-  FFmpeg `ddagrab` (DXGI Desktop Duplication) and falls back to GDI. Exclusion of the agent
-  overlay is established for DWM-based capture only, not for GDI or DXGI.
+- **Capture exclusion is verified on one Windows 11 configuration.** On Windows 11 build 26300,
+  the real Electron overlay was absent from both FFmpeg `ddagrab` and GDI `CopyFromScreen`
+  frames, while an unprotected copy appeared in both. Other Windows builds, multi-monitor layouts
+  and Windows Graphics Capture remain unverified; see
+  [ADR 0008](../decisions/0008-desktop-capture-method.md#verification). Rerun the check on Windows
+  with `pnpm check:overlay-capture`.
 - **Input is not qualified on a live desktop.** The Windows input adapter is covered by unit
   tests with a fake runner; it has not been exercised end to end against real windows here.
 - **Model grounding is unproven.** General-purpose vision models are poor at UI grounding (the

@@ -25,6 +25,7 @@
     "record:e2e:keep": "node scripts/run-e2e.mjs --keep",
     "check:links": "node scripts/check-links.mjs",
     "check:docs": "node scripts/docs.mjs check",
+    "check:overlay-capture": "node scripts/check-overlay-capture.mjs",
     "docs:sync": "node scripts/docs.mjs sync",
     "release:check": "node scripts/release.mjs check",
     "release:set": "node scripts/release.mjs set",

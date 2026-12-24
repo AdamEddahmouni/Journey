@@ -38,6 +38,7 @@ export default defineConfig({
             'packages/**/src/**/*.test.ts',
             'apps/**/src/**/*.test.ts',
             'apps/**/server/**/*.test.ts',
+            'scripts/**/*.test.mjs',
             'tests/**/*.test.ts',
           ],
           exclude: ['**/node_modules/**', ...browserSuites],

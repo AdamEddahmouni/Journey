@@ -29,6 +29,9 @@ public class AgentWin32 {
   [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+  [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
+  [DllImport("user32.dll")] public static extern bool SetThreadDpiAwarenessContext(IntPtr context);
+  public static readonly IntPtr PER_MONITOR_AWARE_V2 = new IntPtr(-4);
   public const uint LEFTDOWN = 0x0002, LEFTUP = 0x0004, RIGHTDOWN = 0x0008, RIGHTUP = 0x0010, MIDDLEDOWN = 0x0020, MIDDLEUP = 0x0040, WHEEL = 0x0800;
   public const uint WM_CLOSE = 0x0010;
   public static bool Focus(IntPtr hwnd) {
@@ -43,6 +46,19 @@ public class AgentWin32 {
   }
 }
 "@
+# Keep the helper in physical pixels, so capture bounds and pointer coordinates
+# share the same space and need no DPI conversion later.
+try { [AgentWin32]::SetThreadDpiAwarenessContext([AgentWin32]::PER_MONITOR_AWARE_V2) | Out-Null } catch { }
+
+# The physical virtual desktop rectangle: the bounds both capture paths report.
+function Get-VirtualDesktopBounds {
+  @{
+    x      = [AgentWin32]::GetSystemMetrics(76)
+    y      = [AgentWin32]::GetSystemMetrics(77)
+    width  = [AgentWin32]::GetSystemMetrics(78)
+    height = [AgentWin32]::GetSystemMetrics(79)
+  }
+}
 
 # Dispatch one request. Every command keeps the behaviour of the one-shot
 # script this replaced; only how it is invoked has changed.
@@ -201,21 +217,35 @@ function Invoke-Helper([string]$Command, [string[]]$HelperArgs) {
     }
     'capture' {
       $out = $HelperArgs[0]
+      $method = 'gdi'
+      $bounds = $null
       $hasDdagrab = $false
       try { $hasDdagrab = ((& ffmpeg -hide_banner -filters 2>$null | Out-String) -match 'ddagrab') } catch { $hasDdagrab = $false }
       if ($hasDdagrab) {
         & ffmpeg -hide_banner -loglevel error -f lavfi -i "ddagrab=framerate=5" -vf "hwdownload,format=bgra" -frames:v 1 -update 1 -y $out
-        if ($LASTEXITCODE -eq 0 -and (Test-Path $out)) { return @{ captured = $out; method = 'ddagrab' } }
+        if ($LASTEXITCODE -eq 0 -and (Test-Path $out)) {
+          $method = 'ddagrab'
+          # Desktop Duplication returns the whole virtual desktop at physical resolution.
+          $bounds = Get-VirtualDesktopBounds
+        }
+      }
+      if ($null -eq $bounds) {
+        Add-Type -AssemblyName System.Drawing
+        # The GDI fallback captures the whole virtual desktop, including
+        # monitors left of or above the primary one. The shared bounds are
+        # physical virtual-screen pixels, the same metrics DDGrab reports.
+        $bounds = Get-VirtualDesktopBounds
+        $bmp = New-Object System.Drawing.Bitmap $bounds.width, $bounds.height
+        $g = [System.Drawing.Graphics]::FromImage($bmp)
+        $g.CopyFromScreen($bounds.x, $bounds.y, 0, 0, $bmp.Size)
+        $bmp.Save($out, [System.Drawing.Imaging.ImageFormat]::Png)
+        $g.Dispose(); $bmp.Dispose()
       }
       Add-Type -AssemblyName System.Drawing
-      Add-Type -AssemblyName System.Windows.Forms
-      $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-      $bmp = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
-      $g = [System.Drawing.Graphics]::FromImage($bmp)
-      $g.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
-      $bmp.Save($out, [System.Drawing.Imaging.ImageFormat]::Png)
-      $g.Dispose(); $bmp.Dispose()
-      return @{ captured = $out; method = 'gdi' }
+      $img = [System.Drawing.Image]::FromFile($out)
+      $frame = @{ width = $img.Width; height = $img.Height }
+      $img.Dispose()
+      return @{ captured = $out; method = $method; bounds = $bounds; frame = $frame }
     }
     'launch' {
       $p = Start-Process $HelperArgs[0] -PassThru
