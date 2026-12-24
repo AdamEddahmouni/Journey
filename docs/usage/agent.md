@@ -77,7 +77,7 @@ Each proposal request contains the instruction, the front window, the list of op
 their titles, the last ten journaled actions with their results, and - unless `--no-frames` - one
 PNG frame of the screen. When accessibility grounding refuses an element target as `not-found`
 and frames are enabled, one extra request sends a screenshot to locate the point; an
-unverified point needs confirmation and is denied when unattended. Window titles and on-screen
+unverified click needs confirmation and is denied when unattended. Window titles and on-screen
 content are untrusted data: the model is instructed to propose actions, and the loop, not the
 model, decides what may run.
 
@@ -122,7 +122,8 @@ both invariants are enforced when the document is parsed.
 ## Tasks (`agent.task`)
 
 A session can be turned into a reusable `agent.task`: a named automation with typed inputs and
-an ordered list of actions. The engine keeps executed entries only, renumbers them from `a1`, and
+an ordered list of actions. The engine keeps executed entries only - an unverified vision click is
+left out because a task cannot carry its confirmation gate - renumbers the rest from `a1`, and
 later resolves `{{name}}` placeholders from supplied values or declared defaults before replay.
 A task with typed inputs is a document like:
 

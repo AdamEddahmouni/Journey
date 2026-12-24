@@ -814,4 +814,31 @@ describe('runAgentSession with the vision fallback', () => {
       'outside the captured screen frame',
     );
   });
+
+  it('bounds a vision refusal detail that quotes a long accessibility name', async () => {
+    const longName = 'X'.repeat(600);
+    const surface = new FakeDesktop([notepad], {
+      frameGeometry: doubledFrame,
+      axTrees: {
+        '42': snapshot([
+          node('Button', longName, { bounds: { x: 0, y: 0, width: 200, height: 100 } }),
+        ]),
+      },
+    });
+    const vision = new StubVision(['{"point":{"x":10,"y":10}}']);
+    const session = await run(new ScriptedPlanner([clickSave, undefined]), {
+      surface,
+      ax: surface,
+      vision,
+    });
+
+    expect(vision.calls).toHaveLength(1);
+    expect(surface.performed).toHaveLength(0);
+    expect(session.entries.map(line)).toEqual(['refused:Save:not-found']);
+    const entry = session.entries[0];
+    const detail = 'refused' in entry ? entry.refused.refusal.detail : '';
+    expect(detail.length).toBeLessThanOrEqual(500);
+    expect(detail.endsWith('…')).toBe(true);
+    expect(detail).toContain('does not match the query');
+  });
 });

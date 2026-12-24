@@ -1,5 +1,6 @@
 import type { ActionJournalEntry, AgentSession, JournalEntry } from '@journey/protocol';
 import type { AgentPlanner } from '../desktop/loop.js';
+import { isUnverifiedClick } from '../desktop/policy.js';
 
 /** Aggregate counts over one session journal. */
 export interface SessionSummary {
@@ -45,7 +46,8 @@ export function summarizeSession(session: AgentSession): SessionSummary {
 
 /**
  * Select the journal entries worth replaying: only actions that actually
- * executed, and consequential ones only when explicitly requested.
+ * executed, consequential ones only when explicitly requested, and never an
+ * unverified vision click, whose confirmation gate would otherwise be lost.
  */
 export function planReplay(
   session: AgentSession,
@@ -53,6 +55,7 @@ export function planReplay(
 ): { entries: ActionJournalEntry[]; skipped: number } {
   const entries = session.entries.filter((entry): entry is ActionJournalEntry => {
     if (!('action' in entry)) return false;
+    if (isUnverifiedClick(entry.action, entry.grounding)) return false;
     if (entry.result !== 'executed') return false;
     return entry.risk !== 'consequential' || options.includeConsequential === true;
   });
@@ -69,10 +72,16 @@ export function createReplayPlanner(entries: JournalEntry[]): AgentPlanner {
   const queue = [...entries];
   return {
     async propose() {
-      const entry = queue.shift();
-      // planReplay never selects a refusal, but a raw journal might: stop
-      // rather than skip past an entry that was never an action.
-      return entry === undefined || !('action' in entry) ? undefined : entry.action;
+      for (;;) {
+        const entry = queue.shift();
+        // planReplay never selects a refusal, but a raw journal might: stop
+        // rather than skip past an entry that was never an action.
+        if (entry === undefined || !('action' in entry)) return undefined;
+        // A raw journal can still carry an unverified vision click; skip it so
+        // replay cannot bypass the confirmation gate.
+        if (isUnverifiedClick(entry.action, entry.grounding)) continue;
+        return entry.action;
+      }
     },
   };
 }

@@ -11,6 +11,17 @@ import { createReplayPlanner, planReplay, summarizeSession } from './session-rev
 
 const textAction = { kind: 'keys', id: 'k1', input: { type: 'text', text: 'hello' } };
 const enterAction = { kind: 'keys', id: 'k2', input: { type: 'chord', chord: 'Enter' } };
+const visionClickAction = {
+  kind: 'pointer',
+  id: 'c1',
+  gesture: { type: 'click', point: { x: 10, y: 10 } },
+};
+const unverifiedClick = {
+  strategy: 'vision-unverified',
+  role: 'Button',
+  name: 'Save',
+  confidence: 'low',
+};
 
 function makeSession(entries: unknown[]): AgentSession {
   return agentSessionSchema.parse({
@@ -95,6 +106,48 @@ describe('planReplay', () => {
     const full = planReplay(session, { includeConsequential: true });
     expect(full.entries.map((entry) => entry.action.id)).toEqual(['e1', 'e2']);
     expect(full.skipped).toBe(0);
+  });
+
+  it('excludes a vision-unverified click so replay cannot bypass confirmation', () => {
+    const session = makeSession([
+      makeEntry({ action: visionClickAction, grounding: unverifiedClick }),
+      makeEntry({ action: { ...textAction, id: 'e1' } }),
+      makeEntry({
+        action: { ...visionClickAction, id: 'c2' },
+        grounding: { ...unverifiedClick, strategy: 'vision-verified', confidence: 'medium' },
+      }),
+      makeEntry({
+        action: {
+          kind: 'pointer',
+          id: 'c3',
+          gesture: { type: 'doubleClick', point: { x: 20, y: 20 } },
+        },
+        grounding: unverifiedClick,
+      }),
+    ]);
+
+    const plan = planReplay(session);
+    expect(plan.entries.map((entry) => entry.action.id)).toEqual(['e1', 'c2']);
+    expect(plan.skipped).toBe(2);
+  });
+
+  it('skips an unverified vision click even when a raw journal is passed to the replay planner', async () => {
+    const entries = makeSession([
+      makeEntry({ action: visionClickAction, grounding: unverifiedClick }),
+      makeEntry({ action: { ...textAction, id: 'e1' } }),
+    ]).entries;
+    const surface = new FakeDesktop();
+    const replayed = await runAgentSession({
+      sessionId: 'raw-replay-session',
+      instruction: 'replay the raw journal',
+      surface,
+      planner: createReplayPlanner(entries),
+      model: { provider: 'local', name: 'test' },
+    });
+
+    expect(surface.performed).toHaveLength(1);
+    expect(surface.performed[0]).toMatchObject({ kind: 'keys', input: { type: 'text' } });
+    expect(replayed.entries.map((entry) => journaledAction(entry)?.id)).toEqual(['a1']);
   });
 
   it('replays through the loop, which asks for confirmation again', async () => {

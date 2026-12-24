@@ -129,7 +129,10 @@ function refusalEntry(input: {
     refused: {
       query: input.target.query,
       gesture: input.target.gesture,
-      refusal: { kind: input.refusal.kind, detail: input.refusal.detail },
+      refusal: {
+        kind: input.refusal.kind,
+        detail: boundedText(input.refusal.detail, 500, 'Refused.'),
+      },
     },
     ...(input.front?.app ? { app: input.front.app } : {}),
     startedAt: input.startedAt.toISOString(),
@@ -380,7 +383,7 @@ async function groundProposal(input: {
  * frame is refused as offscreen before the model is asked, so a capture that
  * misses a second screen cannot resolve against another window. Window
  * containment is checked when the surface reports window bounds; without them
- * an unverified point depends on the policy's confirmation gate.
+ * an unverified click depends on the policy's confirmation gate.
  */
 async function visionFallback(input: {
   provider: ModelProvider | undefined;

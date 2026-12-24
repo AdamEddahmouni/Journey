@@ -70,7 +70,7 @@ endpoint and carry the instruction, the front and open window application names 
 action outcomes, and the current element target on a repair. Unless `--no-frames` is passed, each
 proposal also includes a PNG screenshot of the desktop. When accessibility grounding cannot resolve
 an element target (and frames are enabled), one extra request sends a screenshot to locate the
-point; it runs only for `not-found` refusals, and a point no accessibility tree verifies needs
+point; it runs only for `not-found` refusals, and a click no accessibility tree verifies needs
 confirmation and is denied when unattended. `--no-frames` stops every screenshot, including that
 fallback. A screenshot shows whatever is on screen, so treat a remote provider with the same care
 as a recording. Typed text is not added to the request, but it can be visible in a screenshot.

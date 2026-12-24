@@ -93,15 +93,25 @@ export function confidenceForStrategy(strategy: GroundingStrategy): GroundingCon
 }
 
 /**
+ * Remove Windows accelerator markers while keeping literal ampersands. `&&`
+ * displays one literal "&"; a single "&" before a non-space character marks an
+ * accelerator unless it sits between two word characters. "Properties (&P)"
+ * keeps "P" and "R&D" stays distinct from "RD". A mid-word accelerator such
+ * as "E&xit" is treated as a literal ampersand.
+ */
+function stripAccelerators(name: string): string {
+  return name.replace(/&&|(?<!\w)&(?=\S)/g, (match) => (match === '&&' ? '&' : ''));
+}
+
+/**
  * Normalize an accessible name for semantic comparison. Real toolkits differ in
- * ways that do not change meaning: casing, runs of whitespace, "&" accelerator
- * markers and a trailing ellipsis that means "opens a dialog". Nothing else is
- * stripped, so two different names stay different - the comparison is equality
- * after normalization, never fuzzy matching.
+ * ways that do not change meaning: casing, runs of whitespace, accelerator
+ * markers and a trailing ellipsis that means "opens a dialog". Literal
+ * ampersands are kept, so two different names stay different - the comparison
+ * is equality after normalization, never fuzzy matching.
  */
 export function normalizeAxName(name: string): string {
-  return name
-    .replace(/&/g, '')
+  return stripAccelerators(name)
     .replace(/\s+/g, ' ')
     .trim()
     .replace(/(?:\.\.\.|\u2026)$/, '')

@@ -124,8 +124,11 @@ export function classifyRisk(
  * verify. Its point is somewhere inside the model's claim, not a known control,
  * so it is never dispatched on trust.
  */
-function isUnverifiedClick(action: AgentAction, context: PolicyContext): boolean {
-  if (context.grounding?.strategy !== 'vision-unverified') return false;
+export function isUnverifiedClick(
+  action: AgentAction,
+  grounding: GroundingEvidence | undefined,
+): boolean {
+  if (grounding?.strategy !== 'vision-unverified') return false;
   return (
     action.kind === 'pointer' &&
     (action.gesture.type === 'click' || action.gesture.type === 'doubleClick')
@@ -140,7 +143,7 @@ function isUnverifiedClick(action: AgentAction, context: PolicyContext): boolean
  */
 export function decidePolicy(action: AgentAction, context: PolicyContext = {}): PolicyResult {
   const { risk, reasons } = classifyRisk(action, context);
-  const unverified = isUnverifiedClick(action, context);
+  const unverified = isUnverifiedClick(action, context.grounding);
   let decision: PolicyDecision;
   if (context.unattended && (risk === 'consequential' || unverified)) {
     decision = 'deny';

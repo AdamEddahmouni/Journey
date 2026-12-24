@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { agentIdSchema, appIdentitySchema, elementQuerySchema, pointSchema } from './primitives.js';
+import { agentIdSchema, appIdentitySchema, pointSchema } from './primitives.js';
 
 export const pointerButtonSchema = z.enum(['left', 'right', 'middle']);
 
@@ -74,8 +74,16 @@ export const waitConditionSchema = z.discriminatedUnion('type', [
     app: appIdentitySchema,
     titleMatch: z.string().min(1).max(200).optional(),
   }),
-  /** The shared element query, tagged so the condition union can discriminate it. */
-  elementQuerySchema.extend({ type: z.literal('element') }),
+  /**
+   * Only the fields the Windows helper checks live here. Other element-query
+   * fields belong to grounding proposals and are rejected rather than ignored.
+   */
+  z.strictObject({
+    type: z.literal('element'),
+    app: appIdentitySchema,
+    name: z.string().min(1).max(200),
+    role: z.string().min(1).max(60).optional(),
+  }),
 ]);
 
 export const waitForActionSchema = z.object({

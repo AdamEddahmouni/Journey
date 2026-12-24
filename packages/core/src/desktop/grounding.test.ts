@@ -63,9 +63,14 @@ describe('normalizeAxName', () => {
     expect(normalizeAxName('  SAVE\t\n  File ')).toBe('save file');
   });
 
-  it('drops accelerator markers', () => {
+  it('drops accelerator markers and keeps literal ampersands', () => {
     expect(normalizeAxName('&Save')).toBe('save');
-    expect(normalizeAxName('Save && Exit')).toBe('save exit');
+    expect(normalizeAxName('Properties (&P)')).toBe('properties (p)');
+    expect(normalizeAxName('Save &As')).toBe('save as');
+    expect(normalizeAxName('Save && Exit')).toBe('save & exit');
+    expect(normalizeAxName('Save & Exit')).toBe('save & exit');
+    expect(normalizeAxName('R&D')).toBe('r&d');
+    expect(normalizeAxName('R&D')).not.toBe(normalizeAxName('RD'));
   });
 
   it('drops one trailing ellipsis', () => {
@@ -121,6 +126,12 @@ describe('resolveElement', () => {
     const desktop = desktopWith(tree(node('Button', '  &Save\u2026 ')));
     const result = await resolveElement(desktop, window, query({ role: 'Button', name: 'save' }));
     expect(result).toMatchObject({ ok: true, strategy: 'ax-normalized' });
+  });
+
+  it('does not match a name that differs only by a literal ampersand', async () => {
+    const desktop = desktopWith(tree(node('Button', 'R&D')));
+    const result = await resolveElement(desktop, window, query({ role: 'Button', name: 'RD' }));
+    expect(expectRefusal(result).kind).toBe('not-found');
   });
 
   it('requires the exact role when one is given', async () => {

@@ -123,28 +123,26 @@ describe('waitForActionSchema', () => {
     ).toBe(false);
   });
 
-  it('accepts the shared element query fields', () => {
-    const parsed = waitForActionSchema.parse({
-      kind: 'waitFor',
-      id: 'p1',
-      condition: {
-        type: 'element',
-        app: 'notepad.exe',
-        windowTitleMatch: 'Untitled',
-        role: 'button',
-        name: 'Save',
-        automationId: 'saveButton',
-      },
-      timeoutMs: 5000,
-    });
-    expect(parsed.condition).toMatchObject({
-      type: 'element',
-      name: 'Save',
-      automationId: 'saveButton',
-    });
+  it('rejects element fields the Windows helper does not check', () => {
+    for (const extra of [{ windowTitleMatch: 'Untitled' }, { automationId: 'saveButton' }]) {
+      expect(
+        waitForActionSchema.safeParse({
+          kind: 'waitFor',
+          id: 'p1',
+          condition: {
+            type: 'element',
+            app: 'notepad.exe',
+            role: 'button',
+            name: 'Save',
+            ...extra,
+          },
+          timeoutMs: 5000,
+        }).success,
+      ).toBe(false);
+    }
   });
 
-  it('keeps an element condition written before the shared query', () => {
+  it('accepts an element condition with app, name and role', () => {
     expect(
       waitForActionSchema.safeParse({
         kind: 'waitFor',
