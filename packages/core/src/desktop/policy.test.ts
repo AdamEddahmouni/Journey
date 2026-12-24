@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { agentActionSchema, journalEntrySchema } from '@journey/protocol';
+import {
+  agentActionSchema,
+  journalEntrySchema,
+  type AgentAction,
+  type JournalEntry,
+} from '@journey/protocol';
 import {
   InputArbiter,
   REAL_INPUT_COOLDOWN_MS,
@@ -145,17 +150,21 @@ describe('redactJournalEntry', () => {
       decision: 'allow',
       result: 'executed',
     });
+  const actionOf = (journal: JournalEntry): AgentAction => {
+    if (!('action' in journal)) throw new Error('expected an action entry');
+    return journal.action;
+  };
 
   it('redacts text typed into a high-risk application', () => {
     const redacted = redactJournalEntry(entry({ action: text, app: 'bitwarden.exe' }));
-    expect(redacted.action).toMatchObject({
+    expect(actionOf(redacted)).toMatchObject({
       input: { type: 'text', text: '[redacted 5 chars]' },
     });
   });
 
   it('keeps text typed into an ordinary application', () => {
     const kept = redactJournalEntry(entry({ action: text, app: 'notepad.exe' }));
-    expect(kept.action).toMatchObject({ input: { type: 'text', text: 'hello' } });
+    expect(actionOf(kept)).toMatchObject({ input: { type: 'text', text: 'hello' } });
   });
 
   it('redacts window title matches', () => {
@@ -167,6 +176,6 @@ describe('redactJournalEntry', () => {
       titleMatch: 'salary-review.txt',
     });
     const redacted = redactJournalEntry(entry({ action: window, app: 'notepad.exe' }));
-    expect(redacted.action).toMatchObject({ titleMatch: '[redacted]' });
+    expect(actionOf(redacted)).toMatchObject({ titleMatch: '[redacted]' });
   });
 });

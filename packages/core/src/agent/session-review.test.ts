@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { agentSessionSchema, type AgentAction, type AgentSession } from '@journey/protocol';
+import {
+  agentSessionSchema,
+  journaledAction,
+  type AgentAction,
+  type AgentSession,
+} from '@journey/protocol';
 import { FakeDesktop } from '../desktop/fake.js';
 import { runAgentSession } from '../desktop/loop.js';
 import { createReplayPlanner, planReplay, summarizeSession } from './session-review.js';
@@ -123,7 +128,7 @@ describe('planReplay', () => {
       kind: 'keys',
       input: { type: 'chord', chord: 'Enter' },
     });
-    expect(replayed.entries.map((entry) => entry.action.id)).toEqual(['a1', 'a2']);
+    expect(replayed.entries.map((entry) => journaledAction(entry)?.id)).toEqual(['a1', 'a2']);
     expect(replayed.entries.map((entry) => entry.result)).toEqual(['executed', 'executed']);
     expect(surface.performed).toHaveLength(2);
   });

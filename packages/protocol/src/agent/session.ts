@@ -1,6 +1,12 @@
 import { z } from 'zod';
-import { agentActionSchema } from './actions.js';
-import { agentIdSchema, appIdentitySchema, pointSchema, timestampSchema } from './primitives.js';
+import { agentActionSchema, type AgentAction } from './actions.js';
+import {
+  agentIdSchema,
+  appIdentitySchema,
+  elementQuerySchema,
+  pointSchema,
+  timestampSchema,
+} from './primitives.js';
 
 /** Risk classes, computed by the policy engine from the action and its context. */
 export const riskClassSchema = z.enum(['observe', 'navigate', 'reversible', 'consequential']);
@@ -47,22 +53,64 @@ export const groundingEvidenceSchema = z.object({
 export type GroundingEvidence = z.infer<typeof groundingEvidenceSchema>;
 
 /**
- * One journal entry: what was proposed, how it was classified, what the policy
- * decided and what happened. The model never supplies the risk or the decision.
+ * Why a proposed element target could not be grounded, mirrored from the
+ * resolver. A refusal is never a guess: each kind names a target that could
+ * not be resolved to exactly one usable point.
  */
-export const journalEntrySchema = z
+export const groundingRefusalKindSchema = z.enum([
+  'not-found',
+  'ambiguous',
+  'disabled',
+  'offscreen',
+  'stale-window',
+]);
+
+/** A grounding refusal, with a bounded reason safe to journal or show a model. */
+export const groundingRefusalSchema = z.object({
+  kind: groundingRefusalKindSchema,
+  detail: z.string().min(1).max(500),
+});
+
+/** The pointer gestures that may name an element instead of a point. */
+export const elementGestureSchema = z.enum(['move', 'click', 'doubleClick', 'scroll']);
+
+/**
+ * A pointer proposal that named an element and was refused by the grounder,
+ * after at most one repair. It never became an action: nothing was classified,
+ * decided or performed, so it journals no risk and no policy decision.
+ */
+export const refusedProposalSchema = z.object({
+  /** The element target that was finally refused. */
+  query: elementQuerySchema,
+  /** The gesture it belonged to; drag endpoints are always concrete points. */
+  gesture: elementGestureSchema,
+  refusal: groundingRefusalSchema,
+});
+
+const journalCommonShape = {
+  /** The application that was in front, recorded by the agent, not the model. */
+  app: appIdentitySchema.optional(),
+  /** When the action was journaled, from the agent's clock. */
+  startedAt: timestampSchema.optional(),
+  result: actionResultSchema,
+  durationMs: z.number().int().min(0).max(600_000).optional(),
+};
+
+/**
+ * One entry for a proposal that became an action: what was proposed, how it
+ * was grounded and classified, what the policy decided and what happened. The
+ * model never supplies the risk or the decision.
+ */
+const actionJournalEntrySchema = z
   .object({
     action: agentActionSchema,
-    /** The application that was in front, recorded by the agent, not the model. */
-    app: appIdentitySchema.optional(),
-    /** When the action was journaled, from the agent's clock. */
-    startedAt: timestampSchema.optional(),
     /** How the target was grounded, recorded by the agent, not the model. */
     grounding: groundingEvidenceSchema.optional(),
+    /** A refusal is its own entry variant, never an extra field on an action. */
+    refused: z.never().optional(),
     risk: riskClassSchema,
     decision: policyDecisionSchema,
-    result: actionResultSchema,
-    durationMs: z.number().int().min(0).max(600_000).optional(),
+    ...journalCommonShape,
   })
   .superRefine((entry, context) => {
     if (entry.decision === 'deny' && entry.result !== 'refused') {
@@ -74,7 +122,37 @@ export const journalEntrySchema = z
     }
   });
 
+/**
+ * One entry for a proposal that was refused before it became an action. It is
+ * strict so policy fields can never be smuggled into a refusal and a malformed
+ * action entry can never be reinterpreted as one.
+ */
+const refusedProposalJournalEntrySchema = z.strictObject({
+  refused: refusedProposalSchema,
+  app: appIdentitySchema.optional(),
+  startedAt: timestampSchema.optional(),
+  result: z.literal('refused'),
+  durationMs: z.number().int().min(0).max(600_000).optional(),
+});
+
+/**
+ * One journal entry: either a grounded action with its classification and
+ * outcome, or a refused proposal with the reason. Both are append-only audit
+ * records; neither carries model-supplied policy.
+ */
+export const journalEntrySchema = z.union([
+  actionJournalEntrySchema,
+  refusedProposalJournalEntrySchema,
+]);
+
+export type ActionJournalEntry = z.infer<typeof actionJournalEntrySchema>;
+export type RefusedProposalJournalEntry = z.infer<typeof refusedProposalJournalEntrySchema>;
 export type JournalEntry = z.infer<typeof journalEntrySchema>;
+
+/** The action a journal entry recorded, when it recorded one. */
+export function journaledAction(entry: JournalEntry): AgentAction | undefined {
+  return 'action' in entry ? entry.action : undefined;
+}
 
 export const AGENT_SESSION_VERSION = 1;
 
@@ -103,6 +181,7 @@ export const agentSessionSchema = z
   .superRefine((session, context) => {
     const seen = new Set<string>();
     session.entries.forEach((entry, index) => {
+      if (!('action' in entry)) return;
       if (seen.has(entry.action.id)) {
         context.addIssue({
           code: 'custom',
