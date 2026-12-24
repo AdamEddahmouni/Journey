@@ -403,20 +403,22 @@ anything happens; consequential actions ask for confirmation, and an unattended 
 `--ci` always runs unattended: it never confirms, so consequential actions are refused. Under
 `--ci`, `--json`'s document is folded into the CI envelope instead of printed separately.
 
-| Option              | Default | Meaning                                           |
-| ------------------- | ------- | ------------------------------------------------- |
-| `--max-actions <n>` | `10`    | Hard bound on dispatched actions                  |
-| `--script <file>`   | -       | JSON array of proposed actions instead of a model |
-| `--fake`            | -       | Run against the in-memory fake desktop            |
-| `--out <file>`      | -       | Write the `agent.session` journal                 |
-| `--json`            | -       | Print the session document instead of a summary   |
+| Option              | Default   | Meaning                                           |
+| ------------------- | --------- | ------------------------------------------------- |
+| `--max-actions <n>` | `10`      | Hard bound on dispatched actions                  |
+| `--script <file>`   | -         | JSON array of proposed actions instead of a model |
+| `--fake`            | -         | Run against the in-memory fake desktop            |
+| `--no-frames`       | frames on | Do not capture or send screen frames to the model |
+| `--out <file>`      | -         | Write the `agent.session` journal                 |
+| `--json`            | -         | Print the session document instead of a summary   |
 
 Without `--script`, the session needs a model: the same `JOURNEY_AI_*` OpenAI-compatible endpoint
-the planner uses. That model also locates an element in a screenshot when accessibility grounding
-cannot resolve it. The screenshot shows whatever is on screen and leaves the machine; a click that
-no accessibility tree verifies needs confirmation and is denied when unattended. `--fake
---script` exercises the loop and the policy with no model and no real desktop. See [agent session
-documents](../product/compatibility.md).
+the planner uses. Unless `--no-frames` is passed, each proposal sends a screenshot of the desktop.
+That model also locates an element in an extra screenshot when accessibility grounding cannot
+resolve it; `--no-frames` disables that fallback too. A screenshot shows whatever is on screen and
+leaves the machine; a click that no accessibility tree verifies needs confirmation and is denied
+when unattended. `--fake --script` exercises the loop and the policy with no model and no real
+desktop. See [agent session documents](../product/compatibility.md).
 
 ## `doctor [project]`
 

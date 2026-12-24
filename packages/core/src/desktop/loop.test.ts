@@ -165,6 +165,37 @@ describe('runAgentSession', () => {
     expect((await run(new ScriptedPlanner([]))).platform).toBe(agentPlatform());
   });
 
+  it('stamps refused entries with the injected clock and explains a bound stop', async () => {
+    const fixed = new Date('2026-12-22T10:00:00.000Z');
+    const surface = new FakeDesktop([notepad], { axTrees: { '42': ambiguousTree() } });
+    const session = await run(new ScriptedPlanner([clickSave, clickSave]), {
+      surface,
+      ax: surface,
+      maxActions: 1,
+      now: () => fixed,
+    });
+    expect(session.entries).toHaveLength(1);
+    expect(session.entries[0]?.startedAt).toBe('2026-12-22T10:00:00.000Z');
+    expect(session.outcome).toBe('stopped');
+    expect(session.outcomeDetail).toBe('The action bound was reached.');
+  });
+
+  it('fails with a detail when the repair proposal fails', async () => {
+    const surface = new FakeDesktop([notepad], { axTrees: { '42': ambiguousTree() } });
+    let calls = 0;
+    const planner: AgentPlanner = {
+      async propose() {
+        calls += 1;
+        if (calls === 1) return clickSave;
+        throw new Error('planner down');
+      },
+    };
+    const session = await run(planner, { surface, ax: surface });
+    expect(session.outcome).toBe('failed');
+    expect(session.outcomeDetail).toBe('The proposal could not be resolved to an action.');
+    expect(session.entries).toHaveLength(0);
+  });
+
   it('stops at the action bound', async () => {
     const session = await run(new ScriptedPlanner([text, text, text]), { maxActions: 2 });
     expect(session.entries).toHaveLength(2);

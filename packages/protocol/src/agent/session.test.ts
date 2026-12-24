@@ -33,6 +33,20 @@ describe('journalEntrySchema', () => {
     ).toBe(false);
   });
 
+  it('accepts startedAt on a refused proposal entry', () => {
+    expect(
+      journalEntrySchema.safeParse({
+        refused: {
+          query: { app: 'notepad.exe', role: 'Button', name: 'Save' },
+          gesture: 'click',
+          refusal: { kind: 'not-found', detail: 'No match.' },
+        },
+        startedAt: '2026-12-22T10:00:00.000Z',
+        result: 'refused',
+      }).success,
+    ).toBe(true);
+  });
+
   it('rejects an unknown risk class', () => {
     expect(
       journalEntrySchema.safeParse({

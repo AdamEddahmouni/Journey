@@ -123,6 +123,7 @@ function refusalEntry(input: {
   target: ElementTarget;
   refusal: GroundingRefusal;
   front: DesktopWindow | undefined;
+  startedAt: Date;
 }): JournalEntry {
   return {
     refused: {
@@ -131,6 +132,7 @@ function refusalEntry(input: {
       refusal: { kind: input.refusal.kind, detail: input.refusal.detail },
     },
     ...(input.front?.app ? { app: input.front.app } : {}),
+    startedAt: input.startedAt.toISOString(),
     result: 'refused',
   };
 }
@@ -264,6 +266,7 @@ async function groundProposal(input: {
   surface: DesktopSurface;
   vision: ModelProvider | undefined;
   repair: (repair: GroundingRepair) => Promise<unknown>;
+  startedAt: Date;
 }): Promise<ProposalResolution> {
   const target = elementTargetOf(input.proposal);
   if (target === undefined) {
@@ -284,6 +287,7 @@ async function groundProposal(input: {
           detail: 'No front window is available to ground the target.',
         },
         front: undefined,
+        startedAt: input.startedAt,
       }),
     };
   }
@@ -355,6 +359,7 @@ async function groundProposal(input: {
       target: refusedTarget,
       refusal: pixel !== undefined && !pixel.ok ? pixel : result,
       front: input.front,
+      startedAt: input.startedAt,
     }),
   };
 }
@@ -501,15 +506,20 @@ export async function runAgentSession(options: RunAgentSessionOptions): Promise<
       surface,
       vision: options.vision,
       repair: (repair) => planner.propose({ ...turn, repair }),
+      startedAt: now(),
     });
 
     if (resolution.status === 'failed') {
       outcome = 'failed';
+      outcomeDetail = 'The proposal could not be resolved to an action.';
       break;
     }
     if (resolution.status === 'refused') {
       entries.push(resolution.entry);
-      if (index === maxActions - 1) outcome = 'stopped';
+      if (index === maxActions - 1) {
+        outcome = 'stopped';
+        outcomeDetail = 'The action bound was reached.';
+      }
       continue;
     }
 
@@ -584,6 +594,7 @@ export async function runAgentSession(options: RunAgentSessionOptions): Promise<
         }),
       );
       outcome = 'stopped';
+      outcomeDetail = 'Stopped before dispatch.';
       break;
     }
 

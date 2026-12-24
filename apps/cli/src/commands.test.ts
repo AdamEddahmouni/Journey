@@ -384,4 +384,63 @@ describe('journey CLI', () => {
       grounding: { strategy: 'vision-unverified' },
     });
   });
+  it('agent --no-frames keeps every screenshot from leaving the machine', async () => {
+    const requests: Array<{ messages?: unknown }> = [];
+    const server = createServer((req, res) => {
+      let body = '';
+      req.on('data', (chunk: Buffer) => {
+        body += chunk.toString('utf8');
+      });
+      req.on('end', () => {
+        const payload = JSON.parse(body) as { messages?: unknown };
+        requests.push(payload);
+        const content =
+          requests.length === 1
+            ? JSON.stringify({
+                action: {
+                  kind: 'pointer',
+                  id: 'x',
+                  gesture: {
+                    type: 'click',
+                    element: { app: 'notepad.exe', role: 'Button', name: 'Save' },
+                  },
+                },
+              })
+            : '{"done":true,"summary":"done"}';
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ choices: [{ message: { content } }] }));
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+    vi.stubEnv('JOURNEY_AI_BASE_URL', `http://127.0.0.1:${port}/v1`);
+    vi.stubEnv('JOURNEY_AI_API_KEY', 'test-key');
+    vi.stubEnv('JOURNEY_AI_MODEL', 'test-model');
+    const dir = tempDir();
+    const out = join(dir, 'session.json');
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      await run(['agent', 'click Save', '--fake', '--no-frames', '--out', out, '--json']);
+    } finally {
+      log.mockRestore();
+      vi.unstubAllEnvs();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+
+    expect(requests.length).toBeGreaterThanOrEqual(2);
+    expect(requests.some((request) => JSON.stringify(request.messages).includes('image_url'))).toBe(
+      false,
+    );
+    expect(
+      requests.some((request) =>
+        JSON.stringify(request.messages).includes('You are locating one control'),
+      ),
+    ).toBe(false);
+    const session = JSON.parse(readFileSync(out, 'utf8')) as {
+      entries: Array<{ result: string; grounding?: unknown }>;
+    };
+    expect(session.entries).toHaveLength(1);
+    expect(session.entries[0]).toMatchObject({ result: 'refused' });
+    expect(session.entries[0]?.grounding).toBeUndefined();
+  });
 });

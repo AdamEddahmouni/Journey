@@ -52,8 +52,9 @@ is `stopped`.
 Without `--script`, the command needs the same OpenAI-compatible endpoint as AI planning:
 `JOURNEY_AI_BASE_URL`, `JOURNEY_AI_API_KEY` and `JOURNEY_AI_MODEL` (see
 [CLI reference - environment variables](cli-reference.md#environment-variables)). The endpoint is
-reported before the session starts. `--script` needs no model; `--no-frames` only affects the
-model planner and is accepted (and ignored) with `--script`.
+reported before the session starts. `--script` needs no model; `--no-frames` is accepted and
+ignored with `--script`. With a model, `--no-frames` disables every screenshot: the one sent with
+each proposal and the one used by the pixel fallback.
 
 ## What happens in a session
 
@@ -74,8 +75,11 @@ allowed (or you confirmed) is dispatched.
 
 Each proposal request contains the instruction, the front window, the list of open windows with
 their titles, the last ten journaled actions with their results, and - unless `--no-frames` - one
-PNG frame of the screen. Window titles and on-screen content are untrusted data: the model is
-instructed to propose actions, and the loop, not the model, decides what may run.
+PNG frame of the screen. When accessibility grounding refuses an element target as `not-found`
+and frames are enabled, one extra request sends a screenshot to locate the point; an
+unverified point needs confirmation and is denied when unattended. Window titles and on-screen
+content are untrusted data: the model is instructed to propose actions, and the loop, not the
+model, decides what may run.
 
 ## The session journal (`agent.session`)
 
@@ -93,17 +97,24 @@ printed with `--json` and written with `--out`; it never stores frames or other 
 | `model`         | `{ provider, name }` - `script`/`scripted` for `--script`       |
 | `entries`       | The action journal, in order                                    |
 | `outcome`       | `completed`, `stopped` or `failed`                              |
+| `outcomeDetail` | Why the session stopped or failed, when it did not complete     |
 
-Each entry records:
+Each action entry records:
 
 | Field        | Meaning                                                             |
 | ------------ | ------------------------------------------------------------------- |
 | `action`     | The validated action, with the loop-assigned id                     |
 | `app`        | Application that was in front, recorded by the agent, not the model |
+| `startedAt`  | When the entry was journaled, from the agent's clock                |
 | `risk`       | `observe`, `navigate`, `reversible` or `consequential`              |
 | `decision`   | `allow`, `confirm` or `deny`                                        |
 | `result`     | `executed`, `refused`, `failed` or `cancelled`                      |
 | `durationMs` | How long the action took, when it was performed                     |
+| `grounding`  | How an element target was resolved (strategy, element, confidence)  |
+
+An element proposal that grounding refuses is journaled as its own entry shape with `refused`
+(the target query, gesture and refusal reason), `app`, `startedAt` and `result: "refused"`; it has
+no action, risk or decision because nothing was classified or performed.
 
 Action ids are unique within a session, and a `deny` entry can only be recorded as `refused` -
 both invariants are enforced when the document is parsed.

@@ -554,7 +554,7 @@ export function registerCommands(program: Command): void {
     .option('--max-actions <count>', 'maximum dispatched actions', '10')
     .option('--script <file>', 'JSON array of proposed actions instead of a model')
     .option('--fake', 'run against the in-memory fake desktop')
-    .option('--no-frames', 'do not send screen frames to the model')
+    .option('--no-frames', 'do not capture or send screen frames to the model')
     .option('--out <file>', 'write the session journal')
     .option('--json', 'print the session document')
     .action(
@@ -991,8 +991,8 @@ const PLANNER_DISCLOSURE: AiDisclosure = {
 const AGENT_DISCLOSURE: AiDisclosure = {
   flow: 'Desktop agent',
   payload:
-    'the instruction, open window application names and titles, recent action outcomes and the element target, and - when accessibility cannot resolve an element - a screenshot of the desktop (typed text is not recorded, but anything visible on screen appears in the screenshot)',
-  unencrypted: 'the agent context, the screenshot and the API key',
+    'the instruction, open window application names and titles, recent action outcomes and the element target, and a screenshot of the desktop for each proposal - or, when accessibility cannot resolve an element, one screenshot to locate it (typed text is not recorded, but anything visible on screen appears in the screenshot; --no-frames turns every screenshot off)',
+  unencrypted: 'the agent context, any screenshot and the API key',
 };
 
 /**
@@ -1173,7 +1173,8 @@ function compactJson(value: unknown): string {
  * Run one bounded session from the CLI. With `--script` it replays a JSON array
  * of proposed actions, so the loop and the policy can be exercised without a
  * model; otherwise it uses the configured OpenAI-compatible endpoint, sending
- * one screenshot per proposal unless `--no-frames` is passed.
+ * one screenshot per proposal unless `--no-frames` is passed. `--no-frames`
+ * also disables the pixel fallback, because it sends a screenshot too.
  */
 export async function runAgentCommand(
   runtime: CliRuntime,
@@ -1219,8 +1220,10 @@ export async function runAgentCommand(
       provider,
       options.frames === false ? {} : { capture: () => surface.capture() },
     );
-    // The same endpoint answers the pixel fallback when accessibility refuses.
-    vision = provider;
+    // The same endpoint answers the pixel fallback when accessibility refuses,
+    // but only when frames are enabled: --no-frames must keep every screenshot
+    // from leaving the machine.
+    if (options.frames !== false) vision = provider;
   }
 
   // CI never prompts: without a confirmation callback the policy refuses

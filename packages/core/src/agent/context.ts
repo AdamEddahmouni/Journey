@@ -27,7 +27,7 @@ export interface AssembledContext {
 export function summarizeEntry(entry: JournalEntry): string {
   const app = entry.app ? ` in ${entry.app}` : '';
   if (!('action' in entry)) {
-    return `grounding refused (${entry.refused.refusal.kind})${app}`;
+    return `${entry.refused.gesture} refused (${entry.refused.refusal.kind})${app}`;
   }
   return `${entry.action.kind} ${entry.result} (${entry.risk}, ${entry.decision})${app}`;
 }

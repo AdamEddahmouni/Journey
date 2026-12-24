@@ -130,6 +130,7 @@ const actionJournalEntrySchema = z
 const refusedProposalJournalEntrySchema = z.strictObject({
   refused: refusedProposalSchema,
   app: appIdentitySchema.optional(),
+  /** When the refusal was journaled, from the agent's clock. */
   startedAt: timestampSchema.optional(),
   result: z.literal('refused'),
   durationMs: z.number().int().min(0).max(600_000).optional(),
