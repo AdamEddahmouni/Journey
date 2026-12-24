@@ -368,9 +368,12 @@ async function groundProposal(input: {
  *
  * Only a refusal that allows the pixel fallback is eligible (see
  * `allowsVisionFallback`): a target the tree refused as ambiguous, disabled,
- * offscreen or stale stays refused with its own reason. Window containment is
- * checked when the surface reports window bounds; without them an unverified
- * point depends on the policy's confirmation gate.
+ * offscreen or stale stays refused with its own reason. The front window is
+ * read again at capture time, so the bounds check uses where the window is now
+ * and a focus change during the turn skips the fallback instead of resolving
+ * against the wrong window. Window containment is checked when the surface
+ * reports window bounds; without them an unverified point depends on the
+ * policy's confirmation gate.
  */
 async function visionFallback(input: {
   provider: ModelProvider | undefined;
@@ -383,24 +386,39 @@ async function visionFallback(input: {
   const { provider, front, query, refusal, source, surface } = input;
   if (!allowsVisionFallback(refusal)) return undefined;
   if (provider === undefined || !provider.capabilities.vision) return undefined;
-  if (surface.captureFrame === undefined) return undefined;
-  let frame: ScreenFrame;
-  try {
-    frame = await surface.captureFrame();
-  } catch {
-    return undefined;
-  }
-  const snapshot = await crossCheckSnapshot(source, front);
+  const captured = await captureFrontFrame(surface, front);
+  if (captured === undefined) return undefined;
+  const snapshot = await crossCheckSnapshot(source, captured.window);
   try {
     return await resolveElementWithVision({
       provider,
       query,
-      frame,
+      frame: captured.frame,
       ...(snapshot === undefined ? {} : { snapshot }),
-      window: front,
+      window: captured.window,
     });
   } catch {
     // A provider failure is a missing fallback, never a failed session.
+    return undefined;
+  }
+}
+
+/**
+ * Capture one frame with the front window as it is at capture time. Undefined
+ * when the surface cannot map pixels, the capture fails, or the front window is
+ * no longer the one the turn observed - the proposal is stale then.
+ */
+async function captureFrontFrame(
+  surface: DesktopSurface,
+  front: DesktopWindow,
+): Promise<{ frame: ScreenFrame; window: DesktopWindow } | undefined> {
+  if (surface.captureFrame === undefined) return undefined;
+  try {
+    const latest = await surface.frontWindow();
+    if (latest === undefined || !sameWindowIdentity(latest, front)) return undefined;
+    const frame = await surface.captureFrame();
+    return { frame, window: latest };
+  } catch {
     return undefined;
   }
 }

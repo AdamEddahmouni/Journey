@@ -582,6 +582,50 @@ describe('runAgentSession with the vision fallback', () => {
     });
   });
 
+  it('skips the vision fallback when the front window changed before capture', async () => {
+    const surface = new FakeDesktop([notepad], { frameGeometry: doubledFrame });
+    const vision = new StubVision(['{"point":{"x":10,"y":10}}']);
+    let calls = 0;
+    const planner: AgentPlanner = {
+      propose: async () => {
+        calls += 1;
+        if (calls === 1) return clickSave;
+        if (calls === 2) surface.windows = [terminal];
+        return undefined;
+      },
+    };
+    const session = await run(planner, { surface, vision });
+
+    expect(vision.calls).toHaveLength(0);
+    expect(surface.performed).toHaveLength(0);
+    expect(session.entries.map(line)).toEqual(['refused:Save:not-found']);
+  });
+
+  it('checks the vision point against the front window bounds read at capture time', async () => {
+    const surface = new FakeDesktop([notepad], { frameGeometry: doubledFrame });
+    const vision = new StubVision(['{"point":{"x":10,"y":10}}']);
+    let calls = 0;
+    const planner: AgentPlanner = {
+      propose: async () => {
+        calls += 1;
+        if (calls === 1) return clickSave;
+        if (calls === 2) {
+          surface.windows = [{ ...notepad, bounds: { x: 100, y: 100, width: 50, height: 50 } }];
+        }
+        return undefined;
+      },
+    };
+    const session = await run(planner, { surface, vision });
+
+    expect(vision.calls).toHaveLength(1);
+    expect(surface.performed).toHaveLength(0);
+    expect(session.entries.map(line)).toEqual(['refused:Save:not-found']);
+    const entry = session.entries[0];
+    expect('refused' in entry ? entry.refused.refusal.detail : '').toContain(
+      'outside the front window',
+    );
+  });
+
   it('never runs the vision fallback for an ambiguous refusal', async () => {
     const surface = new FakeDesktop([notepad], {
       frameGeometry: doubledFrame,
