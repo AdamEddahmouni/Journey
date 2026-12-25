@@ -62,7 +62,7 @@ and heading anchors) and runs inside `pnpm verify`. Documentation files are clas
 `docs/manifest.json`; release state lives in `docs/releases.json`. Historical and snapshot documents
 carry a matching banner marker. After adding, moving, renaming or status-changing a document, update the
 manifest and run `pnpm docs:sync`. `pnpm check:links` remains available for a focused link check. Site
-checks use `pnpm check:site` against a running local site.
+checks use `pnpm check:site`; it starts a temporary local server when no origin is given.
 
 Never claim a check passed unless it actually ran in this session. Report skipped, unavailable or failing
 checks honestly, with the reason. Do not fabricate test results, compatibility or repository state.
