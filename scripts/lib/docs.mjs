@@ -2,8 +2,6 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 
-export { cliDocumentationProblems, readNumericConstants } from './cli-docs.mjs';
-
 export const DOC_STATUSES = ['current', 'proposed', 'historical', 'snapshot', 'template'];
 export const ADR_STATUSES = ['proposed', 'accepted', 'superseded', 'rejected'];
 const ADR_MANIFEST_STATUS = {
