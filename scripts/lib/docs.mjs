@@ -2,6 +2,8 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 
+import ts from 'typescript';
+
 export const DOC_STATUSES = ['current', 'proposed', 'historical', 'snapshot', 'template'];
 export const ADR_STATUSES = ['proposed', 'accepted', 'superseded', 'rejected'];
 const ADR_MANIFEST_STATUS = {
@@ -378,6 +380,8 @@ export function validateReleases(root, registry, productVersion, changelog) {
   return problems;
 }
 
+const OPTION_METHODS = new Set(['option', 'requiredOption', 'addOption']);
+
 /** Parse `-o, --out <file>` or `--json` into a comparable option signature. */
 function parseOptionFlags(flags) {
   let short = null;
@@ -390,198 +394,96 @@ function parseOptionFlags(flags) {
     else if (token.startsWith('[')) value = 'optional';
   }
   const name = long ?? short;
-  if (!name) return null;
-  return { name, short, long, value };
+  return name ? { name, short, value } : null;
 }
 
-function splitArguments(text) {
-  const parts = [];
-  let start = 0;
-  let index = 0;
-  while (index < text.length) {
-    const char = text[index];
-    if (char === "'" || char === '"' || char === '`') {
-      index = skipQuotedText(text, index);
-      continue;
-    }
-    if (char === '(' || char === '[' || char === '{') {
-      const close = matchingDelimiter(
-        text,
-        index,
-        char,
-        char === '(' ? ')' : char === '[' ? ']' : '}',
-      );
-      index = close === -1 ? text.length : close + 1;
-      continue;
-    }
-    if (char === ',') {
-      parts.push(text.slice(start, index).trim());
-      start = index + 1;
-    }
-    index += 1;
+function optionMethod(node) {
+  if (!ts.isCallExpression(node)) return null;
+  const callee = node.expression;
+  if (!ts.isPropertyAccessExpression(callee) || !OPTION_METHODS.has(callee.name.text)) {
+    return null;
   }
-  const tail = text.slice(start).trim();
-  if (tail !== '' || parts.length > 0) parts.push(tail);
-  return parts;
+  return callee.name.text;
 }
 
-/** Read the flags and literal default value from a .option(...) argument list. */
-function parseOptionArguments(args) {
-  const parts = splitArguments(args);
-  const flags = /^['"]([^'"]+)['"]$/.exec(parts[0] ?? '')?.[1];
-  const signature = flags ? parseOptionFlags(flags) : null;
+/** Read the flags and literal default value from an option registration call. */
+function optionFromCall(node) {
+  if (!ts.isCallExpression(node)) return null;
+  const flags = node.arguments[0];
+  if (!flags || !ts.isStringLiteralLike(flags)) return null;
+  const signature = parseOptionFlags(flags.text);
   if (!signature) return null;
-  const defaultArgument = parts[2] ?? '';
-  const defaultValue = /^(['"])([^'"]*)\1$/.exec(defaultArgument)?.[2] ?? null;
+  const defaultArgument = node.arguments[2];
+  const defaultValue =
+    defaultArgument &&
+    (ts.isStringLiteralLike(defaultArgument) || ts.isNumericLiteral(defaultArgument))
+      ? defaultArgument.text
+      : null;
   return { ...signature, defaultValue };
 }
 
-function skipQuotedText(source, start) {
-  const quote = source[start];
-  let index = start + 1;
-  while (index < source.length) {
-    const char = source[index];
-    if (char === '\\') {
-      index += 2;
-      continue;
-    }
-    if (quote === '`' && char === '$' && source[index + 1] === '{') {
-      const close = matchingDelimiter(source, index + 1, '{', '}');
-      index = close === -1 ? source.length : close + 1;
-      continue;
-    }
-    if (char === quote) return index + 1;
-    index += 1;
-  }
-  return source.length;
+function commandFromCall(node) {
+  if (!ts.isCallExpression(node)) return null;
+  const callee = node.expression;
+  if (!ts.isPropertyAccessExpression(callee) || callee.name.text !== 'command') return null;
+  const name = node.arguments[0];
+  if (!name || !ts.isStringLiteralLike(name)) return null;
+  return { name: name.text, node };
 }
 
-function matchingDelimiter(source, openIndex, open, close) {
-  let depth = 0;
-  let index = openIndex;
-  while (index < source.length) {
-    const char = source[index];
-    if (char === "'" || char === '"' || char === '`') {
-      index = skipQuotedText(source, index);
-      continue;
-    }
-    if (char === '/' && source[index + 1] === '/') {
-      const newline = source.indexOf('\n', index + 2);
-      index = newline === -1 ? source.length : newline + 1;
-      continue;
-    }
-    if (char === '/' && source[index + 1] === '*') {
-      const commentEnd = source.indexOf('*/', index + 2);
-      index = commentEnd === -1 ? source.length : commentEnd + 2;
-      continue;
-    }
-    if (char === open) depth += 1;
-    else if (char === close) {
-      depth -= 1;
-      if (depth === 0) return index;
-    }
-    index += 1;
-  }
-  return -1;
+function collectNode(node, visit) {
+  visit(node);
+  ts.forEachChild(node, (child) => collectNode(child, visit));
 }
 
-/** Shared option helpers declared in the CLI source, e.g. addPlanOptions(command). */
-function helperOptionDefinitions(source, attributed) {
-  const definitions = new Map();
-  const pattern =
-    /function\s+([A-Za-z_$][\w$]*)\s*\(\s*[A-Za-z_$][\w$]*\s*(?::[^)]*)?\)\s*(?::[^{]*)?\{/g;
-  let match;
-  while ((match = pattern.exec(source))) {
-    const open = match.index + match[0].length - 1;
-    const close = matchingDelimiter(source, open, '{', '}');
-    const body = source.slice(open + 1, close === -1 ? source.length : close);
-    const options = new Map();
-    for (const call of body.matchAll(/\.(option|requiredOption|addOption)\s*\(/g)) {
-      if (call[1] === 'addOption') continue;
-      const callIndex = open + 1 + call.index;
-      const parenIndex = callIndex + call[0].length - 1;
-      const closeCall = matchingDelimiter(source, parenIndex, '(', ')');
-      if (closeCall === -1) continue;
-      const parsed = parseOptionArguments(source.slice(parenIndex + 1, closeCall));
-      if (parsed) {
-        options.set(parsed.name, parsed);
-        attributed.add(callIndex);
-      }
-    }
-    if (options.size > 0) definitions.set(match[1], { options, calls: [], body });
-  }
-  for (const [name, definition] of definitions) {
-    const calls = [...definition.body.matchAll(/\b([A-Za-z_$][\w$]*)\s*\(/g)]
-      .map((entry) => entry[1])
-      .filter((call) => call !== name && definitions.has(call));
-    definition.calls = [...new Set(calls)];
-    delete definition.body;
-  }
-  return definitions;
-}
-
-function collectHelperOptions(name, definitions, options, seen) {
+function collectHelperOptions(name, helpers, options, seen, attributed) {
   if (seen.has(name)) return;
-  const definition = definitions.get(name);
-  if (!definition) return;
+  const helper = helpers.get(name);
+  if (!helper) return;
   seen.add(name);
-  for (const [option, signature] of definition.options) {
+  for (const node of helper.nodes) attributed.add(node);
+  for (const [option, signature] of helper.options) {
     if (!options.has(option)) options.set(option, signature);
   }
-  for (const call of definition.calls) collectHelperOptions(call, definitions, options, seen);
-}
-
-/** Helper calls that wrap a command chain, e.g. addSessionOption(addPlanOptions(program...)). */
-function wrapperHelperNames(source, commandIndex, helpers) {
-  const names = [];
-  let index = commandIndex - 1;
-  const skipSpace = () => {
-    while (index >= 0 && /\s/.test(source[index])) index -= 1;
-  };
-  const readWord = () => {
-    const end = index + 1;
-    while (index >= 0 && /[A-Za-z0-9_$]/.test(source[index])) index -= 1;
-    return source.slice(index + 1, end);
-  };
-  skipSpace();
-  const receiver = readWord();
-  if (!receiver) return names;
-  skipSpace();
-  while (index >= 0 && source[index] === '(') {
-    index -= 1;
-    skipSpace();
-    const name = readWord();
-    if (!helpers.has(name)) break;
-    names.push(name);
-    skipSpace();
+  for (const call of helper.calls) {
+    collectHelperOptions(call, helpers, options, seen, attributed);
   }
-  return names;
 }
 
-/** Options registered by chained .option(...) calls after a .command(...) call. */
-function optionCallsAfter(source, startIndex, attributed) {
+/** Options registered on a command chain, including options from wrapper helpers. */
+function optionCallsForCommand(commandCall, helpers, attributed) {
   const options = new Map();
-  let index = startIndex;
-  while (index < source.length) {
-    while (index < source.length && /\s/.test(source[index])) index += 1;
-    if (source[index] !== '.') break;
-    const callIndex = index;
-    const nameStart = index + 1;
-    let cursor = nameStart;
-    while (cursor < source.length && /[A-Za-z0-9_$]/.test(source[cursor])) cursor += 1;
-    const method = source.slice(nameStart, cursor);
-    while (cursor < source.length && /\s/.test(source[cursor])) cursor += 1;
-    if (source[cursor] !== '(' || method === 'action') break;
-    const close = matchingDelimiter(source, cursor, '(', ')');
-    if (close === -1) break;
-    if (method === 'option' || method === 'requiredOption') {
-      const parsed = parseOptionArguments(source.slice(cursor + 1, close));
-      if (parsed) {
-        options.set(parsed.name, parsed);
-        attributed.add(callIndex);
+  const wrappers = [];
+  let current = commandCall;
+  while (current.parent) {
+    const parent = current.parent;
+    if (
+      ts.isPropertyAccessExpression(parent) &&
+      parent.expression === current &&
+      ts.isCallExpression(parent.parent) &&
+      parent.parent.expression === parent
+    ) {
+      const method = parent.name.text;
+      if (method === 'action') break;
+      if (method === 'option' || method === 'requiredOption') {
+        const parsed = optionFromCall(parent.parent);
+        if (parsed) {
+          options.set(parsed.name, parsed);
+          attributed.add(parent.parent);
+        }
       }
+      current = parent.parent;
+      continue;
     }
-    index = close + 1;
+    if (ts.isCallExpression(parent) && parent.arguments.includes(current)) {
+      if (ts.isIdentifier(parent.expression)) wrappers.push(parent.expression.text);
+      current = parent;
+      continue;
+    }
+    break;
+  }
+  for (const wrapper of wrappers) {
+    collectHelperOptions(wrapper, helpers, options, new Set(), attributed);
   }
   return options;
 }
@@ -641,47 +543,92 @@ function collectSectionOptions(body, keys, keyOf, reportMissingSubheading) {
   return result;
 }
 
-function isSessionSubcommand(source, commandIndex) {
-  const before = source.slice(0, commandIndex).split(/\r?\n/);
-  for (let step = 2; step <= 4; step += 1) {
-    const line = before[before.length - step];
-    if (line === undefined) break;
-    const text = line.trim();
-    if (text === 'session') return true;
-    if (text !== '') return false;
-  }
-  return false;
-}
-
 /** Validate that CLI reference commands, headings, options and CI result rows cover the CLI source. */
 export function cliDocumentationProblems(commandsSource, reference) {
   const problems = [];
+  const sourceFile = ts.createSourceFile(
+    'commands.ts',
+    commandsSource,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TS,
+  );
+  const commands = [];
+  const optionCalls = [];
+  const functions = [];
+  collectNode(sourceFile, (node) => {
+    const command = commandFromCall(node);
+    if (command) commands.push(command);
+    if (optionMethod(node)) optionCalls.push(node);
+    if (ts.isFunctionDeclaration(node) && node.name) {
+      functions.push({ name: node.name.text, node });
+    } else if (
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      node.initializer &&
+      (ts.isArrowFunction(node.initializer) || ts.isFunctionExpression(node.initializer))
+    ) {
+      functions.push({ name: node.name.text, node: node.initializer });
+    }
+  });
+
+  const commandRanges = commands.map((command) => ({
+    start: command.node.getStart(sourceFile),
+    end: command.node.end,
+  }));
+  const helperNodes = new Map();
+  for (const fn of functions) {
+    const start = fn.node.getStart(sourceFile);
+    const end = fn.node.end;
+    if (commandRanges.some((range) => range.start >= start && range.end <= end)) continue;
+    if (!helperNodes.has(fn.name)) helperNodes.set(fn.name, fn.node);
+  }
   const attributed = new Set();
-  const helpers = helperOptionDefinitions(commandsSource, attributed);
+  const helpers = new Map();
+  for (const [name, node] of helperNodes) {
+    const options = new Map();
+    const calls = new Set();
+    const nodes = [];
+    collectNode(node, (child) => {
+      const method = optionMethod(child);
+      if (method === 'option' || method === 'requiredOption') {
+        const parsed = optionFromCall(child);
+        if (parsed) {
+          options.set(parsed.name, parsed);
+          nodes.push(child);
+        }
+      } else if (
+        ts.isCallExpression(child) &&
+        ts.isIdentifier(child.expression) &&
+        child.expression.text !== name &&
+        helperNodes.has(child.expression.text)
+      ) {
+        calls.add(child.expression.text);
+      }
+    });
+    helpers.set(name, { options, calls: [...calls], nodes });
+  }
+
   const all = [];
   const nested = new Set();
   const commandOptions = new Map();
-  const commandPattern = /\.command\('([^']+)'\)/g;
-  let match;
-  while ((match = commandPattern.exec(commandsSource))) {
-    const name = match[1].split(/\s+/)[0];
-    const isNested = isSessionSubcommand(commandsSource, match.index);
+  for (const command of commands) {
+    const name = command.name.split(/\s+/)[0];
+    const receiver = command.node.expression.expression;
+    const isNested = ts.isIdentifier(receiver) && receiver.text === 'session';
     all.push(name);
     if (isNested) nested.add(name);
     const key = isNested ? `session ${name}` : name;
-    const options = optionCallsAfter(commandsSource, match.index + match[0].length, attributed);
-    for (const helper of wrapperHelperNames(commandsSource, match.index, helpers)) {
-      collectHelperOptions(helper, helpers, options, new Set());
-    }
-    if (!commandOptions.has(key)) commandOptions.set(key, new Map());
-    for (const [option, signature] of options) {
-      if (!commandOptions.get(key).has(option)) commandOptions.get(key).set(option, signature);
-    }
+    const options = optionCallsForCommand(command.node, helpers, attributed);
+    const existing = commandOptions.get(key) ?? new Map();
+    for (const [option, signature] of options) existing.set(option, signature);
+    commandOptions.set(key, existing);
   }
-  for (const call of commandsSource.matchAll(/\.(option|requiredOption|addOption)\s*\(/g)) {
-    if (attributed.has(call.index)) continue;
-    const line = commandsSource.slice(0, call.index).split(/\r?\n/).length;
-    problems.push(`CLI source: cannot read option call .${call[1]}() on line ${line}`);
+  for (const call of optionCalls) {
+    if (attributed.has(call)) continue;
+    const method = optionMethod(call);
+    const { line } = sourceFile.getLineAndCharacterOfPosition(call.getStart(sourceFile));
+    problems.push(`CLI source: cannot read option call .${method}() on line ${line + 1}`);
   }
   const topLevel = [...new Set(all.filter((name) => !nested.has(name)))];
   const sessionSubcommands = [...new Set(all.filter((name) => nested.has(name)))];
@@ -716,9 +663,20 @@ export function cliDocumentationProblems(commandsSource, reference) {
     }
   }
 
-  const headings = [...reference.matchAll(/^## (.+)$/gm)].flatMap((match) =>
-    [...match[1].matchAll(/`([^`]+)`/g)].map((code) => keyOf(code[1])),
-  );
+  const sections = [];
+  let section = { heading: '', body: [] };
+  for (const line of reference.split(/\r?\n/)) {
+    if (/^## /.test(line)) {
+      sections.push(section);
+      section = { heading: line.slice(3).trim(), body: [] };
+    } else {
+      section.body.push(line);
+    }
+  }
+  sections.push(section);
+  const headingCommands = (heading) =>
+    [...heading.matchAll(/`([^`]+)`/g)].map((entry) => keyOf(entry[1]));
+  const headings = sections.flatMap(({ heading }) => headingCommands(heading));
   for (const command of [...topLevel, ...sessionSubcommands.map((name) => `session ${name}`)]) {
     if (command === 'session') continue;
     if (!headings.includes(command)) {
@@ -745,25 +703,8 @@ export function cliDocumentationProblems(commandsSource, reference) {
   ];
   const registered = new Set(registeredKeys);
   const documentedOptions = new Map();
-  const sections = [];
-  let section = { heading: '', body: [] };
-  for (const line of reference.split(/\r?\n/)) {
-    if (/^## /.test(line)) {
-      sections.push(section);
-      section = { heading: line.slice(3).trim(), body: [] };
-    } else {
-      section.body.push(line);
-    }
-  }
-  sections.push(section);
   for (const { heading, body } of sections) {
-    const keys = [
-      ...new Set(
-        [...heading.matchAll(/`([^`]+)`/g)]
-          .map((entry) => keyOf(entry[1]))
-          .filter((key) => registered.has(key)),
-      ),
-    ];
+    const keys = [...new Set(headingCommands(heading).filter((key) => registered.has(key)))];
     if (keys.length === 0) continue;
     const sectionOptions = collectSectionOptions(body, keys, keyOf, (missingKeys) => {
       problems.push(

@@ -470,6 +470,52 @@ describe('CLI reference coverage', () => {
     );
   });
 
+  it('reads options from arrow and delegating helpers', () => {
+    const arrowHelper = source
+      .replace(
+        'function withLogging(command) {',
+        "const withExtra = (target) => target.option('--extra', 'extra');\nfunction withLogging(command) {",
+      )
+      .replace('withLogging(\n  program', 'withExtra(\n  withLogging(\n    program')
+      .replace(
+        "    .requiredOption('--token <token>', 'token')\n).action(() => {});",
+        "      .requiredOption('--token <token>', 'token')\n  ),\n).action(() => {});",
+      );
+    expect(cliDocumentationProblems(arrowHelper, reference)).toContain(
+      'CLI reference: `compose` section is missing option `--extra`',
+    );
+
+    const delegating = source
+      .replace(
+        'function withLogging(command) {',
+        'function delegate(command) {\n  return withLogging(command);\n}\nfunction withLogging(command) {',
+      )
+      .replace('withLogging(\n  program', 'delegate(\n  program');
+    expect(cliDocumentationProblems(delegating, reference)).toEqual([]);
+  });
+
+  it('reports option calls outside command chains', () => {
+    const late = source.replace(
+      "    .requiredOption('--token <token>', 'token')\n).action(() => {});",
+      "    .requiredOption('--token <token>', 'token')\n).action(() => {}).option('--late', 'late');",
+    );
+    expect(
+      cliDocumentationProblems(late, reference).some((message) =>
+        message.startsWith('CLI source: cannot read option call .option() on line '),
+      ),
+    ).toBe(true);
+
+    const inAction = source.replace(
+      "    .requiredOption('--token <token>', 'token')\n).action(() => {});",
+      "    .requiredOption('--token <token>', 'token')\n).action(() => { program.option('--hidden', 'hidden'); });",
+    );
+    expect(
+      cliDocumentationProblems(inAction, reference).some((message) =>
+        message.startsWith('CLI source: cannot read option call .option() on line '),
+      ),
+    ).toBe(true);
+  });
+
   it('fails loudly on an unreadable option registration call', () => {
     const unreadable = source.replace(
       "    .requiredOption('--token <token>', 'token')",
