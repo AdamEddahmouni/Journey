@@ -105,17 +105,18 @@
             <span class="dot" aria-hidden="true"></span>
             <h3>Discover</h3>
             <p>
-              A bounded crawl of the running app maps pages, headings, controls and navigation. It
-              does not submit forms, and it skips controls and links that look destructive - a
-              heuristic, not a guarantee.
+              A bounded, stateful crawl maps pages, views, controls, prerequisites and feature
+              groups. It does not submit forms, and it skips controls and links that look
+              destructive - a heuristic, not a guarantee.
             </p>
           </article>
           <article class="card">
             <span class="dot" aria-hidden="true"></span>
             <h3>Direct</h3>
             <p>
-              Deterministic rules, an optional (experimental) OpenAI-compatible planner, or your own
-              step list - all validated against one closed action protocol.
+              Deterministic rules plan narratives, duration targets and explanations; an optional
+              (experimental) OpenAI-compatible planner or your own step list is also available. All
+              plans are validated against one closed action protocol.
             </p>
           </article>
           <article class="card">
@@ -130,17 +131,18 @@
             <span class="dot" aria-hidden="true"></span>
             <h3>Compose</h3>
             <p>
-              Every frame is rendered on a canvas: camera framing, eased cursor, click ripples,
-              highlights and a dark or light stage.
+              Every frame is rendered on a canvas: camera framing, eased cursor, keyframes, click
+              ripples, highlights, stage controls and structured presentation elements.
             </p>
           </article>
           <article class="card">
             <span class="dot" aria-hidden="true"></span>
             <h3>Export</h3>
             <p>
-              H.264 MP4, WebM or GIF - landscape, square or portrait stage - no audio, plus the
-              reusable <code>demo.journey.json</code> that produced it. The stage footer carries a
-              small Journey attribution.
+              H.264 MP4, WebM or GIF - landscape, square or portrait stage - with quality profiles
+              and a verified per-run cache, no audio, plus the reusable
+              <code>demo.journey.json</code> that produced it. The stage footer carries a small
+              Journey attribution.
             </p>
           </article>
           <article class="card">
@@ -158,16 +160,21 @@
         <p class="kicker">In the box</p>
         <h2 id="capabilities-heading">Small surface, complete loop.</h2>
         <ul class="capabilities-list">
-          <li>Studio: edit, duplicate, reorder and undo steps</li>
-          <li>Scenes: group steps into named sections</li>
-          <li>Authorized sessions for signed-in apps</li>
-          <li>Stateful discovery: views, sections, prerequisites</li>
-          <li>Goal-directed deterministic planning</li>
+          <li>Studio: steps, scenes, multi-select, application map and undo/redo</li>
+          <li>Timeline editing: draggable keyframes, snapping and a motion inspector</li>
+          <li>Structured presentation elements, brand settings and templates</li>
+          <li>Stateful discovery: pages, views, prerequisites and feature groups</li>
+          <li>Goal-directed deterministic planning with narratives and duration targets</li>
           <li>Replay recovery with reported decisions</li>
+          <li>Authorized sessions for signed-in apps</li>
           <li>Live local presentation, step by step</li>
           <li>Optional MCP adapter over stdio</li>
-          <li>MP4, WebM and GIF exports</li>
+          <li>MP4, WebM and GIF exports with quality profiles and a per-run cache</li>
           <li>Square and portrait presentation stages</li>
+          <li>Opt-in no-side-effects request guard and CI JSON mode</li>
+          <li>
+            Experimental Windows desktop agent with opt-in recording (model grounding unqualified)
+          </li>
         </ul>
       </section>
 
@@ -176,8 +183,9 @@
           <p class="kicker">Studio</p>
           <h2>Plan, edit, record - locally.</h2>
           <p>
-            Enter a URL and an objective, then edit steps and scenes, tune the presentation stage,
-            preview, record and re-export from one loopback page. No account, no cloud.
+            Enter a URL and an objective, then edit steps, scenes, timeline keyframes, the
+            application map and presentation elements. Preview, record and re-export from one
+            loopback page. No account, no cloud.
           </p>
           <a
             class="text-link"
@@ -200,16 +208,16 @@
 
       <section id="install" class="section install">
         <p class="kicker">Get started</p>
-        <h2>Three commands to your first demo.</h2>
+        <h2>Five commands to your first demo.</h2>
         <div class="code-block">
-          <pre><code><span># prerequisites: Node 22.13+ (26 LTS recommended), pnpm, FFmpeg on PATH</span>
+          <pre><code><span># prerequisites: Node 22.13+, 24 or 26 (LTS only; 26 recommended), pnpm 11+, FFmpeg on PATH</span>
 pnpm install
 pnpm build
 pnpm --filter @journey/core exec playwright install chromium
 pnpm journey doctor
 
 <span># record a demonstration of anything running locally</span>
-pnpm journey generate http://localhost:3000</code></pre>
+pnpm journey generate http://localhost:3000 --yes</code></pre>
           <button class="copy" type="button">Copy commands</button>
           <span class="visually-hidden" role="status" id="copy-status"></span>
         </div>
@@ -234,16 +242,20 @@ pnpm journey generate http://localhost:3000</code></pre>
         <details>
           <summary>What do I need to run Journey?</summary>
           <p>
-            Node.js 22.13+ (26 LTS recommended), pnpm 11+, Chromium via Playwright and FFmpeg with
-            ffprobe on PATH. <code>journey doctor</code> checks all of them before you record.
+            Node.js 22.13+, 24 or 26 (LTS lines only; 26 recommended), pnpm 11+, Chromium via
+            Playwright and FFmpeg with ffprobe on PATH. <code>pnpm journey doctor</code> checks them
+            before you record.
           </p>
         </details>
         <details>
           <summary>Does Journey send my data anywhere?</summary>
           <p>
-            No by default: no account, no telemetry and no cloud rendering. The optional AI planner
-            sends the objective and the discovered application map to the provider you configure -
-            never typed values, cookies or screenshots. See the
+            No by default: no account, no telemetry and no cloud rendering. The optional browser AI
+            planner sends the objective and the discovered application map to the provider you
+            configure - never typed values, cookies or screenshots. The experimental desktop agent
+            sends the instruction, window names and titles, action outcomes and desktop screenshots
+            unless <code>--no-frames</code> is passed; the desktop shell sends frames with no shell
+            toggle. See the
             <a href="https://github.com/AdamEddahmouni/journey/blob/main/docs/product/privacy.md"
               >privacy guide</a
             >.
@@ -252,7 +264,7 @@ pnpm journey generate http://localhost:3000</code></pre>
         <details>
           <summary>Can I demonstrate a signed-in application?</summary>
           <p>
-            Yes: save a local session with <code>journey session save</code> and pass
+            Yes: save a local session with <code>pnpm journey session save</code> and pass
             <code>--storage-state</code>. The state stays on your machine and is never written into
             a project or sent to an AI provider. Recordings of signed-in apps can contain personal
             data - review them before sharing.
@@ -268,9 +280,11 @@ pnpm journey generate http://localhost:3000</code></pre>
         <details>
           <summary>Is AI planning required?</summary>
           <p>
-            No. Deterministic planning needs no model at all. AI-assisted planning is optional and
+            No. Deterministic planning needs no model at all. Optional browser AI planning is
             experimental: the integration, validation, one repair attempt and fallback are
-            qualified, but successful planning with a real model is not yet qualified.
+            qualified. Local Qwen2.5 7B is qualified on one fixture app only (6/6 valid plans on the
+            landing fixture, one recorded); smaller 0.5B and 1.5B models did not qualify, and
+            desktop-agent model grounding is not qualified.
           </p>
         </details>
         <details>
@@ -278,6 +292,18 @@ pnpm journey generate http://localhost:3000</code></pre>
           <p>
             Windows 11 (x64) and Linux x64 under WSL2 Ubuntu, both qualified. macOS, ARM64 and
             native Linux are not qualified.
+          </p>
+        </details>
+        <details>
+          <summary>What about desktop apps?</summary>
+          <p>
+            An experimental desktop agent can drive Windows applications through typed pointer,
+            keyboard, window and wait actions. Scripted input was qualified on one Windows 11
+            desktop; model grounding is not qualified. Consequential actions need confirmation,
+            unattended runs refuse them, and the policy is not a sandbox. See the
+            <a href="https://github.com/AdamEddahmouni/journey/blob/main/docs/usage/agent.md"
+              >desktop agent guide</a
+            >.
           </p>
         </details>
       </section>
@@ -322,15 +348,24 @@ pnpm journey generate http://localhost:3000</code></pre>
             but subresources, embedded frames and WebSockets are not restricted, and
             destructive-action blocking is a heuristic.
           </li>
-          <li>Not a nonlinear video editor: Studio edits steps, not a timeline of clips.</li>
           <li>
-            Windows 11 and WSL2 Linux on x64 (with FFmpeg) are qualified; macOS and ARM64 are not
-            verified.
+            Not a nonlinear multi-clip editor: Studio edits steps, timelines and keyframes;
+            multi-clip composition is an experimental CLI format with no Studio surface.
           </li>
-          <li>Human visual acceptance of the recordings is still pending.</li>
           <li>
-            AI planning is optional, experimental and always falls back to deterministic rules;
-            real-model planning quality is not yet qualified.
+            Windows 11 and WSL2 Linux on x64 (with FFmpeg) are qualified; macOS, ARM64 and native
+            Linux are not qualified.
+          </li>
+          <li>Human visual acceptance of every output aspect ratio is still pending.</li>
+          <li>
+            Browser AI planning is optional, experimental and falls back to deterministic rules.
+            Local Qwen2.5 7B qualified on one fixture only (6/6 valid plans, one recorded); smaller
+            models did not qualify.
+          </li>
+          <li>
+            The experimental desktop agent is Windows-only in the CLI and its model grounding is
+            unqualified. Its policy is not a sandbox, and screenshots go to the configured model
+            unless <code>--no-frames</code> is passed.
           </li>
         </ul>
       </section>
@@ -383,7 +418,7 @@ pnpm journey generate http://localhost:3000</code></pre>
         <p>Local-first product demonstration engine.</p>
         <nav aria-label="Footer">
           <a href="https://github.com/AdamEddahmouni/journey">GitHub</a>
-          <a href="https://github.com/AdamEddahmouni/journey/blob/main/docs/release/v0.2.0.md"
+          <a href="https://github.com/AdamEddahmouni/journey/blob/main/docs/release/v0.3.0.md"
             >Release notes</a
           >
           <a href="https://github.com/AdamEddahmouni/journey/blob/main/brand/brand.md">Brand</a>
