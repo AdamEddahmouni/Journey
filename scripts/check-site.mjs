@@ -315,7 +315,21 @@ try {
   if (names.navs.some((name) => !name)) problems.push('a navigation landmark has no name');
   if (!names.video) problems.push('the demo video has no accessible name');
 
-  // WCAG 2.2.2: the looping video must be pausable.
+  // WCAG 2.2.2: the looping video must be pausable. Wait for autoplay to start
+  // before pressing the control: pressing while the video is still loading can
+  // read the paused state before the asynchronous play() promise settles.
+  const playingBefore = await page
+    .waitForFunction(
+      () => {
+        const video = document.querySelector('.shot video');
+        return video !== null && !video.paused;
+      },
+      null,
+      { timeout: 10_000 },
+    )
+    .then(() => true)
+    .catch(() => false);
+  if (!playingBefore) problems.push('the demo video did not start playing');
   const toggle = page.locator('.video-toggle');
   const pausedBefore = await page.evaluate(() => document.querySelector('.shot video')?.paused);
   // Keyboard activation: also proves the control is operable without a mouse.

@@ -16,7 +16,12 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { parseCompareArgs, parsePsnrLog, samplePsnr } from './lib/compare-runs.mjs';
+import {
+  DEFAULT_FONT_CANDIDATES,
+  parseCompareArgs,
+  parsePsnrLog,
+  samplePsnr,
+} from './lib/compare-runs.mjs';
 
 const parsed = parseCompareArgs(process.argv.slice(2));
 if ('error' in parsed) {
@@ -28,16 +33,9 @@ if ('error' in parsed) {
 }
 const { runA, runB, samples, jsonFile, requestedFont } = parsed;
 const out = resolve(parsed.out);
-const fontCandidates = requestedFont
-  ? [requestedFont]
-  : [
-      'C:/Windows/Fonts/arial.ttf',
-      '/System/Library/Fonts/Supplemental/Arial.ttf',
-      '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
-      '/usr/share/fonts/TTF/DejaVuSans.ttf',
-      '/usr/share/fonts/dejavu/DejaVuSans.ttf',
-    ];
-const font = fontCandidates.find((path) => existsSync(path));
+const font = (requestedFont ? [requestedFont] : DEFAULT_FONT_CANDIDATES).find((path) =>
+  existsSync(path),
+);
 if (!font) {
   console.error(
     requestedFont

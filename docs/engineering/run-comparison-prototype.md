@@ -38,5 +38,9 @@ script measures difference, not proof that a change was demonstrated.
 Samples stay inside the shorter run. Identical frames have infinite PSNR and appear as `"inf"` in
 the JSON report and console output, because JSON cannot represent infinity; mean and minimum use
 the finite samples. The pure parsing and sampling helpers in `scripts/lib/compare-runs.mjs` are
-covered by `scripts/lib/compare-runs.test.mjs`. The full script needs FFmpeg with the `psnr` and
-`drawtext` filters, `ffprobe`, and two exported runs, so it is not part of `pnpm verify`.
+covered by `scripts/lib/compare-runs.test.mjs`. An end-to-end test in
+`scripts/compare-runs.e2e.test.mjs` generates synthetic runs and runs the full script, checking the
+JSON report and the rendered side-by-side MP4 with `ffprobe`. It skips when FFmpeg, `ffprobe` or a
+label font is unavailable, unless `JOURNEY_REQUIRE_COMPARE_E2E=1` is set, which turns a missing
+prerequisite into a failure. The recording CI job installs FFmpeg and a DejaVu font and runs it with
+that flag. The script needs FFmpeg with the `psnr` and `drawtext` filters and `ffprobe`.

@@ -58,11 +58,16 @@ The final adoption test: does it remove a real class of mistake, or would it jus
 pull requests. The Windows helper tests (`packages/core/src/desktop/windows.test.ts`, including the live
 GDI capture check) run on `windows-latest` on every pull request, on pushes to `main` and on dispatch,
 because the embedded PowerShell helper only runs on Windows; the job fails if the live check cannot run.
-The recording qualification (`pnpm record:e2e`) runs on pushes to `main` and on demand. The overlay
-capture exclusion check (`pnpm check:overlay-capture`) starts Electron on a real desktop and is an
-on-demand Windows check, not part of CI. See
-[`.github/workflows/ci.yml`](../../.github/workflows/ci.yml). Commit messages are checked locally by the
-`commit-msg` hook, since a PR title becomes the squash commit message.
+The recording job runs on pushes to `main` and on demand. It installs FFmpeg and a DejaVu label
+font, then runs the recording qualification (`pnpm record:e2e`), the compare-runs end-to-end test
+(`pnpm exec vitest run scripts/compare-runs.e2e.test.mjs`) and the capture benchmark
+(`pnpm benchmark:capture`). The website check (`pnpm check:site`) runs in its own job on pushes to
+`main`, pull requests and dispatch; it checks layout, keyboard order, accessibility invariants and
+local links at desktop, mobile, zoomed and narrow widths, and keeps the screenshots as a short-lived
+CI artifact. The overlay capture exclusion check
+(`pnpm check:overlay-capture`) starts Electron on a real desktop and is an on-demand Windows check,
+not part of CI. See [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml). Commit messages are
+checked locally by the `commit-msg` hook, since a PR title becomes the squash commit message.
 
 ## 4. Plugin and MCP security
 
