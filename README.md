@@ -21,7 +21,7 @@ Journey turns real websites and web applications into cinematic, repeatable prod
 ## Try it
 
 Requires **Node.js 22.13+, 24 or 26** (LTS lines only; 26 recommended), **pnpm 11+**, **Chromium
-via Playwright** and **FFmpeg** on `PATH`. Full setup is in [Get started](#get-started).
+via Playwright** and **FFmpeg** on `PATH`. Full setup, including FFmpeg, is in [Get started](#get-started).
 
 ```sh
 git clone https://github.com/AdamEddahmouni/Journey
