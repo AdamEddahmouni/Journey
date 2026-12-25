@@ -1,6 +1,8 @@
 import {
-  safeParseProject,
+  safeParseAnyProject,
   stepTimeline,
+  type AnyJourneyProject,
+  type DesktopProject,
   type JourneyProject,
   type JourneyStep,
 } from '@journey/protocol';
@@ -10,6 +12,7 @@ import type {
   HealthResponse,
   JobEvent,
   JobSummary,
+  OpenSessionResponse,
   PlanJobResponse,
   RunSummary,
   StoredProjectSummary,
@@ -17,6 +20,8 @@ import type {
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { JobPanel } from '@/components/JobPanel';
 import { ApplicationMap } from '@/components/ApplicationMap';
+import { DesktopProjectEditor } from '@/components/DesktopProjectEditor';
+import { SessionsPanel } from '@/components/SessionsPanel';
 import { ProjectsPanel } from '@/components/ProjectsPanel';
 import { Logo } from '@/components/Logo';
 import { PresentationControls } from '@/components/PresentationControls';
@@ -56,6 +61,8 @@ export default function App() {
   const [allowConsequential, setAllowConsequential] = useState(false);
 
   const [project, setProject] = useState<JourneyProject | null>(null);
+  /** Version 2 desktop project (ADR 0009); mutually exclusive with `project`. */
+  const [desktopProject, setDesktopProject] = useState<DesktopProject | null>(null);
   const [savedId, setSavedId] = useState<string | null>(null);
   const [notes, setNotes] = useState<string[]>([]);
   /** Edits since the last plan/open/import/save: replaced only on confirmation. */
@@ -149,6 +156,7 @@ export default function App() {
       const planResult = event.result?.plan;
       if (planResult) {
         setProject(planResult.project);
+        setDesktopProject(null);
         setSavedId(null);
         setNotes(planResult.notes);
         setDirty(false);
@@ -263,17 +271,38 @@ export default function App() {
     }
   };
 
+  const loadProject = (next: AnyJourneyProject, id: string | null) => {
+    if (next.schemaVersion === 2) {
+      setDesktopProject(next);
+      setProject(null);
+    } else {
+      setProject(next);
+      setDesktopProject(null);
+    }
+    setSavedId(id);
+    setDirty(false);
+    setNotes([]);
+    setUndoStack([]);
+    setRedoStack([]);
+    setEvents([]);
+    setJob(null);
+    setJobId(null);
+    setVideoUrl(null);
+  };
+
+  const activeProject: AnyJourneyProject | null = desktopProject ?? project;
+
   const saveProject = async () => {
-    if (!project) return;
+    if (!activeProject) return;
     setBusy('save');
     setError(null);
     try {
       const saved = savedId
         ? await api<StoredProjectSummary>(`/api/projects/${encodeURIComponent(savedId)}`, {
             method: 'PUT',
-            body: JSON.stringify({ project }),
+            body: JSON.stringify({ project: activeProject }),
           })
-        : await postJson<StoredProjectSummary>('/api/projects', { project });
+        : await postJson<StoredProjectSummary>('/api/projects', { project: activeProject });
       setSavedId(saved.id);
       setDirty(false);
       setProjectRefresh((value) => value + 1);
@@ -284,23 +313,42 @@ export default function App() {
     }
   };
 
+  const updateDesktopProject = (patch: Partial<DesktopProject>) => {
+    if (!desktopProject) return;
+    setDesktopProject({ ...desktopProject, ...patch });
+    setDirty(true);
+  };
+
+  const openSession = (result: OpenSessionResponse) => {
+    if (!confirmReplace()) return;
+    if (result.project.schemaVersion === 2) {
+      setDesktopProject(result.project);
+      setProject(null);
+    } else {
+      setProject(result.project);
+      setDesktopProject(null);
+    }
+    setSavedId(null);
+    setDirty(false);
+    setNotes([]);
+    setUndoStack([]);
+    setRedoStack([]);
+    setEvents([]);
+    setJob(null);
+    setJobId(null);
+    setVideoUrl(null);
+    void refreshRuns();
+    setProjectRefresh((value) => value + 1);
+  };
+
   const openProject = async (projectId: string) => {
     if (!confirmReplace()) return;
     setError(null);
     try {
-      const payload = await api<{ project: JourneyProject }>(
+      const payload = await api<{ project: AnyJourneyProject }>(
         `/api/projects/${encodeURIComponent(projectId)}`,
       );
-      setProject(payload.project);
-      setSavedId(projectId);
-      setDirty(false);
-      setNotes([]);
-      setUndoStack([]);
-      setRedoStack([]);
-      setEvents([]);
-      setJob(null);
-      setJobId(null);
-      setVideoUrl(null);
+      loadProject(payload.project, projectId);
     } catch (cause) {
       setError(errorMessage(cause));
     }
@@ -409,13 +457,13 @@ export default function App() {
   });
 
   const exportProject = () => {
-    if (!project) return;
-    const blob = new Blob([`${JSON.stringify(project, null, 2)}\n`], {
+    if (!activeProject) return;
+    const blob = new Blob([`${JSON.stringify(activeProject, null, 2)}\n`], {
       type: 'application/json',
     });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
-    link.download = `${project.name.replace(/[^\w.-]+/g, '-') || 'journey'}.journey.json`;
+    link.download = `${activeProject.name.replace(/[^\w.-]+/g, '-') || 'journey'}.journey.json`;
     link.click();
     URL.revokeObjectURL(link.href);
   };
@@ -428,7 +476,7 @@ export default function App() {
     if (!confirmReplace()) return;
     setError(null);
     try {
-      const parsed = safeParseProject(JSON.parse(await file.text()));
+      const parsed = safeParseAnyProject(JSON.parse(await file.text()));
       if (!parsed.success) {
         throw new Error(
           parsed.error.issues
@@ -436,15 +484,7 @@ export default function App() {
             .join('; '),
         );
       }
-      setProject(parsed.data);
-      setSavedId(null);
-      setNotes([]);
-      setDirty(false);
-      setUndoStack([]);
-      setRedoStack([]);
-      setJob(null);
-      setJobId(null);
-      setVideoUrl(null);
+      loadProject(parsed.data, null);
     } catch (cause) {
       setError(errorMessage(cause));
     }
@@ -484,165 +524,179 @@ export default function App() {
           </div>
         )}
 
-        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[1.1fr_1fr]">
-          <SourcePanel
-            options={source}
-            onChange={(patch) => setSource((current) => ({ ...current, ...patch }))}
-            aiInfo={aiInfo}
-            busy={busy === 'plan' || jobRunning}
-            notes={notes}
-            onPlan={() => void planProject()}
+        {desktopProject ? (
+          <DesktopProjectEditor
+            project={desktopProject}
+            onChange={updateDesktopProject}
+            onSave={() => void saveProject()}
+            saving={busy === 'save'}
+            savedId={savedId}
           />
+        ) : (
+          <>
+            <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[1.1fr_1fr]">
+              <SourcePanel
+                options={source}
+                onChange={(patch) => setSource((current) => ({ ...current, ...patch }))}
+                aiInfo={aiInfo}
+                busy={busy === 'plan' || jobRunning}
+                notes={notes}
+                onPlan={() => void planProject()}
+              />
 
-          <section aria-labelledby="sequence-heading" className={cardClass}>
-            <div className="flex items-center justify-between gap-3">
-              <h2
-                id="sequence-heading"
-                ref={sequenceHeading}
-                tabIndex={-1}
-                className="text-sm font-semibold uppercase tracking-wide text-neutral-400 focus:outline-none"
-              >
-                Demonstration sequence
-              </h2>
-              {project && (
-                <span className="text-xs text-neutral-400">{project.steps.length} steps</span>
-              )}
-            </div>
-            {project ? (
-              <>
-                <input
-                  aria-label="Project name"
-                  className={fieldClass}
-                  value={project.name}
-                  onChange={(event) => updateProject({ name: event.target.value }, 'project:name')}
-                />
-                <PresentationControls
-                  presentation={project.presentation}
-                  onChange={updatePresentation}
-                />
-                <PresentationElements
-                  presentation={project.presentation}
-                  title={project.name}
-                  compositionMs={stepTimeline(project.steps).totalMs}
-                  onChange={updatePresentation}
-                />
-                <Timeline
-                  steps={project.steps}
-                  elements={project.presentation.elements}
-                  onChange={updateSteps}
-                  selectedIndex={selectedStep}
-                  onSelect={setSelectedStep}
-                />
-                <StepList steps={project.steps} onChange={updateSteps} />
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    className={secondaryButton}
-                    disabled={undoStack.length === 0}
-                    onClick={undo}
+              <section aria-labelledby="sequence-heading" className={cardClass}>
+                <div className="flex items-center justify-between gap-3">
+                  <h2
+                    id="sequence-heading"
+                    ref={sequenceHeading}
+                    tabIndex={-1}
+                    className="text-sm font-semibold uppercase tracking-wide text-neutral-400 focus:outline-none"
                   >
-                    Undo
-                  </button>
-                  <button
-                    type="button"
-                    className={secondaryButton}
-                    disabled={redoStack.length === 0}
-                    onClick={redo}
-                  >
-                    Redo
-                  </button>
-                  <button type="button" className={secondaryButton} onClick={exportProject}>
-                    Export JSON
-                  </button>
-                  <button
-                    type="button"
-                    className={secondaryButton}
-                    onClick={() => importInput.current?.click()}
-                  >
-                    Import JSON
-                  </button>
-                  <input
-                    ref={importInput}
-                    type="file"
-                    accept="application/json,.json"
-                    className="hidden"
-                    onChange={(event) => void importProject(event)}
-                  />
-                  <button
-                    type="button"
-                    className={secondaryButton}
-                    disabled={busy === 'save'}
-                    onClick={() => void saveProject()}
-                  >
-                    {savedId ? 'Update saved project' : 'Save project'}
-                  </button>
-                  <button
-                    type="button"
-                    className={secondaryButton}
-                    disabled={jobRunning}
-                    onClick={() => void startRun('preview')}
-                  >
-                    Preview run
-                  </button>
-                  <button
-                    type="button"
-                    className={primaryButton}
-                    disabled={jobRunning}
-                    onClick={() => void startRun('record')}
-                  >
-                    Record {project.presentation.width}×{project.presentation.height}
-                  </button>
-                  <label
-                    className={`flex items-center gap-2 text-xs ${allowConsequential ? 'text-amber-300' : 'text-neutral-400'}`}
-                  >
+                    Demonstration sequence
+                  </h2>
+                  {project && (
+                    <span className="text-xs text-neutral-400">{project.steps.length} steps</span>
+                  )}
+                </div>
+                {project ? (
+                  <>
                     <input
-                      type="checkbox"
-                      checked={allowConsequential}
-                      onChange={(event) => setAllowConsequential(event.target.checked)}
+                      aria-label="Project name"
+                      className={fieldClass}
+                      value={project.name}
+                      onChange={(event) =>
+                        updateProject({ name: event.target.value }, 'project:name')
+                      }
                     />
-                    Allow purchase/delete actions
-                  </label>
-                </div>
-              </>
-            ) : (
-              <div className="grid gap-2">
-                <p className="text-sm text-neutral-400">
-                  Plan a demonstration from a URL, open a saved project below, or import a project
-                  file.
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    className={secondaryButton}
-                    onClick={() => importInput.current?.click()}
-                  >
-                    Import JSON
-                  </button>
-                  <input
-                    ref={importInput}
-                    type="file"
-                    accept="application/json,.json"
-                    className="hidden"
-                    onChange={(event) => void importProject(event)}
-                  />
-                </div>
-              </div>
-            )}
-          </section>
-        </div>
+                    <PresentationControls
+                      presentation={project.presentation}
+                      onChange={updatePresentation}
+                    />
+                    <PresentationElements
+                      presentation={project.presentation}
+                      title={project.name}
+                      compositionMs={stepTimeline(project.steps).totalMs}
+                      onChange={updatePresentation}
+                    />
+                    <Timeline
+                      steps={project.steps}
+                      elements={project.presentation.elements}
+                      onChange={updateSteps}
+                      selectedIndex={selectedStep}
+                      onSelect={setSelectedStep}
+                    />
+                    <StepList steps={project.steps} onChange={updateSteps} />
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        className={secondaryButton}
+                        disabled={undoStack.length === 0}
+                        onClick={undo}
+                      >
+                        Undo
+                      </button>
+                      <button
+                        type="button"
+                        className={secondaryButton}
+                        disabled={redoStack.length === 0}
+                        onClick={redo}
+                      >
+                        Redo
+                      </button>
+                      <button type="button" className={secondaryButton} onClick={exportProject}>
+                        Export JSON
+                      </button>
+                      <button
+                        type="button"
+                        className={secondaryButton}
+                        onClick={() => importInput.current?.click()}
+                      >
+                        Import JSON
+                      </button>
+                      <input
+                        ref={importInput}
+                        type="file"
+                        accept="application/json,.json"
+                        className="hidden"
+                        onChange={(event) => void importProject(event)}
+                      />
+                      <button
+                        type="button"
+                        className={secondaryButton}
+                        disabled={busy === 'save'}
+                        onClick={() => void saveProject()}
+                      >
+                        {savedId ? 'Update saved project' : 'Save project'}
+                      </button>
+                      <button
+                        type="button"
+                        className={secondaryButton}
+                        disabled={jobRunning}
+                        onClick={() => void startRun('preview')}
+                      >
+                        Preview run
+                      </button>
+                      <button
+                        type="button"
+                        className={primaryButton}
+                        disabled={jobRunning}
+                        onClick={() => void startRun('record')}
+                      >
+                        Record {project.presentation.width}×{project.presentation.height}
+                      </button>
+                      <label
+                        className={`flex items-center gap-2 text-xs ${allowConsequential ? 'text-amber-300' : 'text-neutral-400'}`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={allowConsequential}
+                          onChange={(event) => setAllowConsequential(event.target.checked)}
+                        />
+                        Allow purchase/delete actions
+                      </label>
+                    </div>
+                  </>
+                ) : (
+                  <div className="grid gap-2">
+                    <p className="text-sm text-neutral-400">
+                      Plan a demonstration from a URL, open a saved project below, or import a
+                      project file.
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        className={secondaryButton}
+                        onClick={() => importInput.current?.click()}
+                      >
+                        Import JSON
+                      </button>
+                      <input
+                        ref={importInput}
+                        type="file"
+                        accept="application/json,.json"
+                        className="hidden"
+                        onChange={(event) => void importProject(event)}
+                      />
+                    </div>
+                  </div>
+                )}
+              </section>
+            </div>
 
-        {project && (
-          <section className={cardClass}>
-            <ApplicationMap
-              key={project.target.url}
-              url={project.target.url}
-              steps={project.steps}
-              excluded={excluded}
-              onToggleExcluded={toggleExcluded}
-              onAddStep={addStep}
-              notes={notes}
-            />
-          </section>
+            {project && (
+              <section className={cardClass}>
+                <ApplicationMap
+                  key={project.target.url}
+                  url={project.target.url}
+                  steps={project.steps}
+                  excluded={excluded}
+                  onToggleExcluded={toggleExcluded}
+                  onAddStep={addStep}
+                  notes={notes}
+                />
+              </section>
+            )}
+          </>
         )}
 
         {job && <JobPanel job={job} logLines={logLines} onCancel={() => void cancelJob()} />}
@@ -662,6 +716,13 @@ export default function App() {
             onReExport={(runId) => void startExport(runId)}
           />
         )}
+
+        <SessionsPanel
+          refreshKey={projectRefresh}
+          busy={jobRunning}
+          onOpen={openSession}
+          onError={setError}
+        />
 
         <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
           <RunsPanel

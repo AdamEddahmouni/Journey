@@ -1,6 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { createReadStream, existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import {
+  createReadStream,
+  existsSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  statSync,
+} from 'node:fs';
 import { basename, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import fastifyStatic from '@fastify/static';
@@ -16,9 +23,17 @@ import {
   previewProject,
   recordProject,
   validateProject,
+  writeDesktopProjection,
   type RunManifest,
 } from '@journey/core';
-import { DEFAULT_PRESENTATION, projectSchema, type JourneyProject } from '@journey/protocol';
+import {
+  DEFAULT_PRESENTATION,
+  anyProjectSchema,
+  desktopProjectSchema,
+  parseAgentSession,
+  projectSchema,
+  type JourneyProject,
+} from '@journey/protocol';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type {
@@ -27,9 +42,11 @@ import type {
   ExportRequest,
   ExportResponse,
   JobEvent,
+  OpenSessionResponse,
   PlanJobResponse,
   PlanRequest,
   RunSummary,
+  SessionSummary,
 } from '../shared/types.js';
 import { JobManager, type Job } from './jobs.js';
 import { ProjectStore } from './projects.js';
@@ -99,7 +116,7 @@ const exportSchema = z.object({
   fps: z.number().int().min(1).max(120).optional(),
 });
 
-const projectBodySchema = z.object({ project: projectSchema });
+const projectBodySchema = z.object({ project: anyProjectSchema });
 
 /** Build the Studio API without listening, for tests and embedding. */
 export async function createStudioServer(
@@ -230,6 +247,7 @@ export async function createStudioServer(
       video: manifest.video,
       durationMs: manifest.durationMs,
       frames: manifest.frames,
+      ...(manifest.source === undefined ? {} : { source: manifest.source }),
     })),
   }));
 
@@ -358,6 +376,103 @@ export async function createStudioServer(
     job.emitter.on('event', listener);
     request.raw.on('close', () => job.emitter.off('event', listener));
     return reply;
+  });
+
+  const sessionSummary = (id: string): SessionSummary | null => {
+    if (!RUN_ID_PATTERN.test(id)) return null;
+    const runDir = resolve(runsDir, id);
+    const sessionPath = join(runDir, 'session.json');
+    if (!existsSync(sessionPath)) return null;
+    try {
+      if (statSync(sessionPath).size > MAX_SESSION_BYTES) return null;
+      const session = parseAgentSession(JSON.parse(readFileSync(sessionPath, 'utf8')));
+      const projectPath = join(runDir, 'demo.journey.json');
+      let projected = false;
+      let steps = 0;
+      let redactedEntries = 0;
+      if (existsSync(projectPath) && statSync(projectPath).size <= MAX_SESSION_BYTES) {
+        const parsed = desktopProjectSchema.safeParse(
+          JSON.parse(readFileSync(projectPath, 'utf8')),
+        );
+        if (parsed.success) {
+          projected = true;
+          steps = parsed.data.steps.length;
+          redactedEntries = parsed.data.source?.redaction.redactedEntries ?? 0;
+        }
+      }
+      const manifest = listRuns(runsDir).find((run) => run.id === id);
+      let frames = manifest?.frames ?? 0;
+      if (!projected) {
+        const recordingPath = join(runDir, 'recording.json');
+        if (existsSync(recordingPath) && statSync(recordingPath).size <= MAX_SESSION_BYTES) {
+          const recording = JSON.parse(readFileSync(recordingPath, 'utf8')) as { frames?: unknown };
+          if (typeof recording.frames === 'number' && Number.isInteger(recording.frames)) {
+            frames = recording.frames;
+          }
+        }
+      }
+      return {
+        id,
+        sessionId: session.id,
+        instruction: session.instruction,
+        platform: session.platform,
+        createdAt: session.createdAt,
+        ...(session.outcome === undefined ? {} : { outcome: session.outcome }),
+        projected,
+        steps,
+        frames,
+        redactedEntries,
+        video: manifest?.video ?? null,
+      };
+    } catch {
+      return null;
+    }
+  };
+
+  app.get('/api/sessions', async () => {
+    const sessions: SessionSummary[] = [];
+    if (existsSync(runsDir)) {
+      for (const entry of readdirSync(runsDir, { withFileTypes: true })) {
+        if (!entry.isDirectory()) continue;
+        const summary = sessionSummary(entry.name);
+        if (summary !== null) sessions.push(summary);
+      }
+    }
+    return {
+      sessions: sessions.sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+    };
+  });
+
+  app.post<{ Params: { id: string } }>('/api/sessions/:id/open', async (request, reply) => {
+    const id = request.params.id;
+    if (!RUN_ID_PATTERN.test(id)) return reply.code(400).send({ error: 'Invalid session id.' });
+    const runDir = resolve(runsDir, id);
+    const sessionPath = join(runDir, 'session.json');
+    if (!existsSync(sessionPath)) return reply.code(404).send({ error: 'Session not found.' });
+    try {
+      const projectPath = join(runDir, 'demo.journey.json');
+      if (existsSync(projectPath)) {
+        const parsed = anyProjectSchema.safeParse(JSON.parse(readFileSync(projectPath, 'utf8')));
+        if (!parsed.success) {
+          return reply.code(422).send({ error: 'The projected project file is invalid.' });
+        }
+        const response: OpenSessionResponse = { project: parsed.data, runId: id };
+        return response;
+      }
+      // A raw recording is projected on first open; frames are copied into a
+      // new run directory, never re-recorded.
+      const sessionRaw = JSON.parse(readFileSync(sessionPath, 'utf8')) as unknown;
+      parseAgentSession(sessionRaw);
+      const written = writeDesktopProjection(sessionRaw, runDir, { outputDir: runsDir });
+      const response: OpenSessionResponse = {
+        project: written.project,
+        runId: basename(written.runDir),
+      };
+      return response;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      return reply.code(422).send({ error: message });
+    }
   });
 
   app.get('/api/projects', async () => ({ projects: projects.list() }));
@@ -508,6 +623,8 @@ function parseBody<T>(schema: z.ZodType<T>, value: unknown, reply: FastifyReply)
 const LOOPBACK_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]']);
 /** A save-directory name: no separators, no traversal, no leading dot. */
 const RUN_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
+/** Upper bound for reading a session or recording metadata file. */
+const MAX_SESSION_BYTES = 5 * 1024 * 1024;
 
 /** Media the Studio may serve from a run directory; nothing else. */
 const SERVED_MEDIA_EXTENSIONS = new Set(['.mp4', '.webm', '.gif']);

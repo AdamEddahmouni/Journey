@@ -10,10 +10,10 @@
 import { projectSchema, type JourneyProject, type JourneyStep } from '@journey/protocol';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
 import { Actor } from '../actor/index.js';
-import { installNavigationGuard } from '../actor/containment.js';
+import type { RequestGuardHandle } from '../actor/containment.js';
 import { createRunClock } from '../capture/clock.js';
-import { createSafetyPolicy } from '../safety/index.js';
-import { newJourneyContext } from '../browser.js';
+import { createSafetyPolicy, parseRequestAllowlist } from '../safety/index.js';
+import { newJourneyContext, requestGuardFor } from '../browser.js';
 import { APPLICATION_VIEWPORT } from '../timeline.js';
 import { assertValidProject } from '../validation/index.js';
 
@@ -33,6 +33,10 @@ export type PresentationDecision = 'advance' | 'pause' | 'stop';
 export interface PresentationOptions {
   headed?: boolean | undefined;
   allowConsequentialActions?: boolean | undefined;
+  /** Opt-in no-side-effects guard: block state-changing requests and stop. */
+  noSideEffects?: boolean | undefined;
+  /** Explicit `METHOD origin/path` allowlist entries for the guard. */
+  allowRequests?: readonly string[] | undefined;
   storageState?: string | undefined;
   /** Hard bound for the whole presentation, shared with the Actor. */
   maxDurationMs?: number | undefined;
@@ -72,6 +76,10 @@ export async function presentProject(
   assertValidProject(project, {
     allowConsequentialActions: options.allowConsequentialActions,
   });
+  parseRequestAllowlist(options.allowRequests ?? []);
+  const policy = createSafetyPolicy(project.target.url, {
+    allowConsequentialActions: options.allowConsequentialActions,
+  });
 
   const browser: Browser = await chromium.launch({ headless: options.headed !== true });
   let context: BrowserContext | null = null;
@@ -87,15 +95,19 @@ export async function presentProject(
     context = await newJourneyContext(browser, {
       viewport: APPLICATION_VIEWPORT,
       storageState: options.storageState,
+      guard: {
+        approvedOrigins: policy.approvedOrigins,
+        noSideEffects: options.noSideEffects,
+        allowRequests: options.allowRequests,
+        onBlocked: (url) =>
+          options.onProgress?.(`Blocked navigation outside approved origins: ${url}`),
+      },
     });
-    const policy = createSafetyPolicy(project.target.url, {
-      allowConsequentialActions: options.allowConsequentialActions,
-    });
-    await installNavigationGuard(context, {
-      approvedOrigins: policy.approvedOrigins,
-      onBlocked: (url) =>
-        options.onProgress?.(`Blocked navigation outside approved origins: ${url}`),
-    });
+    const guard = requestGuardFor(context);
+    const actorSignal =
+      guard !== undefined && options.signal !== undefined
+        ? AbortSignal.any([options.signal, guard.signal])
+        : (guard?.signal ?? options.signal);
     const page: Page = await context.newPage();
     const clock = createRunClock();
     const actor = new Actor(page, {
@@ -104,7 +116,7 @@ export async function presentProject(
       // A presentation is paced by a human: the recording bound does not
       // apply unless the caller sets one.
       maxDurationMs: options.maxDurationMs ?? Number.POSITIVE_INFINITY,
-      signal: options.signal,
+      signal: actorSignal,
       onProgress: options.onProgress,
     });
 
@@ -115,10 +127,10 @@ export async function presentProject(
         step,
         scene: step.scene ?? null,
       };
-      let decision = await options.requestAdvance(info);
+      let decision = await requestAdvanceWithGuard(guard, () => options.requestAdvance(info));
       while (decision === 'pause') {
         options.onProgress?.(`Paused before step ${info.index}.`);
-        decision = await options.requestAdvance(info);
+        decision = await requestAdvanceWithGuard(guard, () => options.requestAdvance(info));
       }
       if (decision === 'stop') {
         outcome.stopped = true;
@@ -128,8 +140,12 @@ export async function presentProject(
       try {
         // One step at a time: the pause boundary is always between steps.
         await actor.run([step]);
+        guard?.throwIfBlocked();
         outcome.executed += 1;
       } catch (cause) {
+        const guardError = guard?.error();
+        if (guardError !== undefined) throw guardError;
+        guard?.throwIfBlocked();
         const error = cause instanceof Error ? cause : new Error(String(cause));
         outcome.failure = { index: info.index, message: error.message };
         const keepGoing = (await options.onStepError?.(info, error)) ?? false;
@@ -137,11 +153,42 @@ export async function presentProject(
       }
     }
 
+    // A blocked request during a pause, a stop decision or the final step must
+    // surface as the safety failure instead of a clean stopped presentation.
+    guard?.throwIfBlocked();
     outcome.completed =
       outcome.failure === null && !outcome.stopped && outcome.executed === outcome.total;
     return outcome;
   } finally {
     await context?.close().catch(() => {});
     await browser.close().catch(() => {});
+  }
+}
+
+/**
+ * Wait for a viewer decision without ignoring a guard abort. If a blocked
+ * request arrives while the viewer is deciding, the wait ends immediately and
+ * the guard error is thrown.
+ */
+async function requestAdvanceWithGuard(
+  guard: RequestGuardHandle | undefined,
+  request: () => Promise<PresentationDecision>,
+): Promise<PresentationDecision> {
+  if (guard === undefined || !guard.enabled) return request();
+  if (guard.signal.aborted) {
+    guard.throwIfBlocked();
+    return 'stop';
+  }
+  let onAbort: (() => void) | undefined;
+  const blocked = new Promise<'__blocked__'>((resolve) => {
+    onAbort = () => resolve('__blocked__');
+    guard.signal.addEventListener('abort', onAbort, { once: true });
+  });
+  try {
+    const decision = await Promise.race([request(), blocked]);
+    guard.throwIfBlocked();
+    return decision === '__blocked__' ? 'stop' : decision;
+  } finally {
+    if (onAbort !== undefined) guard.signal.removeEventListener('abort', onAbort);
   }
 }

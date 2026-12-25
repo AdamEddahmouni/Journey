@@ -143,6 +143,7 @@ export interface ProposeOptions {
   /** Ask the model once more with the validation error. Default true. */
   repair?: boolean;
   maxTokens?: number;
+  signal?: AbortSignal | undefined;
 }
 
 /**
@@ -155,9 +156,11 @@ export async function proposeComputerUseAction(
   options: ProposeOptions = {},
 ): Promise<ParsedComputerUseReply & { text: string }> {
   const messages = buildComputerUseMessages(request);
+  const signal = options.signal === undefined ? {} : { signal: options.signal };
   const first = await provider.complete(messages, {
     maxTokens: options.maxTokens ?? 300,
     temperature: 0,
+    ...signal,
   });
   const parsed = parseComputerUseReply(first.text);
   if (!parsed.error || options.repair === false) return { ...parsed, text: first.text };
@@ -173,6 +176,7 @@ export async function proposeComputerUseAction(
   const second = await provider.complete(repairMessages, {
     maxTokens: options.maxTokens ?? 300,
     temperature: 0,
+    ...signal,
   });
   return { ...parseComputerUseReply(second.text), text: second.text };
 }
@@ -183,12 +187,18 @@ export function createModelPlanner(
   options: { capture?: () => Promise<Buffer>; repair?: boolean } = {},
 ): AgentPlanner {
   return {
-    async propose(input: PlannerInput) {
+    async propose(input: PlannerInput, proposeOptions = {}) {
+      const signal = proposeOptions.signal;
+      if (signal?.aborted) throw new DOMException('The run was stopped.', 'AbortError');
       const frame = options.capture ? await options.capture() : undefined;
+      if (signal?.aborted) throw new DOMException('The run was stopped.', 'AbortError');
       const reply = await proposeComputerUseAction(
         provider,
         { ...input, ...(frame ? { frame } : {}) },
-        options.repair === undefined ? {} : { repair: options.repair },
+        {
+          ...(options.repair === undefined ? {} : { repair: options.repair }),
+          ...(signal === undefined ? {} : { signal }),
+        },
       );
       if (reply.done !== undefined) return undefined;
       if (reply.proposal) return reply.proposal;

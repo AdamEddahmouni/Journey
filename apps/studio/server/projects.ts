@@ -8,7 +8,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
-import { projectSchema, slug, type JourneyProject } from '@journey/protocol';
+import { anyProjectSchema, slug, type AnyJourneyProject } from '@journey/protocol';
 import type { StoredProjectSummary } from '../shared/types.js';
 
 /** A stored project is small; anything larger is not one of ours. */
@@ -16,7 +16,7 @@ const MAX_STORED_PROJECT_BYTES = 5 * 1024 * 1024;
 
 interface StoredFile {
   savedAt: string;
-  project: JourneyProject;
+  project: AnyJourneyProject;
 }
 
 /**
@@ -47,7 +47,7 @@ export class ProjectStore {
     return summaries.sort((a, b) => b.savedAt.localeCompare(a.savedAt));
   }
 
-  get(id: string): JourneyProject | null {
+  get(id: string): AnyJourneyProject | null {
     try {
       return this.readFile(`${assertId(id)}.journey.json`).project;
     } catch {
@@ -55,8 +55,8 @@ export class ProjectStore {
     }
   }
 
-  save(projectInput: JourneyProject, id?: string): StoredProjectSummary {
-    const project = projectSchema.parse(projectInput);
+  save(projectInput: AnyJourneyProject, id?: string): StoredProjectSummary {
+    const project = anyProjectSchema.parse(projectInput);
     const projectId = id
       ? assertId(id)
       : `${slug(project.name, 'project')}-${Date.now().toString(36)}`;
@@ -85,7 +85,7 @@ export class ProjectStore {
       throw new Error(`Stored project ${name} is too large (${size} bytes).`);
     }
     const parsed = JSON.parse(readFileSync(path, 'utf8')) as StoredFile;
-    return { savedAt: parsed.savedAt, project: projectSchema.parse(parsed.project) };
+    return { savedAt: parsed.savedAt, project: anyProjectSchema.parse(parsed.project) };
   }
 }
 

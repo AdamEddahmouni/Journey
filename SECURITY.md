@@ -46,8 +46,10 @@ frames, WebSockets) is outside the guard.
   WebSockets are not restricted. Chromium's Local Network Access policy still applies to them: because an
   intercepted document has no address space, cross-origin requests from a recorded page to loopback or
   private hosts may be refused by the browser, and Journey deliberately does not work around that.
-- A 307/308 redirect of a non-GET request is refused rather than replayed with a different method or
-  without its body; 301/302/303 redirects keep ordinary browser semantics. Cookies set on a redirect are
+- A 307/308 redirect of a non-GET request is refused fail-closed, for both normal navigations and
+  allowlisted mutations; the redirected target is recorded as the blocked request. Allowlisted mutations
+  are fetched with redirects disabled, so Chromium cannot follow a 307/308 internally. 301/302/303
+  redirects keep ordinary browser semantics (the follow-up is a GET). Cookies set on a redirect are
   forwarded.
 - Consequential actions are blocked by label matching, which is a heuristic, not a guarantee.
 - Synthetic input can still cause real application side effects that Journey cannot see: typing fires
@@ -68,6 +70,8 @@ frames, WebSockets) is outside the guard.
   routing remains authoritative.
 - Live presentation (`journey present`) installs the same navigation guard and safety policy as a
   recording, but captures no frames. It is not a sandbox either.
+- No-side-effects mode (`--no-side-effects`) is opt-in and described below. It is a request
+  heuristic in Chromium, not an operating-system firewall or a server-side sandbox.
 - The MCP adapter (`journey mcp`) speaks stdio only and exposes four bounded tools: inspect and validate
   a project file, plan from an http(s) URL, and re-export a run directory. It has no raw browser
   control, arbitrary shell or filesystem access, or credential handling. Anyone able to spawn the
@@ -112,8 +116,60 @@ applications, and a fresh browser context per run - except an explicitly authori
   observed in these three applications, but the general risk above stands: any input or change
   handler may write state. Use disposable accounts and data, as these probes did.
 
-The mitigation direction - an opt-in no-side-effects mode that blocks state-changing network
-requests during a run - is tracked as its own issue rather than promised here.
+## No-side-effects mode (opt-in, #64)
+
+`--no-side-effects` is available on `discover`, `plan`, `preview`, `record`, `present` and
+`generate`. The policy is off by default: without the flag, runs behave exactly as before.
+
+When enabled, the request guard runs in the same route chain as the navigation guard. It blocks
+any request to an approved origin whose method is not `GET`, `HEAD` or `OPTIONS`, and any request
+with resource type `ping` (including `navigator.sendBeacon`). Redirects to other origins remain
+refused by the navigation guard. The first unallowlisted request is aborted before it reaches the
+server; the run stops fail-closed with `SideEffectBlockedError` (`SideEffectBlockedError extends
+SafetyError`, so the CLI exits with code 3 in normal and `--ci` modes).
+
+Use `--allow-request "METHOD origin/path"` (repeatable) to allow one state-changing endpoint.
+Validation errors do not echo the raw entry, so a malformed value cannot leak credentials or query
+strings. A 307/308 redirect from an allowlisted request fails closed and records the target. The
+method is case-insensitive; `*` in the path matches any sequence of characters. Patterns must be
+absolute `http(s)` URLs with no credentials, query string or fragment, so secrets cannot enter the
+allowlist. Example:
+
+```sh
+journey preview project.journey.json --no-side-effects \
+  --allow-request "POST http://127.0.0.1:8127/api/v2/user/token/refresh" \
+  --allow-request "PATCH http://127.0.0.1:8127/api/v2/tasks/*"
+```
+
+Guard reports contain only the method, origin and path of each request; query strings, request
+bodies and headers are never recorded. Recorded runs write the report to `run.json` under `guard`
+with `policy: "no-side-effects"`, `outcome` (`passed` or `blocked`), `blockedRequests` and
+`allowlistedRequests`. On failure, `failureStage` is `guard`. Preview's JSON result includes the
+same report when the guard is enabled.
+
+Known limits:
+
+- Only requests to the target's approved origins are inspected. `GET`, `HEAD` and `OPTIONS` are
+  allowed by HTTP semantics but a server can still change state on a GET request.
+- WebSockets, traffic outside Chromium, typed input handlers that trigger safe-method requests and
+  changes already made before a block are outside the guard. It cannot undo server-side state.
+- Cross-origin state-changing requests are not intercepted by this guard; browser CORS and the
+  navigation guard still apply.
+- The label-based consequential-action policy remains separate and still applies.
+
+Live probes on 2026-12-24 against the disposable Vikunja 2.8.0 and Django Oscar 4.2.1 instances:
+
+| Application        | Probe                                    | Observed result                                                                                                                                              |
+| ------------------ | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Vikunja 2.8.0      | Run with `--no-side-effects` only        | Blocked `POST /api/v2/user/token/refresh` before navigation completed; exit code 3. Authenticated apps that refresh tokens need an explicit allowlist entry. |
+| Vikunja 2.8.0      | Allow token refresh, then mark task done | Blocked `PATCH /api/v2/tasks/1` (exit code 3); the task stayed not done on the server.                                                                       |
+| Vikunja 2.8.0      | Also allow `PATCH .../api/v2/tasks/*`    | Run passed; task 1 became done and the report listed the refresh and task requests.                                                                          |
+| Django Oscar 4.2.1 | Run with `--no-side-effects` only        | Blocked `POST /en-gb/basket/add/47/` (exit code 3); the basket line stayed unchanged.                                                                        |
+| Django Oscar 4.2.1 | Allow `POST .../en-gb/basket/add/*`      | Run passed; the basket quantity increased from 1 to 2 and the report listed the add request.                                                                 |
+
+The mitigation direction from the v0.3.0 probes is now an implemented opt-in mode. It does not
+replace disposable accounts and test environments: use them for any run that is not explicitly
+allowlisted.
 
 See section 9 of the [MVP specification](docs/product/mvp-spec.md) for the full risk table.
 

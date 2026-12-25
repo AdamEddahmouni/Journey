@@ -9,11 +9,18 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { projectSchema, slug, type JourneyProject, type Presentation } from '@journey/protocol';
+import {
+  desktopProjectSchema,
+  projectSchema,
+  slug,
+  type JourneyProject,
+  type Presentation,
+  type RedactionReport,
+} from '@journey/protocol';
 import { chromium } from 'playwright';
 import { z } from 'zod';
 import { Actor, ActorAbortError, type RecoveryDecision } from '../actor/index.js';
-import { installNavigationGuard } from '../actor/containment.js';
+import type { RequestGuardHandle } from '../actor/containment.js';
 import { createRunClock } from '../capture/clock.js';
 import {
   DEFAULT_CAPTURE_SETTINGS,
@@ -32,8 +39,13 @@ import {
 } from '../capture/compositor.js';
 import { assertSupportedStage, REFERENCE_STAGE } from '../capture/layout.js';
 import { motionProfileForMode, type Pace } from '../motion/index.js';
-import { createSafetyPolicy } from '../safety/index.js';
-import { newJourneyContext } from '../browser.js';
+import {
+  createSafetyPolicy,
+  parseRequestAllowlist,
+  SideEffectBlockedError,
+  type SideEffectGuardReport,
+} from '../safety/index.js';
+import { newJourneyContext, requestGuardFor } from '../browser.js';
 import { APPLICATION_VIEWPORT, type Timeline, type TimelineEvent } from '../timeline.js';
 import { assertValidProject } from '../validation/index.js';
 import { ExportCache, exportCacheKey, type ExportCacheOptions } from './cache.js';
@@ -46,6 +58,10 @@ export interface RecordOptions {
   /** Demonstration pacing: fast, normal or slow. */
   pace?: Pace | undefined;
   allowConsequentialActions?: boolean | undefined;
+  /** Opt-in no-side-effects guard: block state-changing requests and stop. */
+  noSideEffects?: boolean | undefined;
+  /** Explicit `METHOD origin/path` allowlist entries for the guard. */
+  allowRequests?: readonly string[] | undefined;
   /** Authorized session state file; stays local and out of the project. */
   storageState?: string | undefined;
   signal?: AbortSignal | undefined;
@@ -63,6 +79,8 @@ export interface RecordResult {
   output: { width: number; height: number; fps: number; frames: number } | null;
   /** Conservative target recoveries made during the run. */
   recoveries: RecoveryDecision[];
+  /** The guard report, present when no-side-effects mode was enabled. */
+  guard?: SideEffectGuardReport | undefined;
 }
 
 export interface RunManifest {
@@ -98,8 +116,30 @@ export interface RunManifest {
   /** Encoded output properties, present once a video exists. */
   output?: { width: number; height: number; fps: number; frames: number } | undefined;
   /** Where a failed run stopped, so a later successful export is unambiguous. */
-  failureStage?: 'capture' | 'export' | undefined;
+  failureStage?: 'capture' | 'export' | 'guard' | undefined;
   error?: string | undefined;
+  /** Redacted report of the opt-in no-side-effects guard, when enabled. */
+  guard?: SideEffectGuardReport | undefined;
+  /**
+   * Where the run came from. Browser runs omit it for compatibility; desktop
+   * projections set `desktop` and the original session id (ADR 0009).
+   */
+  source?: 'browser' | 'desktop' | undefined;
+  sessionId?: string | undefined;
+  desktop?:
+    | {
+        platform: 'windows' | 'macos' | 'linux';
+        app?: string | undefined;
+        redaction: RedactionReport;
+        geometry?:
+          | {
+              bounds: { x: number; y: number; width: number; height: number };
+              frame: { width: number; height: number };
+              scale: number;
+            }
+          | undefined;
+      }
+    | undefined;
   /** Conservative target recoveries the Actor made, reported for inspection. */
   recoveries?:
     | Array<{
@@ -121,6 +161,8 @@ export async function recordProject(
   assertValidProject(project, {
     allowConsequentialActions: options.allowConsequentialActions,
   });
+  // Validate the allowlist before a browser or run directory starts.
+  parseRequestAllowlist(options.allowRequests ?? []);
   // Fail before a browser starts if the requested output cannot be produced.
   assertSupportedStage({ width: project.presentation.width, height: project.presentation.height });
 
@@ -149,7 +191,10 @@ export async function recordProject(
     viewport: CAPTURE_VIEWPORT,
   };
   let manifestWritten = false;
+  let guard: RequestGuardHandle | undefined;
   const writeManifest = (): void => {
+    const report = guard?.report();
+    if (report !== undefined) manifest.guard = report;
     writeFileSync(join(runDir, 'run.json'), `${JSON.stringify(manifest, null, 2)}\n`);
     manifestWritten = true;
   };
@@ -164,11 +209,26 @@ export async function recordProject(
   });
 
   try {
+    const policy = createSafetyPolicy(project.target.url, {
+      allowConsequentialActions: options.allowConsequentialActions,
+    });
     const context = await newJourneyContext(browser, {
       viewport: CAPTURE_VIEWPORT,
       deviceScaleFactor: 2,
       storageState: options.storageState,
+      guard: {
+        approvedOrigins: policy.approvedOrigins,
+        noSideEffects: options.noSideEffects,
+        allowRequests: options.allowRequests,
+        onBlocked: (url) =>
+          options.onProgress?.(`Blocked navigation outside approved origins: ${url}`),
+      },
     });
+    guard = requestGuardFor(context);
+    const actorSignal =
+      guard !== undefined && options.signal !== undefined
+        ? AbortSignal.any([options.signal, guard.signal])
+        : (guard?.signal ?? options.signal);
     const presentationTheme = options.theme ?? project.presentation.theme;
     // The browser paints a white default canvas before the application's own
     // styles load. Seed every document with the stage backdrop so the opening
@@ -182,15 +242,6 @@ export async function recordProject(
     }, THEMES[presentationTheme].pageBackdrop);
     const page = await context.newPage();
     await page.goto('about:blank');
-
-    const policy = createSafetyPolicy(project.target.url, {
-      allowConsequentialActions: options.allowConsequentialActions,
-    });
-    await installNavigationGuard(context, {
-      approvedOrigins: policy.approvedOrigins,
-      onBlocked: (url) =>
-        options.onProgress?.(`Blocked navigation outside approved origins: ${url}`),
-    });
 
     options.onProgress?.('Starting capture');
     // The recording clock starts with the capture, not with process setup:
@@ -223,7 +274,7 @@ export async function recordProject(
       now,
       policy,
       pace: options.pace,
-      signal: options.signal,
+      signal: actorSignal,
       onProgress: (message) => options.onProgress?.(`Executing: ${message}`),
       onStepComplete: (step) => {
         if (step.action !== 'navigate') return;
@@ -241,11 +292,21 @@ export async function recordProject(
     let failure: unknown;
     try {
       await actor.run(project.steps);
+      guard?.throwIfBlocked();
     } catch (error) {
-      // An abort can surface as a browser error rather than ActorAbortError;
-      // the signal is the authority on whether the user cancelled.
-      status = error instanceof ActorAbortError || options.signal?.aborted ? 'cancelled' : 'failed';
-      failure = error;
+      // A guard block is always a safety failure, even when its abort signal
+      // also cancels the actor or the user pressed Ctrl+C.
+      const guardError = guard?.error();
+      if (guardError !== undefined) {
+        status = 'failed';
+        failure = guardError;
+      } else {
+        // An abort can surface as a browser error rather than ActorAbortError;
+        // the signal is the authority on whether the user cancelled.
+        status =
+          error instanceof ActorAbortError || options.signal?.aborted ? 'cancelled' : 'failed';
+        failure = error;
+      }
     } finally {
       // A crashed page can make stop fail; the frames already on disk and the
       // original failure are more useful than a secondary error.
@@ -257,6 +318,13 @@ export async function recordProject(
     if (failure === undefined && captureFailure) {
       status = 'failed';
       failure = captureFailure;
+    }
+    if (failure === undefined) {
+      const guardError = guard?.error();
+      if (guardError !== undefined) {
+        status = 'failed';
+        failure = guardError;
+      }
     }
 
     const endedAtMs = Math.round(now());
@@ -274,7 +342,7 @@ export async function recordProject(
 
     if (failure !== undefined) {
       manifest.status = status;
-      manifest.failureStage = 'capture';
+      manifest.failureStage = failure instanceof SideEffectBlockedError ? 'guard' : 'capture';
       manifest.error = failure instanceof Error ? failure.message : String(failure);
       writeManifest();
       throw failure;
@@ -350,6 +418,7 @@ export async function recordProject(
       frameCount: capture.frames.length,
       output: manifest.output ?? null,
       recoveries: [...actor.recoveries],
+      ...(manifest.guard === undefined ? {} : { guard: manifest.guard }),
     };
   } catch (error) {
     // Setup failures (context, navigation guard, capture start) have no
@@ -390,6 +459,10 @@ export interface PreviewOptions {
   headed?: boolean | undefined;
   pace?: Pace | undefined;
   allowConsequentialActions?: boolean | undefined;
+  /** Opt-in no-side-effects guard: block state-changing requests and stop. */
+  noSideEffects?: boolean | undefined;
+  /** Explicit `METHOD origin/path` allowlist entries for the guard. */
+  allowRequests?: readonly string[] | undefined;
   /** Authorized session state file; stays local and out of the project. */
   storageState?: string | undefined;
   signal?: AbortSignal | undefined;
@@ -402,43 +475,65 @@ export interface PreviewOptions {
 export async function previewProject(
   projectInput: JourneyProject,
   options: PreviewOptions = {},
-): Promise<{ events: TimelineEvent[]; recoveries: RecoveryDecision[]; endedAtMs: number }> {
+): Promise<{
+  events: TimelineEvent[];
+  recoveries: RecoveryDecision[];
+  endedAtMs: number;
+  guard?: SideEffectGuardReport | undefined;
+}> {
   const project = projectSchema.parse(projectInput);
   assertValidProject(project, {
     allowConsequentialActions: options.allowConsequentialActions,
   });
+  parseRequestAllowlist(options.allowRequests ?? []);
   const clock = createRunClock();
+  const policy = createSafetyPolicy(project.target.url, {
+    allowConsequentialActions: options.allowConsequentialActions,
+  });
   const browser = await chromium.launch({ headless: options.headed !== true });
 
   try {
     const context = await newJourneyContext(browser, {
       viewport: CAPTURE_VIEWPORT,
       storageState: options.storageState,
+      guard: {
+        approvedOrigins: policy.approvedOrigins,
+        noSideEffects: options.noSideEffects,
+        allowRequests: options.allowRequests,
+        onBlocked: (url) =>
+          options.onProgress?.(`Blocked navigation outside approved origins: ${url}`),
+      },
     });
+    const guard = requestGuardFor(context);
+    const actorSignal =
+      guard !== undefined && options.signal !== undefined
+        ? AbortSignal.any([options.signal, guard.signal])
+        : (guard?.signal ?? options.signal);
     const page = await context.newPage();
-    const policy = createSafetyPolicy(project.target.url, {
-      allowConsequentialActions: options.allowConsequentialActions,
-    });
-    await installNavigationGuard(context, {
-      approvedOrigins: policy.approvedOrigins,
-      onBlocked: (url) =>
-        options.onProgress?.(`Blocked navigation outside approved origins: ${url}`),
-    });
     const actor = new Actor(page, {
       now: clock.now,
       policy,
       pace: options.pace,
       recoveryBudgetMs: options.recoveryBudgetMs,
-      signal: options.signal,
+      signal: actorSignal,
       onProgress: options.onProgress,
     });
-    await actor.run(project.steps);
+    try {
+      await actor.run(project.steps);
+    } catch (error) {
+      const guardError = guard?.error();
+      if (guardError !== undefined) throw guardError;
+      throw error;
+    }
+    guard?.throwIfBlocked();
+    const guardReport = guard?.report();
     return {
       events: [...actor.recordedEvents],
       recoveries: [...actor.recoveries],
       // The recorded span, including the final action and its hold: the last
       // event's timestamp alone would end before the run did.
       endedAtMs: Math.round(clock.now()),
+      ...(guardReport === undefined ? {} : { guard: guardReport }),
     };
   } finally {
     await browser.close();
@@ -666,8 +761,46 @@ const runManifestSchema = z.object({
       frames: z.number().int().nonnegative(),
     })
     .optional(),
-  failureStage: z.enum(['capture', 'export']).optional(),
+  failureStage: z.enum(['capture', 'export', 'guard']).optional(),
   error: z.string().optional(),
+  source: z.enum(['browser', 'desktop']).optional(),
+  sessionId: z.string().optional(),
+  desktop: z
+    .object({
+      platform: z.enum(['windows', 'macos', 'linux']),
+      app: z.string().optional(),
+      redaction: z.object({
+        totalEntries: z.number().int().nonnegative(),
+        executedEntries: z.number().int().nonnegative(),
+        redactedEntries: z.number().int().nonnegative(),
+        redactedActionIds: z.array(z.string()),
+      }),
+      geometry: z
+        .object({
+          bounds: z.object({
+            x: z.number(),
+            y: z.number(),
+            width: z.number(),
+            height: z.number(),
+          }),
+          frame: z.object({ width: z.number(), height: z.number() }),
+          scale: z.number(),
+        })
+        .optional(),
+    })
+    .optional(),
+  guard: z
+    .object({
+      policy: z.literal('no-side-effects'),
+      outcome: z.enum(['passed', 'blocked']),
+      blockedRequests: z.array(
+        z.object({ method: z.string(), origin: z.string(), path: z.string() }),
+      ),
+      allowlistedRequests: z.array(
+        z.object({ method: z.string(), origin: z.string(), path: z.string() }),
+      ),
+    })
+    .optional(),
   recoveries: z
     .array(
       z.object({
@@ -740,7 +873,9 @@ function readStoredPresentation(runDir: string): Presentation | null {
   const projectPath = join(runDir, 'demo.journey.json');
   if (!existsSync(projectPath)) return null;
   try {
-    const parsed = projectSchema.safeParse(JSON.parse(readFileSync(projectPath, 'utf8')));
+    const raw = JSON.parse(readFileSync(projectPath, 'utf8')) as { schemaVersion?: unknown };
+    const parsed =
+      raw.schemaVersion === 2 ? desktopProjectSchema.safeParse(raw) : projectSchema.safeParse(raw);
     return parsed.success ? parsed.data.presentation : null;
   } catch {
     return null;

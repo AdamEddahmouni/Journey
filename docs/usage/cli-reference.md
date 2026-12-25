@@ -16,24 +16,25 @@ command supports `-h, --help`.
 
 ## Commands at a glance
 
-| Command                | Purpose                                                    |
-| ---------------------- | ---------------------------------------------------------- |
-| `init`                 | Write a minimal draft project                              |
-| `discover <url>`       | Inspect an application and print its map                   |
-| `plan <url>`           | Generate a demonstration sequence into a project file      |
-| `validate <file>`      | Validate a project against the protocol and semantic rules |
-| `preview <file>`       | Execute a project in a visible browser without recording   |
-| `record <file>`        | Execute, capture and export a demonstration                |
-| `export <run>`         | Re-compose an existing run into MP4, WebM or GIF           |
-| `compose <file>`       | Render a multi-clip composition document (experimental)    |
-| `generate <url>`       | Plan, confirm, then record in one step                     |
-| `present <file>`       | Present a project step by step in a real browser           |
-| `mcp`                  | Serve bounded Journey operations over MCP stdio            |
-| `studio`               | Launch Studio                                              |
-| `agent <instruction>`  | Run a bounded desktop agent session (experimental)         |
-| `doctor [project]`     | Diagnose dependencies and optionally validate a project    |
-| `session save <url>`   | Sign in and save authorized browser session state          |
-| `session clear <file>` | Delete a saved session file (does not sign out the app)    |
+| Command                     | Purpose                                                    |
+| --------------------------- | ---------------------------------------------------------- |
+| `init`                      | Write a minimal draft project                              |
+| `discover <url>`            | Inspect an application and print its map                   |
+| `plan <url>`                | Generate a demonstration sequence into a project file      |
+| `validate <file>`           | Validate a project against the protocol and semantic rules |
+| `preview <file>`            | Execute a project in a visible browser without recording   |
+| `record <file>`             | Execute, capture and export a demonstration                |
+| `export <run>`              | Re-compose an existing run into MP4, WebM or GIF           |
+| `compose <file>`            | Render a multi-clip composition document (experimental)    |
+| `generate <url>`            | Plan, confirm, then record in one step                     |
+| `present <file>`            | Present a project step by step in a real browser           |
+| `mcp`                       | Serve bounded Journey operations over MCP stdio            |
+| `studio`                    | Launch Studio                                              |
+| `agent <instruction>`       | Run a bounded desktop agent session (experimental)         |
+| `doctor [project]`          | Diagnose dependencies and optionally validate a project    |
+| `session save <url>`        | Sign in and save authorized browser session state          |
+| `session clear <file>`      | Delete a saved session file (does not sign out the app)    |
+| `session project <session>` | Project a recorded desktop session into a v2 project/run   |
 
 ## CI mode (`--ci`)
 
@@ -99,20 +100,20 @@ it under `result`:
 
 Result payloads:
 
-| Command         | `result`                                                                  |
-| --------------- | ------------------------------------------------------------------------- |
-| `init`          | `out`, `name`, `steps`                                                    |
-| `discover`      | The discovery result (`startUrl`, `pages`)                                |
-| `plan`          | `out`, `planner`, `steps`, `notes`                                        |
-| `validate`      | `valid`, `issues`, `project` summary                                      |
-| `preview`       | `events` (count), `recoveries`                                            |
-| `record`        | `runDir`, `videoPath`, `durationMs`, `frameCount`, `output`, `recoveries` |
-| `export`        | `output`                                                                  |
-| `generate`      | `plan`, `run` (`null` when nothing was recorded)                          |
-| `present`       | `completed`, `executed`, `total`, `stopped`, `failure`                    |
-| `agent`         | `session` (the `agent.session` document), `out`                           |
-| `doctor`        | `ok`, `checks`                                                            |
-| `session clear` | `removed`                                                                 |
+| Command         | `result`                                                                                          |
+| --------------- | ------------------------------------------------------------------------------------------------- |
+| `init`          | `out`, `name`, `steps`                                                                            |
+| `discover`      | The discovery result (`startUrl`, `pages`)                                                        |
+| `plan`          | `out`, `planner`, `steps`, `notes`                                                                |
+| `validate`      | `valid`, `issues`, `project` summary                                                              |
+| `preview`       | `events` (count), `recoveries`, `guard` (when enabled)                                            |
+| `record`        | `runDir`, `videoPath`, `durationMs`, `frameCount`, `output`, `recoveries`, `guard` (when enabled) |
+| `export`        | `output`                                                                                          |
+| `generate`      | `plan`, `run` (`null` when nothing was recorded)                                                  |
+| `present`       | `completed`, `executed`, `total`, `stopped`, `failure`                                            |
+| `agent`         | `session` (the `agent.session` document), `out`                                                   |
+| `doctor`        | `ok`, `checks`                                                                                    |
+| `session clear` | `removed`                                                                                         |
 
 Artifact paths (`out`, `runDir`, `videoPath`, `output`, the agent's `out` and `removed`) are
 absolute paths on the machine that ran the command, so an upload step can consume them without
@@ -151,6 +152,8 @@ look consequential.
 | `--max-depth <depth>`     | Maximum link depth to discover (default 2)                             |
 | `--discovery-timeout <s>` | Discovery budget in seconds (default 60)                               |
 | `--storage-state <file>`  | Authorized session state for a signed-in application                   |
+| `--no-side-effects`       | Block state-changing requests and stop fail-closed (see below)         |
+| `--allow-request <entry>` | Allow one state-changing request (repeatable; see below)               |
 
 Discovery is bounded to 10 pages, depth 2 and 60 seconds by default; the three budget options
 lower or raise those bounds for larger or smaller applications. State probing is opt-in:
@@ -183,6 +186,8 @@ Discovers the application, plans a sequence and writes a complete project file.
 | `--max-depth <depth>`     | `2`                     | Maximum link depth to discover                                            |
 | `--discovery-timeout <s>` | `60`                    | Discovery budget in seconds                                               |
 | `--storage-state <file>`  | none                    | Authorized session state for a signed-in application                      |
+| `--no-side-effects`       | off                     | Block state-changing requests and stop fail-closed (see below)            |
+| `--allow-request <entry>` | none                    | Allow one state-changing request (repeatable; see below)                  |
 | `--json`                  | off                     | Print the plan, notes and narrative diagnostics as one JSON document      |
 
 Planning modes:
@@ -227,8 +232,12 @@ Executes the project in a browser without capturing anything.
 | `--headless`                    | Run without a visible browser                        |
 | `--allow-consequential-actions` | Permit clicks the safety policy blocks by default    |
 | `--storage-state <file>`        | Authorized session state for a signed-in application |
+| `--no-side-effects`             | Block state-changing requests and stop fail-closed   |
+| `--allow-request <entry>`       | Allow one state-changing request (repeatable)        |
 
-An invalid project is refused before a browser starts.
+An invalid project is refused before a browser starts. With `--no-side-effects`, a blocked
+request exits with code 3 (`error.kind: "safety"`); a successful preview's JSON `result` includes
+the guard report.
 
 ## `record <file>`
 
@@ -238,17 +247,21 @@ journey record [options] <file>
 
 Executes the project, captures frames and the interaction timeline, and composes a video.
 
-| Option                          | Default          | Meaning                                           |
-| ------------------------------- | ---------------- | ------------------------------------------------- |
-| `-o, --out`                     | `artifacts/runs` | Runs directory                                    |
-| `--no-export`                   | export enabled   | Capture only; do not compose a video              |
-| `--theme`                       | project theme    | `light` or `dark`                                 |
-| `--pace`                        | `normal`         | `fast`, `normal` or `slow`                        |
-| `--headed`                      | headless         | Show the browser while recording                  |
-| `--allow-consequential-actions` | blocked          | Permit clicks the safety policy blocks by default |
-| `--storage-state <file>`        | none             | Authorized session state for a signed-in app      |
+| Option                          | Default          | Meaning                                            |
+| ------------------------------- | ---------------- | -------------------------------------------------- |
+| `-o, --out`                     | `artifacts/runs` | Runs directory                                     |
+| `--no-export`                   | export enabled   | Capture only; do not compose a video               |
+| `--theme`                       | project theme    | `light` or `dark`                                  |
+| `--pace`                        | `normal`         | `fast`, `normal` or `slow`                         |
+| `--headed`                      | headless         | Show the browser while recording                   |
+| `--allow-consequential-actions` | blocked          | Permit clicks the safety policy blocks by default  |
+| `--storage-state <file>`        | none             | Authorized session state for a signed-in app       |
+| `--no-side-effects`             | off              | Block state-changing requests and stop fail-closed |
+| `--allow-request <entry>`       | none             | Allow one state-changing request (repeatable)      |
 
-The command prints the run directory and video path, plus every target recovery it made. Ctrl+C
+The command prints the run directory and video path, plus every target recovery it made. A blocked
+request ends the run fail-closed: the manifest records `status: "failed"`, `failureStage:
+"guard"` and the redacted `guard` report, and the command exits with code 3. Ctrl+C
 cancels through the engine's normal path: the browser closes, the encoder stops, and the run
 manifest records `cancelled` instead of leaving a half-written run.
 
@@ -264,6 +277,43 @@ Target resolution is conservative and bounded (5 seconds by default):
 Every recovery is printed and stored in `run.json` under `recoveries` (`delayed` or
 `equivalent-identity`, with the requested and recovered target). Recovery never changes the
 intended identity of a step; if the application changed too much, update the step target.
+
+### No-side-effects mode
+
+`--no-side-effects` blocks state-changing requests to the application's approved origins and stops
+the run at the first unallowlisted request. It works on `discover`, `plan`, `preview`, `record`,
+`present` and `generate`, and is off by default.
+
+- Methods other than `GET`, `HEAD` and `OPTIONS` are blocked, including `POST`, `PUT`, `PATCH` and
+  `DELETE`. Requests with resource type `ping` (such as `navigator.sendBeacon`) are blocked even when
+  their method is safe.
+- `--allow-request "METHOD origin/path"` allows one endpoint and is repeatable. The method is
+  case-insensitive; `*` in the path matches any text. Patterns must be absolute `http(s)` URLs and
+  must not contain credentials, a query string or a fragment. Validation errors do not echo the raw
+  entry, so secrets cannot leak through a malformed value.
+- Allowlisted requests are fetched with redirects disabled. A 307/308 redirect from an allowlisted
+  request fails closed and records the redirect target as the blocked request; 301/302/303
+  redirects keep ordinary browser semantics.
+- A blocked request aborts before reaching the server, sets the run's abort signal and fails the run
+  with `SideEffectBlockedError` (CLI exit code 3, including under `--ci`).
+- Guard reports contain only method, origin and path. Query strings, request bodies and headers are
+  never recorded. `preview` returns the report in `result.guard`; `record` writes it to `run.json`
+  under `guard` (`policy`, `outcome`, `blockedRequests`, `allowlistedRequests`), with
+  `failureStage: "guard"` on failure.
+- Authenticated applications may refresh an access token with a non-safe request on load. Allow
+  that endpoint explicitly when a real state change should be demonstrated.
+
+Example:
+
+```sh
+journey preview project.journey.json --no-side-effects \
+  --allow-request "POST http://127.0.0.1:8127/api/v2/user/token/refresh" \
+  --allow-request "PATCH http://127.0.0.1:8127/api/v2/tasks/*"
+```
+
+This is a request heuristic in Chromium, not a sandbox. See [SECURITY.md](../../SECURITY.md) for
+the limits, including allowed safe methods that can have side effects, WebSockets and state that
+was already changed.
 
 A control that is in the page but visually hidden - the sr-only checkbox pattern - is activated
 through its visible label instead, and the activation is reported in the progress output. When no
@@ -353,11 +403,13 @@ journey present [options] <file>
 Presents a project step by step in a real browser, using the same Actor and safety policy as a
 recording. Each step runs only when the viewer asks, and a step is never paused mid-action.
 
-| Option                          | Meaning                                           |
-| ------------------------------- | ------------------------------------------------- |
-| `--headless`                    | Run without a visible browser                     |
-| `--allow-consequential-actions` | Permit clicks the safety policy blocks by default |
-| `--storage-state <file>`        | Authorized session state for a signed-in app      |
+| Option                          | Meaning                                            |
+| ------------------------------- | -------------------------------------------------- |
+| `--headless`                    | Run without a visible browser                      |
+| `--allow-consequential-actions` | Permit clicks the safety policy blocks by default  |
+| `--storage-state <file>`        | Authorized session state for a signed-in app       |
+| `--no-side-effects`             | Block state-changing requests and stop fail-closed |
+| `--allow-request <entry>`       | Allow one state-changing request (repeatable)      |
 
 On an interactive terminal the prompt is `Enter = next · p = pause · q = stop`. When stdin is not
 a TTY (for example in a pipe), steps advance automatically with a short delay; under `--ci` they
@@ -403,14 +455,15 @@ anything happens; consequential actions ask for confirmation, and an unattended 
 `--ci` always runs unattended: it never confirms, so consequential actions are refused. Under
 `--ci`, `--json`'s document is folded into the CI envelope instead of printed separately.
 
-| Option              | Default   | Meaning                                           |
-| ------------------- | --------- | ------------------------------------------------- |
-| `--max-actions <n>` | `10`      | Hard bound on dispatched actions                  |
-| `--script <file>`   | -         | JSON array of proposed actions instead of a model |
-| `--fake`            | -         | Run against the in-memory fake desktop            |
-| `--no-frames`       | frames on | Do not capture or send screen frames to the model |
-| `--out <file>`      | -         | Write the `agent.session` journal                 |
-| `--json`            | -         | Print the session document instead of a summary   |
+| Option              | Default   | Meaning                                               |
+| ------------------- | --------- | ----------------------------------------------------- |
+| `--max-actions <n>` | `10`      | Hard bound on dispatched actions                      |
+| `--script <file>`   | -         | JSON array of proposed actions instead of a model     |
+| `--fake`            | -         | Run against the in-memory fake desktop                |
+| `--no-frames`       | frames on | Do not capture or send screen frames to the model     |
+| `--record <dir>`    | off       | Save opt-in frames and timeline into a runs directory |
+| `--out <file>`      | -         | Write the `agent.session` journal                     |
+| `--json`            | -         | Print the session document instead of a summary       |
 
 Without `--script`, the session needs a model: the same `JOURNEY_AI_*` OpenAI-compatible endpoint
 the planner uses. Unless `--no-frames` is passed, each proposal sends a screenshot of the desktop.
@@ -462,6 +515,29 @@ browser profile, never writes session state into a project, and never sends it t
 Recordings made while signed in can contain personal data in their frames and exports - review
 them before sharing. See
 [Demonstrating a signed-in application](quick-start.md#demonstrating-a-signed-in-application).
+
+## `session project <session>`
+
+```text
+journey session project <session> [options]
+```
+
+Projects a validated `agent.session` journal plus its opt-in recording into a schemaVersion 2
+desktop project and a run directory. It uses executed entries only, trims long idle gaps, maps
+grounding bounds to normalized focus regions and carries the redaction report. See
+[ADR 0009](../decisions/0009-desktop-project-schema.md).
+
+| Option              | Default                                        | Meaning                                                  |
+| ------------------- | ---------------------------------------------- | -------------------------------------------------------- |
+| `--recording <dir>` | folder of the session file                     | Recording directory produced by `journey agent --record` |
+| `-o, --out <file>`  | `artifacts/projects/<session id>.journey.json` | Project file to write                                    |
+| `--run-dir <dir>`   | `artifacts/runs`                               | Runs directory for the projected run                     |
+| `--name <name>`     | session instruction or default                 | Project name override                                    |
+
+The projected run can be re-exported with `journey export <run>` to MP4, WebM or GIF without
+recording or dispatching desktop actions again. Studio opens the v2 project with its captured
+frames and timeline only. Use `journey agent --record <dir>` to create the recording first; without
+it, frames are not stored.
 
 ## Environment variables
 
@@ -522,7 +598,8 @@ need to glob the timestamped directory.
 
 `run.json` records the status (`completed`, `captured`, `failed` or `cancelled`), capture and media
 duration, output size/fps/frame count, stored frame bytes, the failure stage and error when
-relevant, and any target recoveries. A run recorded with `--no-export` ends as `captured`;
+relevant, any target recoveries, and the redacted `guard` report when `--no-side-effects` was
+enabled. A run recorded with `--no-export` ends as `captured`;
 `completed` always means the requested video exists. A failed or cancelled export never replaces
 an earlier valid video.
 

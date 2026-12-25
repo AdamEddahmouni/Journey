@@ -7,8 +7,8 @@
 > for later milestones are written at their gate, because the spike settles the shell and model
 > decisions those plans depend on.
 
-- Status: proposed, 2026-12-22.
-- Baseline: `main`.
+- Status: active, 2026-12-24. M1 is qualified on one Windows 11 desktop; the M3 CLI recording/projection/export path is verified live and its Studio/shell paths have synthetic evidence; a live shell session is unverified.
+- Baseline: `origin/main` at `d158980` (v0.3.0 merged) plus the `feat/plan-execution` work.
 - Sizing: relative, not a promise. The program is XL.
 
 ## 1. Gates
@@ -24,6 +24,13 @@ A milestone is not "done" because its tasks are checked; it is done when its gat
 | G4   | M4        | The platform claim is evidence-backed              | Matrix rows per OS or explicit unqualified cells with reasons            |
 | G5   | M5        | The ecosystem exists                               | A parameterized task replays; a skill pack installs; MCP tools qualified |
 | G6   | M6        | It scales                                          | Parallel sessions, a revocable share, and a hosted-tier decision         |
+
+Gate evidence recorded on 2026-12-24: **G1 met** on one Windows 11 desktop (five scripted tasks,
+policy table and kill switch; [agent-m1-progress.md](agent-m1-progress.md)). **G3 CLI path verified
+live** on the Windows fixture (5 actions, 10 frames, schemaVersion 2 project, MP4/WebM/GIF export
+and cache-hit re-export); the Studio/editor and shell paths have fake-desktop and synthetic-frame
+evidence, and a live recording inside the Electron shell remains unverified. G2 and G4 remain open
+(model grounding is not qualified; macOS and dual-display hardware are absent).
 
 ## 2. Tracks
 
@@ -266,6 +273,23 @@ Track P; can start after M1 and runs alongside M2/M3. macOS rows are blocked unt
 Every milestone checkpoint records, in one place: the commands run, the reports produced, the
 matrix cells qualified, and the tasks that failed or were skipped with the reason. A task is never
 marked done from code alone; it needs its evidence row.
+
+### Current evidence (2026-12-24)
+
+- **M1:** [agent-m1-progress.md](agent-m1-progress.md) records the environment, commands and
+  pass/fail table for the five scripted desktop tasks, confirmation allow/deny, and stop controls
+  (13/13 live checks; report under `artifacts/agent-m1/`). [capture-hardening.md](capture-hardening.md)
+  and ADR 0008 record the live single-display `ddagrab` and GDI overlay-exclusion, geometry, marker
+  and pointer results.
+- **M3:** [ADR 0009](../decisions/0009-desktop-project-schema.md) records schemaVersion 2,
+  projection and migration. A live Windows fixture smoke test recorded 5 actions and 10 frames,
+  projected a 5-step v2 project and exported MP4/WebM/GIF with a byte-identical cache-hit re-export
+  (`artifacts/m3/live-smoke/evidence.json`). `scripts/build-m3-evidence.mjs` covers Studio and the
+  shell-facing paths with the fake desktop and synthetic frames. Live shell recording remains
+  unverified.
+- **Grounding:** [grounding-qualification.md](grounding-qualification.md) records Holo1.5-7B and
+  UI-TARS-1.5-7B production-prompt and five-task results. Both are not qualified; no task action
+  was dispatched and no policy bypass occurred.
 
 ## 12. Issue mapping
 

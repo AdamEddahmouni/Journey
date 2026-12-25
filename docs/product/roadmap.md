@@ -28,8 +28,10 @@ what is known to be limited, and which directions are actively tracked in the is
 - Replay is not pixel-identical to the original recording.
 - Discovery is deliberately bounded (10 pages, depth 2, 60 seconds by default).
 - Consequential action blocking is a heuristic, not a sandbox guarantee.
-- The desktop agent is experimental: only the Windows surface is qualified, grounding is
-  unproven, and its policy is a mitigation, not a sandbox.
+- The desktop agent is experimental: the scripted Windows input path is qualified on one
+  Windows 11 desktop; local model grounding and model-driven tasks are not qualified, and the
+  policy is a mitigation, not a sandbox. The CLI desktop recording/projection/export path passed a
+  live fixture test; live shell recording and Studio/shell embedding are unverified.
 
 ## v0.2.1 - patch release
 
@@ -43,10 +45,9 @@ Confirmed defects and accepted review follow-ups only; no new features ride alon
 
 The patch procedure is in the launch package; a v0.2.1 milestone tracks the confirmed items.
 
-## v0.3.0 - instrumented demonstrations
+## v0.3.0 - instrumented demonstrations (released 2026-12-18)
 
-Prepared as a release candidate on its own branch; not published. See the
-[v0.3.0 release notes](../release/v0.3.0.md).
+See the [v0.3.0 release notes](../release/v0.3.0.md).
 
 - Multi-page narrative planning with value scoring, clause order, prerequisites, duration
   targeting and explanations.
@@ -58,20 +59,27 @@ Prepared as a release candidate on its own branch; not published. See the
 - Independent application evidence for documentation, admin, project-management and
   e-commerce shapes, with the failures recorded.
 
+Follow-up fixes and evidence merged after the release: capture visual artifacts (#55), Studio
+planning cancellation and job shutdown (#56), shared naming helpers (#57), hidden-control label
+activation (#62), state-dependent plan targets (#63), CI mode (#12), capture budgets (#30),
+replay fidelity (#48), and the opt-in no-side-effects mode (#64). Vikunja and Django Oscar were
+requalified on 2026-12-24; see [compatibility.md](../product/compatibility.md).
+
 ## v0.3.1 and later - hardening and depth
 
 Dependency-ordered, tracked in the issue tracker (no duplicate backlog here):
 
-1. Fix the application-compatibility findings from v0.3.0: `sr-only` checkbox activation,
-   state-dependent plan targets, and overridden heading names.
-2. Cross-run export caching and incremental compositing.
-3. Keyboard action integration after ADR 0005 acceptance.
-4. Multi-clip composition after ADR 0006 acceptance (#9).
-5. Replay visual-fidelity measurement (#48) and frame-cadence budgets (#30).
-6. More application categories as disposable environments allow (#49), and the remaining
+1. Cross-run export caching and incremental compositing.
+2. Multi-clip composition (#9): experimental `journey compose` exists, ADR 0006 is proposed and
+   Studio has no composition surface.
+3. More application categories as disposable environments allow (#49), and the remaining
    safety probes (#50).
-7. Advanced timeline controls (#6, #7) and reusable presentation components.
-8. Longer-duration optimization and further cinematic quality (#7).
+4. Advanced timeline controls (#6, #7) and reusable presentation components.
+5. Longer-duration optimization and further cinematic quality (#7).
+
+The application-compatibility fixes (`sr-only` activation, state-dependent plan targets) and
+CI/capture/replay/safety follow-ups (#12, #30, #48, #55, #56, #57, #62, #63, #64) are delivered
+or recorded on the current branch; the remaining items above stay tracked in the issue tracker.
 
 ## v0.4.0 and later - the desktop agent program (main line)
 
@@ -97,6 +105,15 @@ tracked as issues move into the program instead of being duplicated: repository 
 routes and features (#20) and changelog-aware demonstrations (#21) feed planning and discovery;
 SDK (#11), CI mode (#12), MCP expansion (#10) and the GitHub Action (#13) are A13; semantic change
 detection remains a director/explorer direction.
+
+Agent program status (2026-12-24): M1 reached its gate on one Windows 11 desktop (five scripted
+tasks, policy table, kill switch). M3 is implemented: a live Windows fixture session was
+recorded, projected to a schemaVersion 2 project, exported to MP4/WebM/GIF and cache-hit
+re-exported; Studio and shell paths have fake-desktop and synthetic-frame evidence, and a live
+shell recording remains unverified. Real-model grounding is not
+qualified: both local models tested failed the production prompt and five-task gate. Dual-display
+mixed-DPI capture and overlay monitor-follow are unqualified (one display only), and WGC is
+deferred. See [Agent M1 progress](../engineering/agent-m1-progress.md).
 
 ## Possible future directions
 

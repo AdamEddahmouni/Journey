@@ -21,5 +21,6 @@ supersedes the old one.
 | [0006](0006-multi-clip-composition.md)          | Multi-clip presentation composition                        | proposed (design recorded; a prototype stays isolated until accepted)                                 | 2026-12-17 |
 | [0007](0007-desktop-agent-os-automation.md)     | Desktop agent OS automation                                | accepted                                                                                              | 2026-12-22 |
 | [0008](0008-desktop-capture-method.md)          | Second capture method for desktop perception               | accepted                                                                                              | 2026-12-22 |
+| [0009](0009-desktop-project-schema.md)          | Desktop project schema version 2                           | accepted                                                                                              | 2026-12-24 |
 
 <!-- decisions-index:end -->

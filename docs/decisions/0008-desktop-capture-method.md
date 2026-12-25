@@ -60,18 +60,54 @@ Live check of the shipping Electron overlay on 2026-12-24: Windows 11 Home build
 Result: on this configuration the Electron overlay is excluded from both shipping Windows capture
 paths. Other Windows builds, multi-monitor layouts and Windows Graphics Capture remain unverified.
 
+### Capture matrix extension (2026-12-24)
+
+The check now detects the physical display layout (bounds and per-monitor DPI) and writes a JSON
+report (`artifacts/qualification/overlay-capture-report.json` by default). On each capture path it
+validates that the helper-reported virtual-desktop bounds equal the detected display union and
+that the frame size matches the helper report; samples known solid-colour marker windows at fixed
+physical points on every detected display; checks pointer coordinate mapping; and records capture
+time and bytes. See [capture-hardening.md](../engineering/capture-hardening.md) for the matrix and
+report shape.
+
+On this machine the detector found one physical display (`2880x1800`, DPI 192, 200%), virtual
+desktop `0,0,2880x1800`, and no negative-origin display. The two-display mixed-DPI cell is therefore
+recorded as **unqualified** (only one physical display; two displays are required) and is not
+simulated.
+
+The extended check was run live on 2026-12-24 and wrote
+`artifacts/qualification/overlay-capture-report.json`. On the single display both capture paths
+passed every geometry check: overlay affinity `0x11`; helper bounds, captured frame and image all
+`2880x1800` matching the virtual desktop; one physical marker at (88,88) matched frame point
+(88,88) with RGB (0,255,255); pointer target and readback at (88,88) mapped to frame point (88,88);
+the shipping overlay changed 0 of 604,800 pixels while the unprotected control changed 604,372 of
+604,800. Protected capture: `ddagrab` 3365 ms and 624,153 bytes; GDI 1003 ms and 563,366 bytes.
+
+Decisions from this verification:
+
+- **`ddagrab` with GDI fallback stays the shipping Windows capture path.** No tested requirement
+  failed, so WGC is deferred until a concrete exclusion, mixed-DPI geometry or performance failure
+  requires it.
+- **The overlay stays on the primary work area.** The shell passes
+  `screen.getPrimaryDisplay().workArea` to `createOverlayWindow`; following the active window's
+  monitor is not implemented. With one display that behavior cannot be qualified; if multi-monitor
+  use needs it, add monitor selection and qualify it on dual-display hardware.
+
 To repeat, run `pnpm check:overlay-capture` from the repository root on Windows. The check rebuilds
 the desktop shell and helper, starts the real `apps/desktop` overlay, and checks its display
-affinity (`0x11`) and rendered UI Automation elements (`Idle` and `Stop`). It covers the overlay
-rectangle with a solid magenta backdrop and captures that rectangle through the helper's FFmpeg
-`ddagrab` path and its GDI fallback, the latter forced by a PATH shim that hides `ddagrab`. It
-also captures a backdrop-only frame and an unprotected copy of the overlay (same renderer, window
-flags and position, display affinity `0x0`). The check passes only when the shipping overlay
-changes 0 pixels in both captures and the unprotected copy is visible in both. It needs an
-interactive Windows desktop, installed dependencies, and FFmpeg with `ddagrab` on `PATH`. The
-backdrop stays topmost directly behind the shipping overlay while the check runs, the check
-confirms the shipping overlay is still above it, and closes the overlay and backdrop when it ends.
-Keep the pointer away from the overlay area while the check runs.
+affinity (`0x11`, attributed to the display that contains it) and rendered UI Automation elements
+(`Idle` and `Stop`). It covers the overlay rectangle with a solid magenta backdrop and captures
+that rectangle through the helper's FFmpeg `ddagrab` path and its GDI fallback, the latter forced
+by a PATH shim that hides `ddagrab`. It also captures a backdrop-only frame and an unprotected
+copy of the overlay (same renderer, window flags and position, display affinity `0x0`), then
+validates physical markers and pointer mapping. The check passes only when the shipping overlay
+changes 0 pixels in both captures, the unprotected copy is visible in both, and the layout checks
+pass. It needs an interactive Windows desktop, installed dependencies, and FFmpeg with `ddagrab`
+on `PATH`. The backdrop stays topmost directly behind the shipping overlay while the check runs,
+the check confirms the shipping overlay is still above it, and closes the overlay, backdrop,
+markers and control when it ends. Keep the pointer away from the overlay area while the check
+runs. Use `--detect-only` to record the layout without launching the overlay, `--no-build` to reuse
+existing builds, and `--report <file>` to choose the report path.
 
 ## Consequences
 
@@ -80,6 +116,8 @@ Keep the pointer away from the overlay area while the check runs.
   shared frame budget. Capture must exclude the agent's own overlay.
 - Revisit: when the desktop shell ships and each platform's capture is qualified with evidence.
 - Capture exclusion is verified for the shipping Windows capture paths on one Windows 11
-  configuration; see [Verification](#verification). Other Windows builds, multi-monitor layouts
-  and Windows Graphics Capture remain unverified, so each capture method still needs a live check
-  before it is qualified.
+  configuration; see [Verification](#verification). Two displays with mixed scale factors and a
+  negative virtual-desktop origin are unqualified because this machine has one display; Windows
+  Graphics Capture remains unbuilt and deferred. Other Windows builds remain unverified, so each
+  capture method still needs a live check before it is qualified. The overlay stays on the
+  primary work area and does not follow the active window's monitor.

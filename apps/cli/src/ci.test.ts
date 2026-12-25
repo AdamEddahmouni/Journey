@@ -284,6 +284,97 @@ describe('CI mode never reads stdin', () => {
     }
   }, 60_000);
 
+  it('blocks a side effect under --no-side-effects with exit code 3, and allows an explicit allowlist', async () => {
+    let writes = 0;
+    const server = createServer((request, response) => {
+      const path = new URL(request.url ?? '/', 'http://127.0.0.1').pathname;
+      if (request.method === 'POST' && path === '/api/save') {
+        writes += 1;
+        response.writeHead(200, { 'content-type': 'application/json' }).end('{"ok":true}');
+        return;
+      }
+      response.setHeader('content-type', 'text/html');
+      response.end(
+        '<html><body><button id="save">Save</button><script>document.getElementById("save").addEventListener("click", () => fetch("/api/save?token=secret", { method: "POST" }))</script></body></html>',
+      );
+    });
+    await new Promise<void>((listening) => server.listen(0, '127.0.0.1', listening));
+    const address = server.address();
+    const port = typeof address === 'object' && address !== null ? address.port : 0;
+    const target = `http://127.0.0.1:${port}`;
+    const dir = tempDir();
+    const file = join(dir, 'project.json');
+    writeFileSync(
+      file,
+      JSON.stringify({
+        schemaVersion: 1,
+        name: 'Side-effect CI',
+        target: { url: target },
+        presentation,
+        steps: [
+          { id: 'step-001', action: 'navigate', url: target },
+          {
+            id: 'step-002',
+            action: 'click',
+            target: { strategy: 'role', role: 'button', name: 'Save' },
+          },
+          { id: 'step-003', action: 'wait', durationMs: 200 },
+        ],
+      }),
+    );
+    const errors: string[] = [];
+    vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
+      errors.push(args.map(String).join(' '));
+    });
+    try {
+      const blocked = await runCi(['preview', file, '--headless', '--no-side-effects']);
+      expect(blocked.exitCode).toBe(EXIT_CODES.safety);
+      expect(writes).toBe(0);
+      expect(parsed(blocked)).toMatchObject({
+        command: 'preview',
+        ok: false,
+        exitCode: 3,
+        error: { kind: 'safety' },
+      });
+      const blockedDoc = parsed(blocked) as { error: { message: string } };
+      expect(blockedDoc.error.message).toContain(`POST ${target}/api/save`);
+      expect(blockedDoc.error.message).not.toContain('secret');
+
+      const invalid = await runCi(['preview', file, '--headless', '--allow-request', 'nonsense']);
+      expect(invalid.exitCode).toBe(EXIT_CODES.validation);
+      expect(parsed(invalid)).toMatchObject({
+        command: 'preview',
+        ok: false,
+        exitCode: 2,
+        error: { kind: 'validation' },
+      });
+
+      const allowed = await runCi([
+        'preview',
+        file,
+        '--headless',
+        '--no-side-effects',
+        '--allow-request',
+        `POST ${target}/api/save`,
+      ]);
+      expect(allowed.exitCode).toBe(EXIT_CODES.success);
+      expect(writes).toBe(1);
+      expect(parsed(allowed)).toMatchObject({
+        command: 'preview',
+        ok: true,
+        result: {
+          guard: {
+            policy: 'no-side-effects',
+            outcome: 'passed',
+            allowlistedRequests: [{ method: 'POST', origin: target, path: '/api/save' }],
+          },
+        },
+      });
+    } finally {
+      server.close();
+    }
+  }, 120_000);
+
   it('does not even inspect stdin to decide whether it is interactive', () => {
     const descriptor = Object.getOwnPropertyDescriptor(process, 'stdin');
     Object.defineProperty(process, 'stdin', {

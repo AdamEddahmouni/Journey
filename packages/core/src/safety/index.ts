@@ -21,6 +21,115 @@ export class SafetyError extends Error {
   override name = 'SafetyError';
 }
 
+/** Redacted summary of one request: never a query string, body or header. */
+export interface RequestSummary {
+  method: string;
+  origin: string;
+  path: string;
+}
+
+/** One state-changing request the opt-in no-side-effects guard blocked. */
+export type BlockedMutation = RequestSummary;
+
+/** One request the opt-in guard explicitly allowed through the allowlist. */
+export type AllowlistedRequest = RequestSummary;
+
+export interface SideEffectGuardReport {
+  policy: 'no-side-effects';
+  outcome: 'passed' | 'blocked';
+  /** Requests blocked by the guard, each with method, origin and path only. */
+  blockedRequests: BlockedMutation[];
+  /** Requests let through by an explicit allowlist entry. */
+  allowlistedRequests: AllowlistedRequest[];
+}
+
+/**
+ * Thrown when the opt-in no-side-effects guard blocks a request. It extends
+ * SafetyError so the CLI classifies the run as a safety refusal (exit code 3).
+ */
+export class SideEffectBlockedError extends SafetyError {
+  override name = 'SideEffectBlockedError';
+  readonly blockedRequests: readonly BlockedMutation[];
+
+  constructor(blockedRequests: readonly BlockedMutation[]) {
+    const list = blockedRequests
+      .map((request) => `${request.method} ${request.origin}${request.path}`)
+      .join(', ');
+    super(
+      `No-side-effects mode blocked ${list}. Re-run with --allow-request "METHOD origin/path" to permit a specific endpoint.`,
+    );
+    this.blockedRequests = blockedRequests.map((request) => ({ ...request }));
+  }
+}
+
+export interface ParsedAllowRequest {
+  method: string;
+  origin: string;
+  pathPattern: string;
+  pathRegex: RegExp;
+}
+
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Parse explicit `METHOD origin/path` allowlist entries for the no-side-effects
+ * guard. Paths may use `*` as a wildcard. Query strings, fragments, credentials
+ * and whitespace are refused so secrets cannot enter the allowlist or report.
+ * Validation errors never echo the raw entry, because it may contain secrets.
+ */
+export function parseRequestAllowlist(entries: readonly string[] = []): ParsedAllowRequest[] {
+  const parsed: ParsedAllowRequest[] = [];
+  for (const raw of entries) {
+    const parts = raw.trim().split(/\s+/);
+    if (parts.length !== 2) {
+      throw new Error(
+        'Invalid --allow-request entry: expected "METHOD origin/path" (example: "POST http://localhost:3000/api/save").',
+      );
+    }
+    const [rawMethod, pattern] = parts as [string, string];
+    const method = rawMethod.toUpperCase();
+    if (!/^[A-Z]{1,16}$/.test(method)) {
+      throw new Error('Invalid --allow-request entry: the method must be an HTTP method name.');
+    }
+    if (/[\r\n\t]/.test(pattern) || pattern.includes('?') || pattern.includes('#')) {
+      throw new Error(
+        'Invalid --allow-request entry: the pattern must contain only origin and path (no query or fragment).',
+      );
+    }
+    let url: URL;
+    try {
+      url = new URL(pattern);
+    } catch {
+      throw new Error(
+        'Invalid --allow-request entry: the path pattern must be an absolute http(s) URL.',
+      );
+    }
+    if (
+      (url.protocol !== 'http:' && url.protocol !== 'https:') ||
+      url.username !== '' ||
+      url.password !== ''
+    ) {
+      throw new Error(
+        'Invalid --allow-request entry: the path pattern must use http(s) without credentials.',
+      );
+    }
+    const pathPattern = url.pathname;
+    const source = pathPattern
+      .split('*')
+      .map((part) => escapeRegex(part))
+      .join('.*');
+    parsed.push({
+      method,
+      origin: url.origin,
+      pathPattern,
+      pathRegex: new RegExp(`^${source}$`),
+    });
+  }
+  return parsed;
+}
+
 /** True when an element label should be blocked by default. */
 export function isPotentiallyDestructive(label: string): boolean {
   return BLOCKED_ACTION_PATTERNS.some((pattern) => pattern.test(label));

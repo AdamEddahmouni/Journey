@@ -121,6 +121,14 @@ body[data-surface='overlay'] .starter {
   display: none;
 }
 
+.record-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
 .visually-hidden {
   position: absolute;
   width: 1px;
@@ -232,4 +240,9 @@ body[data-surface='overlay'] .starter {
 
 .panel__footer {
   display: flex;
+  gap: 8px;
+}
+
+.panel__footer .button {
+  flex: 1;
 }

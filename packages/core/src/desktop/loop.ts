@@ -31,7 +31,7 @@ import {
   type PolicyResult,
 } from './policy.js';
 import { agentPlatform, type AgentPlatform } from './platform.js';
-import type { DesktopSurface, DesktopWindow, ScreenFrame } from './surface.js';
+import type { DesktopSurface, DesktopWindow, PerformResult, ScreenFrame } from './surface.js';
 import { outsideFrameRefusal, resolveElementWithVision } from './vision.js';
 
 export interface PlannerInput {
@@ -63,7 +63,32 @@ export interface GroundingRepair {
  * is untrusted: the loop validates it against the protocol before anything.
  */
 export interface AgentPlanner {
-  propose(input: PlannerInput): Promise<unknown | undefined>;
+  propose(
+    input: PlannerInput,
+    options?: { signal?: AbortSignal | undefined },
+  ): Promise<unknown | undefined>;
+}
+
+/**
+ * Optional opt-in session recorder (ADR 0009). Hooks receive the same
+ * injected clock as the loop, so frame and action times share one clock.
+ */
+export interface SessionRecorder {
+  start?(now: Date): Promise<void>;
+  beforeAction?(input: {
+    action: AgentAction;
+    front?: DesktopWindow | undefined;
+    grounding?: GroundingEvidence | undefined;
+    now: Date;
+  }): Promise<void>;
+  afterAction?(input: {
+    action: AgentAction;
+    front?: DesktopWindow | undefined;
+    grounding?: GroundingEvidence | undefined;
+    now: Date;
+    result: PerformResult;
+  }): Promise<void>;
+  stop?(session: AgentSession): Promise<void>;
 }
 
 export interface RunAgentSessionOptions {
@@ -93,6 +118,8 @@ export interface RunAgentSessionOptions {
    * refused, exactly as before.
    */
   vision?: ModelProvider;
+  /** Explicit opt-in recorder; frames stay ephemeral when absent. */
+  recorder?: SessionRecorder | undefined;
   now?: () => Date;
 }
 
@@ -269,6 +296,7 @@ async function groundProposal(input: {
   source: AxSource | undefined;
   surface: DesktopSurface;
   vision: ModelProvider | undefined;
+  signal: AbortSignal | undefined;
   repair: (repair: GroundingRepair) => Promise<unknown>;
   startedAt: Date;
 }): Promise<ProposalResolution> {
@@ -349,6 +377,7 @@ async function groundProposal(input: {
     front: input.front,
     query: refusedTarget.query,
     refusal: result,
+    signal: input.signal,
   });
   if (pixel !== undefined && pixel.ok) {
     const action = resolvedActionOf(finalProposal, pixel.point);
@@ -393,6 +422,7 @@ async function visionFallback(input: {
   front: DesktopWindow;
   query: ElementQuery;
   refusal: GroundingRefusal;
+  signal: AbortSignal | undefined;
 }): Promise<GroundingResult | undefined> {
   const { provider, front, query, refusal, source, surface } = input;
   if (!allowsVisionFallback(refusal)) return undefined;
@@ -409,6 +439,7 @@ async function visionFallback(input: {
       frame: captured.frame,
       ...(snapshot === undefined ? {} : { snapshot }),
       window: captured.window,
+      ...(input.signal === undefined ? {} : { signal: input.signal }),
     });
   } catch {
     // A provider failure is a missing fallback, never a failed session.
@@ -473,6 +504,8 @@ export async function runAgentSession(options: RunAgentSessionOptions): Promise<
   let outcome: 'completed' | 'stopped' | 'failed' = 'completed';
   let outcomeDetail: string | undefined;
 
+  await options.recorder?.start?.(now());
+
   for (let index = 0; index < maxActions; index++) {
     if (options.signal?.aborted) {
       outcome = 'stopped';
@@ -492,10 +525,18 @@ export async function runAgentSession(options: RunAgentSessionOptions): Promise<
 
     let proposed: unknown;
     try {
-      proposed = await planner.propose(turn);
+      proposed = await planner.propose(
+        turn,
+        options.signal === undefined ? {} : { signal: options.signal },
+      );
     } catch {
-      outcome = 'failed';
-      outcomeDetail = 'The planner failed.';
+      if (options.signal?.aborted) {
+        outcome = 'stopped';
+        outcomeDetail = 'Stopped while planning.';
+      } else {
+        outcome = 'failed';
+        outcomeDetail = 'The planner failed.';
+      }
       break;
     }
     if (proposed === undefined) break;
@@ -513,16 +554,31 @@ export async function runAgentSession(options: RunAgentSessionOptions): Promise<
       source: options.ax,
       surface,
       vision: options.vision,
-      repair: (repair) => planner.propose({ ...turn, repair }),
+      signal: options.signal,
+      repair: (repair) =>
+        planner.propose(
+          { ...turn, repair },
+          options.signal === undefined ? {} : { signal: options.signal },
+        ),
       startedAt: now(),
     });
 
     if (resolution.status === 'failed') {
-      outcome = 'failed';
-      outcomeDetail = 'The proposal could not be resolved to an action.';
+      if (options.signal?.aborted) {
+        outcome = 'stopped';
+        outcomeDetail = 'Stopped while grounding the target.';
+      } else {
+        outcome = 'failed';
+        outcomeDetail = 'The proposal could not be resolved to an action.';
+      }
       break;
     }
     if (resolution.status === 'refused') {
+      if (options.signal?.aborted) {
+        outcome = 'stopped';
+        outcomeDetail = 'Stopped while grounding the target.';
+        break;
+      }
       entries.push(resolution.entry);
       if (index === maxActions - 1) {
         outcome = 'stopped';
@@ -608,9 +664,47 @@ export async function runAgentSession(options: RunAgentSessionOptions): Promise<
 
     // The injected clock also measures duration, so a fixed clock makes a
     // whole session document deterministic for golden-journal tests.
+    await options.recorder?.beforeAction?.({
+      action,
+      ...(front === undefined ? {} : { front }),
+      ...(resolution.grounding === undefined ? {} : { grounding: resolution.grounding }),
+      now: now(),
+    });
     const startedAt = now();
     const started = startedAt.getTime();
-    const result = await surface.perform(action);
+    let result: PerformResult;
+    try {
+      result = await surface.perform(action, {
+        ...(options.signal === undefined ? {} : { signal: options.signal }),
+        ...(action.kind === 'keys' ? { targetWindow: front } : {}),
+      });
+    } catch (error) {
+      if (!options.signal?.aborted) throw error;
+      result = { ok: false, detail: 'Cancelled' };
+    }
+    await options.recorder?.afterAction?.({
+      action,
+      ...(front === undefined ? {} : { front }),
+      ...(resolution.grounding === undefined ? {} : { grounding: resolution.grounding }),
+      now: now(),
+      result,
+    });
+    if (options.signal?.aborted && !result.ok) {
+      entries.push(
+        actionEntry({
+          action,
+          front,
+          policy,
+          result: 'cancelled',
+          grounding: resolution.grounding,
+          startedAt,
+          durationMs: now().getTime() - started,
+        }),
+      );
+      outcome = 'stopped';
+      outcomeDetail = 'Stopped while performing the action.';
+      break;
+    }
     entries.push(
       actionEntry({
         action,
@@ -622,13 +716,18 @@ export async function runAgentSession(options: RunAgentSessionOptions): Promise<
         durationMs: now().getTime() - started,
       }),
     );
+    if (options.signal?.aborted) {
+      outcome = 'stopped';
+      outcomeDetail = 'Stopped after the action.';
+      break;
+    }
     if (index === maxActions - 1) {
       outcome = 'stopped';
       outcomeDetail = 'The action bound was reached.';
     }
   }
 
-  return agentSessionSchema.parse({
+  const session = agentSessionSchema.parse({
     schemaVersion: 1,
     kind: 'agent.session',
     id: options.sessionId,
@@ -640,4 +739,6 @@ export async function runAgentSession(options: RunAgentSessionOptions): Promise<
     outcome,
     ...(outcomeDetail === undefined ? {} : { outcomeDetail }),
   });
+  await options.recorder?.stop?.(session);
+  return session;
 }

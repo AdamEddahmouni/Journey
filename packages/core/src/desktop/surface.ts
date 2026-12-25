@@ -23,6 +23,19 @@ export interface PerformResult {
   detail?: string;
 }
 
+/** Per-action controls supplied by the agent loop. */
+export interface PerformOptions {
+  /** Cooperative cancellation, checked before dispatch and while waiting. */
+  signal?: AbortSignal | undefined;
+  /**
+   * The window the action was proposed against. Keyboard input depends on
+   * focus, and a confirmation prompt (or a busy-start click in the control
+   * window) can move focus while the loop waits, so surfaces with a window
+   * focusing command restore this window before typing.
+   */
+  targetWindow?: DesktopWindow | undefined;
+}
+
 /** Runs an OS helper command. Injectable so adapters are testable without the OS. */
 export interface CommandRunner {
   run(command: string, ...args: string[]): Promise<{ stdout: string; stderr: string }>;
@@ -62,7 +75,7 @@ export interface ScreenFrame {
 export interface DesktopSurface {
   frontWindow(): Promise<DesktopWindow | undefined>;
   listWindows(): Promise<DesktopWindow[]>;
-  perform(action: AgentAction): Promise<PerformResult>;
+  perform(action: AgentAction, options?: PerformOptions): Promise<PerformResult>;
   /** One frame of the screen as PNG, downscaled by the adapter's budget. */
   capture(): Promise<Buffer>;
   /**

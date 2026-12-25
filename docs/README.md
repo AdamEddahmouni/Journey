@@ -59,6 +59,7 @@ Start where you are:
 | decisions    | [0006 - Multi-clip presentation composition](decisions/0006-multi-clip-composition.md)                                              |
 | decisions    | [0007 - Desktop agent OS automation](decisions/0007-desktop-agent-os-automation.md)                                                 |
 | decisions    | [0008 - Second capture method for desktop perception](decisions/0008-desktop-capture-method.md)                                     |
+| decisions    | [0009 - Desktop project schema version 2](decisions/0009-desktop-project-schema.md)                                                 |
 | decisions    | [Decision records](decisions/README.md)                                                                                             |
 | decisions    | [NNNN - Short decision title](decisions/template.md)                                                                                |
 | engineering  | [Engineering](engineering/README.md)                                                                                                |
@@ -70,6 +71,7 @@ Start where you are:
 | engineering  | [Local AI planning qualification (U03)](engineering/ai-qualification.md)                                                            |
 | engineering  | [Independent application qualification - TodoMVC (U04)](engineering/application-qualification.md)                                   |
 | engineering  | [Capture cadence benchmark](engineering/capture-benchmark.md)                                                                       |
+| engineering  | [Desktop capture hardening matrix](engineering/capture-hardening.md)                                                                |
 | engineering  | [Development workflow](engineering/development-workflow.md)                                                                         |
 | engineering  | [Journey Engineering Standard](engineering/engineering-standard.md)                                                                 |
 | engineering  | [Grounding qualification: can a local VLM click the right element?](engineering/grounding-qualification.md)                         |
@@ -132,5 +134,5 @@ Start where you are:
 | usage        | [Studio guide](usage/studio.md)                                                                                                     |
 | usage        | [Troubleshooting](usage/troubleshooting.md)                                                                                         |
 
-_81 documents, generated from the tree._
+_83 documents, generated from the tree._
 <!-- docs-catalog:end -->

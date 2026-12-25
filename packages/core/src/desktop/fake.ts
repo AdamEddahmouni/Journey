@@ -6,6 +6,7 @@ import {
   type DesktopSurface,
   type DesktopWindow,
   type FrameGeometry,
+  type PerformOptions,
   type PerformResult,
 } from './surface.js';
 
@@ -66,7 +67,8 @@ export class FakeDesktop implements DesktopSurface, AxSource {
     return [...this.windows];
   }
 
-  async perform(action: AgentAction): Promise<PerformResult> {
+  async perform(action: AgentAction, options: PerformOptions = {}): Promise<PerformResult> {
+    if (options.signal?.aborted) return { ok: false, detail: 'Cancelled before dispatch' };
     this.performed.push(action);
     if (action.kind === 'window') {
       if (action.operation === 'launch') {

@@ -1,5 +1,5 @@
 /** API contract shared by the Studio server and the Studio UI. */
-import type { JourneyProject } from '@journey/protocol';
+import type { AnyJourneyProject, JourneyProject } from '@journey/protocol';
 
 export interface HealthResponse {
   ok: boolean;
@@ -58,6 +58,29 @@ export interface RunSummary {
   video: string | null;
   durationMs: number | null;
   frames: number;
+  /** `desktop` for a projected agent session (ADR 0009). */
+  source?: 'browser' | 'desktop' | undefined;
+}
+
+export interface SessionSummary {
+  /** Run directory name that holds this session recording or projection. */
+  id: string;
+  sessionId: string;
+  instruction: string;
+  platform: 'windows' | 'macos' | 'linux';
+  createdAt: string;
+  outcome?: 'completed' | 'stopped' | 'failed' | undefined;
+  /** True when the run already contains a projected demo.journey.json. */
+  projected: boolean;
+  steps: number;
+  frames: number;
+  redactedEntries: number;
+  video: string | null;
+}
+
+export interface OpenSessionResponse {
+  project: AnyJourneyProject;
+  runId: string;
 }
 
 export interface StoredProjectSummary {
@@ -79,6 +102,8 @@ export interface PlanResponse {
   planner: string;
   notes: string[];
 }
+
+export type StudioProject = AnyJourneyProject;
 
 /** Accepted planning request: follow the job, then read its `plan` result. */
 export interface PlanJobResponse {

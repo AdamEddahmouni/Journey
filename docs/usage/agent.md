@@ -2,13 +2,19 @@
 
 `journey agent <instruction>` runs one bounded desktop-agent session. A model - or a scripted
 list of actions - proposes one action at a time, the policy classifies it, you confirm what is
-consequential, and Journey performs it on the desktop and journals the result. It is a separate
-path from the browser demonstration pipeline: no browser or Journey project is involved.
+consequential, and Journey performs it on the desktop and journals the result. The session loop is
+separate from the browser demonstration pipeline: no browser is involved. A session can be
+recorded opt-in and projected into a schemaVersion 2 desktop project for Studio editing and
+export; ordinary sessions do not store frames.
 
-Status: **experimental**. The loop, policy, protocol and fake desktop are covered by tests; the
-real Windows input path has not been qualified on a live desktop, and overlay capture exclusion
-is verified only on one Windows 11 configuration. Read
-[Security posture](#security-posture) before pointing it at a real machine.
+Status: **experimental**. The loop, policy, protocol and fake desktop are covered by tests. The
+scripted Windows input path was qualified live on one Windows 11 desktop (13/13 checks in
+[Agent M1 progress](../engineering/agent-m1-progress.md)), and overlay capture exclusion is
+verified only on one Windows 11 configuration. The real model-driven grounding and task path is
+not qualified: both local models tested on 2026-12-24 failed the production grounding prompt and
+the five-task gate (see
+[Grounding qualification](../engineering/grounding-qualification.md#production-prompt-and-model-driven-qualification-2026-12-24)).
+Read [Security posture](#security-posture) before pointing it at a real machine.
 
 ## Run it
 
@@ -41,6 +47,7 @@ journey agent <instruction> [options]
 | `--script <file>`       | none      | JSON array of proposed actions instead of a model                   |
 | `--fake`                | off       | Use the in-memory fake desktop instead of the real Windows desktop  |
 | `--no-frames`           | frames on | Do not capture or send a screen frame to the model                  |
+| `--record <dir>`        | off       | Save opt-in session frames and timeline into a runs directory       |
 | `--out <file>`          | none      | Write the `agent.session` journal to this file                      |
 | `--json`                | off       | Print the session document instead of a one-line-per-action summary |
 | `-h, --help`            | -         | Show the command help                                               |
@@ -142,8 +149,42 @@ A task with typed inputs is a document like:
 }
 ```
 
-The CLI currently writes only `agent.session`; recording and replaying `agent.task` documents
-is engine functionality without a command of its own yet.
+The CLI records `agent.session`; projecting a session into a desktop demonstration is a separate
+command (`journey session project`), not a conversion to `agent.task`. Replaying an `agent.task`
+remains an engine operation under the policy engine and has no dedicated CLI command yet.
+
+## Recording and desktop demonstrations
+
+Recording is opt-in. Pass `--record <dir>` to save frames at action boundaries, plus `frames.json`,
+`timeline.json`, `recording.json` and a copy of `session.json` in a run directory. Without
+`--record`, frames are captured only for a proposal or the vision fallback and are discarded.
+
+```sh
+journey agent "fill the note" --record artifacts/runs
+journey session project artifacts/runs/<run>/session.json \
+  --recording artifacts/runs/<run> \
+  -o artifacts/projects/desktop-demo.journey.json \
+  --run-dir artifacts/runs
+journey export artifacts/runs/<projected-run> --format webm
+```
+
+Projection writes a `schemaVersion` 2 desktop project (`kind: "desktop"`) and a run directory with
+copied frames, a compacted timeline, the redacted session and a manifest whose source is
+`desktop`. It keeps executed entries only, trims long idle gaps, maps grounding rectangles to
+normalized focus regions, and carries the redaction report (ADR 0009). Old schemaVersion 1
+browser projects remain valid and are not rewritten.
+
+Studio opens v2 desktop projects in a dedicated editor (steps, timeline, scenes, focus regions,
+presentation elements and the redaction report). Playback and export use the captured frames and
+timeline only; they never dispatch desktop actions to the operating system. Re-executing OS
+actions remains an `agent.task` operation under the policy engine. The desktop shell adds a
+record toggle, an agent sessions panel with Open in Studio, and an embedded Studio window.
+
+A live Windows fixture session was recorded with `journey agent --record`, projected with
+`journey session project`, and exported to MP4, WebM and GIF with a byte-identical cache-hit
+re-export on 2026-12-24; the Studio/editor and shell path has fake-desktop and synthetic-frame
+evidence. A live recording started from the Electron shell and its embedded Studio window remains
+unverified on this branch.
 
 ## Policy and confirmation
 
@@ -182,8 +223,11 @@ arbiter stops the session - but the CLI does not bind a global kill switch; Ctrl
 
 ## Privacy
 
-- **Frames are not stored.** A screenshot is captured locally for one proposal and discarded. It
-  never enters the journal, a project, a run directory or any other artifact.
+- **Frames are not stored by default.** Without `--record`, a screenshot is captured locally for
+  one proposal and discarded; it never enters the journal, a project, a run directory or any other
+  artifact. With `--record`, frames and a timeline are saved locally in the chosen runs directory
+  for projection and export; review and delete them as confidential media. They still never enter
+  the `agent.session` journal.
 - **Frames are sent to the model unless `--no-frames`.** The frame is part of the proposal
   request, so with a remote endpoint the image leaves the machine. Use a local endpoint or
   `--no-frames` when the screen is sensitive. Journey has no server of its own: the AI endpoint
@@ -221,17 +265,31 @@ session, and read the journal afterwards. Use `--fake` to rehearse a script safe
 
 - **Capture exclusion is verified on one Windows 11 configuration.** On Windows 11 Home build 26300,
   the real Electron overlay was absent from both FFmpeg `ddagrab` and GDI `CopyFromScreen`
-  frames, while an unprotected copy appeared in both. Other Windows builds, multi-monitor layouts
-  and Windows Graphics Capture remain unverified; see
-  [ADR 0008](../decisions/0008-desktop-capture-method.md#verification). Rerun the check on Windows
-  with `pnpm check:overlay-capture`.
-- **Multi-monitor and mixed-DPI capture is geometry-tested only.** Both capture paths report
-  the physical virtual desktop, but the GDI fallback has been exercised live only on a single
-  display. A real multi-monitor, mixed-DPI layout still needs a hardware check.
-- **Input is not qualified on a live desktop.** The Windows input adapter is covered by unit
-  tests with a fake runner; it has not been exercised end to end against real windows here.
-- **Model grounding is unproven.** General-purpose vision models are poor at UI grounding (the
-  M0 spike measured 0/24 correct targets), so a UI-specialized model may be required.
+  frames, while an unprotected copy appeared in both. The extended live check on 2026-12-24 also
+  passed geometry, physical marker and pointer-mapping checks on that single 2880x1800 display; see
+  [ADR 0008](../decisions/0008-desktop-capture-method.md#verification) and
+  [capture hardening](../engineering/capture-hardening.md). Other Windows builds and Windows
+  Graphics Capture remain unverified. The overlay stays on the primary work area.
+- **Multi-monitor and mixed-DPI capture is unqualified.** Two displays with different scale factors
+  and a negative virtual-desktop origin are not available on this machine, so that cell is recorded
+  as unqualified and is not simulated. The GDI fallback has been exercised live only on a single
+  display.
+- **Live shell recording and Studio embedding are unverified.** The CLI pipeline is verified live
+  on the Windows fixture (recording, projection and MP4/WebM/GIF re-export); Studio and shell
+  paths are tested with the fake desktop and synthetic frames, and the shell builds with a record
+  toggle and Open in Studio wiring. A recording started inside the Electron shell and its embedded
+  Studio window were not exercised live on this branch.
+- **Scripted input is qualified on one live desktop; model-driven input is not.** The Windows
+  input adapter passed the five scripted M1 tasks with real input and the live overlay. The real
+  model path did not pass: Holo1.5-7B and UI-TARS-1.5-7B both scored below usable grounding
+  accuracy and failed all five model-driven tasks before dispatching any action. Scripted
+  accessibility-first runs remain the practical path.
+- **Model grounding is unqualified.** On the 24-fixture production benchmark, Holo1.5-7B scored
+  0/24 and UI-TARS-1.5-7B scored 1/24 (4.2%) with repair; both failed the five-task gate (0/5).
+  The tested models did not follow the production JSON and action contracts reliably, and
+  UI-TARS also echoed untrusted screen content into its reply. A stronger model or a model-specific
+  adapter is required before unattended model-driven use; see
+  [Grounding qualification](../engineering/grounding-qualification.md).
 - **One frame per proposal.** There is no tiling, change detection or multi-frame history in the
   CLI path.
 - **The real surface is Windows-only.** The CLI constructs the Windows adapter; macOS and Linux

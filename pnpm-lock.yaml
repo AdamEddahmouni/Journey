@@ -69,6 +69,9 @@ importers:
       '@journey/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
+      '@journey/studio':
+        specifier: workspace:*
+        version: link:../studio
     devDependencies:
       '@types/node':
         specifier: ^26.6.12

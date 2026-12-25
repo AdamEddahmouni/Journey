@@ -368,6 +368,10 @@ export interface PlanRequest {
   explorerMaxDepth?: number | undefined;
   /** Authorized session state file for discovering behind a login. */
   storageState?: string | undefined;
+  /** Opt-in no-side-effects guard for discovery inside planning. */
+  noSideEffects?: boolean | undefined;
+  /** Explicit `METHOD origin/path` allowlist entries for the guard. */
+  allowRequests?: readonly string[] | undefined;
   /** Cancels discovery and the AI request; an aborted plan rejects. */
   signal?: AbortSignal | undefined;
 }
@@ -412,6 +416,8 @@ export async function plan(request: PlanRequest): Promise<PlanResult> {
       maxPages: request.explorerMaxPages ?? DEFAULT_EXPLORER_OPTIONS.maxPages,
       maxDepth: request.explorerMaxDepth ?? DEFAULT_EXPLORER_OPTIONS.maxDepth,
       storageState: request.storageState,
+      noSideEffects: request.noSideEffects,
+      allowRequests: request.allowRequests,
       signal: request.signal,
     }));
   request.signal?.throwIfAborted();
