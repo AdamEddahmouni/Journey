@@ -54,6 +54,8 @@ The final adoption test: does it remove a real class of mistake, or would it jus
 
 ## 3. What CI runs
 
+This section is the reference for CI triggers, artifacts and required checks.
+
 `pnpm verify` (build → lint → format check → docs check → typecheck → tests) on pushes to `main` and on
 pull requests. The Windows helper tests (`packages/core/src/desktop/windows.test.ts`, including the live
 GDI capture check) run on `windows-latest` on every pull request, on pushes to `main` and on dispatch,
@@ -68,7 +70,8 @@ end-to-end test (`pnpm exec vitest run scripts/compare-runs.e2e.test.mjs`); it u
 
 Media pull requests call the same reusable workflow from `.github/workflows/media-qualification.yml`
 with `compare_runs: false` when changed paths affect media, projection or record/export code, the
-qualification scripts, tests or fixtures, or the media workflows (`scripts/media-changes.mjs`). That
+qualification scripts, tests or fixtures, or the CI and qualification workflow files (selected by
+`scripts/media-changes.mjs`). That
 workflow starts on every pull request and a `Media qualification` gate job reports success when no
 media path changed, so the required check is never left pending. It can also be dispatched manually
 and uploads `media-recording-qualification` and `media-capture-benchmark`. The required checks on
