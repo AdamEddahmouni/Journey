@@ -17,14 +17,14 @@ Start with `journey doctor` (add a project path to validate it too). It checks N
 
 ## Discovery and planning
 
-| Symptom                                            | Fix                                                                                                |
-| -------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| Discovery stops early                              | It is bounded to 10 pages, depth 2 and 60 s by design; narrow the app or raise the bounds in code. |
-| Hidden tab content is not in the plan              | Run `discover --probe-states` to activate safe view controls, or add steps manually.               |
-| AI planner is ignored                              | Set all three `JOURNEY_AI_*` variables in the same process, then check `doctor` for the endpoint.  |
-| `AI planner: no provider configured`               | Expected without `JOURNEY_AI_*`; deterministic planning runs instead.                              |
-| AI planning is slow or fails                       | It is one bounded request with a deterministic fallback; use `--planner automatic` to skip it.     |
-| Manual planning complains about a missing sequence | Pass `--steps <file>` with a project or a JSON array of steps.                                     |
+| Symptom                                            | Fix                                                                                                                                                                                                                                                                             |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Discovery stops early                              | Defaults are 10 pages, link depth 2 and 60 seconds. Set `--max-pages`, `--max-depth` or `--discovery-timeout` for [`discover`](cli-reference.md#discover-url) or [`plan`](cli-reference.md#plan-url), or use **Discovery limits** in the [Studio workflow](studio.md#workflow). |
+| Hidden tab content is not in the plan              | Run `discover --probe-states` to activate safe view controls, or add steps manually.                                                                                                                                                                                            |
+| AI planner is ignored                              | Set all three `JOURNEY_AI_*` variables in the same process, then check `doctor` for the endpoint.                                                                                                                                                                               |
+| `AI planner: no provider configured`               | Expected without `JOURNEY_AI_*`; deterministic planning runs instead.                                                                                                                                                                                                           |
+| AI planning is slow or fails                       | It is one bounded request with a deterministic fallback; use `--planner automatic` to skip it.                                                                                                                                                                                  |
+| Manual planning complains about a missing sequence | Pass `--steps <file>` with a project or a JSON array of steps.                                                                                                                                                                                                                  |
 
 ## Execution
 
