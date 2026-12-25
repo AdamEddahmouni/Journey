@@ -6,7 +6,7 @@ Journey turns real websites and web applications into cinematic, repeatable prod
 
 <sub>Deterministic planning needs no AI model; Chromium-only; Windows 11 and WSL2 qualified; experimental desktop agent is Windows-only; scripted input qualified on one Windows 11 desktop, model grounding unqualified; installs from source.</sub>
 
-[![Version](https://img.shields.io/badge/version-v0.3.0-65D6E8?labelColor=0B0F14)](CHANGELOG.md) [![Node 22.13+](https://img.shields.io/badge/Node-22.13%2B-5FA04E?logo=node.js&logoColor=white&labelColor=0B0F14)](https://nodejs.org) [![Platform](https://img.shields.io/badge/platform-Windows%2011%20%2B%20WSL2%20Linux-0078D4?labelColor=0B0F14)](docs/product/compatibility.md) [![Local-first](https://img.shields.io/badge/local--first-no%20cloud%20rendering-65D6E8?labelColor=0B0F14)](docs/product/privacy.md) [![License](https://img.shields.io/badge/license-Apache--2.0-65D6E8?labelColor=0B0F14)](LICENSE)
+[![Version](https://img.shields.io/badge/version-v0.3.0-65D6E8?labelColor=0B0F14)](CHANGELOG.md) [![Node LTS](https://img.shields.io/badge/Node-22.13%20%7C%2024%20%7C%2026-5FA04E?logo=node.js&logoColor=white&labelColor=0B0F14)](https://nodejs.org) [![Platform](https://img.shields.io/badge/platform-Windows%2011%20%2B%20WSL2%20Linux-0078D4?labelColor=0B0F14)](docs/product/compatibility.md) [![Local-first](https://img.shields.io/badge/local--first-no%20cloud%20rendering-65D6E8?labelColor=0B0F14)](docs/product/privacy.md) [![License](https://img.shields.io/badge/license-Apache--2.0-65D6E8?labelColor=0B0F14)](LICENSE)
 
 [Try it](#try-it) · [What it does](#what-it-does) · [Why Journey](#why-journey) · [Get started](#get-started) · [Studio](#create-with-studio) · [CLI](#automate-with-the-cli) · [How it works](#how-it-works) · [Documentation](#documentation)
 
@@ -20,8 +20,8 @@ Journey turns real websites and web applications into cinematic, repeatable prod
 
 ## Try it
 
-Requires **Node.js 22.13+**, **pnpm 11+**, **Chromium via Playwright** and **FFmpeg** on `PATH`.
-Full setup is in [Get started](#get-started).
+Requires **Node.js 22.13+, 24 or 26** (LTS lines only; 26 recommended), **pnpm 11+**, **Chromium
+via Playwright** and **FFmpeg** on `PATH`. Full setup is in [Get started](#get-started).
 
 ```sh
 git clone https://github.com/AdamEddahmouni/Journey
@@ -44,7 +44,7 @@ reusable project file.
   where the camera should look and when to slow down.
 - **Real, not reconstructed.** Every frame comes from the actual browser rendering.
 - **Local-first.** No account, no subscription, no cloud rendering, and nothing is uploaded to
-  Journey's authors. Optional AI-assisted planning sends the objective and the discovered
+  Journey's authors. Optional browser AI-assisted planning sends the objective and the discovered
   application map to the provider you configure - see [Privacy](docs/product/privacy.md).
 - **AI is optional and experimental.** Deterministic planning works with no model at all; an
   OpenAI-compatible provider can improve the story when configured. Provider integration,
@@ -61,7 +61,7 @@ reusable project file.
 Journey can also drive a desktop application from a natural-language instruction:
 
 ```sh
-journey agent "<instruction>"
+pnpm journey agent "<instruction>"
 ```
 
 The agent plans and runs desktop steps - pointer, keyboard, window and wait-for actions - under a
@@ -71,6 +71,12 @@ qualification on one Windows 11 desktop, but model grounding is unqualified. mac
 adapters exist in the engine but are not wired up in the CLI. See the
 [desktop agent guide](docs/usage/agent.md) and the
 [CLI reference](docs/usage/cli-reference.md) for `journey agent` and its options.
+
+Live model runs require a configured OpenAI-compatible endpoint. They send the instruction,
+window application names and titles, action outcomes and desktop screenshots unless `--no-frames`
+is passed. `--script` runs without a model. The desktop shell sends frames with no shell toggle;
+use the CLI with `--no-frames` when the screen is sensitive. See
+[Privacy](docs/product/privacy.md) for details.
 
 ## Why Journey
 
@@ -83,14 +89,15 @@ Most tooling for product demos stops at screen recording. Journey goes further:
 - **Repeatability.** A versioned project file, re-export in MP4, WebM or GIF, and a replay path that
   recovers conservatively from delayed targets.
 
-It is a presentation engine, not a browser automation framework: it never executes arbitrary
-JavaScript or shell commands, and its OS automation exists only as the typed, validated agent
-action set (ADR 0007). It demonstrates only what the closed protocol allows.
+It is a presentation engine, not a general browser automation framework: it never executes
+arbitrary JavaScript or shell commands. Browser runs use the closed browser action protocol. The
+experimental desktop agent uses a separate closed, typed action set under the policy engine
+([ADR 0007](docs/decisions/0007-desktop-agent-os-automation.md)).
 
 ## Get started
 
-Requires **Node.js 22.13+** (**26 LTS recommended**), **pnpm 11+**, **Chromium via Playwright** and
-**FFmpeg** (with `ffprobe`) on `PATH`.
+Requires **Node.js 22.13+, 24 or 26** (LTS lines only; 26 recommended), **pnpm 11+**, **Chromium
+via Playwright** and **FFmpeg** (with `ffprobe`) on `PATH`.
 
 ```sh
 git clone https://github.com/AdamEddahmouni/Journey
@@ -133,13 +140,19 @@ pnpm journey studio     # http://127.0.0.1:4317
 Studio is Journey's local graphical interface - a React UI over a loopback Fastify API that never
 leaves your machine. In Studio you can:
 
-- Plan from a URL and edit the plan as steps or scenes.
-- Edit, duplicate and reorder steps; tune motion, assertions and scroll behaviour per step.
-- Switch presentation presets (16:9 at 1080p or 720p, 1:1 square, 9:16 portrait, 4:5 portrait) and stage
-  controls. The output stage is independent of the application viewport.
+- Plan from a URL, inspect the application map, exclude targets, and edit the plan as steps or
+  scenes.
+- Edit, duplicate, multi-select and reorder steps; edit the timeline, motion keyframes, assertions
+  and scroll behaviour.
+- Add structured presentation elements - title and end cards, chapters, captions, lower thirds,
+  callouts, highlights and numbered steps - with brand settings and templates.
+- Switch presentation presets (16:9 at 1080p or 720p, 1:1 square, 9:16 portrait, 4:5 portrait),
+  stage controls and cursor style. The output stage is independent of the application viewport.
 - Undo and redo editing operations.
-- Preview, record with live progress and cancel, play the result, and re-export.
+- Preview, record with live progress and cancel, play the result, and re-export with MP4, WebM or GIF.
 - Import and export project JSON, and save or reopen projects.
+- Open recorded agent sessions, project them into schemaVersion 2 desktop projects, edit them and
+  re-export the saved steps from stored frames without re-running desktop actions (experimental).
 
 Authorized browser sessions, live presentation and the MCP adapter are currently **CLI-only**:
 Studio has no session sign-in, `journey present` or `journey mcp` equivalent.
@@ -148,20 +161,23 @@ Studio has no session sign-in, `journey present` or `journey mcp` equivalent.
 
 The `journey` command is the complete interface. The most useful commands:
 
-| Command                      | What it does                                                                 |
-| ---------------------------- | ---------------------------------------------------------------------------- |
-| `journey plan <url>`         | Discover the app and plan a demonstration to a project file                  |
-| `journey record <project>`   | Record the project in a real browser and export video                        |
-| `journey generate <url>`     | Plan and record in one shot                                                  |
-| `journey preview <project>`  | Run the steps without capturing frames                                       |
-| `journey present <project>`  | Present a validated project live, step by step, under viewer control         |
-| `journey export <run>`       | Re-export a finished run as MP4, WebM or GIF, with theme and pace overrides  |
-| `journey session save/clear` | Manage local sign-in state for authorized apps (deleting it is not sign-out) |
-| `journey discover <url>`     | Inspect only: pages, views, sections, transitions and prerequisites          |
-| `journey validate <project>` | Validate a project before recording                                          |
-| `journey mcp`                | Serve the optional MCP adapter over stdio                                    |
-| `journey studio`             | Launch Studio                                                                |
-| `journey doctor [project]`   | Check the environment and optionally validate a project                      |
+| Command                          | What it does                                                                                 |
+| -------------------------------- | -------------------------------------------------------------------------------------------- |
+| `journey plan <url>`             | Discover the app and plan a demonstration to a project file                                  |
+| `journey record <project>`       | Record the project in a real browser and export video                                        |
+| `journey generate <url>`         | Plan and record in one shot                                                                  |
+| `journey preview <project>`      | Run the steps without capturing frames                                                       |
+| `journey present <project>`      | Present a validated project live, step by step, under viewer control                         |
+| `journey export <run>`           | Re-export a finished run as MP4, WebM or GIF, with theme and pace overrides                  |
+| `journey session save/clear`     | Manage local sign-in state for authorized apps (deleting it is not sign-out)                 |
+| `journey discover <url>`         | Inspect only: pages, views, sections, transitions and prerequisites                          |
+| `journey validate <project>`     | Validate a project before recording                                                          |
+| `journey mcp`                    | Serve the optional MCP adapter over stdio                                                    |
+| `journey studio`                 | Launch Studio                                                                                |
+| `journey doctor [project]`       | Check the environment and optionally validate a project                                      |
+| `journey agent "<instruction>"`  | Run an experimental desktop-agent session (Windows CLI adapter; needs a model or `--script`) |
+| `journey session project <file>` | Project a recorded agent session into a schemaVersion 2 desktop project                      |
+| `journey compose <file>`         | Render an experimental multi-clip composition to MP4                                         |
 
 See the [CLI reference](docs/usage/cli-reference.md) for every command and option.
 
@@ -197,9 +213,9 @@ Three kinds of demonstration, three ways to make one:
 
 Project files:
 
-- [`examples/fixture-demo`](examples/fixture-demo) - the fixture site, dark theme, normal pace.
-- [`examples/landing-page`](examples/landing-page) and [`examples/form-walkthrough`](examples/form-walkthrough) -
-  two more small projects.
+- [`examples/fixture-demo`](examples/fixture-demo/demo.journey.json) - the fixture site, dark theme, normal pace.
+- [`examples/landing-page`](examples/landing-page/demo.journey.json) and
+  [`examples/form-walkthrough`](examples/form-walkthrough/demo.journey.json) - two more small projects.
 - [`examples/showcases/grafana`](examples/showcases/grafana) - the independent third-party showcase:
   the Grafana OSS dashboard, data source and launch script used for the highlight above.
 - [`examples/videos`](examples/videos) - recorded MP4s of the fixture landing page in dark and light themes.
@@ -210,30 +226,34 @@ application it does not own.
 ## Documentation
 
 - [Quick start](docs/usage/quick-start.md) - install, first demonstration, signed-in apps
+- [Desktop agent (experimental)](docs/usage/agent.md) - Windows desktop sessions and recording
 - [CLI reference](docs/usage/cli-reference.md) - every command and option
 - [Project format](docs/usage/project-format.md) - schema, actions, scenes, motion
 - [Studio guide](docs/usage/studio.md) · [MCP adapter](docs/usage/mcp.md) · [Public API](docs/usage/api.md)
 - [Troubleshooting](docs/usage/troubleshooting.md)
 - [Privacy](docs/product/privacy.md) · [Compatibility and migration](docs/product/compatibility.md)
 - [Architecture](docs/architecture/overview.md) · [Decision records](docs/decisions)
-- [Release notes](docs/release) · [Changelog](CHANGELOG.md)
+- [v0.3.0 release notes](docs/release/v0.3.0.md) · [All releases](docs/README.md#releases) · [Changelog](CHANGELOG.md) · [Repository status](docs/engineering/status.md)
 - [Documentation index](docs/README.md)
 - [Brand guidelines](brand/brand.md)
 
 ## Compatibility and limitations
 
-Requires **Node.js 22.13+** (26 LTS recommended) and **pnpm 11+**. Qualified: **Windows 11 (x64)**,
-and **Linux (x64, WSL2 Ubuntu)** when FFmpeg is available. macOS and ARM64 are not qualified.
-Browser automation is Chromium-only via Playwright. Journey demonstrates web applications it can
-reach over HTTP(S); it is not a hardened browser sandbox, and consequential actions are blocked by
-heuristics, not guarantees. Read
-[Compatibility](docs/product/compatibility.md) and the
+Requires **Node.js 22.13+, 24 or 26** (LTS lines only; 26 recommended) and **pnpm 11+**.
+Qualified: **Windows 11 (x64)**, and **Linux (x64, WSL2 Ubuntu)** when FFmpeg is available.
+macOS, ARM64 and native Linux are not qualified. Browser automation is Chromium-only via
+Playwright. Journey demonstrates web applications it can reach over HTTP(S); it is not a hardened
+browser sandbox, and consequential actions are blocked by heuristics, not guarantees. The
+experimental desktop agent is Windows-only in the CLI, and its model grounding is unqualified.
+Read [Compatibility](docs/product/compatibility.md) and the
 [containment boundaries](SECURITY.md#containment-boundaries) before demonstrating against an
 application that writes state.
 
-This is **v0.3.0** on `main`. No npm package or GitHub Release has been published for Journey.
-The only git tag is `v0.1.0`; `v0.3.0` is not tagged. Install from source. The official release
-still requires founder approval.
+This is **v0.3.0** on `main`. v0.2.0 and v0.3.0 are qualified milestones; neither is tagged or
+published. The only git tag is `v0.1.0`, and no npm package or GitHub Release has been published
+for Journey. Install from source. Unreleased desktop-agent work is on `main` after v0.3.0. The
+official release still requires founder approval; see [repository status](docs/engineering/status.md)
+and the [release policy](docs/engineering/release-and-maintenance.md).
 
 ## Contributing
 

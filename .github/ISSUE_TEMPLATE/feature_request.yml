@@ -23,5 +23,6 @@ body:
   - type: markdown
     attributes:
       value: |
-        Note: v0.1.0 scope is frozen. Out-of-scope ideas are tracked for the
-        post-release roadmap in the MVP specification.
+        Note: check the current [roadmap](https://github.com/AdamEddahmouni/Journey/blob/main/docs/product/roadmap.md)
+        and existing issues first. The v0.1.0 MVP specification is the historical
+        product contract, not a frozen list of everything Journey can do.

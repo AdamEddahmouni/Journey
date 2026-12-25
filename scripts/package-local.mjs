@@ -1,5 +1,5 @@
 /**
- * Build the private v0.2.0 packaging candidates.
+ * Build local packaging candidates (not published).
  *
  * Produces, under artifacts/packaging/ (gitignored):
  * - journey-cli-<version>/          a self-contained CLI deployment
@@ -11,8 +11,9 @@
  * - SHA256SUMS                     checksums for every produced artifact
  * - inventory.json                 name, size and hash of every artifact
  *
- * Nothing is published to any registry. The final license is not approved,
- * so every artifact is a private candidate (see docs/release/).
+ * Nothing is published to any registry. Publication requires explicit
+ * maintainer approval, so every artifact stays local (see
+ * docs/engineering/release-and-maintenance.md).
  */
 import { createHash, randomUUID } from 'node:crypto';
 import {
@@ -523,4 +524,4 @@ writeFileSync(
 );
 // Leave the workspace usable after the deploy's production install.
 run('pnpm', ['install', '--frozen-lockfile'], root, { ...process.env, CI: 'true' });
-console.log(`Prepared ${inventory.length} private packaging candidate(s) in ${out}`);
+console.log(`Prepared ${inventory.length} local packaging candidate(s) in ${out}`);

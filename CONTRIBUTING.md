@@ -20,17 +20,19 @@ never a public issue.
 - Review a pull request.
 
 For anything larger than a small fix, **open an issue first**. It saves you from building something the
-project will not merge. `main` is at **v0.3.0** and is not tagged or published; `v0.1.0` is the
-only tag. Current work and open items are tracked in the [roadmap](docs/product/roadmap.md), the
-issue tracker and the [v0.3.0 release notes](docs/release/v0.3.0.md).
+project will not merge. `main` is at **v0.3.0**, a qualified milestone that is not tagged or
+published; `v0.1.0` is the only tag. Current status and open items are in
+[repository status](docs/engineering/status.md), the [roadmap](docs/product/roadmap.md),
+[CHANGELOG.md](CHANGELOG.md) and the issue tracker. The
+[v0.3.0 release notes](docs/release/v0.3.0.md) are a snapshot of that cut.
 
 ## Set up
 
 Prerequisites:
 
-- **Node.js 22.13+** (26 LTS recommended) and **pnpm 11+**
+- **Node.js 22.13+, 24 or 26** (LTS lines only; 26 recommended) and **pnpm 11+**
 - **FFmpeg** (with `ffprobe`) on `PATH` - needed to record and export video
-- A supported OS: Windows 11 (x64) is qualified. Linux (WSL2 Ubuntu) is qualified when FFmpeg is available; without it, media export is unavailable. macOS is not qualified. On Linux, add `--with-deps` to the Playwright install (CI does).
+- A supported OS: Windows 11 (x64) and Linux (x64, WSL2 Ubuntu, with FFmpeg) are qualified; macOS, ARM64 and native Linux are not. On Linux, add `--with-deps` to the Playwright install (CI does). The experimental desktop agent is Windows-only in the CLI.
 
 ```sh
 git clone https://github.com/AdamEddahmouni/Journey
@@ -45,27 +47,30 @@ Optional: `pnpm hooks:install` runs the formatting and documentation checks befo
 
 ## Commands
 
-| Command                      | What it does                                                       |
-| ---------------------------- | ------------------------------------------------------------------ |
-| `pnpm build`                 | Build all workspace packages                                       |
-| `pnpm lint`                  | ESLint                                                             |
-| `pnpm format`                | Prettier write; `format:check` verifies without writing            |
-| `pnpm typecheck`             | Strict TypeScript across the workspace                             |
-| `pnpm test`                  | Vitest: unit, integration, Studio API                              |
-| `pnpm record:e2e`            | Opt-in full recording pipeline (Chromium + FFmpeg, about a minute) |
-| `pnpm record:e2e:keep`       | Same, keeping the video and frames under `artifacts/e2e/`          |
-| `pnpm check:overlay-capture` | Windows: live overlay exclusion check for DXGI and GDI capture     |
-| `pnpm verify`                | Everything CI runs: build, lint, format, docs, typecheck, tests    |
-| `pnpm check:links`           | Verify every local Markdown link resolves                          |
-| `pnpm check:docs`            | Validate docs, versions, changelog and links together              |
-| `pnpm docs:sync`             | Regenerate the generated documentation sections                    |
-| `pnpm release:check`         | Verify every version source agrees                                 |
-| `pnpm hooks:install`         | Use the repository git hooks for this checkout                     |
-| `pnpm journey ...`           | Run the CLI from the repo root (`doctor`, `plan`, `record`, ...)   |
-| `pnpm studio`                | Studio UI with hot reload; needs `pnpm journey studio` for the API |
+| Command                      | What it does                                                                                            |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `pnpm build`                 | Build all workspace packages                                                                            |
+| `pnpm lint`                  | ESLint                                                                                                  |
+| `pnpm format`                | Prettier write; `format:check` verifies without writing                                                 |
+| `pnpm typecheck`             | Strict TypeScript across the workspace                                                                  |
+| `pnpm test`                  | Vitest unit and browser projects: engine, CLI, Studio API/UI, desktop and script tests                  |
+| `pnpm record:e2e`            | Opt-in full recording pipeline (Chromium + FFmpeg, about a minute)                                      |
+| `pnpm record:e2e:keep`       | Same, keeping the video and frames under `artifacts/e2e/`                                               |
+| `pnpm check:overlay-capture` | Windows: live overlay exclusion check for DXGI and GDI capture                                          |
+| `pnpm verify`                | Local verify gate: build, lint, format, docs, typecheck and tests (same core gate as the CI verify job) |
+| `pnpm check:links`           | Verify local Markdown links and heading anchors resolve                                                 |
+| `pnpm check:docs`            | Validate release data, document classification, ADR metadata, CLI docs, indexes and links               |
+| `pnpm check:site`            | Check the local website at desktop, mobile and narrow widths (starts a temporary local server)          |
+| `pnpm docs:sync`             | Regenerate the generated documentation sections                                                         |
+| `pnpm release:check`         | Verify every version source agrees                                                                      |
+| `pnpm hooks:install`         | Use the repository git hooks for this checkout                                                          |
+| `pnpm journey ...`           | Run the CLI from the repo root (`doctor`, `plan`, `record`, ...)                                        |
+| `pnpm studio`                | Studio UI with hot reload; needs `pnpm journey studio` for the API                                      |
 
-Run `pnpm verify` before opening a pull request. If you changed the capture, motion, compositor or encoder
-path, also run `pnpm record:e2e` and watch the result.
+Run `pnpm verify` before opening a pull request. CI also runs a Windows helper job and, on `main`
+or manual dispatch, recording and capture-benchmark jobs that `pnpm verify` does not include. If
+you changed the capture, motion, compositor or encoder path, also run `pnpm record:e2e` and watch
+the result.
 
 ## Make a change
 

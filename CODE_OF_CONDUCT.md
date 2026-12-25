@@ -48,10 +48,10 @@ representative at an online or offline event.
 ## Enforcement
 
 Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to the community
-leaders responsible for enforcement: the project maintainer, Adam Eddahmouni, through the contact details
-on the project's GitHub profile ([@AdamEddahmouni](https://github.com/AdamEddahmouni)). A dedicated conduct
-address will be published before the project opens publicly. All complaints will be reviewed and
-investigated promptly and fairly.
+leader responsible for enforcement: the project maintainer, Adam Eddahmouni, through the contact
+details on the project's GitHub profile ([@AdamEddahmouni](https://github.com/AdamEddahmouni)). No
+dedicated conduct email address is published; the GitHub profile is the current reporting route. All
+complaints will be reviewed and investigated promptly and fairly.
 
 All community leaders are obligated to respect the privacy and security of the reporter of any incident.
 

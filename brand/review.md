@@ -1,5 +1,10 @@
 # Brand review package (v0.2.0)
 
+<!-- docs-status:historical -->
+
+> **Historical record.** This is the v0.2.0 brand review package. Its open decisions are not
+> current status; see [brand.md](brand.md).
+
 A concise summary for the founder. Everything here is local: nothing was published,
 deployed or sent anywhere.
 
@@ -17,7 +22,7 @@ deployed or sent anywhere.
 | Release artwork | `brand/release-artwork.html`     | `.github/assets/release-artwork.png`         | Release notes         |
 | Motion identity | `brand/motion-identity.md`       | -                                            | Design guidance       |
 
-Regenerate every PNG with:
+Regenerate the identity PNGs with:
 
 ```sh
 node scripts/render-brand.mjs

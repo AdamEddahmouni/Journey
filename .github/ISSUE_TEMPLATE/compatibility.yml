@@ -33,7 +33,7 @@ body:
     id: version
     attributes:
       label: Journey version / commit
-      placeholder: v0.2.0 or a commit SHA
+      placeholder: v0.3.0 or a commit SHA
     validations:
       required: true
   - type: input
@@ -41,7 +41,7 @@ body:
     attributes:
       label: Environment
       description: OS, Node.js, pnpm, FFmpeg and Chromium versions.
-      placeholder: Windows 11 24H2, Node 22.23, pnpm 11.9, FFmpeg 9.0, Chromium via Playwright 1.65
+      placeholder: Windows 11 24H2, Node 22.23, pnpm 11.9, FFmpeg 9.0, Chromium via Playwright 1.66
     validations:
       required: true
   - type: dropdown

@@ -27,4 +27,5 @@ pnpm journey record my.journey.json
 ```
 
 Project files are documented in [the project format](../docs/usage/project-format.md).
-The showcases under `artifacts/` are local only: generated media is never committed.
+Run output under `artifacts/` is gitignored and never committed. The curated files in
+[`examples/videos`](videos) are intentionally versioned example outputs.
