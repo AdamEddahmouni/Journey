@@ -9,6 +9,7 @@ const script = fileURLToPath(new URL('./media-changes.mjs', import.meta.url));
 
 describe('media-changes', () => {
   it.each([
+    '.github/workflows/ci.yml',
     '.github/workflows/media-qualification.yml',
     '.github/workflows/reusable-media-qualification.yml',
     'apps/cli/src/commands.ts',

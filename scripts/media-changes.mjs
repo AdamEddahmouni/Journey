@@ -11,6 +11,7 @@ import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 const EXACT_PATHS = new Set([
+  '.github/workflows/ci.yml',
   '.github/workflows/media-qualification.yml',
   '.github/workflows/reusable-media-qualification.yml',
   'apps/cli/src/commands.ts',

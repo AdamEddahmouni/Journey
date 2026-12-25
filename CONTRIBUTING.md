@@ -67,13 +67,12 @@ Optional: `pnpm hooks:install` runs the formatting and documentation checks befo
 | `pnpm journey ...`           | Run the CLI from the repo root (`doctor`, `plan`, `record`, ...)                                        |
 | `pnpm studio`                | Studio UI with hot reload; needs `pnpm journey studio` for the API                                      |
 
-Run `pnpm verify` before opening a pull request. CI also runs a Windows helper job and a website
-check job. On `main` or manual dispatch, the recording job runs the shared media qualification
-workflow with compare-runs and the capture benchmark. Pull requests that change media paths also
-run the projection test, `pnpm record:e2e:keep` and `pnpm benchmark:capture`; the `Media
-qualification` check is required on `main` before merge. See
-[What CI runs](docs/engineering/tooling.md#3-what-ci-runs) for all required checks. If you changed the
-capture, motion, compositor or encoder path, also run `pnpm record:e2e` and watch the result.
+Run `pnpm verify` before opening a pull request. CI also runs the Windows helper and website checks.
+The shared media qualification workflow runs on `main`, manual dispatch and media pull requests;
+the `Media qualification` check is required on `main` before merge. See
+[What CI runs](docs/engineering/tooling.md#3-what-ci-runs) for triggers, artifacts and all required
+checks. If you changed the capture, motion, compositor or encoder path, also run `pnpm record:e2e`
+and watch the result.
 
 ## Make a change
 
