@@ -15,11 +15,13 @@ Desktop agent program work from main; not part of the v0.3.0 release candidate.
   projects with a session browser and Open in Studio; the desktop shell adds a record toggle and an
   embedded Studio window. `journey export`/re-export produces MP4, WebM and GIF from stored frames
   without re-running desktop actions, with verified cache reuse. v1 browser projects are unchanged.
-  Live Windows fixture runs verified the CLI recording/projection/export path and the Electron
-  shell's record toggle, embedded Studio window, Open in Studio projection, project edit/save and
-  projected-run re-export (with a local scripted endpoint; the saved edit is a separate Studio
-  project and re-export uses the run's stored frames); fake-desktop and synthetic-frame checks
-  cover the remaining Studio paths.
+  Saving a run-backed desktop project now writes the edited project into the source run and
+  rebuilds its stored timeline and frame timing from the edited steps, so Export re-renders the
+  saved edits from stored frames without re-running desktop actions; saved projects keep the
+  optional `runId` link. Live Windows fixture runs verified the CLI recording/projection/export
+  path and the Electron shell's record toggle, embedded Studio window, Open in Studio projection,
+  edit/save into the source run and re-export of the saved edits (with a local scripted
+  endpoint); fake-desktop and synthetic-frame checks cover the remaining Studio paths.
 - Desktop M1 live qualification on Windows 11: the five scripted desktop tasks, confirmation
   allow/deny paths, and overview/tray/hotkey/real-input/double-Escape stop controls pass 13/13
   live checks. Added the qualification mode, global stop hotkey, input monitor, UI Automation and

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -148,10 +148,16 @@ describe.skipIf(!hasUi)('Studio desktop session UI', () => {
       1,
     );
     await poll(() => page.getByLabel('Scene for desktop step 1').inputValue()).toBe('notepad.exe');
+    await poll(() =>
+      page.getByText('Saving also updates the source run that Export re-exports.').count(),
+    ).toBe(1);
 
     await page.getByLabel('Desktop project name').fill('Edited desktop UI flow');
     await page.getByLabel('Hold ms for desktop step 1').fill('1200');
     await page.getByLabel('Scene for desktop step 1').fill('Notes');
+    await page.getByLabel('Presentation preset').selectOption('Landscape 720p (16:9)');
+    await poll(() => page.getByLabel('Presentation width').inputValue()).toBe('1280');
+    await poll(() => page.getByLabel('Presentation height').inputValue()).toBe('720');
     await page.getByRole('button', { name: 'Move desktop step 2 up' }).click();
     await poll(() => page.getByLabel('Scene for desktop step 1').inputValue()).toBe('notepad.exe');
     await poll(() => page.getByLabel('Scene for desktop step 2').inputValue()).toBe('Notes');
@@ -164,29 +170,57 @@ describe.skipIf(!hasUi)('Studio desktop session UI', () => {
       headers: { host: '127.0.0.1:4317' },
     });
     const summary = (
-      list.json() as { projects: Array<{ id: string; name: string }> }
+      list.json() as { projects: Array<{ id: string; name: string; runId?: string }> }
     ).projects.find((entry) => entry.name === 'Edited desktop UI flow');
     expect(summary).toBeDefined();
+    expect(summary?.runId).toBeDefined();
     const stored = await app.inject({
       method: 'GET',
       url: `/api/projects/${summary!.id}`,
       headers: { host: '127.0.0.1:4317' },
     });
-    const project = (stored.json() as { project: Record<string, unknown> }).project;
+    const storedBody = stored.json() as {
+      runId?: string;
+      project: Record<string, unknown>;
+    };
+    expect(storedBody.runId).toBe(summary?.runId);
+    const project = storedBody.project;
     expect(project).toMatchObject({
       schemaVersion: 2,
       kind: 'desktop',
       name: 'Edited desktop UI flow',
+      presentation: { width: 1280, height: 720 },
     });
     expect(project.steps).toHaveLength(2);
     expect((project.steps as Array<Record<string, unknown>>)[0]).toMatchObject({
       description: 'type text',
       scene: 'notepad.exe',
+      atMs: 0,
     });
     expect((project.steps as Array<Record<string, unknown>>)[1]).toMatchObject({
       description: 'click 130,80',
       holdMs: 1_200,
       scene: 'Notes',
+      atMs: 1_400,
     });
+
+    // Saving also updated the linked run that Export re-exports.
+    const runDir = join(directory, 'runs', summary!.runId!);
+    expect(JSON.parse(readFileSync(join(runDir, 'demo.journey.json'), 'utf8'))).toEqual(project);
+    expect(JSON.parse(readFileSync(join(runDir, 'timeline.json'), 'utf8'))).toMatchObject({
+      endedAtMs: 2_900,
+      events: [
+        { type: 'type', tMs: 0 },
+        { type: 'click', tMs: 1_400 },
+      ],
+    });
+    const frames = JSON.parse(readFileSync(join(runDir, 'frames.json'), 'utf8')) as Array<{
+      file: string;
+      tMs: number;
+    }>;
+    expect(frames.map((frame) => [frame.file, frame.tMs])).toEqual([
+      ['00002.png', 400],
+      ['00001.png', 1_400],
+    ]);
   }, 120_000);
 });

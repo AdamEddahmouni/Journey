@@ -31,12 +31,14 @@ export function DesktopProjectEditor({
   onSave,
   saving,
   savedId,
+  sourceRunId,
 }: {
   project: DesktopProject;
   onChange: (patch: Partial<DesktopProject>) => void;
   onSave: () => void;
   saving: boolean;
   savedId: string | null;
+  sourceRunId?: string | null;
 }) {
   const durations = project.steps.map((step) => Math.max(1, estimateDesktopStepDurationMs(step)));
   const totalMs = durations.reduce((sum, value) => sum + value, 0) + TIMELINE_TAIL_MS;
@@ -100,6 +102,11 @@ export function DesktopProjectEditor({
           {savedId ? 'Update saved project' : 'Save desktop project'}
         </button>
       </div>
+      {sourceRunId && (
+        <p className="text-xs text-neutral-400">
+          Saving also updates the source run that Export re-exports.
+        </p>
+      )}
 
       {project.source && (
         <section

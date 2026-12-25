@@ -363,4 +363,253 @@ describe('Studio desktop sessions and v2 projects (M3)', () => {
     },
     180_000,
   );
+
+  it('writes saved desktop edits back into the linked run and updates timeline and frames', async () => {
+    const opened = await app.inject({
+      method: 'POST',
+      url: `/api/sessions/${rawRunId}/open`,
+      headers: auth(),
+      payload: {},
+    });
+    expect(opened.statusCode).toBe(200);
+    const { project, runId } = opened.json() as {
+      project: {
+        name: string;
+        presentation: { width: number; height: number; fps: number };
+        steps: Array<Record<string, unknown>>;
+      };
+      runId: string;
+    };
+    const edited = {
+      ...project,
+      name: 'Edited desktop run flow',
+      presentation: { ...project.presentation, width: 640, height: 360, fps: 8 },
+      steps: [{ ...project.steps[0]!, holdMs: 1_200, scene: 'Notes' }, { ...project.steps[1]! }],
+    };
+
+    const saved = await app.inject({
+      method: 'POST',
+      url: '/api/projects',
+      headers: auth(),
+      payload: { project: edited, runId },
+    });
+    expect(saved.statusCode).toBe(201);
+    const summary = saved.json() as { id: string; name: string; runId?: string };
+    expect(summary).toMatchObject({ name: 'Edited desktop run flow', runId });
+
+    const list = await app.inject({ method: 'GET', url: '/api/projects', headers: host });
+    const listed = (
+      list.json() as { projects: Array<{ id: string; runId?: string }> }
+    ).projects.find((entry) => entry.id === summary.id);
+    expect(listed).toMatchObject({ runId });
+
+    const reopened = await app.inject({
+      method: 'GET',
+      url: `/api/projects/${summary.id}`,
+      headers: host,
+    });
+    expect(reopened.statusCode).toBe(200);
+    const stored = reopened.json() as {
+      runId?: string;
+      project: {
+        name: string;
+        presentation: { width: number; height: number; fps: number };
+        steps: Array<Record<string, unknown>>;
+      };
+    };
+    expect(stored.runId).toBe(runId);
+    expect(stored.project).toMatchObject({
+      name: 'Edited desktop run flow',
+      presentation: { width: 640, height: 360, fps: 8 },
+      steps: [
+        { holdMs: 1_200, scene: 'Notes', atMs: 0 },
+        { holdMs: 400, atMs: 2_200 },
+      ],
+    });
+
+    const runDir = join(directory, 'runs', runId);
+    expect(JSON.parse(readFileSync(join(runDir, 'demo.journey.json'), 'utf8'))).toEqual(
+      stored.project,
+    );
+    const timeline = JSON.parse(readFileSync(join(runDir, 'timeline.json'), 'utf8')) as {
+      endedAtMs: number;
+      events: Array<{ type: string; tMs: number }>;
+    };
+    expect(timeline.endedAtMs).toBe(2_900);
+    expect(timeline.events).toMatchObject([
+      { type: 'click', tMs: 0 },
+      { type: 'type', tMs: 2_200 },
+    ]);
+    const frames = JSON.parse(readFileSync(join(runDir, 'frames.json'), 'utf8')) as Array<{
+      file: string;
+      tMs: number;
+      stepId?: string;
+      phase?: string;
+    }>;
+    expect(frames.map((frame) => [frame.file, frame.tMs])).toEqual([
+      ['00001.png', 0],
+      ['00002.png', 2_600],
+    ]);
+    expect(frames.every((frame) => frame.stepId !== undefined && frame.phase !== undefined)).toBe(
+      true,
+    );
+
+    // A later update keeps the link and updates the same run.
+    const updatedProject = {
+      ...stored.project,
+      name: 'Edited desktop run flow v2',
+      steps: [stored.project.steps[0]!, { ...stored.project.steps[1]!, holdMs: 600 }],
+    };
+    const updated = await app.inject({
+      method: 'PUT',
+      url: `/api/projects/${summary.id}`,
+      headers: auth(),
+      payload: { project: updatedProject, runId },
+    });
+    expect(updated.statusCode).toBe(200);
+    expect(updated.json()).toMatchObject({ runId });
+    expect(JSON.parse(readFileSync(join(runDir, 'demo.journey.json'), 'utf8'))).toMatchObject({
+      name: 'Edited desktop run flow v2',
+    });
+    const updatedFrames = JSON.parse(readFileSync(join(runDir, 'frames.json'), 'utf8')) as Array<{
+      file: string;
+      tMs: number;
+    }>;
+    expect(updatedFrames.map((frame) => [frame.file, frame.tMs])).toEqual([
+      ['00001.png', 0],
+      ['00002.png', 2_800],
+    ]);
+    expect(JSON.parse(readFileSync(join(runDir, 'timeline.json'), 'utf8'))).toMatchObject({
+      endedAtMs: 3_100,
+    });
+  });
+
+  it('refuses to link a save to a missing or browser run and writes nothing', async () => {
+    const opened = await app.inject({
+      method: 'POST',
+      url: `/api/sessions/${rawRunId}/open`,
+      headers: auth(),
+      payload: {},
+    });
+    const { project } = opened.json() as { project: Record<string, unknown> };
+    const before = (
+      (await app.inject({ method: 'GET', url: '/api/projects', headers: host })).json() as {
+        projects: Array<{ id: string }>;
+      }
+    ).projects.length;
+
+    const missing = await app.inject({
+      method: 'POST',
+      url: '/api/projects',
+      headers: auth(),
+      payload: { project, runId: 'missing-run' },
+    });
+    expect(missing.statusCode).toBe(404);
+
+    const browserDir = join(directory, 'runs', 'browser-run');
+    mkdirSync(browserDir, { recursive: true });
+    writeFileSync(
+      join(browserDir, 'run.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        id: 'browser-run',
+        createdAt: '2026-12-24T00:00:00.000Z',
+        status: 'completed',
+        project: 'journey.json',
+        video: null,
+        durationMs: null,
+        frames: 0,
+        viewport: { width: 1920, height: 1080 },
+        source: 'browser',
+      }),
+    );
+    const browser = await app.inject({
+      method: 'POST',
+      url: '/api/projects',
+      headers: auth(),
+      payload: { project, runId: 'browser-run' },
+    });
+    expect(browser.statusCode).toBe(400);
+    expect((browser.json() as { error: string }).error).toMatch(/projected desktop runs/);
+
+    const after = (
+      (await app.inject({ method: 'GET', url: '/api/projects', headers: host })).json() as {
+        projects: Array<{ id: string }>;
+      }
+    ).projects.length;
+    expect(after).toBe(before);
+  });
+
+  it.skipIf(!hasFfmpeg)(
+    're-exports saved desktop edits from the updated run project',
+    async () => {
+      const opened = await app.inject({
+        method: 'POST',
+        url: `/api/sessions/${rawRunId}/open`,
+        headers: auth(),
+        payload: {},
+      });
+      const { project, runId } = opened.json() as {
+        project: {
+          name: string;
+          presentation: { width: number; height: number; fps: number };
+          steps: Array<Record<string, unknown>>;
+        };
+        runId: string;
+      };
+      const edited = {
+        ...project,
+        name: 'Edited desktop export flow',
+        presentation: { ...project.presentation, width: 640, height: 360, fps: 8 },
+        steps: [{ ...project.steps[0]!, holdMs: 1_200 }, { ...project.steps[1]! }],
+      };
+      const saved = await app.inject({
+        method: 'POST',
+        url: '/api/projects',
+        headers: auth(),
+        payload: { project: edited, runId },
+      });
+      expect(saved.statusCode).toBe(201);
+
+      const started = await app.inject({
+        method: 'POST',
+        url: `/api/runs/${runId}/export`,
+        headers: auth(),
+        payload: { format: 'mp4' },
+      });
+      expect(started.statusCode).toBe(202);
+      const { jobId } = started.json() as { jobId: string };
+
+      const deadline = Date.now() + 120_000;
+      let job: { status: string; result?: { videoPath?: string }; error?: string } = {
+        status: 'running',
+      };
+      for (;;) {
+        const response = await app.inject({
+          method: 'GET',
+          url: `/api/jobs/${jobId}`,
+          headers: host,
+        });
+        job = response.json() as typeof job;
+        if (['completed', 'failed', 'cancelled'].includes(job.status)) break;
+        if (Date.now() > deadline) throw new Error(`export job did not finish: ${job.status}`);
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+      expect(job.status, job.error).toBe('completed');
+      const videoPath = job.result?.videoPath;
+      expect(videoPath).toBeDefined();
+      expect(existsSync(videoPath ?? '')).toBe(true);
+      const manifest = JSON.parse(
+        readFileSync(join(directory, 'runs', runId, 'run.json'), 'utf8'),
+      ) as {
+        video: string;
+        output?: { width: number; height: number; fps: number; frames: number };
+      };
+      expect(manifest.video).toMatch(/^export-.*\.mp4$/);
+      expect(manifest.output).toMatchObject({ width: 640, height: 360 });
+      expect(manifest.output?.fps).toBe(8);
+      expect(manifest.output?.frames).toBeGreaterThan(0);
+    },
+    180_000,
+  );
 });

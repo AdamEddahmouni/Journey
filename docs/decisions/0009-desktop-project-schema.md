@@ -80,9 +80,23 @@ in `packages/protocol/src/desktop-project.ts` as `desktopProjectSchema`.
   actions to the operating system.
 - Re-executing an action sequence is an `agent.task` operation and always goes
   through the agent loop, grounding, policy and confirmation path from ADR 0007.
+- Saving a run-backed desktop project writes the edited project into that run
+  and rebuilds the run's `timeline.json` and `frames.json` timing from the
+  edited steps (intro offset and per-position gaps kept, holds and order
+  applied; frames of removed steps stay on disk but leave the render list).
+  Saved projects keep the optional `runId` link. Older projected frames without
+  step identity are matched by the old step windows. A save is rejected before
+  any write if the project does not match the run's session or existing step
+  ids, or if no stored frames remain for export.
 - Re-export reads the stored run frames, timeline, project presentation and the
   existing export cache/fingerprint. It does not touch the desktop again.
 - Export supports MP4, WebM and GIF through the existing replay pipeline.
+
+Decision: a run-linked save writes back into the projected run instead of
+making Export resolve a separate saved Studio project. The run directory stays
+the one self-contained input for both CLI `journey export <run>` and Studio
+Export, and saved Studio copies remain optional. The raw recording remains the
+way to regenerate the projected run from scratch.
 
 ### Recording boundary
 
@@ -109,15 +123,17 @@ toggle for 3 real fixture actions (window focus, element click, `waitFor`),
 saved 6 frames at 2880x1800, opened the embedded Studio window from the
 control window, and used its Open in Studio action to project and load a
 3-step schemaVersion 2 project with 6 copied frames and the redaction report.
-In that window the run edited the project name, step 1 scene and step 2 hold,
-saved it as a Studio project (schemaVersion 2, redaction report kept, listed
-under Saved projects), and re-exported the projected run to a 244,443-byte
-H.264 MP4 at 1920x1080 @ 30 fps (314 frames, 10.47 s) that the Demonstration
-video player loaded. Studio dispatched no desktop actions: the fixture counter
-stayed at 1 and the run kept 3 journal entries and 6 stored frames. The saved
-copy is a separate Studio project; re-export uses the run's stored frames,
-timeline and project, not later edits to that copy. The proposals came from a
-loopback OpenAI-compatible scripted stub, not a real model.
+In that window the run edited the project name, step 1 scene, step 2 hold
+(1234 ms) and presentation preset (1280x720), saved it as a Studio project
+(schemaVersion 2, redaction report kept, listed under Saved projects, linked
+to the projected run), and re-exported the projected run to a 125,913-byte
+H.264 MP4 at 1280x720 @ 30 fps (280 frames, 9.33 s; manifest duration 9333 ms;
+ffprobe 30/1) that the Demonstration video player loaded. Saving wrote the
+edited project into the source run and rebuilt its timeline (ended 7576 to
+8132 ms; last step 6282 to 6838 ms) and all 6 frame times. Studio dispatched no
+desktop actions: the fixture counter stayed at 1 and the run kept 3 journal
+entries and 6 stored frames. The proposals came from a loopback
+OpenAI-compatible scripted stub, not a real model.
 
 ## Consequences
 
@@ -130,5 +146,6 @@ loopback OpenAI-compatible scripted stub, not a real model.
 - Limits: desktop recordings are stored locally and may show sensitive screen
   content; the redaction report covers journal secrets, not arbitrary pixels.
   The CLI path and the Electron shell's recording, embedded Studio edit, save
-  and run re-export are live-tested on one Windows fixture; the shell run used
-  a scripted local endpoint, and real-model grounding remains unqualified.
+  into the source run and re-export are live-tested on one Windows fixture; the
+  shell run used a scripted local endpoint, and real-model grounding remains
+  unqualified.

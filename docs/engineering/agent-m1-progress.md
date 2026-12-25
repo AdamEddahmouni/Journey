@@ -108,14 +108,16 @@ OpenAI-compatible **scripted stub** (not a real model): the control window's rec
 the raw recording, and **Open in Studio** projected and loaded a schemaVersion 2 project with
 3 steps, 6 copied frames and the redaction report (the matched window title was redacted).
 Inside that window the run edited the project (name `Edited desktop shell flow`, step 1 scene
-`Fixture shell`, step 2 hold 1234 ms) and saved it as a Studio project
-(`edited-desktop-shell-flow-my2p35j8`); the saved file kept the schemaVersion 2 desktop shape
-and the redaction report, and appeared under Saved projects. **Export** on the projected run
-produced a 244,443-byte H.264 MP4 at 1920x1080 @ 30 fps (314 frames, 10.47 s; manifest duration
-10467 ms; ffprobe 30/1), and the Demonstration video player loaded it. The fixture counter stayed
-at 1 through the Studio flow, so Studio dispatched no desktop actions; the stored raw recording
-kept 3 journal entries and 6 frames. Re-export reads the run's stored frames, timeline and
-project; the edited copy is a separate Studio project and does not change that export. See
+`Fixture shell`, step 2 hold 1234 ms, presentation preset 1280x720) and saved it as a Studio
+project (`edited-desktop-shell-flow-my2qixeo`); the saved file kept the schemaVersion 2 desktop
+shape, presentation and redaction report, stored the run link (`runId`
+`2026-12-25T08-34-53-798Z-desktop-increment-the-fixture-counter-once`), and appeared under Saved
+projects. Saving wrote the edited project into that run and rebuilt its timeline (ended 7576 to
+8132 ms; last step 6282 to 6838 ms) and all 6 frame times. **Export** on the projected run then
+produced a 125,913-byte H.264 MP4 at 1280x720 @ 30 fps (280 frames, 9.33 s; manifest duration
+9333 ms; ffprobe 30/1) of the saved edits, and the Demonstration video player loaded it. The
+fixture counter stayed at 1 through the Studio flow, so Studio dispatched no desktop actions;
+the stored raw recording kept 3 journal entries and 6 frames. See
 [ADR 0009](../decisions/0009-desktop-project-schema.md).
 
 ## Known limits
@@ -139,10 +141,10 @@ project; the edited copy is a separate Studio project and does not change that e
 - **Live shell recording and embedded Studio edit/save/export are qualified on one configuration
   with a scripted endpoint.** The Electron control window's record toggle, the embedded Studio
   window, Open in Studio, editing and saving the project, and re-exporting the projected run
-  passed a live Windows fixture run on 2026-12-25 (`scripts/qualify-m3-shell.mjs`). Re-export
-  used the run's stored frames; the edited copy was saved as a separate Studio project. The
-  proposals came from a loopback scripted stub, not a real model; model grounding remains
-  unqualified.
+  passed a live Windows fixture run on 2026-12-25 (`scripts/qualify-m3-shell.mjs`). Saving wrote
+  the edits into the source run's project, timeline and frame timing, and re-export rendered
+  them (1280x720 @ 30 fps) from the stored frames. The proposals came from a loopback scripted
+  stub, not a real model; model grounding remains unqualified.
 
 ## Remaining
 

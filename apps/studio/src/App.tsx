@@ -64,6 +64,8 @@ export default function App() {
   /** Version 2 desktop project (ADR 0009); mutually exclusive with `project`. */
   const [desktopProject, setDesktopProject] = useState<DesktopProject | null>(null);
   const [savedId, setSavedId] = useState<string | null>(null);
+  /** Projected run whose stored project a desktop save also updates. */
+  const [sourceRunId, setSourceRunId] = useState<string | null>(null);
   const [notes, setNotes] = useState<string[]>([]);
   /** Edits since the last plan/open/import/save: replaced only on confirmation. */
   const [dirty, setDirty] = useState(false);
@@ -158,6 +160,7 @@ export default function App() {
         setProject(planResult.project);
         setDesktopProject(null);
         setSavedId(null);
+        setSourceRunId(null);
         setNotes(planResult.notes);
         setDirty(false);
         setUndoStack([]);
@@ -271,7 +274,7 @@ export default function App() {
     }
   };
 
-  const loadProject = (next: AnyJourneyProject, id: string | null) => {
+  const loadProject = (next: AnyJourneyProject, id: string | null, runId: string | null = null) => {
     if (next.schemaVersion === 2) {
       setDesktopProject(next);
       setProject(null);
@@ -280,6 +283,7 @@ export default function App() {
       setDesktopProject(null);
     }
     setSavedId(id);
+    setSourceRunId(runId);
     setDirty(false);
     setNotes([]);
     setUndoStack([]);
@@ -297,15 +301,19 @@ export default function App() {
     setBusy('save');
     setError(null);
     try {
+      const runId = desktopProject && sourceRunId ? sourceRunId : undefined;
+      const payload = { project: activeProject, ...(runId === undefined ? {} : { runId }) };
       const saved = savedId
         ? await api<StoredProjectSummary>(`/api/projects/${encodeURIComponent(savedId)}`, {
             method: 'PUT',
-            body: JSON.stringify({ project: activeProject }),
+            body: JSON.stringify(payload),
           })
-        : await postJson<StoredProjectSummary>('/api/projects', { project: activeProject });
+        : await postJson<StoredProjectSummary>('/api/projects', payload);
       setSavedId(saved.id);
+      setSourceRunId(saved.runId ?? runId ?? null);
       setDirty(false);
       setProjectRefresh((value) => value + 1);
+      void refreshRuns();
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {
@@ -324,9 +332,11 @@ export default function App() {
     if (result.project.schemaVersion === 2) {
       setDesktopProject(result.project);
       setProject(null);
+      setSourceRunId(result.runId);
     } else {
       setProject(result.project);
       setDesktopProject(null);
+      setSourceRunId(null);
     }
     setSavedId(null);
     setDirty(false);
@@ -345,10 +355,10 @@ export default function App() {
     if (!confirmReplace()) return;
     setError(null);
     try {
-      const payload = await api<{ project: AnyJourneyProject }>(
+      const payload = await api<{ project: AnyJourneyProject; runId?: string }>(
         `/api/projects/${encodeURIComponent(projectId)}`,
       );
-      loadProject(payload.project, projectId);
+      loadProject(payload.project, projectId, payload.runId ?? null);
     } catch (cause) {
       setError(errorMessage(cause));
     }
@@ -531,6 +541,7 @@ export default function App() {
             onSave={() => void saveProject()}
             saving={busy === 'save'}
             savedId={savedId}
+            sourceRunId={sourceRunId}
           />
         ) : (
           <>

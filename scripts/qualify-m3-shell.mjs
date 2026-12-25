@@ -59,6 +59,9 @@ const INSTRUCTION = 'Increment the fixture counter once.';
 const EDITED_NAME = 'Edited desktop shell flow';
 const EDITED_SCENE = 'Fixture shell';
 const EDITED_HOLD_MS = 1234;
+const EDITED_PRESET = 'Landscape 720p (16:9)';
+const EDITED_WIDTH = 1280;
+const EDITED_HEIGHT = 720;
 const skipBuild = process.argv.includes('--skip-build');
 
 function sleep(ms) {
@@ -559,75 +562,7 @@ async function main() {
     );
     await studio.screenshot({ path: join(outRoot, 'studio-editor.png') });
 
-    // Edit the desktop project in the embedded Studio window, then save it.
-    const holdInput = studio.getByLabel('Hold ms for desktop step 2');
-    const sceneInput = studio.getByLabel('Scene for desktop step 1');
-    await nameInput.fill(EDITED_NAME);
-    await holdInput.fill(String(EDITED_HOLD_MS));
-    await sceneInput.fill(EDITED_SCENE);
-    const editedNameValue = await nameInput.inputValue();
-    const editedHoldValue = Number(await holdInput.inputValue());
-    const editedSceneValue = await sceneInput.inputValue();
-    assert(
-      editedNameValue === EDITED_NAME &&
-        editedHoldValue === EDITED_HOLD_MS &&
-        editedSceneValue === EDITED_SCENE,
-      `Editor did not keep the typed edits: ${JSON.stringify({
-        name: editedNameValue,
-        holdMs: editedHoldValue,
-        scene: editedSceneValue,
-      })}`,
-    );
-    await studio.getByRole('button', { name: 'Save desktop project' }).click();
-    await studio.getByRole('button', { name: 'Update saved project' }).waitFor({ timeout: 15_000 });
-    const savedProjectFile = await waitForCondition(
-      () => {
-        const files = readdirSync(projectsDir).filter((name) => name.endsWith('.journey.json'));
-        return files.length === 1 ? join(projectsDir, files[0]) : undefined;
-      },
-      10_000,
-      'saved desktop project file',
-      200,
-    );
-    const savedProjectId = savedProjectFile
-      .split(/[\\/]/)
-      .pop()
-      .replace(/\.journey\.json$/, '');
-    const savedStored = readJson(savedProjectFile);
-    const savedProject = savedStored.project;
-    assert(
-      savedProject.schemaVersion === 2 && savedProject.kind === 'desktop',
-      `Saved project schema was ${savedProject.schemaVersion}/${savedProject.kind}.`,
-    );
-    assert(
-      savedProject.name === editedNameValue,
-      `Saved project name was ${JSON.stringify(savedProject.name)}.`,
-    );
-    assert(
-      savedProject.steps.length === 3 &&
-        savedProject.steps[0].scene === editedSceneValue &&
-        savedProject.steps[1].holdMs === editedHoldValue &&
-        savedProject.steps[2].scene === FIXTURE_APP,
-      `Saved project edits did not persist: ${JSON.stringify(
-        savedProject.steps.map((step) => ({ scene: step.scene, holdMs: step.holdMs })),
-      )}`,
-    );
-    assert(
-      savedProject.source?.redaction?.redactedEntries === 1,
-      'Saved project lost the redaction report.',
-    );
-    const savedPanel = studio.locator('section[aria-labelledby="saved-heading"]');
-    const listedInSavedPanel = await waitForCondition(
-      async () => (await savedPanel.getByText(editedNameValue, { exact: true }).count()) > 0,
-      10_000,
-      'saved project in the Saved projects panel',
-      200,
-    );
-    await studio.screenshot({ path: join(outRoot, 'studio-saved.png') });
-    await savedPanel.scrollIntoViewIfNeeded();
-    await studio.waitForTimeout(200);
-    await studio.screenshot({ path: join(outRoot, 'studio-saved-list.png') });
-
+    // The projected run exists as soon as the session is opened in Studio.
     const projectedRunId = await waitForCondition(
       () => readdirSync(runsDir).find((id) => !beforeProjectDirs.has(id)),
       15_000,
@@ -639,6 +574,7 @@ async function main() {
     const manifest = readJson(join(projectedDir, 'run.json'));
     const projectedFrames = readJson(join(projectedDir, 'frames.json'));
     const projectedFrameFiles = readdirSync(join(projectedDir, 'frames')).sort();
+    const initialTimeline = readJson(join(projectedDir, 'timeline.json'));
     assert(
       project.schemaVersion === 2 && project.kind === 'desktop',
       `Unexpected project document: schema ${project.schemaVersion}, kind ${project.kind}.`,
@@ -674,6 +610,10 @@ async function main() {
         existsSync(join(projectedDir, 'recording.json')),
       'A projected run artifact is missing.',
     );
+    assert(
+      projectedFrames.every((frame) => frame.stepId !== undefined && frame.phase !== undefined),
+      'Projected frames did not keep their step identity.',
+    );
     const fixtureAfterOpen = fixture.state();
     assert(
       fixtureAfterOpen.counter === 1,
@@ -684,6 +624,151 @@ async function main() {
       studioWindows.some((title) => title.includes('Journey Studio')),
       `No OS window titled Journey Studio: ${studioWindows.join(', ')}`,
     );
+
+    // Edit the desktop project in the embedded Studio window, then save it.
+    const holdInput = studio.getByLabel('Hold ms for desktop step 2');
+    const sceneInput = studio.getByLabel('Scene for desktop step 1');
+    const widthInput = studio.getByLabel('Presentation width');
+    const heightInput = studio.getByLabel('Presentation height');
+    assert(
+      (await studio
+        .getByText('Saving also updates the source run that Export re-exports.')
+        .count()) === 1,
+      'The editor did not show the source-run link note.',
+    );
+    await nameInput.fill(EDITED_NAME);
+    await holdInput.fill(String(EDITED_HOLD_MS));
+    await sceneInput.fill(EDITED_SCENE);
+    await studio.getByLabel('Presentation preset').selectOption(EDITED_PRESET);
+    await waitForCondition(
+      async () =>
+        Number(await widthInput.inputValue()) === EDITED_WIDTH &&
+        Number(await heightInput.inputValue()) === EDITED_HEIGHT,
+      10_000,
+      '720p presentation preset in the editor',
+      200,
+    );
+    const editedNameValue = await nameInput.inputValue();
+    const editedHoldValue = Number(await holdInput.inputValue());
+    const editedSceneValue = await sceneInput.inputValue();
+    const editedWidthValue = Number(await widthInput.inputValue());
+    const editedHeightValue = Number(await heightInput.inputValue());
+    assert(
+      editedNameValue === EDITED_NAME &&
+        editedHoldValue === EDITED_HOLD_MS &&
+        editedSceneValue === EDITED_SCENE &&
+        editedWidthValue === EDITED_WIDTH &&
+        editedHeightValue === EDITED_HEIGHT,
+      `Editor did not keep the typed edits: ${JSON.stringify({
+        name: editedNameValue,
+        holdMs: editedHoldValue,
+        scene: editedSceneValue,
+        width: editedWidthValue,
+        height: editedHeightValue,
+      })}`,
+    );
+    await studio.getByRole('button', { name: 'Save desktop project' }).click();
+    await studio.getByRole('button', { name: 'Update saved project' }).waitFor({ timeout: 15_000 });
+    const savedProjectFile = await waitForCondition(
+      () => {
+        const files = readdirSync(projectsDir).filter((name) => name.endsWith('.journey.json'));
+        return files.length === 1 ? join(projectsDir, files[0]) : undefined;
+      },
+      10_000,
+      'saved desktop project file',
+      200,
+    );
+    const savedProjectId = savedProjectFile
+      .split(/[\\/]/)
+      .pop()
+      .replace(/\.journey\.json$/, '');
+    const savedStored = readJson(savedProjectFile);
+    const savedProject = savedStored.project;
+    assert(
+      savedProject.schemaVersion === 2 && savedProject.kind === 'desktop',
+      `Saved project schema was ${savedProject.schemaVersion}/${savedProject.kind}.`,
+    );
+    assert(
+      savedStored.runId === projectedRunId,
+      `Saved project did not keep its run link: ${JSON.stringify(savedStored.runId)}`,
+    );
+    assert(
+      savedProject.name === editedNameValue,
+      `Saved project name was ${JSON.stringify(savedProject.name)}.`,
+    );
+    assert(
+      savedProject.presentation.width === editedWidthValue &&
+        savedProject.presentation.height === editedHeightValue,
+      `Saved presentation did not persist: ${JSON.stringify(savedProject.presentation)}`,
+    );
+    assert(
+      savedProject.steps.length === 3 &&
+        savedProject.steps[0].scene === editedSceneValue &&
+        savedProject.steps[1].holdMs === editedHoldValue &&
+        savedProject.steps[2].scene === FIXTURE_APP,
+      `Saved project edits did not persist: ${JSON.stringify(
+        savedProject.steps.map((step) => ({ scene: step.scene, holdMs: step.holdMs })),
+      )}`,
+    );
+    assert(
+      savedProject.source?.redaction?.redactedEntries === 1,
+      'Saved project lost the redaction report.',
+    );
+    const runProjectAfterSave = readJson(join(projectedDir, 'demo.journey.json'));
+    const runTimelineAfterSave = readJson(join(projectedDir, 'timeline.json'));
+    const runFramesAfterSave = readJson(join(projectedDir, 'frames.json'));
+    assert(
+      JSON.stringify(runProjectAfterSave) === JSON.stringify(savedProject),
+      'Saving did not write the edited project into the source run.',
+    );
+    const gapAfterStep2 = project.steps[2].atMs - (project.steps[1].atMs + project.steps[1].holdMs);
+    const expectedStep3AtMs = savedProject.steps[1].atMs + EDITED_HOLD_MS + gapAfterStep2;
+    const expectedEndedAtMs = expectedStep3AtMs + savedProject.steps[2].holdMs + 300;
+    assert(
+      savedProject.steps[2].atMs === expectedStep3AtMs,
+      `Edited hold did not shift the next step: ${savedProject.steps[2].atMs} vs ${expectedStep3AtMs}.`,
+    );
+    assert(
+      runTimelineAfterSave.endedAtMs === expectedEndedAtMs &&
+        runTimelineAfterSave.endedAtMs > initialTimeline.endedAtMs,
+      `Run timeline was not rebuilt: ended ${runTimelineAfterSave.endedAtMs}, expected ${expectedEndedAtMs}, before ${initialTimeline.endedAtMs}.`,
+    );
+    assert(
+      runTimelineAfterSave.events.some((event) => event.tMs === expectedStep3AtMs),
+      'Run timeline has no event at the shifted last step.',
+    );
+    const savedStepsById = new Map(savedProject.steps.map((step) => [step.id, step]));
+    assert(
+      runFramesAfterSave.length === projectedFrames.length,
+      `Run frames changed count: ${runFramesAfterSave.length} vs ${projectedFrames.length}.`,
+    );
+    for (const frame of runFramesAfterSave) {
+      const step = savedStepsById.get(frame.stepId);
+      assert(
+        step !== undefined && (frame.phase === 'before' || frame.phase === 'after'),
+        `Run frame lost its step identity: ${JSON.stringify(frame)}`,
+      );
+      const expectedTMs = step.atMs + (frame.phase === 'after' ? step.holdMs : 0);
+      assert(
+        frame.tMs === expectedTMs,
+        `Run frame ${frame.file} kept a stale time: ${frame.tMs} vs ${expectedTMs}.`,
+      );
+    }
+    assert(
+      JSON.stringify(runFramesAfterSave) !== JSON.stringify(projectedFrames),
+      'Saving did not re-time the source run frames.',
+    );
+    const savedPanel = studio.locator('section[aria-labelledby="saved-heading"]');
+    const listedInSavedPanel = await waitForCondition(
+      async () => (await savedPanel.getByText(editedNameValue, { exact: true }).count()) > 0,
+      10_000,
+      'saved project in the Saved projects panel',
+      200,
+    );
+    await studio.screenshot({ path: join(outRoot, 'studio-saved.png') });
+    await savedPanel.scrollIntoViewIfNeeded();
+    await studio.waitForTimeout(200);
+    await studio.screenshot({ path: join(outRoot, 'studio-saved-list.png') });
 
     // Re-export the projected run from the embedded Studio's Recent runs panel.
     const exportButton = studio.getByRole('button', { name: `Export run ${projectedRunId}` });
@@ -718,8 +803,8 @@ async function main() {
       'The exported manifest lost its desktop source identity.',
     );
     assert(
-      exportedManifest.output?.width === 1920 &&
-        exportedManifest.output?.height === 1080 &&
+      exportedManifest.output?.width === EDITED_WIDTH &&
+        exportedManifest.output?.height === EDITED_HEIGHT &&
         exportedManifest.output?.fps === 30 &&
         exportedManifest.output.frames > 0,
       `Unexpected export output: ${JSON.stringify(exportedManifest.output)}`,
@@ -728,8 +813,8 @@ async function main() {
     const videoStream = (probe.streams ?? [])[0];
     assert(
       videoStream?.codec_name === 'h264' &&
-        videoStream.width === 1920 &&
-        videoStream.height === 1080 &&
+        videoStream.width === EDITED_WIDTH &&
+        videoStream.height === EDITED_HEIGHT &&
         videoStream.r_frame_rate === '30/1',
       `Unexpected ffprobe video stream: ${JSON.stringify(videoStream)}`,
     );
@@ -775,7 +860,7 @@ async function main() {
     const evidence = {
       generatedAt: new Date().toISOString(),
       evidenceKind:
-        'live Windows desktop session started from the Electron control window with a loopback OpenAI-compatible scripted stub; real input, real capture, embedded Studio window with edit, save and re-export',
+        'live Windows desktop session started from the Electron control window with a loopback OpenAI-compatible scripted stub; real input, real capture, embedded Studio edit, save into the source run and re-export of the saved edits',
       environment: {
         platform: process.platform,
         electron: electronBinary(),
@@ -831,19 +916,34 @@ async function main() {
           name: editedNameValue,
           step1Scene: editedSceneValue,
           step2HoldMs: editedHoldValue,
+          presentationPreset: EDITED_PRESET,
+          presentationWidth: editedWidthValue,
+          presentationHeight: editedHeightValue,
         },
         save: {
           projectId: savedProjectId,
           savedAt: savedStored.savedAt,
+          runId: savedStored.runId ?? null,
           persisted: {
             schemaVersion: savedProject.schemaVersion,
             kind: savedProject.kind,
             name: savedProject.name,
+            presentation: savedProject.presentation,
             steps: savedProject.steps.map((step) => ({
               scene: step.scene ?? null,
               holdMs: step.holdMs ?? null,
+              atMs: step.atMs,
             })),
             redaction: savedProject.source?.redaction ?? null,
+          },
+          updatedRun: {
+            projectMatchesSaved:
+              JSON.stringify(runProjectAfterSave) === JSON.stringify(savedProject),
+            timelineEndedAtMsBefore: initialTimeline.endedAtMs,
+            timelineEndedAtMsAfter: runTimelineAfterSave.endedAtMs,
+            step3AtMsBefore: project.steps[2].atMs,
+            step3AtMsAfter: savedProject.steps[2].atMs,
+            framesRetimed: runFramesAfterSave.length,
           },
           listedInSavedPanel,
         },
@@ -882,7 +982,7 @@ async function main() {
     renameSync(outRoot, finalOutRoot);
     process.stdout.write(`${JSON.stringify(evidence, null, 2)}\n`);
     process.stdout.write(
-      `\nPASS  M3 shell live recording, embedded Studio Open in Studio, edit, save and re-export\nEvidence: ${finalOutRoot}\n`,
+      `\nPASS  M3 shell live recording, embedded Studio Open in Studio, edit, save into source run and re-export\nEvidence: ${finalOutRoot}\n`,
     );
   } finally {
     try {

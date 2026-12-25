@@ -31,12 +31,12 @@ scripted tasks, policy table and kill switch; [agent-m1-progress.md](agent-m1-pr
 recorded 5 actions and 10 frames, projected a schemaVersion 2 project, exported MP4/WebM/GIF with
 a byte-identical cache-hit re-export; a live Electron shell run recorded 3 actions and 6 frames
 from the control window's record toggle, opened the embedded Studio window, loaded the projected
-3-step project through Open in Studio, edited and saved the project there, and re-exported the
-projected run to a 244,443-byte H.264 MP4 at 1920x1080 @ 30 fps (scripted local endpoint). The
-saved edit is a separate Studio project; re-export uses the run's stored frames, timeline and
-project. Other Studio/editor and shell paths have fake-desktop and synthetic-frame evidence;
-G2 and G4 remain open (model grounding is not qualified; macOS and dual-display hardware are
-absent).
+3-step project through Open in Studio, edited it (including a 1280x720 presentation preset) and
+saved it, and re-exported the projected run to a 125,913-byte H.264 MP4 at 1280x720 @ 30 fps
+(280 frames, 9.33 s; scripted local endpoint). Saving wrote the edited project into the source
+run and rebuilt its timeline and 6 frame times, so the export rendered the saved edits. Other
+Studio/editor and shell paths have fake-desktop and synthetic-frame evidence; G2 and G4 remain
+open (model grounding is not qualified; macOS and dual-display hardware are absent).
 
 ## 2. Tracks
 
@@ -293,10 +293,10 @@ marked done from code alone; it needs its evidence row.
   (`artifacts/m3/live-smoke/evidence.json`). `scripts/build-m3-evidence.mjs` covers Studio and the
   shell-facing paths with the fake desktop and synthetic frames. `scripts/qualify-m3-shell.mjs`
   records a live shell session (3 actions, 6 frames), opens the embedded Studio window, loads
-  the projected project through Open in Studio, edits and saves it as a Studio project, and
-  re-exports the projected run to a 244,443-byte H.264 MP4 at 1920x1080 @ 30 fps
-  (`artifacts/m3/shell-live/evidence.json`); its proposals come from a loopback scripted stub,
-  not a real model.
+  the projected project through Open in Studio, edits it (name, scene, hold 1234 ms, 1280x720
+  preset) and saves it into the source run, and re-exports the projected run to a 125,913-byte
+  H.264 MP4 at 1280x720 @ 30 fps (280 frames, 9.33 s; `artifacts/m3/shell-live/evidence.json`);
+  its proposals come from a loopback scripted stub, not a real model.
 - **Grounding:** [grounding-qualification.md](grounding-qualification.md) records Holo1.5-7B and
   UI-TARS-1.5-7B production-prompt and five-task results. Both are not qualified; no task action
   was dispatched and no policy bypass occurred.

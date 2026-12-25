@@ -70,6 +70,8 @@ interface RawFrame {
   presentedAtMs?: number;
   width: number;
   height: number;
+  stepId?: string;
+  phase?: 'before' | 'after';
 }
 
 interface RawRecordingAction {
@@ -200,6 +202,8 @@ function readRawFrames(recordingDir: string | undefined, warnings: string[]): Ra
       }
       const width = cleanNumber(record.width);
       const height = cleanNumber(record.height);
+      const phase =
+        record.phase === 'before' || record.phase === 'after' ? record.phase : undefined;
       frames.push({
         file,
         tMs: Math.round(tMs),
@@ -208,6 +212,10 @@ function readRawFrames(recordingDir: string | undefined, warnings: string[]): Ra
           : { presentedAtMs: Math.round(record.presentedAtMs as number) }),
         width: width === undefined ? 0 : Math.round(width),
         height: height === undefined ? 0 : Math.round(height),
+        ...(typeof record.stepId === 'string' && record.stepId.length > 0
+          ? { stepId: record.stepId }
+          : {}),
+        ...(phase === undefined ? {} : { phase }),
       });
     }
     return frames.sort((a, b) => a.tMs - b.tMs);
@@ -458,6 +466,8 @@ function buildProjection(
       ...(frame.presentedAtMs === undefined ? {} : { presentedAtMs: compact(frame.presentedAtMs) }),
       width: frame.width > 0 ? frame.width : viewport.width,
       height: frame.height > 0 ? frame.height : viewport.height,
+      ...(frame.stepId === undefined ? {} : { stepId: frame.stepId }),
+      ...(frame.phase === undefined ? {} : { phase: frame.phase }),
     };
   });
   const lastEvent = events.reduce((max, event) => Math.max(max, event.tMs), 0);

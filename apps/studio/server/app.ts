@@ -14,6 +14,7 @@ import fastifyStatic from '@fastify/static';
 import {
   CORE_VERSION,
   aiProviderFromEnv,
+  applyDesktopProjectToRun,
   DEFAULT_EXPLORER_OPTIONS,
   describeAiEndpoint,
   discover,
@@ -32,6 +33,7 @@ import {
   desktopProjectSchema,
   parseAgentSession,
   projectSchema,
+  type AnyJourneyProject,
   type JourneyProject,
 } from '@journey/protocol';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
@@ -116,7 +118,14 @@ const exportSchema = z.object({
   fps: z.number().int().min(1).max(120).optional(),
 });
 
-const projectBodySchema = z.object({ project: anyProjectSchema });
+/** A save-directory name: no separators, no traversal, no leading dot. */
+const RUN_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
+
+const projectBodySchema = z.object({
+  project: anyProjectSchema,
+  /** Projected desktop run whose stored project and timeline the save updates. */
+  runId: z.string().regex(RUN_ID_PATTERN).optional(),
+});
 
 /** Build the Studio API without listening, for tests and embedding. */
 export async function createStudioServer(
@@ -477,16 +486,45 @@ export async function createStudioServer(
 
   app.get('/api/projects', async () => ({ projects: projects.list() }));
 
+  const applyRunEdit = (
+    runId: string,
+    project: AnyJourneyProject,
+  ): { project: AnyJourneyProject } | { error: string; statusCode: number } => {
+    if (project.schemaVersion !== 2) {
+      return { error: 'Only desktop projects can update a run.', statusCode: 400 };
+    }
+    const manifest = findRun(runId);
+    if (!manifest) return { error: 'Run not found.', statusCode: 404 };
+    if (manifest.source !== 'desktop') {
+      return {
+        error: 'Only projected desktop runs accept edited desktop projects.',
+        statusCode: 400,
+      };
+    }
+    try {
+      return { project: applyDesktopProjectToRun(join(runsDir, manifest.id), project).project };
+    } catch (error) {
+      return { error: error instanceof Error ? error.message : String(error), statusCode: 400 };
+    }
+  };
+
   app.get<{ Params: { id: string } }>('/api/projects/:id', async (request, reply) => {
     const project = projects.get(request.params.id);
     if (!project) return reply.code(404).send({ error: 'Project not found.' });
-    return { project };
+    const runId = projects.runIdFor(request.params.id);
+    return { project, ...(runId === null ? {} : { runId }) };
   });
 
   app.post('/api/projects', async (request, reply) => {
     const body = parseBody(projectBodySchema, request.body, reply);
     if (!body) return;
-    return reply.code(201).send(projects.save(body.project));
+    let project = body.project;
+    if (body.runId !== undefined) {
+      const applied = applyRunEdit(body.runId, project);
+      if ('error' in applied) return reply.code(applied.statusCode).send({ error: applied.error });
+      project = applied.project;
+    }
+    return reply.code(201).send(projects.save(project, undefined, body.runId));
   });
 
   app.put<{ Params: { id: string } }>('/api/projects/:id', async (request, reply) => {
@@ -495,7 +533,13 @@ export async function createStudioServer(
     if (!projects.get(request.params.id)) {
       return reply.code(404).send({ error: 'Project not found.' });
     }
-    return projects.save(body.project, request.params.id);
+    let project = body.project;
+    if (body.runId !== undefined) {
+      const applied = applyRunEdit(body.runId, project);
+      if ('error' in applied) return reply.code(applied.statusCode).send({ error: applied.error });
+      project = applied.project;
+    }
+    return projects.save(project, request.params.id, body.runId);
   });
 
   app.delete<{ Params: { id: string } }>('/api/projects/:id', async (request, reply) => {
@@ -621,8 +665,6 @@ function parseBody<T>(schema: z.ZodType<T>, value: unknown, reply: FastifyReply)
  * public interface, so anything else is refused.
  */
 const LOOPBACK_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]']);
-/** A save-directory name: no separators, no traversal, no leading dot. */
-const RUN_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
 /** Upper bound for reading a session or recording metadata file. */
 const MAX_SESSION_BYTES = 5 * 1024 * 1024;
 

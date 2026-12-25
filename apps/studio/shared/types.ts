@@ -87,6 +87,8 @@ export interface StoredProjectSummary {
   id: string;
   name: string;
   savedAt: string;
+  /** Projected desktop run whose saved edits this project is linked to. */
+  runId?: string | undefined;
 }
 
 export interface PlanRequest {
