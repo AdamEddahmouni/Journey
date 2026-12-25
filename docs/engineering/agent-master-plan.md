@@ -622,17 +622,18 @@ local sessions, no upload without the same per-provider privacy record.
 ## 6. Milestones
 
 Milestones are named, not versioned. With D6 resolved (the agent program is the main line), these
-milestones define the post-v0.3 release direction; the roadmap page is reconciled in a follow-up.
+milestones define the post-v0.3 release direction; the [roadmap page](../product/roadmap.md)
+describes this direction.
 
-| Milestone                    | Contents                                                                                                 | Exit criteria                                                                                              |
-| ---------------------------- | -------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| M0 Spike                     | Desktop shell (Electron or Tauri), Windows capture, input injection, overlay, one local model round trip | A text request clicks and types in a disposable app through a local model; latency baseline recorded       |
-| M1 Desktop foundation        | A1-A3, A5, A7 basics, A8 session schema, A4 text-only loop                                               | Five scripted desktop tasks pass; policy table green; kill switch and confirmation proven; journal replays |
-| M2 Real-time and voice       | A4 streaming, A6                                                                                         | Latency budgets met on the reference machine; barge-in at every state; voice session recorded              |
-| M3 One application           | A9                                                                                                       | A live session exported, edited and re-exported as a demo; Studio runs inside the desktop app              |
-| M4 All operating systems     | A14 for macOS and Linux                                                                                  | The platform matrix has evidence rows for each OS or an explicit unqualified cell with the reason          |
-| M5 Automations and ecosystem | A10, A11, A13                                                                                            | A task replayed with parameters; a skill pack installed; MCP tools qualified                               |
-| M6 Scale                     | A12, A15 (if decided)                                                                                    | Parallel sessions, a revocable share, and a funded-service decision                                        |
+| Milestone                    | Contents                                                                                                         | Exit criteria                                                                                              |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| M0 Spike                     | Closed retrospective: shell choice, Windows capture, input injection, overlay, local-model grounding evaluations | Closed through [the retrospective](agent-m0-spike-report.md) and D1/D8; no latency baseline is claimed     |
+| M1 Desktop foundation        | A1-A3, A5, A7 basics, A8 session schema, A4 text-only loop                                                       | Five scripted desktop tasks pass; policy table green; kill switch and confirmation proven; journal replays |
+| M2 Real-time and voice       | A4 streaming, A6                                                                                                 | Latency budgets met on the reference machine; barge-in at every state; voice session recorded              |
+| M3 One application           | A9                                                                                                               | A live session exported, edited and re-exported as a demo; Studio runs inside the desktop app              |
+| M4 All operating systems     | A14 for macOS and Linux                                                                                          | The platform matrix has evidence rows for each OS or an explicit unqualified cell with the reason          |
+| M5 Automations and ecosystem | A10, A11, A13                                                                                                    | A task replayed with parameters; a skill pack installed; MCP tools qualified                               |
+| M6 Scale                     | A12, A15 (if decided)                                                                                            | Parallel sessions, a revocable share, and a funded-service decision                                        |
 
 M1 is the first point at which Journey can honestly say it operates a computer. Everything before
 it is the foundation.
@@ -741,7 +742,7 @@ to leave unattended. The documentation says that plainly.
 | Local model quality or speed is poor    | Provider-agnostic gateway; negative results recorded; hosted tier optional   |
 | Prompt injection                        | Closed action set, policy not model, consequential actions confirmed         |
 | Native modules in the desktop shell     | Electron selected (ADR 0010); the shell stays thin and testable              |
-| Latency worse than screenshot loops     | Measured budgets from the spike onward, not claims                           |
+| Latency worse than screenshot loops     | Measure before setting budgets; record unknown measurements                  |
 | Privacy incident through the journal    | Redaction at write time, retention off by default, denylist                  |
 | Maintenance across three platforms      | Tiered support with explicit evidence, not equal promises                    |
 
@@ -763,8 +764,8 @@ resolution.
   list; per-app autonomy is an explicit opt-in.
 - **D5 - Voice default.** Push-to-talk first; the wake word is an option later.
 - **D6 - Roadmap reconciliation.** The agent program becomes the main line. Existing v0.4
-  integration issues (#10-#13, #20, #21) fold into A13 or later milestones; the roadmap page is
-  reconciled in a follow-up.
+  integration issues (#10-#13, #20, #21) fold into A13 or later milestones; the
+  [roadmap page](../product/roadmap.md) describes this direction.
 - **D7 - Browser fast path.** Kept: Playwright/DOM remains the precise path for browser targets.
 - **D8 - Local model baseline.** Resolved: no local model is qualified as a default. The models
   tested in [grounding-qualification.md](grounding-qualification.md) failed the production prompt

@@ -11,7 +11,7 @@
     { "id": "engineering-active", "title": "Active engineering work", "area": "Engineering" },
     { "id": "engineering-records", "title": "Engineering records", "area": "Engineering" },
     { "id": "engineering-templates", "title": "Engineering templates", "area": "Engineering" },
-    { "id": "releases", "title": "Current release record", "area": "Releases" },
+    { "id": "releases", "title": "Release records", "area": "Releases" },
     { "id": "release-history", "title": "Release history", "area": "Releases" },
     { "id": "specialized", "title": "Specialized documents", "area": "Project surfaces" }
   ],

@@ -16,42 +16,48 @@ maintainer-only activity and always require explicit authorization.
 
 ## Release procedure
 
-A release is a **release-class** change: every step is checked, and the maintainer signs off.
+A release is a **release-class** change: every step is checked, and the maintainer signs off. Do the
+preparation on a clean branch, starting from a clean working tree.
 
 1. **Scope** - confirm the version and what it contains. No unreviewed work rides along.
-2. **Green baseline** - `pnpm install --frozen-lockfile`, then `pnpm verify` on the release commit.
-3. **Recording qualification** - `pnpm record:e2e` must pass on a machine with Chromium and FFmpeg. Inspect
-   the produced MP4 (`ffprobe`: the project's presentation size, H.264, its fps, no audio) and watch a sample. If the release does
-   not change capture/motion/encoding, the latest recorded qualification may be cited with its date and
-   commit; a release that changes the pipeline always re-runs it.
-4. **Docs** - README, quick start, release notes, `CHANGELOG.md`, and any changed command are accurate.
-   Update the release record in `docs/releases.json` (qualification, notes, evidence, tag and
-   publication state) and run `pnpm docs:sync`. Update the public website when its claims change and
-   run `pnpm check:site`.
-5. **Version bump** - `pnpm release:set <version>` updates every workspace manifest, `CORE_VERSION` and the
-   README badge in lockstep and keeps an `[Unreleased]` changelog section; regenerate the lockfile if
-   dependencies moved. When the changelog section is final, `pnpm release:cut` dates it.
-6. **Release notes** - `docs/release/<version>.md`: what is new, installation, platform support, known
-   limitations, troubleshooting, upgrade notes. Add its path and evidence to `docs/releases.json`.
-7. **Final diff review** - read the whole release diff. Check for secrets, artifacts and accidental files.
-8. **Tag and publish** - annotated tag, push it, create the GitHub release. Publishing packages or binaries
-   happens only when a distribution mechanism has been approved. Record the tag and publication state
-   in `docs/releases.json`, run `pnpm docs:sync`, and confirm the committed documentation matches.
-9. **Post-release verification** - install from the documented instructions in a clean directory and run
-   `journey doctor` plus one example. Confirm the GitHub release and docs links.
-10. **Close out** - milestone closure, changelog `[Unreleased]` reset, announce where appropriate.
+2. **Version and changelog** - run `pnpm release:set <version>` to update every workspace manifest,
+   `CORE_VERSION` and the README badge in lockstep while keeping an `[Unreleased]` section. Then run
+   `pnpm release:cut` to date the release section. Regenerate the lockfile if dependencies moved.
+3. **Release notes** - write `docs/release/<version>.md`: what is new, installation, platform
+   support, known limitations, troubleshooting, upgrade notes.
+4. **Docs and release record** - update README, quick start, changed command docs and the website
+   when their claims change. Add a `docs/releases.json` entry for `<version>` with the matching
+   changelog date, qualification, notes, evidence, `tag: null` and `githubRelease: false` until
+   tagging and publication are approved. Run `pnpm docs:sync`; run `pnpm check:site` when site
+   claims change.
+5. **Recording qualification** - `pnpm record:e2e` must pass on a machine with Chromium and FFmpeg.
+   Inspect the produced MP4 (`ffprobe`: the presentation size, H.264, fps, no audio) and watch a
+   sample. If the release does not change capture/motion/encoding, cite the latest recorded
+   qualification with its date and commit; a release that changes the pipeline always re-runs it.
+6. **Verify and commit** - run `pnpm install --frozen-lockfile` if the lockfile changed, then
+   `pnpm release:check` and `pnpm verify`. Read the whole release diff for secrets, artifacts and
+   accidental files. Commit the release preparation and run `pnpm verify` again on that exact commit.
+7. **Tag and publish** - create the annotated `v<version>` tag on the verified release commit and
+   push it. Create the GitHub Release when the maintainer authorizes it. Publishing packages or
+   binaries happens only when a distribution mechanism has been approved. Then record the tag and
+   publication state in `docs/releases.json`, run `pnpm docs:sync`, confirm `pnpm check:docs` passes,
+   and commit the post-release record on `main`.
+8. **Post-release verification** - install from the documented instructions in a clean directory and
+   run `journey doctor` plus one example. Confirm the GitHub Release and docs links.
+9. **Close out** - milestone closure, confirm the empty `[Unreleased]` section is ready for new work,
+   and announce where appropriate.
 
 ## Release gates at a glance
 
-| Gate                    | Required for every release | Notes                                              |
-| ----------------------- | -------------------------- | -------------------------------------------------- |
-| `pnpm verify` green     | Yes                        | On the exact release commit                        |
-| Recording qualification | Yes                        | `pnpm record:e2e`; re-run if the pipeline changed  |
-| Media inspection        | Yes                        | `ffprobe` + watch the output                       |
-| Docs current            | Yes                        | README, release notes, changelog, release record   |
-| Site check              | When site claims change    | `pnpm check:site` (desktop, mobile, narrow widths) |
-| Maintainer sign-off     | Yes                        | Explicit; no automatic release                     |
-| Public distribution     | Only when approved         | License and packaging are founder decisions        |
+| Gate                    | Required for every release | Notes                                               |
+| ----------------------- | -------------------------- | --------------------------------------------------- |
+| `pnpm verify` green     | Yes                        | On the exact release commit                         |
+| Recording qualification | Yes                        | `pnpm record:e2e`; re-run if the pipeline changed   |
+| Media inspection        | Yes                        | `ffprobe` + watch the output                        |
+| Docs current            | Yes                        | README, release notes, changelog, release record    |
+| Site check              | When site claims change    | `pnpm check:site` (desktop, mobile, zoomed, narrow) |
+| Maintainer sign-off     | Yes                        | Explicit; no automatic release                      |
+| Public distribution     | Only when approved         | License and packaging are founder decisions         |
 
 ## Incident response and rollback
 

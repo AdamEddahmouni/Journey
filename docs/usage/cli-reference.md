@@ -394,15 +394,20 @@ invalid ranges and duplicate clip ids are named errors, never a silently shorter
 journey generate [options] <url>
 ```
 
-Plans a demonstration, prints it, asks for confirmation, then records it. It accepts the union of
-the `plan` and `record` options, plus:
+Plans a demonstration, prints it, asks for confirmation, then records it. It accepts the planning
+options (`--goal`, `--planner`, `--max-steps`, `--target-duration`, `--exclude`, `--steps`,
+`--max-pages`, `--max-depth`, `--discovery-timeout`), the side-effect options (`--no-side-effects`,
+`--allow-request`), and the recording and session options (`--theme`, `--pace`, `--headed`,
+`--allow-consequential-actions`, `--storage-state`), plus:
 
-| Option   | Default                   | Meaning                                |
-| -------- | ------------------------- | -------------------------------------- |
-| `--name` | `Generated demonstration` | Project name                           |
-| `--yes`  | off                       | Record without asking for confirmation |
+| Option            | Default                   | Meaning                                |
+| ----------------- | ------------------------- | -------------------------------------- |
+| `--name <name>`   | `Generated demonstration` | Project name                           |
+| `-o, --out <dir>` | `artifacts/runs`          | Runs directory                         |
+| `--yes`           | off                       | Record without asking for confirmation |
 
-Under `--ci` it records without asking, exactly like `--yes`.
+It does not accept `--json` or `--no-export`. Under `--ci` it records without asking, exactly like
+`--yes`.
 
 ## `present <file>`
 
@@ -583,10 +588,9 @@ A plan blocked only by the safety policy is a safety refusal; a plan with any ot
 validation error. In CI mode the same code also appears in the JSON document. Errors print a
 message without a stack trace.
 
-Ctrl+C during `record` or `export` aborts through the cancellation path (a runtime failure, code
-
-1. and leaves a truthful manifest. A second Ctrl+C terminates the process as usual; a process
-   killed by a signal keeps the shell's own code (130 for SIGINT).
+Ctrl+C during `record` or `export` aborts through the cancellation path: the command exits with
+runtime failure code 1 and leaves a truthful manifest. A second Ctrl+C terminates the process as
+usual; a process killed by a signal keeps the shell's own code (130 for SIGINT).
 
 ## Artifacts
 

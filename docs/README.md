@@ -208,7 +208,7 @@ the usage guides.
 
 ### Releases
 
-#### Current release record
+#### Release records
 
 | Document                                                          | Status   |
 | ----------------------------------------------------------------- | -------- |
