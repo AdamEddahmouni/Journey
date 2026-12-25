@@ -78,8 +78,8 @@ manifest and asserts the media contract with `ffprobe`. It is a **gate**, not a 
 watch the output. `pnpm record:e2e:keep` retains the MP4 and frames under `artifacts/e2e/` (gitignored) for
 inspection, and the CI recording job uploads the same directory as a short-lived artifact. Pull
 requests that change media paths also run the projection test, `pnpm record:e2e:keep` and
-`pnpm benchmark:capture` in the media qualification workflow; its `Media qualification` check is
-required on `main` before merge. See [What CI runs](tooling.md#3-what-ci-runs).
+`pnpm benchmark:capture` through the shared media qualification workflow; its `Media qualification`
+check is required on `main` before merge. See [What CI runs](tooling.md#3-what-ci-runs).
 
 ### Replay fidelity
 
