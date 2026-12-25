@@ -7,7 +7,7 @@
 > for later milestones are written at their gate, because the spike settles the shell and model
 > decisions those plans depend on.
 
-- Status: active, 2026-12-24. M1 is qualified on one Windows 11 desktop; the M3 CLI recording/projection/export path is verified live and its Studio/shell paths have synthetic evidence; a live shell session is unverified.
+- Status: active, 2026-12-25. M1 is qualified on one Windows 11 desktop; the M3 CLI recording/projection/export path and the Electron shell's recording plus embedded Studio Open in Studio flow are verified live (the shell run used a scripted local endpoint); other Studio and shell paths have synthetic evidence.
 - Baseline: `origin/main` at `d158980` (v0.3.0 merged) plus the `feat/plan-execution` work.
 - Sizing: relative, not a promise. The program is XL.
 
@@ -25,12 +25,16 @@ A milestone is not "done" because its tasks are checked; it is done when its gat
 | G5   | M5        | The ecosystem exists                               | A parameterized task replays; a skill pack installs; MCP tools qualified |
 | G6   | M6        | It scales                                          | Parallel sessions, a revocable share, and a hosted-tier decision         |
 
-Gate evidence recorded on 2026-12-24: **G1 met** on one Windows 11 desktop (five scripted tasks,
-policy table and kill switch; [agent-m1-progress.md](agent-m1-progress.md)). **G3 CLI path verified
-live** on the Windows fixture (5 actions, 10 frames, schemaVersion 2 project, MP4/WebM/GIF export
-and cache-hit re-export); the Studio/editor and shell paths have fake-desktop and synthetic-frame
-evidence, and a live recording inside the Electron shell remains unverified. G2 and G4 remain open
-(model grounding is not qualified; macOS and dual-display hardware are absent).
+Gate evidence recorded on 2026-12-24 and 2026-12-25: **G1 met** on one Windows 11 desktop (five
+scripted tasks, policy table and kill switch; [agent-m1-progress.md](agent-m1-progress.md)).
+**G3 CLI path and shell recording/open flow verified live** on the Windows fixture: the CLI run
+recorded 5 actions and 10 frames, projected a schemaVersion 2 project, exported MP4/WebM/GIF with
+a byte-identical cache-hit re-export; a live Electron shell run recorded 3 actions and 6 frames
+from the control window's record toggle, opened the embedded Studio window and loaded the
+projected 3-step project through Open in Studio (scripted local endpoint). Editing, saving and
+export inside the embedded Studio window were not run live; those Studio/editor and other shell
+paths have fake-desktop and synthetic-frame evidence. G2 and G4 remain open (model grounding is not
+qualified; macOS and dual-display hardware are absent).
 
 ## 2. Tracks
 
@@ -285,8 +289,10 @@ marked done from code alone; it needs its evidence row.
   projection and migration. A live Windows fixture smoke test recorded 5 actions and 10 frames,
   projected a 5-step v2 project and exported MP4/WebM/GIF with a byte-identical cache-hit re-export
   (`artifacts/m3/live-smoke/evidence.json`). `scripts/build-m3-evidence.mjs` covers Studio and the
-  shell-facing paths with the fake desktop and synthetic frames. Live shell recording remains
-  unverified.
+  shell-facing paths with the fake desktop and synthetic frames. `scripts/qualify-m3-shell.mjs`
+  records a live shell session (3 actions, 6 frames), opens the embedded Studio window and loads
+  the projected project through Open in Studio (`artifacts/m3/shell-live/evidence.json`); its
+  proposals come from a loopback scripted stub, not a real model.
 - **Grounding:** [grounding-qualification.md](grounding-qualification.md) records Holo1.5-7B and
   UI-TARS-1.5-7B production-prompt and five-task results. Both are not qualified; no task action
   was dispatched and no policy bypass occurred.

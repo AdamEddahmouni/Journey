@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,6 +11,10 @@ import { FakeDesktop } from '../desktop/fake.js';
 import { frameGeometryOf, type ScreenFrame } from '../desktop/surface.js';
 import { runAgentSession } from '../desktop/loop.js';
 import { projectSessionToDesktopProject, writeDesktopProjection } from './projection.js';
+
+// Export shells out to FFmpeg; CI verify jobs do not install it, so this test
+// is skipped there like the other media export tests.
+const hasFfmpeg = spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status === 0;
 
 const tempDirs: string[] = [];
 function tempDir(): string {
@@ -217,61 +222,65 @@ describe('desktop recording and projection (M3)', () => {
     );
   });
 
-  it('writes a run directory and exports MP4/GIF and a cached re-export without desktop actions', async () => {
-    const recordingDir = writeRawRecording(recordedSession.id);
-    const runs = tempDir();
-    const projectOut = join(tempDir(), 'save-flow.journey.json');
-    const written = writeDesktopProjection(recordedSession, recordingDir, {
-      outputDir: runs,
-      projectOut,
-      name: 'Save flow',
-      maxIdleGapMs: 1_000,
-      presentation: { width: 640, height: 360, fps: 8, motion: 'none' },
-    });
-    expect(existsSync(projectOut)).toBe(true);
-    expect(existsSync(join(written.runDir, 'demo.journey.json'))).toBe(true);
-    expect(existsSync(join(written.runDir, 'frames', '00001.png'))).toBe(true);
-    const manifest = JSON.parse(readFileSync(join(written.runDir, 'run.json'), 'utf8')) as {
-      source: string;
-      sessionId: string;
-      status: string;
-      viewport: { width: number; height: number };
-    };
-    expect(manifest).toMatchObject({
-      source: 'desktop',
-      sessionId: 'session-fixture',
-      status: 'captured',
-      viewport: { width: 320, height: 200 },
-    });
+  it.skipIf(!hasFfmpeg)(
+    'writes a run directory and exports MP4/GIF and a cached re-export without desktop actions',
+    async () => {
+      const recordingDir = writeRawRecording(recordedSession.id);
+      const runs = tempDir();
+      const projectOut = join(tempDir(), 'save-flow.journey.json');
+      const written = writeDesktopProjection(recordedSession, recordingDir, {
+        outputDir: runs,
+        projectOut,
+        name: 'Save flow',
+        maxIdleGapMs: 1_000,
+        presentation: { width: 640, height: 360, fps: 8, motion: 'none' },
+      });
+      expect(existsSync(projectOut)).toBe(true);
+      expect(existsSync(join(written.runDir, 'demo.journey.json'))).toBe(true);
+      expect(existsSync(join(written.runDir, 'frames', '00001.png'))).toBe(true);
+      const manifest = JSON.parse(readFileSync(join(written.runDir, 'run.json'), 'utf8')) as {
+        source: string;
+        sessionId: string;
+        status: string;
+        viewport: { width: number; height: number };
+      };
+      expect(manifest).toMatchObject({
+        source: 'desktop',
+        sessionId: 'session-fixture',
+        status: 'captured',
+        viewport: { width: 320, height: 200 },
+      });
 
-    const mp4 = join(written.runDir, 'demo.mp4');
-    await exportRun(written.runDir, { outputPath: mp4, format: 'mp4' });
-    expect(existsSync(mp4)).toBe(true);
-    const afterMp4 = JSON.parse(readFileSync(join(written.runDir, 'run.json'), 'utf8')) as {
-      status: string;
-      video: string;
-      output: { width: number; height: number };
-    };
-    expect(afterMp4.status).toBe('completed');
-    expect(afterMp4.video).toBe('demo.mp4');
-    expect(afterMp4.output.width).toBe(640);
+      const mp4 = join(written.runDir, 'demo.mp4');
+      await exportRun(written.runDir, { outputPath: mp4, format: 'mp4' });
+      expect(existsSync(mp4)).toBe(true);
+      const afterMp4 = JSON.parse(readFileSync(join(written.runDir, 'run.json'), 'utf8')) as {
+        status: string;
+        video: string;
+        output: { width: number; height: number };
+      };
+      expect(afterMp4.status).toBe('completed');
+      expect(afterMp4.video).toBe('demo.mp4');
+      expect(afterMp4.output.width).toBe(640);
 
-    const gif = join(written.runDir, 'demo.gif');
-    await exportRun(written.runDir, { outputPath: gif, format: 'gif', fps: 8 });
-    expect(existsSync(gif)).toBe(true);
+      const gif = join(written.runDir, 'demo.gif');
+      await exportRun(written.runDir, { outputPath: gif, format: 'gif', fps: 8 });
+      expect(existsSync(gif)).toBe(true);
 
-    let cacheHit = false;
-    const repeat = join(written.runDir, 'repeat.mp4');
-    await exportRun(written.runDir, {
-      outputPath: repeat,
-      format: 'mp4',
-      onCache: (hit) => {
-        cacheHit = hit;
-      },
-    });
-    expect(cacheHit).toBe(true);
-    expect(readFileSync(repeat)).toEqual(readFileSync(mp4));
-  }, 120_000);
+      let cacheHit = false;
+      const repeat = join(written.runDir, 'repeat.mp4');
+      await exportRun(written.runDir, {
+        outputPath: repeat,
+        format: 'mp4',
+        onCache: (hit) => {
+          cacheHit = hit;
+        },
+      });
+      expect(cacheHit).toBe(true);
+      expect(readFileSync(repeat)).toEqual(readFileSync(mp4));
+    },
+    120_000,
+  );
 
   it('fails clearly when no recording frames exist', () => {
     const runs = tempDir();

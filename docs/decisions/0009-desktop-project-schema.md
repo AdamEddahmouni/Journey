@@ -101,9 +101,16 @@ A live CLI session on the Windows fixture recorded 5 actions and 10 frames with
 at 1280x720 @ 20 fps, and repeated the MP4 export with a byte-identical cache
 hit (`artifacts/m3/live-smoke/evidence.json`). Studio opening, editing,
 saving, session listing and v2 project creation were tested against a loopback
-server with fake-desktop and synthetic-frame input (`artifacts/m3/`). A live
-recording started from the Electron shell and the embedded Studio window are
-not yet exercised live.
+server with fake-desktop and synthetic-frame input (`artifacts/m3/`).
+
+On 2026-12-25, a live Electron shell run (`scripts/qualify-m3-shell.mjs`,
+`artifacts/m3/shell-live/evidence.json`) used the control window's record
+toggle for 3 real fixture actions (window focus, element click, `waitFor`),
+saved 6 frames at 2880x1800, opened the embedded Studio window from the
+control window, and used its Open in Studio action to project and load a
+3-step schemaVersion 2 project with 6 copied frames and the redaction report.
+The fixture state was unchanged by the Studio flow. The proposals came from a
+loopback OpenAI-compatible scripted stub, not a real model.
 
 ## Consequences
 
@@ -115,5 +122,6 @@ not yet exercised live.
   distinct.
 - Limits: desktop recordings are stored locally and may show sensitive screen
   content; the redaction report covers journal secrets, not arbitrary pixels.
-  The CLI path is live-tested on one Windows fixture; the Electron shell's live
-  recording flow and embedded Studio window remain unverified.
+  The CLI path and the Electron shell's recording with its embedded Studio
+  window are live-tested on one Windows fixture; the shell run used a scripted
+  local endpoint, and real-model grounding remains unqualified.

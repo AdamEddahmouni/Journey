@@ -98,9 +98,17 @@ executed actions, 10 recorded frames, a schemaVersion 2 project with 5 steps, MP
 1920x1080 @ 30 fps, GIF at 1280x720 @ 20 fps, and a byte-identical cache-hit MP4 re-export.
 The `artifacts/m3/` bundle from `scripts/build-m3-evidence.mjs` additionally covers the Studio
 server/editor and shell-facing paths with the **fake desktop and synthetic frames** (2 steps,
-4 frames, MP4/WebM/GIF with ffprobe checks and cache-hit re-export). A live recording started
-inside the Electron shell and its embedded Studio window are not verified on this branch and
-remain the open M3 shell item. See [ADR 0009](../decisions/0009-desktop-project-schema.md).
+4 frames, MP4/WebM/GIF with ffprobe checks and cache-hit re-export).
+
+Live shell evidence (`artifacts/m3/shell-live/evidence.json`, 2026-12-25,
+`scripts/qualify-m3-shell.mjs`) drives the built Electron shell with a loopback
+OpenAI-compatible **scripted stub** (not a real model): the control window's record toggle saved
+3 executed actions (window focus, `ax-exact` element click, `waitFor`) and 6 frames at
+2880x1800; the Studio button opened the embedded Studio window; its Agent sessions row listed
+the raw recording, and **Open in Studio** projected and loaded a schemaVersion 2 project with
+3 steps, 6 copied frames and the redaction report (the matched window title was redacted). The
+fixture counter stayed at 1 through the Studio flow, so Studio dispatched no desktop actions.
+See [ADR 0009](../decisions/0009-desktop-project-schema.md).
 
 ## Known limits
 
@@ -120,16 +128,16 @@ remain the open M3 shell item. See [ADR 0009](../decisions/0009-desktop-project-
   environment and is not wired into the CLI surface.
 - **UAC secure desktop is unverified.** The agent cannot cross it, and the behavior was not
   exercised live.
-- **The desktop shell's live recording flow is unverified.** The CLI agent recording/projection/
-  export path passed a live Windows fixture smoke test; the Electron shell record toggle, embedded
-  Studio window and Studio editor use fake-desktop and synthetic-frame evidence.
+- **Live shell recording is qualified on one configuration with a scripted endpoint.** The Electron
+  control window's record toggle, the embedded Studio window and Open in Studio passed a live
+  Windows fixture run on 2026-12-25 (`scripts/qualify-m3-shell.mjs`). The proposals came from a
+  loopback scripted stub, not a real model; model grounding remains unqualified.
 
 ## Remaining
 
-| Item                                                           | Why it is not landed here                                                                  |
-| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| WGC/DXGI native helper                                         | Deferred: `ddagrab` and GDI pass on the tested configuration.                              |
-| Dual-display mixed-DPI capture and overlay monitor-follow      | Hardware-gated: no second display.                                                         |
-| macOS and Linux adapters (M4)                                  | Hardware/environment-gated; interfaces exist.                                              |
-| Real-model grounding                                           | Both tested local models failed; a stronger model or adapter is required.                  |
-| Live shell-recorded desktop session and embedded Studio window | The CLI path is live-tested; the Electron shell path still needs an interactive shell run. |
+| Item                                                      | Why it is not landed here                                                 |
+| --------------------------------------------------------- | ------------------------------------------------------------------------- |
+| WGC/DXGI native helper                                    | Deferred: `ddagrab` and GDI pass on the tested configuration.             |
+| Dual-display mixed-DPI capture and overlay monitor-follow | Hardware-gated: no second display.                                        |
+| macOS and Linux adapters (M4)                             | Hardware/environment-gated; interfaces exist.                             |
+| Real-model grounding                                      | Both tested local models failed; a stronger model or adapter is required. |

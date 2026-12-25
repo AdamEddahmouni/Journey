@@ -30,8 +30,9 @@ what is known to be limited, and which directions are actively tracked in the is
 - Consequential action blocking is a heuristic, not a sandbox guarantee.
 - The desktop agent is experimental: the scripted Windows input path is qualified on one
   Windows 11 desktop; local model grounding and model-driven tasks are not qualified, and the
-  policy is a mitigation, not a sandbox. The CLI desktop recording/projection/export path passed a
-  live fixture test; live shell recording and Studio/shell embedding are unverified.
+  policy is a mitigation, not a sandbox. The CLI desktop recording/projection/export path and the
+  Electron shell's live recording with embedded Studio Open in Studio passed fixture runs (the
+  shell run used a scripted local endpoint).
 
 ## v0.2.1 - patch release
 
@@ -106,14 +107,15 @@ routes and features (#20) and changelog-aware demonstrations (#21) feed planning
 SDK (#11), CI mode (#12), MCP expansion (#10) and the GitHub Action (#13) are A13; semantic change
 detection remains a director/explorer direction.
 
-Agent program status (2026-12-24): M1 reached its gate on one Windows 11 desktop (five scripted
+Agent program status (2026-12-25): M1 reached its gate on one Windows 11 desktop (five scripted
 tasks, policy table, kill switch). M3 is implemented: a live Windows fixture session was
 recorded, projected to a schemaVersion 2 project, exported to MP4/WebM/GIF and cache-hit
-re-exported; Studio and shell paths have fake-desktop and synthetic-frame evidence, and a live
-shell recording remains unverified. Real-model grounding is not
-qualified: both local models tested failed the production prompt and five-task gate. Dual-display
-mixed-DPI capture and overlay monitor-follow are unqualified (one display only), and WGC is
-deferred. See [Agent M1 progress](../engineering/agent-m1-progress.md).
+re-exported; a live Electron shell run recorded the fixture from the control window's record
+toggle and loaded the projected project through the embedded Studio window's Open in Studio
+(scripted local endpoint); other Studio paths have fake-desktop and synthetic-frame evidence.
+Real-model grounding is not qualified: both local models tested failed the production prompt and
+five-task gate. Dual-display mixed-DPI capture and overlay monitor-follow are unqualified (one
+display only), and WGC is deferred. See [Agent M1 progress](../engineering/agent-m1-progress.md).
 
 ## Possible future directions
 

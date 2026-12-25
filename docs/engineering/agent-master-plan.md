@@ -9,8 +9,9 @@ slice is implemented and qualified. No dates are given.
 
 - Status: active, 2026-12-24; scoping decisions resolved 2026-12-22 (section 13).
 - Baseline: `origin/main` at `d158980`, with v0.3.0 merged; the current execution branch is
-  `feat/plan-execution`. M1 is qualified on one Windows 11 desktop and M3 has synthetic evidence;
-  see [agent-m1-progress.md](agent-m1-progress.md).
+  `feat/plan-execution`. M1 is qualified on one Windows 11 desktop, and M3 has live CLI and
+  Electron shell recording evidence plus synthetic Studio evidence; see
+  [agent-m1-progress.md](agent-m1-progress.md).
 - Evidence base: the architecture overview, the roadmap, the MVP specification, the v0.2.0
   registers, the existing platform qualification records and the public documentation of OpenAI's
   Skydive (December 2026). No new research was started for this plan; model and library choices are
@@ -640,9 +641,9 @@ The task-level inventory for every milestone is
 [agent-implementation-roadmap.md](agent-implementation-roadmap.md); the first executable slice is
 [agent-m0-spike-plan.md](agent-m0-spike-plan.md).
 
-Current evidence (2026-12-24): M1 live qualification is recorded in
-[agent-m1-progress.md](agent-m1-progress.md); capture matrix and unqualified cells are in
-[capture-hardening.md](capture-hardening.md); model grounding results are in
+Current evidence (2026-12-25): M1 live qualification and M3 live CLI and shell recording evidence
+are recorded in [agent-m1-progress.md](agent-m1-progress.md); capture matrix and unqualified cells
+are in [capture-hardening.md](capture-hardening.md); model grounding results are in
 [grounding-qualification.md](grounding-qualification.md) (both tested local models are not
 qualified); M3 schema and projection are in
 [ADR 0009](../decisions/0009-desktop-project-schema.md).

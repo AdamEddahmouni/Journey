@@ -180,11 +180,14 @@ timeline only; they never dispatch desktop actions to the operating system. Re-e
 actions remains an `agent.task` operation under the policy engine. The desktop shell adds a
 record toggle, an agent sessions panel with Open in Studio, and an embedded Studio window.
 
-A live Windows fixture session was recorded with `journey agent --record`, projected with
-`journey session project`, and exported to MP4, WebM and GIF with a byte-identical cache-hit
-re-export on 2026-12-24; the Studio/editor and shell path has fake-desktop and synthetic-frame
-evidence. A live recording started from the Electron shell and its embedded Studio window remains
-unverified on this branch.
+On 2026-12-24 a live Windows fixture session was recorded with `journey agent --record`, projected
+with `journey session project`, and exported to MP4, WebM and GIF with a byte-identical cache-hit
+re-export. On 2026-12-25 a live Electron shell run used the control window's record toggle for
+3 actions (window focus, element click, `waitFor`), opened the embedded Studio window, and used
+Open in Studio to load the projected 3-step schemaVersion 2 project; the fixture state was
+unchanged by Studio. The shell run used a loopback OpenAI-compatible scripted stub, not a real
+model (`scripts/qualify-m3-shell.mjs`, `artifacts/m3/shell-live/evidence.json`); model grounding
+remains unqualified.
 
 ## Policy and confirmation
 
@@ -274,11 +277,12 @@ session, and read the journal afterwards. Use `--fake` to rehearse a script safe
   and a negative virtual-desktop origin are not available on this machine, so that cell is recorded
   as unqualified and is not simulated. The GDI fallback has been exercised live only on a single
   display.
-- **Live shell recording and Studio embedding are unverified.** The CLI pipeline is verified live
-  on the Windows fixture (recording, projection and MP4/WebM/GIF re-export); Studio and shell
-  paths are tested with the fake desktop and synthetic frames, and the shell builds with a record
-  toggle and Open in Studio wiring. A recording started inside the Electron shell and its embedded
-  Studio window were not exercised live on this branch.
+- **Live shell recording is qualified on one configuration with a scripted endpoint.** The CLI
+  pipeline is verified live on the Windows fixture (recording, projection and MP4/WebM/GIF
+  re-export). On 2026-12-25 the Electron control window's record toggle, the embedded Studio window
+  and the Open in Studio flow passed a live fixture run. The proposals came from a local scripted
+  stub, not a real model; model grounding is still unqualified. Other Studio paths use fake-desktop
+  and synthetic-frame evidence.
 - **Scripted input is qualified on one live desktop; model-driven input is not.** The Windows
   input adapter passed the five scripted M1 tasks with real input and the live overlay. The real
   model path did not pass: Holo1.5-7B and UI-TARS-1.5-7B both scored below usable grounding
