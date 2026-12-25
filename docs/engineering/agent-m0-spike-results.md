@@ -15,8 +15,8 @@ Environment: Intel Core Ultra 7 256V (8 cores), Intel Arc 140V iGPU (8 GB shared
 - 131 GitHub repositories (2 forks) plus 33 local repository roots found under Desktop and
   Documents.
 - Top reuse candidates: `PersonalCopilot` (Tauri overlay HUD, capture, VAD/Whisper, multi-provider
-  routing) and `Lumen` (Electron video editor, native modules, MCP). Full ranking and the deep read
-  are in [the M0 reuse shortlist](agent-m0-reuse-shortlist.md).
+  routing) and `Lumen` (Electron video editor, native modules, MCP). The full ranking and deep read
+  remain in `spikes/agent-m0/reuse-shortlist.md` on the `spike/agent-m0` branch and are not merged.
 
 ## Task 1 - overlay shell
 
@@ -76,7 +76,7 @@ Environment: Intel Core Ultra 7 256V (8 cores), Intel Arc 140V iGPU (8 GB shared
 - **Finding:** Windows' foreground lock prevents a background process from activating another
   window, so synthetic input cannot be aimed reliably without a focus mechanism.
 - The reuse deep read found the mechanism: Lumen's capture helper has a `focus` command that
-  retries with `AttachThreadInput` (see [the M0 reuse shortlist](agent-m0-reuse-shortlist.md)).
+  retries with `AttachThreadInput` (see the reuse shortlist on the `spike/agent-m0` branch).
 - The user-priority check (move the real mouse while the agent moves it) still needs a human and
   was not run.
 - No text was typed and no window was changed in either attempt.

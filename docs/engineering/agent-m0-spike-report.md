@@ -4,12 +4,12 @@
 
 > **Historical record.** Written at this point in time; not current status or policy.
 
-**Reconstructed 2026-12-25, with recovered records.** The original M0 results and reuse shortlist
-were recovered from the unmerged `spike/agent-m0` branch and are preserved as historical records in
-[agent-m0-spike-results.md](agent-m0-spike-results.md) and
-[agent-m0-reuse-shortlist.md](agent-m0-reuse-shortlist.md). This retrospective records the later
-evidence and decisions that close M0. It is not the original measurement report and must not be
-cited as one.
+**Reconstructed 2026-12-25, with recovered records.** The original M0 results were recovered from
+the unmerged `spike/agent-m0` branch and are preserved as a historical record in
+[agent-m0-spike-results.md](agent-m0-spike-results.md). The portfolio reuse shortlist remains on
+the `spike/agent-m0` branch and is not merged, matching the M0 plan's rule that only the report and
+decisions merge. This retrospective records the later evidence and decisions that close M0. It is
+not the original measurement report and must not be cited as one.
 
 ## What is known
 
@@ -42,8 +42,9 @@ cited as one.
 
 ## What is not merged or was not measured
 
-- The disposable probe scripts and Tauri scaffold under `spikes/agent-m0/` remain only on the
-  `spike/agent-m0` branch. The M0 plan marks them disposable and they are not merged.
+- The disposable probe scripts, Tauri scaffold and portfolio reuse shortlist under
+  `spikes/agent-m0/` remain only on the `spike/agent-m0` branch. The M0 plan marks them disposable
+  and they are not merged.
 - The Tauri memory comparison and the user-priority input check were blocked or not run, as recorded
   in [agent-m0-spike-results.md](agent-m0-spike-results.md).
 - Raw logs and a JSON latency baseline were not committed; the results document records the
