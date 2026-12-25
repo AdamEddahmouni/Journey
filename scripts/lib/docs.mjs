@@ -4,6 +4,12 @@ import { dirname, join, relative, resolve, sep } from 'node:path';
 
 export const DOC_STATUSES = ['current', 'proposed', 'historical', 'snapshot', 'template'];
 export const ADR_STATUSES = ['proposed', 'accepted', 'superseded', 'rejected'];
+const ADR_MANIFEST_STATUS = {
+  accepted: 'current',
+  proposed: 'proposed',
+  superseded: 'historical',
+  rejected: 'historical',
+};
 
 export const posixPath = (path) => path.split(sep).join('/');
 
@@ -242,15 +248,30 @@ export function validateManifest(root, manifest, files) {
 
   for (const [path, entry] of classified) {
     if (!existsSync(join(root, path))) continue;
-    const top = readFileSync(join(root, path), 'utf8').split(/\r?\n/).slice(0, 12).join('\n');
+    const content = readFileSync(join(root, path), 'utf8');
+    const lines = content.split(/\r?\n/);
+    const top = lines.slice(0, 12).join('\n');
+    const hasVisibleBanner = lines.slice(0, 20).some((line) => /^>\s+\S/.test(line));
     for (const status of ['historical', 'snapshot']) {
       const hasMarker = new RegExp(`<!--\\s*docs-status:${status}\\s*-->`).test(top);
       if (entry.status === status && !hasMarker) {
         problems.push(`${path}: status is ${status} but the banner marker is missing`);
       }
+      if (entry.status === status && hasMarker && !hasVisibleBanner) {
+        problems.push(`${path}: status is ${status} but the visible blockquote banner is missing`);
+      }
       if (entry.status !== status && hasMarker) {
         problems.push(
           `${path}: has a ${status} banner marker but manifest status is ${entry.status}`,
+        );
+      }
+    }
+    if (/^docs\/decisions\/\d{4}-.*\.md$/.test(path)) {
+      const adrStatus = /^- Status:\s*(.+)$/m.exec(content)?.[1]?.trim();
+      const expected = ADR_MANIFEST_STATUS[adrStatus];
+      if (expected && entry.status !== expected) {
+        problems.push(
+          `${path}: manifest status ${entry.status} conflicts with ADR status ${adrStatus} (expected ${expected})`,
         );
       }
     }

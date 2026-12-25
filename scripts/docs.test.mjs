@@ -137,6 +137,11 @@ describe('document manifest', () => {
       'docs/old.md: status is historical but the banner marker is missing',
     );
 
+    writeFileSync(join(root, 'docs/old.md'), '# Old\n\n<!-- docs-status:historical -->\n');
+    expect(validateManifest(root, validManifest(), files)).toContain(
+      'docs/old.md: status is historical but the visible blockquote banner is missing',
+    );
+
     writeFileSync(
       join(root, 'docs/old.md'),
       '# Old\n\n<!-- docs-status:historical -->\n\n> Historical record.\n',
@@ -146,6 +151,31 @@ describe('document manifest', () => {
     expect(validateManifest(root, wrongStatus, files)).toContain(
       'docs/old.md: has a historical banner marker but manifest status is current',
     );
+  });
+
+  it('rejects a manifest status that conflicts with ADR metadata', () => {
+    const root = fixture({
+      'docs/README.md': '# Docs\n',
+      'docs/decisions/0001-test.md': '# 0001 - Test\n\n- Status: accepted\n',
+    });
+    const manifest = {
+      schemaVersion: 1,
+      sections: [
+        { id: 'start', title: 'Start', area: 'Start here' },
+        { id: 'decisions', title: 'Decisions', area: 'Understand' },
+      ],
+      exemptions: [],
+      documents: [
+        { path: 'docs/README.md', section: 'start', status: 'current' },
+        { path: 'docs/decisions/0001-test.md', section: 'decisions', status: 'proposed' },
+      ],
+    };
+    const files = ['docs/README.md', 'docs/decisions/0001-test.md'];
+    expect(validateManifest(root, manifest, files)).toContain(
+      'docs/decisions/0001-test.md: manifest status proposed conflicts with ADR status accepted (expected current)',
+    );
+    manifest.documents[1].status = 'current';
+    expect(validateManifest(root, manifest, files)).toEqual([]);
   });
 });
 
