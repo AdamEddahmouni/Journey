@@ -100,7 +100,7 @@ jobs:
   # and can be dispatched manually against any branch on purpose (for example to
   # qualify a release branch before merging). It calls the shared media
   # qualification workflow; Media pull requests call the same workflow with
-  # compare_runs disabled from .github/workflows/media-qualification.yml.
+  # compare_runs disabled from the Media qualification pull-request workflow.
   recording:
     if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
     needs: [verify, windows-helper]
