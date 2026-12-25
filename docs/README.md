@@ -180,6 +180,7 @@ the usage guides.
 | [J016 qualification - cinematic motion and presentation](engineering/j016-qualification.md)                                         | historical |
 | [J017 qualification - media integrity](engineering/j017-qualification.md)                                                           | historical |
 | [Linux x64 CLI archive qualification (U07)](engineering/linux-cli-qualification.md)                                                 | historical |
+| [Repository intelligence and run comparison prototypes](engineering/repository-intelligence-and-run-comparison.md)                  | historical |
 | [Flagship demonstrations (v0.2.0)](engineering/showcases.md)                                                                        | historical |
 | [v0.2.0 independent final review (R23)](engineering/v0.2.0-final-review.md)                                                         | historical |
 | [v0.2.0 performance and reliability evidence (R17 / J023)](engineering/v0.2.0-performance.md)                                       | historical |
@@ -247,5 +248,5 @@ the usage guides.
 | [Example demonstration videos](../examples/videos/README.md)                       | current    |
 | [Tests](../tests/README.md)                                                        | current    |
 
-_103 documents listed, generated from [manifest.json](manifest.json). See that file for the 5 explicit exemptions._
+_104 documents listed, generated from [manifest.json](manifest.json). See that file for the 5 explicit exemptions._
 <!-- docs-catalog:end -->

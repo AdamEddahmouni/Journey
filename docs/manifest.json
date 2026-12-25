@@ -233,6 +233,11 @@
       "status": "historical"
     },
     {
+      "path": "docs/engineering/repository-intelligence-and-run-comparison.md",
+      "section": "engineering-records",
+      "status": "historical"
+    },
+    {
       "path": "docs/engineering/showcases.md",
       "section": "engineering-records",
       "status": "historical"
