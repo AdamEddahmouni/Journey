@@ -52,6 +52,7 @@ Start with [CONTRIBUTING.md](../../CONTRIBUTING.md) for setup. Agents start with
 | [J016 qualification - cinematic motion and presentation](j016-qualification.md)                                         | historical |
 | [J017 qualification - media integrity](j017-qualification.md)                                                           | historical |
 | [Linux x64 CLI archive qualification (U07)](linux-cli-qualification.md)                                                 | historical |
+| [Before/after run comparison prototype](run-comparison-prototype.md)                                                    | historical |
 | [Flagship demonstrations (v0.2.0)](showcases.md)                                                                        | historical |
 | [v0.2.0 independent final review (R23)](v0.2.0-final-review.md)                                                         | historical |
 | [v0.2.0 performance and reliability evidence (R17 / J023)](v0.2.0-performance.md)                                       | historical |
