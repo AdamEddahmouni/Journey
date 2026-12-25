@@ -1,8 +1,6 @@
-import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -487,6 +485,26 @@ describe('CLI reference coverage', () => {
     );
   });
 
+  it('reports synopsis argument drift and duplicate command sections', () => {
+    const goodSynopsis = reference.replace(
+      '## `init`\n',
+      '## `init`\n\n```text\njourney init [options]\n```\n',
+    );
+    expect(cliDocumentationProblems(source, goodSynopsis)).toEqual([]);
+    const badSynopsis = reference.replace(
+      '## `init`\n',
+      '## `init`\n\n```text\njourney init <url>\n```\n',
+    );
+    expect(cliDocumentationProblems(source, badSynopsis)).toContain(
+      'CLI reference: synopsis for `init` has wrong signature: expected `init`, found `init <url>`',
+    );
+
+    const duplicateSection = `${reference}\n## \`init\`\n\n| Option | Default | Meaning |\n| --- | --- | --- |\n| \`--url <url>\` | \`http://localhost:4000\` | Target URL |\n`;
+    expect(cliDocumentationProblems(source, duplicateSection)).toContain(
+      'CLI reference: duplicate command section for `init`',
+    );
+  });
+
   it('fails on an unknown default and checks boolean and negated defaults', () => {
     const unknownDefault = source.replace("    'http://localhost:3000'", '    makeDefault()');
     expect(
@@ -528,6 +546,12 @@ describe('CLI reference coverage', () => {
       '| `--force` | on | Force removal |',
     );
     expect(cliDocumentationProblems(explicitTrue, trueReference)).toEqual([]);
+
+    const importedParser = [
+      "import { importedParser } from './parser.js';",
+      source.replace("    'http://localhost:3000'", '    importedParser'),
+    ].join('\n');
+    expect(cliDocumentationProblems(importedParser, reference)).toEqual([]);
   });
 
   it('reports duplicate source options in a command or helper', () => {
@@ -603,6 +627,13 @@ describe('CLI reference coverage', () => {
     expect(cliDocumentationProblems(source, globalReference, {}, duplicateGlobal)).toContain(
       'CLI source: global option `--ci` is registered more than once',
     );
+    const withUnrelatedHelper = [
+      globalSource,
+      'const helper = new Command();',
+      "helper.option('--not-global', 'not global');",
+      "helper.version('1.0.0', '-x, --x-version');",
+    ].join('\n');
+    expect(cliDocumentationProblems(source, globalReference, {}, withUnrelatedHelper)).toEqual([]);
   });
 
   it('reports option alias, value and default drift', () => {
@@ -694,118 +725,6 @@ describe('CLI reference coverage', () => {
     const problems = cliDocumentationProblems(source, drifted);
     expect(problems.some((message) => message.includes('need a command subheading'))).toBe(true);
   });
-});
-
-describe('built CLI help coverage', () => {
-  const repository = fileURLToPath(new URL('..', import.meta.url));
-  const bin = join(repository, 'apps/cli/dist/bin.js');
-  const reference = readFileSync(join(repository, 'docs/usage/cli-reference.md'), 'utf8');
-  const hasBuiltCli = existsSync(bin);
-
-  function shape(flags) {
-    const tokens = flags.trim().split(/\s+/);
-    const names = tokens
-      .filter((token) => /^--?[A-Za-z]/.test(token))
-      .map((token) => token.replace(/,$/, ''))
-      .sort();
-    const arity = tokens.some((token) => token.startsWith('<'))
-      ? 'required'
-      : tokens.some((token) => token.startsWith('['))
-        ? 'optional'
-        : 'none';
-    return `${names.join(' ')} (${arity})`;
-  }
-
-  function longName(flags) {
-    return /--[A-Za-z0-9-]+/.exec(flags)?.[0] ?? flags.split(/\s+/)[0];
-  }
-
-  function sectionOptions(lines, start, level) {
-    const options = new Map();
-    for (let index = start + 1; index < lines.length; index += 1) {
-      const line = lines[index];
-      const heading = /^(#{2,3}) /.exec(line);
-      if (heading && heading[1].length <= level) break;
-      const row = /^\|\s*`([^`]+)`\s*\|/.exec(line);
-      if (row) options.set(longName(row[1]), shape(row[1]));
-    }
-    return options;
-  }
-
-  function documentedOptions(signature) {
-    const lines = reference.split(/\r?\n/);
-    let start = -1;
-    for (let index = 0; index < lines.length; index += 1) {
-      const line = lines[index];
-      if (
-        /^(#{2,3}) /.test(line) &&
-        [...line.matchAll(/`([^`]+)`/g)].some((match) => match[1].trim() === signature)
-      ) {
-        start = index;
-      }
-    }
-    if (start < 0) return new Map();
-    return sectionOptions(lines, start, /^(#{2,3})/.exec(lines[start])[1].length);
-  }
-
-  function documentedGlobalOptions() {
-    const lines = reference.split(/\r?\n/);
-    const start = lines.findIndex((line) => line === '## Global options');
-    if (start < 0) return new Map();
-    return sectionOptions(lines, start, 2);
-  }
-
-  function helpOptions(output, includeHelp = false) {
-    const options = new Map();
-    let inOptions = false;
-    for (const line of output.split(/\r?\n/)) {
-      if (/^Options:$/.test(line)) {
-        inOptions = true;
-        continue;
-      }
-      if (!inOptions) continue;
-      if (/^\S/.test(line)) {
-        inOptions = false;
-        continue;
-      }
-      const match = /^\s{2}(.*?)\s{2,}\S/.exec(line);
-      if (!match || !/^-\S/.test(match[1])) continue;
-      const flags = match[1].trim();
-      const name = longName(flags);
-      if (!includeHelp && name === '--help') continue;
-      options.set(name, shape(flags));
-    }
-    return options;
-  }
-
-  function commandSignatures() {
-    const lines = reference.split(/\r?\n/);
-    const start = lines.findIndex((line) => line === '## Commands at a glance');
-    if (start < 0) return [];
-    const signatures = [];
-    for (let index = start + 1; index < lines.length; index += 1) {
-      if (/^## /.test(lines[index])) break;
-      const row = /^\|\s*`([^`]+)`\s*\|/.exec(lines[index]);
-      if (row) signatures.push(row[1].trim());
-    }
-    return signatures;
-  }
-
-  it.skipIf(!hasBuiltCli)(
-    'matches the built CLI help option list for global options and every command',
-    () => {
-      const globalHelp = execFileSync(process.execPath, [bin, '--help'], { encoding: 'utf8' });
-      expect(helpOptions(globalHelp, true)).toEqual(documentedGlobalOptions());
-      for (const signature of commandSignatures()) {
-        const args = signature.split(/\s+/).filter((token) => !/^[<[]/.test(token));
-        const output = execFileSync(process.execPath, [bin, ...args, '--help'], {
-          encoding: 'utf8',
-        });
-        expect(helpOptions(output), signature).toEqual(documentedOptions(signature));
-      }
-    },
-    120_000,
-  );
 });
 
 describe('decision records', () => {

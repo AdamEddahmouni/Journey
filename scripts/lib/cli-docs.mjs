@@ -80,12 +80,7 @@ function defaultText(node, constants) {
 }
 
 function optionDefault(node, signature, constants) {
-  if (signature.value === 'none') {
-    if (!node) return { value: 'off', error: false };
-    const value = defaultText(node, constants);
-    return value === null ? { value: null, error: true } : { value, error: false };
-  }
-  if (!node) return { value: null, error: false };
+  if (!node) return { value: signature.value === 'none' ? 'off' : null, error: false };
   const value = defaultText(node, constants);
   return value === null ? { value: null, error: true } : { value, error: false };
 }
@@ -117,7 +112,6 @@ function parseOptionCall(node, constants, sourceFile, parserNames = new Set()) {
     defaultError: evaluated.error
       ? `CLI source: cannot evaluate default for option \`${signature.name}\` on line ${line + 1}`
       : null,
-    line: line + 1,
   };
 }
 
@@ -133,6 +127,40 @@ function commandFromCall(node) {
 function collectNode(node, visit) {
   visit(node);
   ts.forEachChild(node, (child) => collectNode(child, visit));
+}
+
+/** Local function names and imported bindings that can be Commander parser callbacks. */
+function parserCallbackNames(sourceFile) {
+  const names = new Set();
+  collectNode(sourceFile, (node) => {
+    if (ts.isFunctionDeclaration(node) && node.name) {
+      names.add(node.name.text);
+    } else if (
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      node.initializer &&
+      (ts.isArrowFunction(node.initializer) || ts.isFunctionExpression(node.initializer))
+    ) {
+      names.add(node.name.text);
+    } else if (ts.isImportSpecifier(node) || ts.isNamespaceImport(node)) {
+      names.add(node.name.text);
+    } else if (ts.isImportClause(node) && node.name) {
+      names.add(node.name.text);
+    }
+  });
+  return names;
+}
+
+function parseOptionCalls(sourceFile, optionCalls, constants) {
+  const parserNames = parserCallbackNames(sourceFile);
+  const parsedOptions = new Map();
+  const defaultProblems = [];
+  for (const node of optionCalls) {
+    const parsed = parseOptionCall(node, constants, sourceFile, parserNames);
+    parsedOptions.set(node, parsed);
+    if (parsed?.defaultError) defaultProblems.push(parsed.defaultError);
+  }
+  return { parsedOptions, defaultProblems };
 }
 
 /** Read numeric fields of named object constants from a TypeScript source file. */
@@ -169,7 +197,54 @@ export function readNumericConstants(source, names) {
 
 function builtinOption(flags) {
   const signature = parseOptionFlags(flags);
-  return signature ? { ...signature, defaultValue: 'off', defaultError: null, line: 1 } : null;
+  return signature ? { ...signature, defaultValue: 'off', defaultError: null } : null;
+}
+
+/** Names of Command objects constructed inside createProgram (fallback: program). */
+function rootProgramNames(sourceFile) {
+  const names = new Set();
+  collectNode(sourceFile, (node) => {
+    if (!ts.isFunctionDeclaration(node) || node.name?.text !== 'createProgram') return;
+    collectNode(node, (child) => {
+      if (
+        ts.isVariableDeclaration(child) &&
+        ts.isIdentifier(child.name) &&
+        child.initializer &&
+        ts.isNewExpression(child.initializer) &&
+        ts.isIdentifier(child.initializer.expression) &&
+        child.initializer.expression.text === 'Command'
+      ) {
+        names.add(child.name.text);
+      }
+    });
+  });
+  if (names.size === 0) names.add('program');
+  return names;
+}
+
+function callMethod(node) {
+  if (!ts.isCallExpression(node) || !ts.isPropertyAccessExpression(node.expression)) {
+    return null;
+  }
+  return node.expression.name.text;
+}
+
+/** True when a call is on the root program chain, not a subcommand or another object. */
+function isRootProgramCall(node, rootNames) {
+  if (!ts.isCallExpression(node) || !ts.isPropertyAccessExpression(node.expression)) {
+    return false;
+  }
+  let current = node.expression;
+  while (true) {
+    const owner = current.expression;
+    if (ts.isIdentifier(owner)) return rootNames.has(owner.text);
+    if (ts.isCallExpression(owner) && ts.isPropertyAccessExpression(owner.expression)) {
+      if (owner.expression.name.text === 'command') return false;
+      current = owner.expression;
+      continue;
+    }
+    return false;
+  }
 }
 
 /** Global options and built-ins registered by the root CLI program. */
@@ -181,34 +256,43 @@ function globalSourceModel(source, constants) {
     true,
     ts.ScriptKind.TS,
   );
+  const rootNames = rootProgramNames(sourceFile);
   const problems = [];
   const options = new Map();
   const optionCalls = [];
+  const configCalls = [];
+  collectNode(sourceFile, (node) => {
+    if (!ts.isCallExpression(node) || !isRootProgramCall(node, rootNames)) return;
+    const method = callMethod(node);
+    if (OPTION_METHODS.has(method)) optionCalls.push(node);
+    else if (method === 'version' || method === 'helpOption') configCalls.push(node);
+  });
+  optionCalls.sort((first, second) => first.getStart(sourceFile) - second.getStart(sourceFile));
+  configCalls.sort((first, second) => first.getStart(sourceFile) - second.getStart(sourceFile));
+  const { parsedOptions, defaultProblems } = parseOptionCalls(sourceFile, optionCalls, constants);
+  problems.push(...defaultProblems);
   let versionFlags = null;
   let helpFlags = '-h, --help';
   let helpDisabled = false;
-  collectNode(sourceFile, (node) => {
-    if (optionMethod(node)) optionCalls.push(node);
-    if (!ts.isCallExpression(node) || !ts.isPropertyAccessExpression(node.expression)) return;
-    const called = node.expression.name.text;
+  for (const node of configCalls) {
+    const called = callMethod(node);
     if (called === 'version') {
       const flags = node.arguments[1];
       versionFlags = flags && ts.isStringLiteralLike(flags) ? flags.text : '-V, --version';
-    } else if (called === 'helpOption') {
+    } else {
       const first = node.arguments[0];
       if (first && first.kind === ts.SyntaxKind.FalseKeyword) helpDisabled = true;
       else if (first && ts.isStringLiteralLike(first)) helpFlags = first.text;
     }
-  });
+  }
   for (const node of optionCalls) {
-    const method = optionMethod(node);
-    const parsed = parseOptionCall(node, constants, sourceFile);
-    const { line } = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
+    const method = callMethod(node);
+    const parsed = parsedOptions.get(node);
     if (!parsed) {
+      const { line } = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
       problems.push(`CLI source: cannot read option call .${method}() on line ${line + 1}`);
       continue;
     }
-    if (parsed.defaultError) problems.push(parsed.defaultError);
     if (options.has(parsed.name)) {
       problems.push(`CLI source: global option \`${parsed.name}\` is registered more than once`);
       continue;
@@ -302,6 +386,21 @@ function tableCells(line) {
     .replace(/\|$/, '')
     .split('|')
     .map((cell) => cell.trim());
+}
+
+/** Lines of the first fenced code block in a command section (the synopsis). */
+function firstCodeBlock(body) {
+  const lines = [];
+  let inside = false;
+  for (const line of body) {
+    if (/^```/.test(line.trim())) {
+      if (inside) break;
+      inside = true;
+      continue;
+    }
+    if (inside) lines.push(line);
+  }
+  return lines;
 }
 
 /** Read option rows from one reference section and attribute them to its commands. */
@@ -403,8 +502,7 @@ export function cliDocumentationProblems(
   collectNode(sourceFile, (node) => {
     const command = commandFromCall(node);
     if (command) commands.push(command);
-    const method = optionMethod(node);
-    if (method) optionCalls.push({ node, method });
+    if (optionMethod(node)) optionCalls.push(node);
     if (ts.isFunctionDeclaration(node) && node.name) {
       functions.push({ name: node.name.text, node });
     } else if (
@@ -416,13 +514,8 @@ export function cliDocumentationProblems(
       functions.push({ name: node.name.text, node: node.initializer });
     }
   });
-  const parserNames = new Set(functions.map((entry) => entry.name));
-  const parsedOptions = new Map();
-  for (const { node } of optionCalls) {
-    const parsed = parseOptionCall(node, constants, sourceFile, parserNames);
-    parsedOptions.set(node, parsed);
-    if (parsed?.defaultError) problems.push(parsed.defaultError);
-  }
+  const { parsedOptions, defaultProblems } = parseOptionCalls(sourceFile, optionCalls, constants);
+  problems.push(...defaultProblems);
 
   const commandRanges = commands.map((command) => ({
     start: command.node.getStart(sourceFile),
@@ -493,8 +586,9 @@ export function cliDocumentationProblems(
     for (const [option, parsed] of options) existing.set(option, parsed);
     commandOptions.set(key, existing);
   }
-  for (const { node, method } of optionCalls) {
+  for (const node of optionCalls) {
     if (attributed.has(node)) continue;
+    const method = optionMethod(node);
     const { line } = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
     if ((method === 'option' || method === 'requiredOption') && parsedOptions.get(node)) {
       problems.push(
@@ -605,9 +699,40 @@ export function cliDocumentationProblems(
   ];
   const registered = new Set(registeredKeys);
   const documentedOptions = new Map();
+  const documentedSections = new Set();
   for (const { heading, body } of sections) {
     const keys = [...new Set(headingCommands(heading).filter((key) => registered.has(key)))];
     if (keys.length === 0) continue;
+    for (const key of keys) {
+      if (documentedSections.has(key)) {
+        problems.push(`CLI reference: duplicate command section for \`${key}\``);
+      }
+      documentedSections.add(key);
+    }
+    const synopsis = new Map();
+    for (const line of firstCodeBlock(body)) {
+      const match = /^journey\s+(.+)$/.exec(line.trim());
+      if (!match) continue;
+      const signature = normalize(
+        match[1]
+          .split(/\s+/)
+          .filter((token) => token !== '[options]')
+          .join(' '),
+      );
+      const key = keyOf(signature);
+      if (!synopsis.has(key)) synopsis.set(key, new Set());
+      synopsis.get(key).add(signature);
+    }
+    for (const key of keys) {
+      if (!commandSignatures.has(key)) continue;
+      const found = synopsis.get(key);
+      const expected = commandSignatures.get(key);
+      if (found && !found.has(expected)) {
+        problems.push(
+          `CLI reference: synopsis for \`${key}\` has wrong signature: expected \`${expected}\`, found \`${[...found].join(' / ')}\``,
+        );
+      }
+    }
     const sectionOptions = collectSectionOptions(body, keys, keyOf, (message) => {
       problems.push(message);
     });
