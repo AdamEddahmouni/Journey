@@ -63,10 +63,17 @@ JSON result (so the artifact explains the failure).
 
 ## In CI
 
-`.github/workflows/ci.yml` runs `pnpm benchmark:capture` in the `recording` job, after the
-end-to-end recording suite, and uploads `artifacts/capture-benchmark` as the `capture-benchmark`
-artifact (7 days). Like that suite, the job only runs on pushes to `main` and on manual
-`workflow_dispatch` - pull requests do not run it, so a pull request is not enforcing these budgets.
+`.github/workflows/ci.yml` runs `pnpm benchmark:capture` in the `recording` job on pushes to `main`
+and manual `workflow_dispatch`, after the end-to-end recording suite, and uploads
+`artifacts/capture-benchmark` as the `capture-benchmark` artifact (7 days).
+
+`.github/workflows/media-qualification.yml` runs the projection test, `pnpm record:e2e:keep` and
+`pnpm benchmark:capture` on pull requests whose changed paths affect media code, qualification
+inputs or the workflow itself, and on manual dispatch. It uploads `artifacts/e2e` and
+`artifacts/capture-benchmark` as the `media-recording-qualification` and `media-capture-benchmark`
+artifacts (7 days). The workflow always reports a `Media qualification` check, which is required on
+`main`, so these budgets run before merge for a media pull request. See
+[What CI runs](tooling.md#3-what-ci-runs) for the trigger summary.
 
 ## Variance
 
