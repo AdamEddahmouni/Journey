@@ -68,8 +68,9 @@ Optional: `pnpm hooks:install` runs the formatting and documentation checks befo
 | `pnpm studio`                | Studio UI with hot reload; needs `pnpm journey studio` for the API                                      |
 
 Run `pnpm verify` before opening a pull request. CI also runs the Windows helper and website checks.
-The shared media qualification workflow runs on `main`, manual dispatch and media pull requests;
-the `Media qualification` check is required on `main` before merge. See
+On `main` and manual dispatch, the recording job runs the shared media qualification workflow. On
+pull requests the `Media qualification` gate always reports, runs it when media paths change, and
+is required on `main` before merge. See
 [What CI runs](docs/engineering/tooling.md#3-what-ci-runs) for triggers, artifacts and all required
 checks. If you changed the capture, motion, compositor or encoder path, also run `pnpm record:e2e`
 and watch the result.

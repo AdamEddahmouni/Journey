@@ -70,9 +70,8 @@ end-to-end test (`pnpm exec vitest run scripts/compare-runs.e2e.test.mjs`); it u
 
 Media pull requests call the same reusable workflow from `.github/workflows/media-qualification.yml`
 with `compare_runs: false` when changed paths affect media, projection or record/export code, the
-qualification scripts, tests or fixtures, or the CI and qualification workflows
-(`.github/workflows/ci.yml`, `.github/workflows/media-qualification.yml` and
-`.github/workflows/reusable-media-qualification.yml`, selected by `scripts/media-changes.mjs`). That
+qualification scripts, tests or fixtures, or the CI and qualification workflow files (selected by
+`scripts/media-changes.mjs`). That
 workflow starts on every pull request and a `Media qualification` gate job reports success when no
 media path changed, so the required check is never left pending. It can also be dispatched manually
 and uploads `media-recording-qualification` and `media-capture-benchmark`. The required checks on
