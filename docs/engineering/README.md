@@ -41,6 +41,7 @@ Start with [CONTRIBUTING.md](../../CONTRIBUTING.md) for setup. Agents start with
 | ----------------------------------------------------------------------------------------------------------------------- | ---------- |
 | [Agent M0 spike implementation plan](agent-m0-spike-plan.md)                                                            | historical |
 | [Agent M0 spike report - retrospective](agent-m0-spike-report.md)                                                       | historical |
+| [Agent M0 spike results](agent-m0-spike-results.md)                                                                     | historical |
 | [Agent protocol slice implementation plan (M1 part 1)](agent-m1-protocol-plan.md)                                       | historical |
 | [Local AI planning qualification (U03)](ai-qualification.md)                                                            | historical |
 | [Independent application qualification - TodoMVC (U04)](application-qualification.md)                                   | historical |

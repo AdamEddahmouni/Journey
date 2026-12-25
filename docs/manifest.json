@@ -183,6 +183,11 @@
       "status": "historical"
     },
     {
+      "path": "docs/engineering/agent-m0-spike-results.md",
+      "section": "engineering-records",
+      "status": "historical"
+    },
+    {
       "path": "docs/engineering/agent-m1-protocol-plan.md",
       "section": "engineering-records",
       "status": "historical"
