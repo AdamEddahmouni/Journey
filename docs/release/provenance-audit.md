@@ -1,5 +1,9 @@
 # Provenance and ownership audit
 
+<!-- docs-status:historical -->
+
+> **Historical record.** Written at this point in time; not current status or policy.
+
 A record of where Journey's content comes from, for the open-source readiness gate
 (J026/R20). Evidence-based: each row states what was inspected and what it supports.
 

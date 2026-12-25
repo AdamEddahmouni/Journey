@@ -1,5 +1,9 @@
 # Planning-quality benchmark
 
+<!-- docs-status:historical -->
+
+> **Historical record.** Written at this point in time; not current status or policy.
+
 Internal engineering record for the v0.3.0 planning evaluation infrastructure. It measures
 demonstration quality with the same rubric for the deterministic planner, manually authored
 reference demonstrations and (when a model is configured) AI-assisted planning. Nothing here is

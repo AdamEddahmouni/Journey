@@ -1,5 +1,9 @@
 # J015 qualification - demonstration intelligence
 
+<!-- docs-status:historical -->
+
+> **Historical record.** Written at this point in time; not current status or policy.
+
 This record covers the J015 campaign: discovery, target resolution, plan
 validation, deterministic/AI/manual planning, ineffective interactions and
 narrative order. It is engineering evidence, not a product claim of

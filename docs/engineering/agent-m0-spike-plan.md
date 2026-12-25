@@ -1,5 +1,12 @@
 # Agent M0 spike implementation plan
 
+<!-- docs-status:historical -->
+
+> **Historical record (M0 closed).** This is the original implementation plan. Unchecked boxes show
+> the original planning state, not pending work. M0 closed through the retrospective in
+> [agent-m0-spike-report.md](agent-m0-spike-report.md); this document is not current status or
+> policy.
+
 > **For agentic workers:** This is the first executable slice of the desktop agent program
 > ([agent-master-plan.md](agent-master-plan.md)). Work through it task by task. Steps use checkbox
 > (`- [ ]`) syntax. The spike code is disposable: only the report and the decision updates merge.

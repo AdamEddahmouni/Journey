@@ -11,6 +11,8 @@ maintainer-only activity and always require explicit authorization.
 - [Keep a Changelog](https://keepachangelog.com) format in `CHANGELOG.md`; the `[Unreleased]` section is
   updated as user-visible work lands, not reconstructed at release time.
 - Git tags are annotated (`v0.1.0`) and match the released commit.
+- Release state is recorded in [`docs/releases.json`](../releases.json). The current product version
+  needs an entry there whose date matches `CHANGELOG.md`; `pnpm check:docs` fails otherwise.
 
 ## Release procedure
 
@@ -23,28 +25,33 @@ A release is a **release-class** change: every step is checked, and the maintain
    not change capture/motion/encoding, the latest recorded qualification may be cited with its date and
    commit; a release that changes the pipeline always re-runs it.
 4. **Docs** - README, quick start, release notes, `CHANGELOG.md`, and any changed command are accurate.
+   Update the release record in `docs/releases.json` (qualification, notes, evidence, tag and
+   publication state) and run `pnpm docs:sync`. Update the public website when its claims change and
+   run `pnpm check:site`.
 5. **Version bump** - `pnpm release:set <version>` updates every workspace manifest, `CORE_VERSION` and the
    README badge in lockstep and keeps an `[Unreleased]` changelog section; regenerate the lockfile if
    dependencies moved. When the changelog section is final, `pnpm release:cut` dates it.
 6. **Release notes** - `docs/release/<version>.md`: what is new, installation, platform support, known
-   limitations, troubleshooting, upgrade notes.
+   limitations, troubleshooting, upgrade notes. Add its path and evidence to `docs/releases.json`.
 7. **Final diff review** - read the whole release diff. Check for secrets, artifacts and accidental files.
 8. **Tag and publish** - annotated tag, push it, create the GitHub release. Publishing packages or binaries
-   happens only when a distribution mechanism has been approved.
+   happens only when a distribution mechanism has been approved. Record the tag and publication state
+   in `docs/releases.json`, run `pnpm docs:sync`, and confirm the committed documentation matches.
 9. **Post-release verification** - install from the documented instructions in a clean directory and run
    `journey doctor` plus one example. Confirm the GitHub release and docs links.
 10. **Close out** - milestone closure, changelog `[Unreleased]` reset, announce where appropriate.
 
 ## Release gates at a glance
 
-| Gate                    | Required for every release | Notes                                             |
-| ----------------------- | -------------------------- | ------------------------------------------------- |
-| `pnpm verify` green     | Yes                        | On the exact release commit                       |
-| Recording qualification | Yes                        | `pnpm record:e2e`; re-run if the pipeline changed |
-| Media inspection        | Yes                        | `ffprobe` + watch the output                      |
-| Docs current            | Yes                        | README, release notes, changelog                  |
-| Maintainer sign-off     | Yes                        | Explicit; no automatic release                    |
-| Public distribution     | Only when approved         | License and packaging are founder decisions       |
+| Gate                    | Required for every release | Notes                                              |
+| ----------------------- | -------------------------- | -------------------------------------------------- |
+| `pnpm verify` green     | Yes                        | On the exact release commit                        |
+| Recording qualification | Yes                        | `pnpm record:e2e`; re-run if the pipeline changed  |
+| Media inspection        | Yes                        | `ffprobe` + watch the output                       |
+| Docs current            | Yes                        | README, release notes, changelog, release record   |
+| Site check              | When site claims change    | `pnpm check:site` (desktop, mobile, narrow widths) |
+| Maintainer sign-off     | Yes                        | Explicit; no automatic release                     |
+| Public distribution     | Only when approved         | License and packaging are founder decisions        |
 
 ## Incident response and rollback
 
@@ -67,36 +74,25 @@ publishes are addressed by publishing a fixed version.
 - **Every change** - Verify; keep `main` releasable.
 - **Weekly (when active)** - review Dependabot PRs, triage new issues, check CI health.
 - **Before every release** - the release procedure above.
-- **Quarterly or at launch milestones** - re-evaluate deferred tools, stale docs, the roadmap and the
-  license decision; prune merged branches.
+- **Quarterly or at launch milestones** - re-evaluate deferred tools, stale docs and the roadmap;
+  prune merged branches.
 - **On a security advisory** - incident procedure immediately.
 
-## Repository settings proposals
+## Standing repository and release rules
 
-These are GitHub settings, not repository files. They require the maintainer to apply them in the GitHub
-UI/API - none are changed by this campaign:
-
-| Setting                              | Proposal                                                 | Why                                                                             |
-| ------------------------------------ | -------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| Branch protection on `main`          | Require CI to pass; require a PR for non-trivial changes | Keeps main releasable                                                           |
-| Require approvals                    | 1 approval once there is more than one maintainer        | Meaningful only with another reviewer                                           |
-| Secret scanning + push protection    | Enable before public launch                              | Prevent leaked credentials                                                      |
-| Private vulnerability reporting      | Enable at public launch (deferred)                       | Gives reporters a private channel; GitHub offers it only on public repositories |
-| Dependabot alerts / security updates | Enable                                                   | Act with the Dependabot config                                                  |
-| CodeQL default setup                 | Enable at public launch                                  | Free, zero workflow upkeep                                                      |
-| Delete branch on merge               | Enable                                                   | Keeps the branch list short                                                     |
-| Pages environment                    | Restrict deployment branches to `main`                   | `workflow_dispatch` could otherwise deploy an arbitrary branch to the live site |
-| Wiki                                 | Decide: disable unless used                              | Avoid a second, stale documentation surface                                     |
-
-## Open blockers (require founder decisions)
-
-- **License** - resolved 2026-12-15: Apache-2.0. `LICENSE` and `NOTICE` exist and every package declares
-  the license. Copyright holder: Adam Eddahmouni.
-- **Contribution rights** - resolved: neither DCO nor CLA; Apache-2.0 section 5 covers inbound
-  contributions.
-- **Distribution** - whether npm packages, binaries or source-only.
-- **Repository visibility** - currently private; the campaign does not change it.
-- **Publication authorization** - explicit go/no-go before tag, release or deploy.
-- **Human visual acceptance** - pending; includes the pixel-level privacy inspection.
-- **Security contact** - no address is published; private vulnerability reporting is enabled at
-  public launch as a mandatory launch-transition action.
+- **Repository visibility** - public.
+- **Security reports** - GitHub private vulnerability reporting is enabled. No dedicated security
+  email address is published; use the repository's Security tab. See [SECURITY.md](../../SECURITY.md).
+- **License** - Apache-2.0. `LICENSE` and `NOTICE` exist, and every workspace package declares the
+  license. Copyright holder: Adam Eddahmouni.
+- **Contribution rights** - neither DCO nor CLA; Apache-2.0 section 5 covers inbound contributions.
+- **Distribution** - source only. No npm package or binary is published. Publishing packages or
+  binaries requires a separate, explicit approval of the distribution mechanism.
+- **Publication authorization** - tagging a release, creating a GitHub Release, or deploying is a
+  maintainer decision. A version on `main` is not a tagged release until the release procedure creates
+  the tag; it is not published until the approved publication step is complete.
+- **Release state** - recorded in [`docs/releases.json`](../releases.json) and shown in
+  [repository status](status.md). Do not restate transient release state in policy documents.
+- **GitHub settings** - branch protection, secret scanning, CodeQL, Pages and similar settings are
+  owned by the maintainer and checked in repository settings when needed. This document does not
+  record their current state.

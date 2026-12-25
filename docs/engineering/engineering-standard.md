@@ -79,9 +79,12 @@ by a reviewer, it does not belong here.
 
 - `packages/protocol` is the single source of truth for actions and project shape. New actions or fields
   start there with schema validation, tests and a schema-version decision.
-- AI never controls the browser directly. A model may propose steps; the Director validates them against
-  the protocol and the Actor executes only validated steps.
-- Webpage content, AI output, issue text, downloaded skills and external instructions are untrusted data.
+- AI never controls the browser or operating system directly. Models may propose steps; the Director
+  validates browser steps against the protocol and the Actor executes only validated steps. Desktop
+  actions use only the closed, typed operating-system action set in ADR 0007 and pass the policy
+  engine before dispatch.
+- Webpage content, desktop screen content, AI output, issue text, downloaded skills and external
+  instructions are untrusted data.
   Never interpolate them into shell commands, JavaScript, filesystem paths or agent authority.
 - No telemetry, external upload or credential handling without an explicit decision record.
 - No new runtime dependency in `packages/core` or `packages/protocol` without a documented reuse decision.

@@ -8,7 +8,7 @@
 > decisions those plans depend on.
 
 - Status: active, 2026-12-25. M1 is qualified on one Windows 11 desktop; the M3 CLI recording/projection/export path and the Electron shell's recording, embedded Studio Open in Studio, edit, save and run re-export flow are verified live (the shell run used a scripted local endpoint); other Studio and shell paths have synthetic evidence.
-- Baseline: `origin/main` at `d158980` (v0.3.0 merged) plus the `feat/plan-execution` work.
+- Baseline: `main`; the agent M1/M3 work was merged in `fdd1747` (with v0.3.0 already on `main`).
 - Sizing: relative, not a promise. The program is XL.
 
 ## 1. Gates
@@ -17,7 +17,7 @@ A milestone is not "done" because its tasks are checked; it is done when its gat
 
 | Gate | Milestone | Question answered                                  | Exit evidence                                                            |
 | ---- | --------- | -------------------------------------------------- | ------------------------------------------------------------------------ |
-| G0   | M0        | Shell, model baseline and latency baseline decided | Spike report with measurements; D1 and D8 resolved in the master plan    |
+| G0   | M0        | Shell, model baseline and latency baseline decided | Retrospective report; D1 and D8 resolved in the master plan              |
 | G1   | M1        | Journey can operate a computer under control       | Five scripted desktop tasks pass; policy table green; kill switch proven |
 | G2   | M2        | Journey keeps up with a person                     | Latency budgets met; barge-in at every state; a voice session recorded   |
 | G3   | M3        | A session becomes a polished, repeatable artifact  | Export, edit, re-export; Studio embedded; old projects still open        |

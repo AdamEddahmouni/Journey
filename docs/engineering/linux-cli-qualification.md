@@ -1,5 +1,9 @@
 # Linux x64 CLI archive qualification (U07)
 
+<!-- docs-status:historical -->
+
+> **Historical record.** Written at this point in time; not current status or policy.
+
 Internal engineering record, 2026-12-17. A Linux x64 CLI archive was built,
 packaged and exercised inside WSL2 Ubuntu. Local only; nothing was published.
 

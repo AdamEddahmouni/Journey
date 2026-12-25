@@ -1,7 +1,7 @@
 # Agent M1 progress
 
-Status: M1 checkpoint reached on Windows, 2026-12-24. The engine, shell and CLI slices are in the
-repository on `feat/plan-execution`; the plan is `docs/engineering/agent-m1-protocol-plan.md` and
+Status: M1 checkpoint reached on Windows, 2026-12-24. The engine, shell and CLI slices are merged
+on `main` (merge commit `fdd1747`); the plan is `docs/engineering/agent-m1-protocol-plan.md` and
 the program is `docs/engineering/agent-master-plan.md`.
 
 ## Environment

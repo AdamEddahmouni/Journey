@@ -1,5 +1,11 @@
 # Agent protocol slice implementation plan (M1 part 1)
 
+<!-- docs-status:historical -->
+
+> **Historical record (completed and merged).** This implementation plan is kept for provenance.
+> Unchecked boxes show the original planning state, not pending work. It is not current status or
+> policy.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development
 > (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use
 > checkbox (`- [ ]`) syntax for tracking.
