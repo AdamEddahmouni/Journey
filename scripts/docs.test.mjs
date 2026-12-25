@@ -297,12 +297,19 @@ describe('CLI reference coverage', () => {
     'program',
     "  .command('init')",
     "  .option('-o, --out <file>', 'output file', 'demo.journey.json')",
-    "  .option('--url <url>', 'target application URL')",
+    '  .option(',
+    "    '--url <url>',",
+    "    'target application URL',",
+    "    'http://localhost:3000'",
+    '  )',
     'const session = program',
     "  .command('session')",
     'function addShared(command: Command): Command {',
     '  return command',
     "    .option('--shared <value>', 'shared option');",
+    '}',
+    'function withLogging(command) {',
+    "  return command.option('--verbose', 'verbose output');",
     '}',
     'addSessionOption(',
     '  addShared(',
@@ -319,9 +326,11 @@ describe('CLI reference coverage', () => {
     "  .command('project <session>')",
     "  .option('--recording <dir>', 'recording directory')",
     '  .action(() => {});',
-    'program',
-    "  .command('compose <file>')",
-    '  .action(() => {});',
+    'withLogging(',
+    '  program',
+    "    .command('compose <file>')",
+    "    .requiredOption('--token <token>', 'token')",
+    ').action(() => {});',
     'function addSessionOption(command: Command): Command {',
     "  return command.option('--storage-state <file>', 'session state');",
     '}',
@@ -344,10 +353,15 @@ describe('CLI reference coverage', () => {
     '',
     '| Option | Default | Meaning |',
     '| --- | --- | --- |',
-    '| `-o, --out` | `demo.journey.json` | Output file |',
-    '| `--url` | none | Target URL |',
+    '| `-o, --out <file>` | `demo.journey.json` | Output file |',
+    '| `--url <url>` | `http://localhost:3000` | Target URL |',
     '',
     '## `compose <file>`',
+    '',
+    '| Option | Meaning |',
+    '| --- | --- |',
+    '| `--verbose` | Verbose output |',
+    '| `--token <token>` | Token |',
     '',
     '## `session save <url>` / `session clear <file>`',
     '',
@@ -355,8 +369,8 @@ describe('CLI reference coverage', () => {
     '',
     '| Option | Meaning |',
     '| --- | --- |',
-    '| `-o, --out` | Session file |',
-    '| `--shared` | Shared option |',
+    '| `-o, --out <file>` | Session file |',
+    '| `--shared <value>` | Shared option |',
     '| `--storage-state <file>` | Session state |',
     '',
     '### `session clear <file>`',
@@ -399,33 +413,74 @@ describe('CLI reference coverage', () => {
 
   it('reports source options missing from a command section', () => {
     const drifted = source.replace(
-      "  .command('compose <file>')",
-      "  .command('compose <file>')\n  .option('--theme <theme>', 'theme')",
+      "    .command('compose <file>')",
+      "    .command('compose <file>')\n    .option('--theme <theme>', 'theme')",
     );
     expect(cliDocumentationProblems(drifted, reference)).toContain(
       'CLI reference: `compose` section is missing option `--theme`',
     );
   });
 
-  it('reports shared helper options missing from the section that uses them', () => {
-    const incomplete = reference.replace('| `--shared` | Shared option |\n', '');
-    const problems = cliDocumentationProblems(source, incomplete);
-    expect(problems).toContain(
+  it('reports shared and non-add helper options missing from the section that uses them', () => {
+    const withoutShared = reference.replace('| `--shared <value>` | Shared option |\n', '');
+    const sharedProblems = cliDocumentationProblems(source, withoutShared);
+    expect(sharedProblems).toContain(
       'CLI reference: `session save` section is missing option `--shared`',
     );
-    expect(problems).not.toContain(
+    expect(sharedProblems).not.toContain(
       'CLI reference: `session clear` section is missing option `--shared`',
+    );
+    const withoutVerbose = reference.replace('| `--verbose` | Verbose output |\n', '');
+    expect(cliDocumentationProblems(source, withoutVerbose)).toContain(
+      'CLI reference: `compose` section is missing option `--verbose`',
     );
   });
 
   it('reports documented options that the command does not register', () => {
     const drifted = reference.replace(
-      '| `--url` | none | Target URL |',
-      '| `--url` | none | Target URL |\n| `--ghost` | off | Unknown |',
+      '| `--url <url>` | `http://localhost:3000` | Target URL |',
+      '| `--url <url>` | `http://localhost:3000` | Target URL |\n| `--ghost` | off | Unknown |',
     );
     expect(cliDocumentationProblems(source, drifted)).toContain(
       'CLI reference: `init` section documents unknown option `--ghost`',
     );
+  });
+
+  it('reports option alias, value and default drift', () => {
+    const shortAlias = reference.replace(
+      '| `-o, --out <file>` | `demo.journey.json` | Output file |',
+      '| `--out <file>` | `demo.journey.json` | Output file |',
+    );
+    expect(cliDocumentationProblems(source, shortAlias)).toContain(
+      'CLI reference: `init` option `--out` must include short alias `-o`',
+    );
+    const noValue = reference.replace(
+      '| `--url <url>` | `http://localhost:3000` | Target URL |',
+      '| `--url` | `http://localhost:3000` | Target URL |',
+    );
+    expect(cliDocumentationProblems(source, noValue)).toContain(
+      'CLI reference: `init` option `--url` must take a value',
+    );
+    const wrongDefault = reference.replace(
+      '| `--url <url>` | `http://localhost:3000` | Target URL |',
+      '| `--url <url>` | `http://localhost:4000` | Target URL |',
+    );
+    expect(cliDocumentationProblems(source, wrongDefault)).toContain(
+      'CLI reference: `init` option `--url` default must be `http://localhost:3000`',
+    );
+  });
+
+  it('fails loudly on an unreadable option registration call', () => {
+    const unreadable = source.replace(
+      "    .requiredOption('--token <token>', 'token')",
+      "    .requiredOption('--token <token>', 'token')\n    .addOption(new Option('--extra', 'extra'))",
+    );
+    const problems = cliDocumentationProblems(unreadable, reference);
+    expect(
+      problems.some((message) =>
+        message.startsWith('CLI source: cannot read option call .addOption() on line '),
+      ),
+    ).toBe(true);
   });
 
   it('attributes option rows in a shared section through command subheadings', () => {

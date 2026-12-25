@@ -135,11 +135,11 @@ journey init [options]
 
 Writes a schema-valid draft containing one `navigate` step and one 1 s `wait`.
 
-| Option      | Default                 | Meaning            |
-| ----------- | ----------------------- | ------------------ |
-| `-o, --out` | `demo.journey.json`     | Output file        |
-| `--url`     | `http://localhost:3000` | Target application |
-| `--name`    | `Product demonstration` | Project name       |
+| Option             | Default                 | Meaning            |
+| ------------------ | ----------------------- | ------------------ |
+| `-o, --out <file>` | `demo.journey.json`     | Output file        |
+| `--url <url>`      | `http://localhost:3000` | Target application |
+| `--name <name>`    | `Product demonstration` | Project name       |
 
 ## `discover <url>`
 
@@ -181,11 +181,11 @@ Discovers the application, plans a sequence and writes a complete project file.
 
 | Option                    | Default                 | Meaning                                                                   |
 | ------------------------- | ----------------------- | ------------------------------------------------------------------------- |
-| `-o, --out`               | `demo.journey.json`     | Output project file                                                       |
-| `--name`                  | `Product demonstration` | Project name                                                              |
-| `--goal`                  | none                    | Demonstration objective, e.g. "Show the onboarding flow"                  |
-| `--planner`               | `automatic`             | `automatic`, `ai` (experimental) or `manual`                              |
-| `--max-steps`             | `16`                    | Maximum generated steps (manual plans keep their own length)              |
+| `-o, --out <file>`        | `demo.journey.json`     | Output project file                                                       |
+| `--name <name>`           | `Product demonstration` | Project name                                                              |
+| `--goal <goal>`           | none                    | Demonstration objective, e.g. "Show the onboarding flow"                  |
+| `--planner <mode>`        | `automatic`             | `automatic`, `ai` (experimental) or `manual`                              |
+| `--max-steps <count>`     | `16`                    | Maximum generated steps (manual plans keep their own length)              |
 | `--target-duration <s>`   | none                    | Rough demonstration length; scales how much of each page is toured        |
 | `--exclude <target>`      | none                    | Serialized step target to leave out (repeatable; Studio's map makes them) |
 | `--steps <file>`          | none                    | Manual mode: a project file or a JSON array of steps                      |
@@ -259,10 +259,10 @@ Executes the project, captures frames and the interaction timeline, and composes
 
 | Option                          | Default          | Meaning                                            |
 | ------------------------------- | ---------------- | -------------------------------------------------- |
-| `-o, --out`                     | `artifacts/runs` | Runs directory                                     |
+| `-o, --out <dir>`               | `artifacts/runs` | Runs directory                                     |
 | `--no-export`                   | export enabled   | Capture only; do not compose a video               |
-| `--theme`                       | project theme    | `light` or `dark`                                  |
-| `--pace`                        | `normal`         | `fast`, `normal` or `slow`                         |
+| `--theme <theme>`               | project theme    | `light` or `dark`                                  |
+| `--pace <pace>`                 | `normal`         | `fast`, `normal` or `slow`                         |
 | `--headed`                      | headless         | Show the browser while recording                   |
 | `--allow-consequential-actions` | blocked          | Permit clicks the safety policy blocks by default  |
 | `--storage-state <file>`        | none             | Authorized session state for a signed-in app       |
@@ -340,17 +340,17 @@ journey export [options] <run>
 Re-composes a recorded run from its stored frames and timeline, without repeating browser
 interactions.
 
-| Option          | Default      | Meaning                                                 |
-| --------------- | ------------ | ------------------------------------------------------- |
-| `--theme`       | stored theme | `light` or `dark`                                       |
-| `--pace`        | `normal`     | `fast`, `normal` or `slow`                              |
-| `--size`        | stored stage | Output size override, e.g. `1280x720`                   |
-| `--format`      | `mp4`        | `mp4`, `webm` or `gif`                                  |
-| `--fps`         | stored fps   | Output frame rate override (integer >= 1)               |
-| `--quality`     | `balanced`   | `draft`, `balanced` or `high`                           |
-| `--gif-palette` | `auto`       | GIF palette: `auto`, `single-pass` or `two-pass`        |
-| `--no-cache`    | cache on     | Re-encode instead of reusing an identical cached export |
-| `-o, --out`     | auto-named   | Output video file                                       |
+| Option                 | Default      | Meaning                                                 |
+| ---------------------- | ------------ | ------------------------------------------------------- |
+| `--theme <theme>`      | stored theme | `light` or `dark`                                       |
+| `--pace <pace>`        | `normal`     | `fast`, `normal` or `slow`                              |
+| `--size <WxH>`         | stored stage | Output size override, e.g. `1280x720`                   |
+| `--format <format>`    | `mp4`        | `mp4`, `webm` or `gif`                                  |
+| `--fps <fps>`          | stored fps   | Output frame rate override (integer >= 1)               |
+| `--quality <quality>`  | `balanced`   | `draft`, `balanced` or `high`                           |
+| `--gif-palette <mode>` | `auto`       | GIF palette: `auto`, `single-pass` or `two-pass`        |
+| `--no-cache`           | cache on     | Re-encode instead of reusing an identical cached export |
+| `-o, --out <file>`     | auto-named   | Output video file                                       |
 
 Without `-o`, the export is written inside the run directory as `export-<timestamp>.<format>`. An
 output extension that conflicts with `--format` is refused. MP4 (H.264) is the primary qualified
@@ -379,9 +379,9 @@ Experimental multi-clip composition (ADR 0006): reads a versioned composition do
 run clips, trims, fades and cards - and renders it to one MP4. It is not a Journey project and is
 not part of the release surface; the document format may change without a major version.
 
-| Option      | Default           | Meaning           |
-| ----------- | ----------------- | ----------------- |
-| `-o, --out` | `composition.mp4` | Output video file |
+| Option             | Default           | Meaning           |
+| ------------------ | ----------------- | ----------------- |
+| `-o, --out <file>` | `composition.mp4` | Output video file |
 
 A composition names its stage, theme and clips. A run clip points at an existing run directory
 (relative to the working directory or absolute) and is trimmed on the source clock with half-open
@@ -401,14 +401,14 @@ Plans a demonstration, prints it, asks for confirmation, then records it.
 | `--goal <goal>`                 | none                      | Demonstration objective, e.g. "Show the onboarding flow"     |
 | `--planner <mode>`              | `automatic`               | `automatic`, `ai` (experimental) or `manual`                 |
 | `--max-steps <count>`           | `16`                      | Maximum generated steps (manual plans keep their own length) |
-| `--target-duration <s>`         | none                      | Rough demonstration length; scales how much of each page     |
+| `--target-duration <s>`         | none                      | Rough demonstration length; scales page budgets              |
 | `--exclude <target>`            | none                      | Serialized step target to leave out (repeatable)             |
 | `--steps <file>`                | none                      | Manual mode: a project file or a JSON array of steps         |
 | `--max-pages <count>`           | `10`                      | Maximum pages to discover                                    |
 | `--max-depth <depth>`           | `2`                       | Maximum link depth to discover                               |
 | `--discovery-timeout <s>`       | `60`                      | Discovery budget in seconds                                  |
 | `--no-side-effects`             | off                       | Block state-changing requests and stop fail-closed           |
-| `--allow-request <entry>`       | none                      | Allow one state-changing request (repeatable; see below)     |
+| `--allow-request <entry>`       | none                      | Allow one state-changing request (repeatable)                |
 | `--storage-state <file>`        | none                      | Authorized session state for a signed-in application         |
 | `--theme <theme>`               | project theme             | `light` or `dark`                                            |
 | `--pace <pace>`                 | `normal`                  | `fast`, `normal` or `slow`                                   |
@@ -462,10 +462,10 @@ journey studio [options]
 
 Starts Studio, the local web UI and API.
 
-| Option      | Default | Meaning                 |
-| ----------- | ------- | ----------------------- |
-| `--port`    | `4317`  | Local Studio port       |
-| `--no-open` | open    | Do not open the browser |
+| Option          | Default | Meaning                 |
+| --------------- | ------- | ----------------------- |
+| `--port <port>` | `4317`  | Local Studio port       |
+| `--no-open`     | open    | Do not open the browser |
 
 The server binds to loopback. Ctrl+C stops it. It is long-running, so `studio --ci` is refused
 with exit code 2. See [Studio guide](studio.md).
@@ -531,9 +531,9 @@ context's storage state after you press Enter. The URL must be `http` or `https`
 human, so it is refused under `--ci` with exit code 2: save the session once, then pass the file
 with `--storage-state`.
 
-| Option      | Default                           | Meaning      |
-| ----------- | --------------------------------- | ------------ |
-| `-o, --out` | `artifacts/sessions/session.json` | Session file |
+| Option             | Default                           | Meaning      |
+| ------------------ | --------------------------------- | ------------ |
+| `-o, --out <file>` | `artifacts/sessions/session.json` | Session file |
 
 The file is written atomically, owner-only (`0600`) on POSIX; on Windows it inherits its directory's
 ACL. The file holds cookies and local storage, so treat it as a password: keep it local, never
