@@ -4,7 +4,7 @@
 # screen pixels.
 param(
   [Parameter(Mandatory = $true)]
-  [ValidateSet('windows', 'above', 'cursor', 'moveto')]
+  [ValidateSet('windows', 'above', 'cursor', 'moveto', 'displays')]
   [string]$Action,
   [int]$ProcessId = 0,
   [long]$Hwnd = 0,
@@ -37,6 +37,8 @@ public class OverlayCheckWin32 {
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
   [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT point);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern IntPtr MonitorFromPoint(POINT point, uint flags);
+  [DllImport("shcore.dll")] public static extern int GetDpiForMonitor(IntPtr monitor, int dpiType, out uint dpiX, out uint dpiY);
 
   [StructLayout(LayoutKind.Sequential)]
   public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
@@ -114,6 +116,24 @@ public class OverlayCheckWin32 {
   public static bool MoveCursor(int x, int y) {
     return SetCursorPos(x, y);
   }
+
+  public static int[] DpiForPoint(int x, int y) {
+    uint dpiX = 96;
+    uint dpiY = 96;
+    try {
+      IntPtr monitor = MonitorFromPoint(new POINT { X = x, Y = y }, 2);
+      if (monitor != IntPtr.Zero) {
+        if (GetDpiForMonitor(monitor, 0, out dpiX, out dpiY) != 0) {
+          dpiX = 96;
+          dpiY = 96;
+        }
+      }
+    } catch {
+      dpiX = 96;
+      dpiY = 96;
+    }
+    return new int[] { (int)dpiX, (int)dpiY };
+  }
 }
 "@
 try { [OverlayCheckWin32]::SetThreadDpiAwarenessContext([OverlayCheckWin32]::PER_MONITOR_AWARE_V2) | Out-Null } catch { }
@@ -183,5 +203,28 @@ switch ($Action) {
   'moveto' {
     $moved = [OverlayCheckWin32]::MoveCursor($X, $Y)
     ConvertTo-Json -InputObject @{ moved = $moved } -Compress
+  }
+  'displays' {
+    Add-Type -AssemblyName System.Windows.Forms
+    $rows = @()
+    foreach ($screen in [System.Windows.Forms.Screen]::AllScreens) {
+      $area = $screen.Bounds
+      $centerX = $area.X + [int]($area.Width / 2)
+      $centerY = $area.Y + [int]($area.Height / 2)
+      $dpi = [OverlayCheckWin32]::DpiForPoint($centerX, $centerY)
+      $scale = [Math]::Round(100.0 * $dpi[0] / 96.0)
+      $rows += @{
+        deviceName = $screen.DeviceName
+        primary = $screen.Primary
+        x = [int]$area.X
+        y = [int]$area.Y
+        width = [int]$area.Width
+        height = [int]$area.Height
+        dpiX = [int]$dpi[0]
+        dpiY = [int]$dpi[1]
+        scalePercent = [int]$scale
+      }
+    }
+    ConvertTo-Json -InputObject @{ displays = @($rows) } -Depth 4 -Compress
   }
 }

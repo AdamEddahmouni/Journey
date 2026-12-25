@@ -9,6 +9,7 @@ import {
   type ScreenFrame,
   type DesktopSurface,
   type DesktopWindow,
+  type PerformOptions,
   type PerformResult,
   type ScreenRectangle,
 } from './surface.js';
@@ -324,6 +325,7 @@ export function escapeSendKeys(text: string): string {
 }
 
 const MODIFIERS: Record<string, string> = { Ctrl: '^', Shift: '+', Alt: '%' };
+const TYPE_CHUNK_SIZE = 16;
 const NAMED_KEYS: Record<string, string> = {
   Enter: '{ENTER}',
   Escape: '{ESC}',
@@ -447,16 +449,22 @@ export class WindowsDesktop implements DesktopSurface {
     }
   }
 
-  async perform(action: AgentAction): Promise<PerformResult> {
+  async perform(action: AgentAction, options: PerformOptions = {}): Promise<PerformResult> {
+    if (options.signal?.aborted) return { ok: false, detail: 'Cancelled before dispatch' };
     try {
-      return await this.performAction(action);
+      return await this.performAction(action, options);
     } finally {
       // Any action can change the screen: never serve a stale listing afterwards.
       this.cachedWindows = undefined;
     }
   }
 
-  private async performAction(action: AgentAction): Promise<PerformResult> {
+  private async performAction(
+    action: AgentAction,
+    options: PerformOptions,
+  ): Promise<PerformResult> {
+    const signal = options.signal;
+    if (signal?.aborted) return { ok: false, detail: 'Cancelled before dispatch' };
     switch (action.kind) {
       case 'window': {
         if (action.operation === 'launch') {
@@ -483,7 +491,12 @@ export class WindowsDesktop implements DesktopSurface {
         if (gesture.type === 'click' || gesture.type === 'doubleClick') {
           const args = [String(gesture.point.x), String(gesture.point.y), gesture.button];
           await this.runner.run('click', ...args);
-          if (gesture.type === 'doubleClick') await this.runner.run('click', ...args);
+          if (gesture.type === 'doubleClick') {
+            if (signal?.aborted) {
+              return { ok: false, detail: 'Cancelled before the second click' };
+            }
+            await this.runner.run('click', ...args);
+          }
           return { ok: true };
         }
         if (gesture.type === 'drag') {
@@ -505,9 +518,17 @@ export class WindowsDesktop implements DesktopSurface {
       }
 
       case 'keys': {
+        const targetHandle = options.targetWindow?.handle;
+        if (targetHandle !== undefined) {
+          const { stdout } = await this.runner.run('focus', targetHandle);
+          const focused = (JSON.parse(stdout) as { focused?: boolean }).focused === true;
+          if (!focused) return { ok: false, detail: 'The action target window refused focus' };
+          if (signal?.aborted) {
+            return { ok: false, detail: 'Cancelled after focusing the target window' };
+          }
+        }
         if (action.input.type === 'text') {
-          await this.runner.run('type', escapeSendKeys(action.input.text));
-          return { ok: true };
+          return this.typeText(action.input.text, signal);
         }
         const sendKeys = chordToSendKeys(action.input.chord);
         if (sendKeys === undefined) {
@@ -520,15 +541,50 @@ export class WindowsDesktop implements DesktopSurface {
       case 'waitFor': {
         const deadline = this.now() + action.timeoutMs;
         for (;;) {
+          if (signal?.aborted) return { ok: false, detail: 'Cancelled while waiting' };
           const found =
             action.condition.type === 'element'
               ? await this.elementFound(action.condition)
               : await this.windowFound(action.condition);
+          if (signal?.aborted) return { ok: false, detail: 'Cancelled while waiting' };
           if (found) return { ok: true };
           if (this.now() >= deadline) return { ok: false, detail: 'Timed out waiting' };
-          await this.sleep(this.pollIntervalMs);
+          if (!(await this.sleepUnlessAborted(this.pollIntervalMs, signal))) {
+            return { ok: false, detail: 'Cancelled while waiting' };
+          }
         }
       }
+    }
+  }
+
+  /** Send text in short chunks so an abort stops long typing between helper calls. */
+  private async typeText(text: string, signal: AbortSignal | undefined): Promise<PerformResult> {
+    const characters = Array.from(text);
+    for (let offset = 0; offset < characters.length; offset += TYPE_CHUNK_SIZE) {
+      if (signal?.aborted) return { ok: false, detail: 'Cancelled while typing' };
+      const chunk = characters.slice(offset, offset + TYPE_CHUNK_SIZE).join('');
+      await this.runner.run('type', escapeSendKeys(chunk));
+    }
+    return { ok: true };
+  }
+
+  /** Sleep, but return false as soon as the signal aborts instead of outliving it. */
+  private async sleepUnlessAborted(ms: number, signal: AbortSignal | undefined): Promise<boolean> {
+    if (signal === undefined) {
+      await this.sleep(ms);
+      return true;
+    }
+    if (signal.aborted) return false;
+    let onAbort: (() => void) | undefined;
+    const aborted = new Promise<false>((resolve) => {
+      onAbort = () => resolve(false);
+      signal.addEventListener('abort', onAbort, { once: true });
+    });
+    const waited = this.sleep(ms).then(() => true as const);
+    try {
+      return await Promise.race([waited, aborted]);
+    } finally {
+      if (onAbort !== undefined) signal.removeEventListener('abort', onAbort);
     }
   }
 

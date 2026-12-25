@@ -10,7 +10,9 @@ interface JourneyWindow extends Window {
   journey: JourneyApi;
 }
 
-const journey = (window as Window as JourneyWindow).journey;
+// The preload bridge exposes `window.journey`; a top-level lexical binding with
+// the same name collides with that global and stops this script from running.
+const journeyApi = (window as Window as JourneyWindow).journey;
 
 const surface = new URLSearchParams(window.location.search).get('surface') ?? 'overlay';
 document.body.dataset.surface = surface;
@@ -31,6 +33,15 @@ const confirmationsElement = required<HTMLElement>('#confirmations');
 const stopElement = required<HTMLButtonElement>('#stop');
 const startForm = required<HTMLFormElement>('#start-form');
 const instructionElement = required<HTMLInputElement>('#instruction');
+const recordElement = document.querySelector<HTMLInputElement>('#record');
+const recordToggle = document.querySelector<HTMLElement>('#record-toggle');
+const studioElement = document.querySelector<HTMLButtonElement>('#studio');
+
+// Recording and Studio belong to the control window; the overlay stays minimal.
+if (surface === 'overlay') {
+  if (recordToggle !== null) recordToggle.style.display = 'none';
+  if (studioElement !== null) studioElement.style.display = 'none';
+}
 
 function summarizeAction(action: unknown): string {
   if (typeof action === 'string') {
@@ -102,10 +113,10 @@ function renderConfirmation(confirmation: PendingConfirmation): HTMLElement {
   actions.className = 'card__actions';
   actions.append(
     createButton('Deny', 'button button--deny', () => {
-      journey.respond(confirmation.id, false);
+      journeyApi.respond(confirmation.id, false);
     }),
     createButton('Allow', 'button button--allow', () => {
-      journey.respond(confirmation.id, true);
+      journeyApi.respond(confirmation.id, true);
     }),
   );
 
@@ -129,7 +140,7 @@ document.addEventListener('keydown', (event) => {
     .querySelector<HTMLElement>('[data-confirmation-id]')
     ?.getAttribute('data-confirmation-id');
   if (id !== null && id !== undefined) {
-    journey.respond(id, false);
+    journeyApi.respond(id, false);
   }
 });
 
@@ -138,12 +149,16 @@ function showStatus(status: SessionStatus): void {
   statusElement.dataset.state = status.state;
 }
 
-journey.onStatus(showStatus);
+journeyApi.onStatus(showStatus);
 
-journey.onConfirm(renderPending);
+journeyApi.onConfirm(renderPending);
 
 stopElement.addEventListener('click', () => {
-  journey.stop();
+  journeyApi.stop();
+});
+
+studioElement?.addEventListener('click', () => {
+  journeyApi.openStudio();
 });
 
 startForm.addEventListener('submit', (event) => {
@@ -154,8 +169,8 @@ startForm.addEventListener('submit', (event) => {
   }
 
   instructionElement.value = '';
-  void journey
-    .start(instruction)
+  void journeyApi
+    .start(instruction, { record: recordElement?.checked === true })
     .then((result) => {
       if (!result.ok) {
         showStatus({ state: 'stopped', caption: result.error });

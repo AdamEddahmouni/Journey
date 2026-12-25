@@ -126,6 +126,8 @@ export interface LocateElementOptions {
   query: ElementQuery;
   frame: ScreenFrame;
   maxTokens?: number;
+  /** Cooperative cancellation for the model request. */
+  signal?: AbortSignal | undefined;
 }
 
 /**
@@ -144,6 +146,7 @@ export async function locateElementWithVision(
   const reply = await provider.complete(buildVisionMessages(options.query, frame), {
     maxTokens: options.maxTokens ?? VISION_MAX_TOKENS,
     temperature: 0,
+    ...(options.signal === undefined ? {} : { signal: options.signal }),
   });
   const parsed = parseVisionAnswer(reply.text);
   return parsed.ok ? parsed.answer : undefined;
@@ -315,6 +318,8 @@ export interface ResolveElementWithVisionOptions {
   snapshot?: AxSnapshot;
   /** The front window, when known; reported bounds must contain the point. */
   window?: DesktopWindow;
+  /** Cooperative cancellation for the model request. */
+  signal?: AbortSignal | undefined;
 }
 
 /**
@@ -328,6 +333,7 @@ export async function resolveElementWithVision(
     provider: options.provider,
     query: options.query,
     frame: options.frame,
+    ...(options.signal === undefined ? {} : { signal: options.signal }),
   });
   if (answer === undefined) return undefined;
   return verifyVisionAnswer({

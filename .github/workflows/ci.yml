@@ -93,6 +93,9 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - run: ffmpeg -version
       - run: pnpm build
+      # The M3 projection/export test needs FFmpeg; the verify jobs skip it,
+      # so run it here where FFmpeg is installed.
+      - run: pnpm exec vitest run packages/core/src/agent/projection.test.ts
       - run: pnpm record:e2e:keep
       # Capture cadence benchmark (scripted scroll, fps/dropped-frame budgets).
       # Same browser-qualified job as the recording suite: pull requests do not

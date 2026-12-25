@@ -6,7 +6,9 @@ import {
   isApprovedUrl,
   isPotentiallyDestructive,
   isPotentiallyDestructiveUrl,
+  parseRequestAllowlist,
   SafetyError,
+  SideEffectBlockedError,
 } from './index.js';
 
 describe('safety policy', () => {
@@ -53,5 +55,64 @@ describe('safety policy', () => {
       allowConsequentialActions: true,
     });
     expect(() => assertActionAllowed('Delete account', relaxed)).not.toThrow();
+  });
+
+  it('parses allow-request entries with one method and an origin/path pattern', () => {
+    const [entry] = parseRequestAllowlist(['post http://localhost:3000/api/*']);
+    expect(entry?.method).toBe('POST');
+    expect(entry?.origin).toBe('http://localhost:3000');
+    expect(entry?.pathPattern).toBe('/api/*');
+    expect(entry?.pathRegex.test('/api/save')).toBe(true);
+    expect(entry?.pathRegex.test('/api/a/b')).toBe(true);
+    expect(entry?.pathRegex.test('/other')).toBe(false);
+    expect(
+      parseRequestAllowlist(['PUT https://app.example/items/1'])[0]?.pathRegex.test('/items/1'),
+    ).toBe(true);
+    expect(parseRequestAllowlist([])).toEqual([]);
+  });
+
+  it('rejects malformed allow-request entries', () => {
+    expect(() => parseRequestAllowlist(['POST'])).toThrow(/expected "METHOD origin\/path"/);
+    expect(() => parseRequestAllowlist(['POST ftp://localhost/a'])).toThrow(/http\(s\)/);
+    expect(() => parseRequestAllowlist(['POST http://u:p@localhost/a'])).toThrow(/credentials/);
+    expect(() => parseRequestAllowlist(['POST http://localhost/a?token=secret'])).toThrow(
+      /no query or fragment/,
+    );
+    expect(() => parseRequestAllowlist(['POST http://localhost/a#frag'])).toThrow(
+      /no query or fragment/,
+    );
+  });
+
+  it('does not echo credentials or query strings in allowlist validation errors', () => {
+    for (const entry of [
+      'POST http://user:pass@localhost/a?token=sekret',
+      'POST http://user:pass@localhost/a',
+      'POST http://localhost/a?token=sekret',
+    ]) {
+      let caught: unknown;
+      try {
+        parseRequestAllowlist([entry]);
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(Error);
+      const message = (caught as Error).message;
+      expect(message).not.toContain('user');
+      expect(message).not.toContain('pass');
+      expect(message).not.toContain('sekret');
+      expect(message).not.toContain('token');
+    }
+  });
+
+  it('classifies a blocked side effect as a safety error without query data', () => {
+    const error = new SideEffectBlockedError([
+      { method: 'POST', origin: 'http://localhost:3000', path: '/api/save' },
+    ]);
+    expect(error).toBeInstanceOf(SafetyError);
+    expect(error.name).toBe('SideEffectBlockedError');
+    expect(error.message).toContain('POST http://localhost:3000/api/save');
+    expect(error.blockedRequests).toEqual([
+      { method: 'POST', origin: 'http://localhost:3000', path: '/api/save' },
+    ]);
   });
 });

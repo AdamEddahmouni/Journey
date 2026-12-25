@@ -1,4 +1,6 @@
 import type { AgentSession } from '@journey/protocol';
+import type { AxSource } from './perception/ax.js';
+import { WindowsUiaSource } from './perception/windows-uia.js';
 import type { DesktopSurface } from './surface.js';
 import { createPowerShellRunner, WindowsDesktop, type PersistentHelperRunner } from './windows.js';
 
@@ -42,9 +44,41 @@ export function agentPlatform(platform: NodeJS.Platform = process.platform): Age
 }
 
 /**
- * Choose the desktop adapter for a platform. Windows is the only implemented
+ * The desktop surface plus the accessibility source that share one helper
+ * runner, and the handle that disposes that runner. The loop needs both so an
+ * element target can be grounded against the live tree; constructing them from
+ * one runner keeps helper startup and teardown in one place.
+ */
+export interface DesktopRuntime {
+  surface: DesktopSurface;
+  /** UI Automation source for the same desktop, when the platform has one. */
+  ax?: AxSource;
+  dispose(): void;
+}
+
+/**
+ * Choose the desktop runtime for a platform. Windows is the only implemented
  * adapter; macOS and Linux report their platform instead of spawning the
  * Windows helper, which would fail with a confusing powershell error.
+ */
+export async function createDesktopRuntime(
+  platform: NodeJS.Platform = process.platform,
+): Promise<DesktopRuntime> {
+  if (platform === 'win32') {
+    const runner = await createPowerShellRunner();
+    return {
+      surface: new WindowsDesktop({ runner }),
+      ax: new WindowsUiaSource({ runner }),
+      dispose: () => runner.dispose(),
+    };
+  }
+  throw new UnsupportedPlatformError(platform);
+}
+
+/**
+ * Choose the desktop adapter for a platform. Kept for callers that only need
+ * the surface. Prefer `createDesktopRuntime` when the loop also needs
+ * accessibility grounding.
  *
  * `onRunner` receives the helper runner when one is created, so a long-lived
  * caller (the CLI) can dispose it; the surface itself stays the only return

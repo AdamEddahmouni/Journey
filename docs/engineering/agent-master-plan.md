@@ -7,9 +7,12 @@ text - and still turn the result into an editable demonstration or a repeatable 
 This is not a release announcement. Nothing here is scheduled or promised until the corresponding
 slice is implemented and qualified. No dates are given.
 
-- Status: proposed; scoping decisions resolved 2026-12-22 (section 13).
-- Baseline: `main`, with the v0.3.0 release candidate qualified on its own branch and expected to
-  land first.
+- Status: active, 2026-12-25; scoping decisions resolved 2026-12-22 (section 13).
+- Baseline: `origin/main` at `d158980`, with v0.3.0 merged; the current execution branch is
+  `feat/plan-execution`. M1 is qualified on one Windows 11 desktop, and M3 has live CLI and
+  Electron shell evidence (recording, embedded Studio Open in Studio, edit/save and run
+  re-export) plus synthetic evidence for the remaining Studio paths; see
+  [agent-m1-progress.md](agent-m1-progress.md).
 - Evidence base: the architecture overview, the roadmap, the MVP specification, the v0.2.0
   registers, the existing platform qualification records and the public documentation of OpenAI's
   Skydive (December 2026). No new research was started for this plan; model and library choices are
@@ -639,13 +642,22 @@ The task-level inventory for every milestone is
 [agent-implementation-roadmap.md](agent-implementation-roadmap.md); the first executable slice is
 [agent-m0-spike-plan.md](agent-m0-spike-plan.md).
 
+Current evidence (2026-12-25): M1 live qualification and M3 live CLI and shell recording evidence
+are recorded in [agent-m1-progress.md](agent-m1-progress.md); capture matrix and unqualified cells
+are in [capture-hardening.md](capture-hardening.md); model grounding results are in
+[grounding-qualification.md](grounding-qualification.md) (both tested local models are not
+qualified); M3 schema and projection are in
+[ADR 0009](../decisions/0009-desktop-project-schema.md).
+
 ## 7. Protocol impact summary
 
 - New action kinds (`pointer`, `keys`, `window`, `waitFor`) in the protocol package, validated and
   bounded.
 - New documents: `agent.session` and `agent.task`, versioned separately from Journey projects.
-- Journey project schema stays at 1 until desktop actions must enter a demo project (A9), then a
-  documented `schemaVersion` 2 with migration.
+- Journey project schema stays at 1 for browser projects. Desktop actions enter a demo project
+  only through an explicit `schemaVersion` 2 desktop project document, recorded in
+  [ADR 0009](../decisions/0009-desktop-project-schema.md) with old-reader behavior and a migration
+  note; v1 projects are unchanged.
 - Decision records required: OS automation (revises the architecture invariant), a second capture
   method (revises ADR 0002), and the Electron/desktop stack (extends ADR 0001).
 

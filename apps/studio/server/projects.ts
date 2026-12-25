@@ -8,7 +8,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
-import { projectSchema, slug, type JourneyProject } from '@journey/protocol';
+import { anyProjectSchema, slug, type AnyJourneyProject } from '@journey/protocol';
 import type { StoredProjectSummary } from '../shared/types.js';
 
 /** A stored project is small; anything larger is not one of ours. */
@@ -16,7 +16,9 @@ const MAX_STORED_PROJECT_BYTES = 5 * 1024 * 1024;
 
 interface StoredFile {
   savedAt: string;
-  project: JourneyProject;
+  project: AnyJourneyProject;
+  /** Projected desktop run whose saved edits this project is linked to. */
+  runId?: string;
 }
 
 /**
@@ -39,6 +41,7 @@ export class ProjectStore {
           id: entry.name.replace(/\.journey\.json$/, ''),
           name: stored.project.name,
           savedAt: stored.savedAt,
+          ...(stored.runId === undefined ? {} : { runId: stored.runId }),
         });
       } catch {
         // Ignore malformed project files.
@@ -47,7 +50,7 @@ export class ProjectStore {
     return summaries.sort((a, b) => b.savedAt.localeCompare(a.savedAt));
   }
 
-  get(id: string): JourneyProject | null {
+  get(id: string): AnyJourneyProject | null {
     try {
       return this.readFile(`${assertId(id)}.journey.json`).project;
     } catch {
@@ -55,18 +58,36 @@ export class ProjectStore {
     }
   }
 
-  save(projectInput: JourneyProject, id?: string): StoredProjectSummary {
-    const project = projectSchema.parse(projectInput);
+  save(projectInput: AnyJourneyProject, id?: string, runId?: string): StoredProjectSummary {
+    const project = anyProjectSchema.parse(projectInput);
     const projectId = id
       ? assertId(id)
       : `${slug(project.name, 'project')}-${Date.now().toString(36)}`;
-    const stored: StoredFile = { savedAt: new Date().toISOString(), project };
+    const stored: StoredFile = {
+      savedAt: new Date().toISOString(),
+      project,
+      ...(runId === undefined ? {} : { runId: assertId(runId, 'run') }),
+    };
     const target = join(this.directory, `${projectId}.journey.json`);
     // Atomic replace: a crash mid-write must not truncate a saved project.
     const temporary = `${target}.${process.pid}.tmp`;
     writeFileSync(temporary, `${JSON.stringify(stored, null, 2)}\n`);
     renameSync(temporary, target);
-    return { id: projectId, name: project.name, savedAt: stored.savedAt };
+    return {
+      id: projectId,
+      name: project.name,
+      savedAt: stored.savedAt,
+      ...(stored.runId === undefined ? {} : { runId: stored.runId }),
+    };
+  }
+
+  /** The run a saved project is linked to, when it has one. */
+  runIdFor(id: string): string | null {
+    try {
+      return this.readFile(`${assertId(id)}.journey.json`).runId ?? null;
+    } catch {
+      return null;
+    }
   }
 
   remove(id: string): boolean {
@@ -85,11 +106,19 @@ export class ProjectStore {
       throw new Error(`Stored project ${name} is too large (${size} bytes).`);
     }
     const parsed = JSON.parse(readFileSync(path, 'utf8')) as StoredFile;
-    return { savedAt: parsed.savedAt, project: projectSchema.parse(parsed.project) };
+    const runId =
+      typeof parsed.runId === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(parsed.runId)
+        ? parsed.runId
+        : undefined;
+    return {
+      savedAt: parsed.savedAt,
+      project: anyProjectSchema.parse(parsed.project),
+      ...(runId === undefined ? {} : { runId }),
+    };
   }
 }
 
-function assertId(id: string): string {
-  if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(id)) throw new Error(`Invalid project id "${id}".`);
+function assertId(id: string, label = 'project'): string {
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(id)) throw new Error(`Invalid ${label} id "${id}".`);
   return id;
 }

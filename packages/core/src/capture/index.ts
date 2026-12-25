@@ -28,6 +28,9 @@ export interface CapturedFrame {
   presentedAtMs?: number;
   width: number;
   height: number;
+  /** Desktop recordings attach the action id and capture phase at action boundaries. */
+  stepId?: string;
+  phase?: 'before' | 'after';
 }
 
 export interface FrameCapture {

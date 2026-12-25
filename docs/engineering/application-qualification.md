@@ -66,3 +66,103 @@ node artifacts/u03/ai-qualify.mjs --model <gguf> --label todomvc-7b --url http:/
 - No authenticated environment and no responsive-layout check.
 - Replay fidelity was not measured numerically; the run manifests and media
   checks passed.
+
+# Requalification - Vikunja and Django Oscar (2026-12-24)
+
+Internal engineering record. This requalifies the merged #62 and #63 fixes and the #55 media
+artifacts on the current branch. The v0.3.0 checkpoint record above and in
+[v0.3.0-checkpoint-5.md](v0.3.0-checkpoint-5.md) stays historical.
+
+## Environment
+
+- Windows 11 Home, local disposable instances only, synthetic data.
+- **Vikunja 2.8.0** at `http://127.0.0.1:8127/`, SQLite database under the user profile,
+  `demo` account, project `Demo sprint` with four tasks, saved session
+  `artifacts/apps/state-vikunja.json`.
+- **Django Oscar 4.2.1** at `http://127.0.0.1:8125/`, sandbox SQLite catalogue (82 books),
+  admin account, saved session `artifacts/apps/state-oscar.json`.
+- CLI built from this branch. Evidence is under `artifacts/apps/requalification/`
+  (gitignored): discovery, plan, record and preview logs; run directories; exported MP4s;
+  `ffprobe` output; media-quality reports; extracted frames; benchmark comparison.
+
+## #62 - Vikunja hidden checkbox
+
+Commands:
+
+```sh
+journey --ci discover http://127.0.0.1:8127/ --storage-state artifacts/apps/state-vikunja.json \
+  --max-pages 3 --max-depth 1 --json
+journey --ci plan http://127.0.0.1:8127/ --goal "Show the demo sprint project and its tasks" \
+  --storage-state artifacts/apps/state-vikunja.json -o artifacts/apps/requalification/vikunja/auto.journey.json --json
+journey --ci record artifacts/apps/requalification/vikunja/auto.journey.json \
+  --storage-state artifacts/apps/state-vikunja.json -o artifacts/apps/requalification/vikunja/runs
+```
+
+| Check                   | Result                                                                                                                                |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Discovery               | 3 pages (page limit); start page 46 elements including four task checkboxes                                                           |
+| Automatic plan          | 4 steps: navigate `/`, click checkbox `Mark 'Archive old tasks' as done`, navigate `/tasks/4`, click button `Notifications`           |
+| Recording               | Exit 0; 5.5 s, 1920x1080 H.264, 30 fps, 165 frames, 915,904 bytes; 87 captured frames                                                 |
+| Hidden-control handling | Log: `Activated hidden control Mark 'Archive old tasks' as done through its visible label.` No force-click and no recovery was needed |
+| Server state            | Task 4 `Archive old tasks` was done after the run; reset to not done for repeatability (`record-db.txt`)                              |
+
+**Result: #62 passes.** The `sr-only` checkbox no longer fails the click; Journey activates the
+visible label and the automatic plan records end to end.
+
+## #63 - Oscar automatic plan and delete refusal
+
+Commands:
+
+```sh
+journey --ci plan http://127.0.0.1:8125/en-gb/catalogue/ --goal "Show the book catalogue; open a product" \
+  -o artifacts/apps/requalification/oscar/auto.journey.json --json
+journey --ci record artifacts/apps/requalification/oscar/auto.journey.json \
+  -o artifacts/apps/requalification/oscar/runs
+journey --ci preview artifacts/apps/oscar-delete.journey.json --headless \
+  --storage-state artifacts/apps/state-oscar.json
+node scripts/benchmark-intelligence.mjs --suite hard --label requalification-2026-12-24
+node scripts/compare-benchmark.mjs artifacts/j015-hard/v030-checkpoint5/benchmark.json \
+  artifacts/j015-hard/requalification-2026-12-24/benchmark.json
+```
+
+| Check                             | Result                                                                                                                                                                                                                                      |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Automatic plan (public catalogue) | 6 steps: navigate catalogue; scroll `UNIX Network Programming: Interprocess …`; scroll `Introduction To The Theory …`; select `rating` in `Sort by`; navigate category `library-resources-technical-services_51`; scroll `Customer Reviews` |
+| Recording                         | Exit 0; 9.07 s, 1920x1080 H.264, 30 fps, 272 frames, 1,848,751 bytes; 131 captured frames. Sorting now happens after the scrolls, so the later target remains on the page                                                                   |
+| Hard benchmark (fresh run)        | 8/8 executions, coverage 0.875, objective fulfillment 1, reference 1/1; 0 ungrounded, ordering, repeated, sensitive, step-budget or continuity violations                                                                                   |
+| Comparison with checkpoint 5      | No execution, coverage, objective, grounding, ordering or safety regressions. Average duration accuracy 0.9125 -> 0.9034 and average estimate accuracy 0.9867 -> 0.9584 were slightly lower; plan latency is advisory (7 -> 19 ms)          |
+| Dashboard Delete refusal          | `journey --ci preview` exited 3 with `Refusing consequential action on "Delete"`; product 47 and all 82 products remained in SQLite (`delete-db.txt`)                                                                                       |
+
+**Result: #63 passes with limits.** The automatic sort/category plan completes. One limitation was
+observed: running the same catalogue goal with the saved admin session present selected
+`/en-gb/accounts/profile/` and `Toggle Dropdown` instead, because account controls are exposed in
+the discovered map; that authenticated plan is saved as `auto-auth.journey.json`. The catalogue
+requalification therefore uses the public storefront, as the original checkpoint did.
+
+## #55 - Media artifacts
+
+The fresh Oscar auto-recording above was used for media review. `node scripts/media-quality.mjs`
+(JSON and text saved under `artifacts/apps/requalification/media/`) reported:
+
+- 272 frames / 9067 ms; **0 blank frames** (0.0%); frame-diff mean 2.67, p95 9.79, one change spike
+  at 2467 ms; camera max zoom 1.5, 0 hard cuts, 0 clipped targets, 5 keyframes, one short reading
+  hold of 988 ms on the `Sort by` select.
+- Frame inspection (extracted PNGs in `media/frames/`): frames from 0 to 2.1 s show the intentional
+  dark stage backdrop with the site label and `Made with Journey` footer, not a white or
+  pre-navigation blank document; the first stored application frame is at 2458 ms. The initial
+  frame is acceptable stage design, not a leaked blank capture.
+- Click coordinates and cursor: at 3.0 s during the first scroll the pointer is visible near the
+  book grid; at 4.95-5.0 s the pointer sits on the `Sort by` combobox, matching the timeline
+  `select` event at 4925 ms, point (1396.73, 423.59) inside box (1331.41, 404.59, 130.64, 38) in
+  the 1920x1080 viewport. The end frame shows the category page and `Customer Reviews`.
+- Focused regression tests: `packages/core/src/capture/{media,compositor,frames}.test.ts` passed
+  (3 files, 52 tests) in 53.8 s; log saved.
+
+**Result: #55 passes.** No initial blank capture, misplaced click marker or missing cursor between
+moves was observed in the fresh recording.
+
+## Reproduce
+
+The exact commands are in the sections above and in the logs under
+`artifacts/apps/requalification/`. Servers must be running on ports 8125 and 8127 with the saved
+sessions refreshed by `artifacts/apps/login-state.mjs`.

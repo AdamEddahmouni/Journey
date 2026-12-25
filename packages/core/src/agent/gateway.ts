@@ -158,7 +158,10 @@ export function createOpenAiCompatibleProvider(options: OpenAiCompatibleOptions)
             content: toWireContent(message.content),
           })),
         }),
-        signal: callOptions.signal ?? AbortSignal.timeout(ai.timeoutMs ?? 30_000),
+        signal:
+          callOptions.signal === undefined
+            ? AbortSignal.timeout(ai.timeoutMs ?? 30_000)
+            : AbortSignal.any([AbortSignal.timeout(ai.timeoutMs ?? 30_000), callOptions.signal]),
       });
       if (!response.ok) throw new Error(`AI provider responded ${response.status}`);
       const payload = JSON.parse(await readBounded(response, MAX_RESPONSE_BYTES)) as {

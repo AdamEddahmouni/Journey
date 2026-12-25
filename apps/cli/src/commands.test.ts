@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -442,5 +442,115 @@ describe('journey CLI', () => {
     expect(session.entries).toHaveLength(1);
     expect(session.entries[0]).toMatchObject({ result: 'refused' });
     expect(session.entries[0]?.grounding).toBeUndefined();
+  });
+
+  it('agent --record opts in to frames and a timeline sidecar', async () => {
+    const dir = tempDir();
+    const script = join(dir, 'actions.json');
+    const out = join(dir, 'session.json');
+    const runs = join(dir, 'runs');
+    writeFileSync(
+      script,
+      JSON.stringify([{ kind: 'window', id: 'x', operation: 'launch', app: 'notepad.exe' }]),
+    );
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      await run([
+        'agent',
+        'open notepad',
+        '--fake',
+        '--script',
+        script,
+        '--record',
+        runs,
+        '--out',
+        out,
+        '--json',
+      ]);
+    } finally {
+      log.mockRestore();
+    }
+    expect(JSON.parse(readFileSync(out, 'utf8'))).toMatchObject({
+      kind: 'agent.session',
+      entries: [{ result: 'executed' }],
+    });
+    const [runName] = readdirSync(runs);
+    expect(runName).toBeDefined();
+    const runDir = join(runs, runName!);
+    expect(existsSync(join(runDir, 'recording.json'))).toBe(true);
+    expect(existsSync(join(runDir, 'timeline.json'))).toBe(true);
+    const frames = JSON.parse(readFileSync(join(runDir, 'frames.json'), 'utf8')) as Array<{
+      file: string;
+    }>;
+    expect(frames.length).toBeGreaterThan(0);
+    expect(existsSync(join(runDir, 'frames', frames[0]!.file))).toBe(true);
+  });
+
+  it('session project writes a v2 desktop project and run directory', async () => {
+    const dir = tempDir();
+    const script = join(dir, 'actions.json');
+    const out = join(dir, 'session.json');
+    const recordings = join(dir, 'recordings');
+    const projectOut = join(dir, 'project.journey.json');
+    const runDirParent = join(dir, 'projected-runs');
+    writeFileSync(
+      script,
+      JSON.stringify([{ kind: 'window', id: 'x', operation: 'launch', app: 'notepad.exe' }]),
+    );
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      await run([
+        'agent',
+        'open notepad',
+        '--fake',
+        '--script',
+        script,
+        '--record',
+        recordings,
+        '--out',
+        out,
+        '--json',
+      ]);
+      const recordingDir = join(recordings, readdirSync(recordings)[0]!);
+      await run([
+        'session',
+        'project',
+        out,
+        '--recording',
+        recordingDir,
+        '-o',
+        projectOut,
+        '--run-dir',
+        runDirParent,
+        '--name',
+        'Recorded launch',
+      ]);
+    } finally {
+      log.mockRestore();
+    }
+    const project = JSON.parse(readFileSync(projectOut, 'utf8')) as {
+      schemaVersion: number;
+      kind: string;
+      name: string;
+      steps: Array<{ action: string }>;
+      source?: { redaction?: { executedEntries: number } };
+    };
+    expect(project).toMatchObject({
+      schemaVersion: 2,
+      kind: 'desktop',
+      name: 'Recorded launch',
+      steps: [{ action: 'desktop' }],
+      source: { redaction: { executedEntries: 1 } },
+    });
+    const [projectedRun] = readdirSync(runDirParent);
+    expect(projectedRun).toBeDefined();
+    const runDir = join(runDirParent, projectedRun!);
+    expect(existsSync(join(runDir, 'demo.journey.json'))).toBe(true);
+    expect(existsSync(join(runDir, 'frames.json'))).toBe(true);
+    expect(existsSync(join(runDir, 'timeline.json'))).toBe(true);
+    expect(JSON.parse(readFileSync(join(runDir, 'run.json'), 'utf8'))).toMatchObject({
+      source: 'desktop',
+      status: 'captured',
+    });
   });
 });

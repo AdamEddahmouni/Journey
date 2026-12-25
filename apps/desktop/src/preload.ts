@@ -4,9 +4,14 @@ import type { SessionStatus } from './session.js';
 
 export type StartResult = { ok: true } | { ok: false; error: string };
 
+export interface StartOptions {
+  /** Opt in to saving session frames and a timeline sidecar. */
+  record?: boolean;
+}
+
 export interface JourneyApi {
   /** Start an agent run. Resolves with what the main process did. */
-  start(instruction: string): Promise<StartResult>;
+  start(instruction: string, options?: StartOptions): Promise<StartResult>;
   /** Subscribe to overlay status updates. Returns an unsubscribe function. */
   onStatus(callback: (status: SessionStatus) => void): () => void;
   /** Subscribe to the list of confirmations waiting for an answer. */
@@ -15,6 +20,8 @@ export interface JourneyApi {
   respond(id: string, allowed: boolean): void;
   /** Ask the main process to stop the run. */
   stop(): void;
+  /** Open the local Studio window served by the shell. */
+  openStudio(): void;
 }
 
 function subscribe<T>(channel: string, callback: (payload: T) => void): () => void {
@@ -48,7 +55,8 @@ function toStartResult(value: unknown): StartResult {
 }
 
 const journey: JourneyApi = {
-  start: async (instruction) => toStartResult(await ipcRenderer.invoke('agent:start', instruction)),
+  start: async (instruction, options) =>
+    toStartResult(await ipcRenderer.invoke('agent:start', instruction, options ?? {})),
   onStatus: (callback) => subscribe<SessionStatus>('agent:status', callback),
   onConfirm: (callback) => subscribe<PendingConfirmation[]>('agent:confirm', callback),
   respond: (id, allowed) => {
@@ -56,6 +64,9 @@ const journey: JourneyApi = {
   },
   stop: () => {
     ipcRenderer.send('agent:stop');
+  },
+  openStudio: () => {
+    ipcRenderer.send('studio:open');
   },
 };
 

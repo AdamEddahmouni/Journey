@@ -12,15 +12,15 @@
  */
 
 import { chromium, type Page } from 'playwright';
-import { installNavigationGuard } from '../actor/containment.js';
 import {
   isPotentiallyDestructive,
   isPotentiallyDestructiveUrl,
   isSensitiveField,
+  parseRequestAllowlist,
 } from '../safety/index.js';
 import { stripFragment } from '../url.js';
 import { APPLICATION_VIEWPORT } from '../timeline.js';
-import { newJourneyContext } from '../browser.js';
+import { newJourneyContext, requestGuardFor } from '../browser.js';
 import {
   elementKey,
   landmarkName,
@@ -42,6 +42,10 @@ export interface ExplorerOptions {
   settleMaxMs?: number | undefined;
   /** Authorized session state file for applications behind a login. */
   storageState?: string | undefined;
+  /** Opt-in no-side-effects guard: block state-changing requests and stop. */
+  noSideEffects?: boolean | undefined;
+  /** Explicit `METHOD origin/path` allowlist entries for the guard. */
+  allowRequests?: readonly string[] | undefined;
   /** Cancels discovery between pages and after the current page settles. */
   signal?: AbortSignal | undefined;
   /**
@@ -360,16 +364,23 @@ export async function discover(
   const origin = new URL(startUrl).origin;
   const deadline = Date.now() + options.timeoutMs;
   options.signal?.throwIfAborted();
+  parseRequestAllowlist(options.allowRequests ?? []);
   const browser = await chromium.launch({ headless: options.headless });
 
   try {
     const context = await newJourneyContext(browser, {
       viewport: APPLICATION_VIEWPORT,
       storageState: options.storageState,
+      // Discovery is read-only and same-origin by contract: a redirect must
+      // not carry the crawl to another origin, and the opt-in side-effect
+      // guard applies to discovery pages too.
+      guard: {
+        approvedOrigins: new Set([origin]),
+        noSideEffects: options.noSideEffects,
+        allowRequests: options.allowRequests,
+      },
     });
-    // Discovery is read-only and same-origin by contract: a redirect must not
-    // carry the crawl to another origin.
-    await installNavigationGuard(context, { approvedOrigins: new Set([origin]) });
+    const guard = requestGuardFor(context);
     const page = await context.newPage();
     const seen = new Set<string>();
     const queue: Array<{ url: string; depth: number; parent: string | null }> = [
@@ -396,17 +407,20 @@ export async function discover(
           waitUntil: 'domcontentloaded',
           timeout: Math.max(1_000, Math.min(15_000, deadline - Date.now())),
         });
+        guard?.throwIfBlocked();
         if (response && !response.ok()) {
           pagesSkipped += 1;
           continue;
         }
         await page.waitForLoadState('networkidle', { timeout: 3_000 }).catch(() => {});
+        guard?.throwIfBlocked();
 
         const settleBudget = Math.min(
           options.settleMaxMs ?? DEFAULT_EXPLORER_OPTIONS.settleMaxMs ?? 0,
           Math.max(0, deadline - Date.now() - 1_000),
         );
         const { dynamic, settleMs } = await settlePage(page, settleBudget);
+        guard?.throwIfBlocked();
 
         const resolvedUrl = stripFragment(page.url());
         // A redirect may have normalised the URL: do not crawl the same
@@ -417,7 +431,9 @@ export async function discover(
           continue;
         }
         const info = await extractPage(page, deadline);
+        guard?.throwIfBlocked();
         const state = await extractStateModel(page, resolvedUrl, info.elements);
+        guard?.throwIfBlocked();
 
         for (const view of state.views) {
           if (view.active || view.control) continue;
@@ -471,6 +487,7 @@ export async function discover(
             options.signal,
             info.elements,
           );
+          guard?.throwIfBlocked();
           // Probing returns quietly when cancelled; the run as a whole must
           // still reject instead of handing back a partial map.
           options.signal?.throwIfAborted();
@@ -525,9 +542,10 @@ export async function discover(
           }
         }
       } catch {
-        // Unreachable or timed-out page: skip it and keep the discovery bounded.
-        // A cancellation is not a page failure: it must propagate instead of
-        // returning a partial map that planning would happily use.
+        // A guard block or cancellation is not a page failure: it must
+        // propagate instead of returning a partial map that planning would
+        // happily use.
+        guard?.throwIfBlocked();
         options.signal?.throwIfAborted();
         pagesSkipped += 1;
       }

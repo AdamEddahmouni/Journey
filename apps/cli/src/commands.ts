@@ -1,22 +1,24 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import {
   agentPlatform,
   aiEndpointIssue,
   aiProviderFromEnv,
   checkChromium,
-  createDesktopSurface,
+  createDesktopRuntime,
   createModelPlanner,
   createOpenAiCompatibleProvider,
   DEFAULT_EXPLORER_OPTIONS,
+  DesktopRecorder,
   describeAiEndpoint,
   discover,
   experimentalCompose,
   exportRun,
   FakeDesktop,
   MINIMUM_NODE_VERSION,
+  parseRequestAllowlist,
   plan,
   PlanValidationError,
   presentProject,
@@ -28,19 +30,23 @@ import {
   validateProject,
   type AgentPlanner,
   type AiProviderConfig,
+  type AxSource,
+  type DesktopRuntime,
+  type DesktopSurface,
   type ExportQuality,
   type ModelProvider,
   type PlannerMode,
   type Pace,
   type PlanResult,
-  type PersistentHelperRunner,
   type RecordResult,
   type ThemeName,
   type VideoFormat,
+  writeDesktopProjection,
 } from '@journey/core';
 import {
   DEFAULT_PRESENTATION,
   describeTarget,
+  parseAgentSession,
   parseProject,
   projectSchema,
   stepSchema,
@@ -89,6 +95,16 @@ export function registerCommands(program: Command): void {
     .command('discover <url>')
     .description('Inspect an application')
     .option('--json', 'print the raw discovery result')
+    .option(
+      '--no-side-effects',
+      'block state-changing requests to the application and stop the run',
+    )
+    .option(
+      '--allow-request <request>',
+      'allow one state-changing request: "METHOD origin/path" (repeatable; * wildcard in path)',
+      collectRepeated,
+      [],
+    )
     .option('--probe-states', 'activate up to four safe view controls per page to observe them')
     .option(
       '--max-pages <count>',
@@ -112,7 +128,7 @@ export function registerCommands(program: Command): void {
     .action(
       async (
         url: string,
-        options: {
+        options: SideEffectOptions & {
           json?: boolean;
           probeStates?: boolean;
           storageState?: string;
@@ -124,6 +140,7 @@ export function registerCommands(program: Command): void {
         // --json promises machine-readable output: the progress line would
         // corrupt it, so it is only printed for the human-readable form.
         if (!options.json) runtime.progress(`Discovering ${url}`);
+        const sideEffects = sideEffectSettings(options);
         const result = await discover(url, {
           ...DEFAULT_EXPLORER_OPTIONS,
           maxPages: parseInteger(options.maxPages, 'max-pages', 1),
@@ -131,6 +148,7 @@ export function registerCommands(program: Command): void {
           timeoutMs: parseInteger(options.discoveryTimeout, 'discovery-timeout', 1) * 1_000,
           ...(options.probeStates ? { maxProbesPerPage: 4 } : {}),
           storageState: options.storageState,
+          ...sideEffects,
         });
         if (options.json) {
           // In CI mode the envelope is the only document on stdout.
@@ -268,50 +286,59 @@ export function registerCommands(program: Command): void {
       runtime.report('validate', { ok: true, result: { valid: true, issues, project: summary } });
     });
 
-  program
-    .command('preview <file>')
-    .description('Execute a visible preview')
-    .option('--headless', 'run without a visible browser')
-    .option('--allow-consequential-actions', 'permit clicks the safety policy blocks by default')
-    .option(
-      '--storage-state <file>',
-      'authorized browser session state for a logged-in application',
-    )
-    .action(
-      async (
-        file: string,
-        options: {
-          headless?: boolean;
-          allowConsequentialActions?: boolean;
-          storageState?: string;
-        },
-      ) => {
-        const project = readProject(file);
-        runtime.progress(`Previewing ${project.name}`);
-        const result = await withInterruptCancellation((signal) =>
-          previewProject(project, {
-            headed: !options.headless,
-            allowConsequentialActions: Boolean(options.allowConsequentialActions),
-            storageState: options.storageState,
-            signal,
-            onProgress: (message) => runtime.info(`  ${message}`),
-          }),
-        );
-        runtime.info('Preview complete.');
-        runtime.report('preview', {
-          ok: true,
-          result: { events: result.events.length, recoveries: result.recoveries },
-        });
+  addSideEffectOptions(
+    program
+      .command('preview <file>')
+      .description('Execute a visible preview')
+      .option('--headless', 'run without a visible browser')
+      .option('--allow-consequential-actions', 'permit clicks the safety policy blocks by default')
+      .option(
+        '--storage-state <file>',
+        'authorized browser session state for a logged-in application',
+      ),
+  ).action(
+    async (
+      file: string,
+      options: SideEffectOptions & {
+        headless?: boolean;
+        allowConsequentialActions?: boolean;
+        storageState?: string;
       },
-    );
+    ) => {
+      const project = readProject(file);
+      const sideEffects = sideEffectSettings(options);
+      runtime.progress(`Previewing ${project.name}`);
+      const result = await withInterruptCancellation((signal) =>
+        previewProject(project, {
+          headed: !options.headless,
+          allowConsequentialActions: Boolean(options.allowConsequentialActions),
+          storageState: options.storageState,
+          ...sideEffects,
+          signal,
+          onProgress: (message) => runtime.info(`  ${message}`),
+        }),
+      );
+      runtime.info('Preview complete.');
+      runtime.report('preview', {
+        ok: true,
+        result: {
+          events: result.events.length,
+          recoveries: result.recoveries,
+          ...(result.guard === undefined ? {} : { guard: result.guard }),
+        },
+      });
+    },
+  );
 
   addSessionOption(
-    addRecordingOptions(
-      program
-        .command('record <file>')
-        .description('Execute and capture the demonstration')
-        .option('-o, --out <dir>', 'runs directory', 'artifacts/runs')
-        .option('--no-export', 'capture only; do not compose a video'),
+    addSideEffectOptions(
+      addRecordingOptions(
+        program
+          .command('record <file>')
+          .description('Execute and capture the demonstration')
+          .option('-o, --out <dir>', 'runs directory', 'artifacts/runs')
+          .option('--no-export', 'capture only; do not compose a video'),
+      ),
     ),
   ).action(async (file: string, options: RecordOptions & { out: string; export?: boolean }) => {
     const project = readProject(file);
@@ -438,17 +465,27 @@ export function registerCommands(program: Command): void {
   );
 
   addSessionOption(
-    program
-      .command('present <file>')
-      .description('Present a demonstration step by step in a real browser')
-      .option('--headless', 'run without a visible browser')
-      .option('--allow-consequential-actions', 'permit clicks the safety policy blocks by default'),
+    addSideEffectOptions(
+      program
+        .command('present <file>')
+        .description('Present a demonstration step by step in a real browser')
+        .option('--headless', 'run without a visible browser')
+        .option(
+          '--allow-consequential-actions',
+          'permit clicks the safety policy blocks by default',
+        ),
+    ),
   ).action(
     async (
       file: string,
-      options: { headless?: boolean; allowConsequentialActions?: boolean; storageState?: string },
+      options: SideEffectOptions & {
+        headless?: boolean;
+        allowConsequentialActions?: boolean;
+        storageState?: string;
+      },
     ) => {
       const project = readProject(file);
+      const sideEffects = sideEffectSettings(options);
       const readline = runtime.interactive
         ? createInterface({ input: process.stdin, output: process.stdout })
         : null;
@@ -459,6 +496,7 @@ export function registerCommands(program: Command): void {
           headed: !options.headless,
           allowConsequentialActions: Boolean(options.allowConsequentialActions),
           storageState: options.storageState,
+          ...sideEffects,
           onProgress: (message) => runtime.info(`  ${message}`),
           requestAdvance: async (info) => {
             runtime.info(
@@ -555,6 +593,7 @@ export function registerCommands(program: Command): void {
     .option('--script <file>', 'JSON array of proposed actions instead of a model')
     .option('--fake', 'run against the in-memory fake desktop')
     .option('--no-frames', 'do not capture or send screen frames to the model')
+    .option('--record <dir>', 'opt in: save session frames and timeline into a runs directory')
     .option('--out <file>', 'write the session journal')
     .option('--json', 'print the session document')
     .action(
@@ -565,6 +604,7 @@ export function registerCommands(program: Command): void {
           script?: string;
           fake?: boolean;
           frames?: boolean;
+          record?: string;
           out?: string;
           json?: boolean;
         },
@@ -658,6 +698,74 @@ export function registerCommands(program: Command): void {
     });
 
   session
+    .command('project <session>')
+    .description('Project a recorded desktop session into a v2 Journey project and run directory')
+    .option('--recording <dir>', 'recording directory (default: the session file folder)')
+    .option(
+      '-o, --out <file>',
+      'project file to write (default: artifacts/projects/<session id>.journey.json)',
+    )
+    .option('--run-dir <dir>', 'runs directory for the projected run', 'artifacts/runs')
+    .option('--name <name>', 'project name override')
+    .action(
+      (
+        file: string,
+        options: { recording?: string; out?: string; runDir: string; name?: string },
+      ) => {
+        const sessionPath = resolve(file);
+        if (!existsSync(sessionPath)) return fail(`No session file at ${sessionPath}.`);
+        let sessionRaw: unknown;
+        try {
+          sessionRaw = JSON.parse(readFileSync(sessionPath, 'utf8'));
+        } catch (error) {
+          return fail(`Session file ${sessionPath} is not valid JSON: ${formatError(error)}`);
+        }
+        let parsed;
+        try {
+          parsed = parseAgentSession(sessionRaw);
+        } catch (error) {
+          return fail(`Invalid agent session: ${formatError(error)}`);
+        }
+        const recordingDir = resolve(options.recording ?? dirname(sessionPath));
+        if (
+          options.recording === undefined &&
+          !existsSync(join(recordingDir, 'recording.json')) &&
+          !existsSync(join(recordingDir, 'frames.json'))
+        ) {
+          return fail(
+            `No recording found in ${recordingDir}. Pass --recording <dir> from \`journey agent --record\`.`,
+          );
+        }
+        const out = resolve(
+          options.out ?? join('artifacts', 'projects', `${parsed.id}.journey.json`),
+        );
+        runtime.progress(`Projecting ${parsed.id}`);
+        const result = writeDesktopProjection(sessionRaw, recordingDir, {
+          outputDir: resolve(options.runDir),
+          projectOut: out,
+          ...(options.name === undefined ? {} : { name: options.name }),
+        });
+        runtime.info(
+          `\nProjected ${result.frames.length} frame(s) and ${result.project.steps.length} step(s).`,
+        );
+        runtime.info(`Run: ${result.runDir}`);
+        runtime.info(`Project: ${out}`);
+        for (const warning of result.warnings) runtime.info(`Warning: ${warning}`);
+        runtime.report('session project', {
+          ok: true,
+          result: {
+            runDir: result.runDir,
+            project: out,
+            steps: result.project.steps.length,
+            frames: result.frames.length,
+            redaction: result.project.source?.redaction ?? null,
+            warnings: result.warnings,
+          },
+        });
+      },
+    );
+
+  session
     .command('clear <file>')
     .description('Delete a saved session file (does not sign out the application)')
     .action((file: string) => {
@@ -670,7 +778,14 @@ export function registerCommands(program: Command): void {
     });
 }
 
-interface PlanOptions {
+interface SideEffectOptions {
+  /** Commander maps `--no-side-effects` to `sideEffects === false`. */
+  sideEffects?: boolean | undefined;
+  /** Repeatable `--allow-request` entries, parsed before any browser starts. */
+  allowRequest?: string[] | undefined;
+}
+
+interface PlanOptions extends SideEffectOptions {
   goal?: string | undefined;
   planner: string;
   maxSteps: string;
@@ -688,7 +803,7 @@ interface PlanOptions {
   discoveryTimeout: string;
 }
 
-interface RecordOptions {
+interface RecordOptions extends SideEffectOptions {
   theme?: string | undefined;
   pace?: string | undefined;
   headed?: boolean | undefined;
@@ -698,8 +813,39 @@ interface RecordOptions {
 }
 
 /** Options shared by every command that produces a plan. */
-function addPlanOptions(command: Command): Command {
+function collectRepeated(value: string, previous: string[] = []): string[] {
+  return [...previous, value];
+}
+
+function addSideEffectOptions(command: Command): Command {
   return command
+    .option(
+      '--no-side-effects',
+      'block state-changing requests to the application and stop the run (a request heuristic, not a sandbox)',
+    )
+    .option(
+      '--allow-request <request>',
+      'allow one state-changing request: "METHOD origin/path" (repeatable; * wildcard in path)',
+      collectRepeated,
+      [],
+    );
+}
+
+function sideEffectSettings(options: SideEffectOptions): {
+  noSideEffects: boolean;
+  allowRequests: string[];
+} {
+  const allowRequests = options.allowRequest ?? [];
+  try {
+    parseRequestAllowlist(allowRequests);
+  } catch (error) {
+    return fail(error instanceof Error ? error.message : String(error));
+  }
+  return { noSideEffects: options.sideEffects === false, allowRequests };
+}
+
+function addPlanOptions(command: Command): Command {
+  return addSideEffectOptions(command)
     .option('--goal <goal>', 'demonstration objective')
     .option('--planner <mode>', 'automatic | ai (experimental) | manual', 'automatic')
     .option(
@@ -754,6 +900,7 @@ async function planFromOptions(
   url: string,
   options: PlanOptions,
 ): Promise<PlanResult> {
+  const sideEffects = sideEffectSettings(options);
   const mode = parsePlannerMode(options.planner);
   const ai = aiProviderFromEnv();
   if (mode === 'ai') discloseAi(runtime, ai);
@@ -782,6 +929,7 @@ async function planFromOptions(
     explorerTimeoutMs: parseInteger(options.discoveryTimeout, 'discovery-timeout', 1) * 1_000,
     ai,
     storageState: options.storageState,
+    ...sideEffects,
   });
 }
 
@@ -824,6 +972,7 @@ async function recordFromOptions(
   options: RecordOptions & { out: string },
   skipExport = false,
 ): Promise<RecordResult> {
+  const sideEffects = sideEffectSettings(options);
   const run = await withInterruptCancellation((signal) =>
     recordProject(project, {
       outputDir: resolve(options.out),
@@ -832,6 +981,7 @@ async function recordFromOptions(
       pace: parsePace(options.pace),
       allowConsequentialActions: Boolean(options.allowConsequentialActions),
       storageState: options.storageState,
+      ...sideEffects,
       skipExport,
       signal,
       onProgress: (message, fraction) => runtime.progress(message, fraction),
@@ -1133,6 +1283,8 @@ interface AgentCommandOptions {
   fake?: boolean | undefined;
   /** False only when --no-frames was passed. */
   frames?: boolean | undefined;
+  /** Runs directory for opt-in desktop recording. */
+  record?: string | undefined;
   out?: string | undefined;
   json?: boolean | undefined;
 }
@@ -1184,11 +1336,21 @@ export async function runAgentCommand(
   let planner: AgentPlanner;
   let model = { provider: 'script', name: 'scripted' };
   let vision: ModelProvider | undefined;
-  let runner: PersistentHelperRunner | undefined;
+  let desktopRuntime: DesktopRuntime | undefined;
+  let recorder: DesktopRecorder | undefined;
+  let surface: DesktopSurface;
+  let ax: AxSource | undefined;
   const platform = process.platform;
-  const surface = options.fake
-    ? new FakeDesktop()
-    : await createDesktopSurface(platform, (created) => (runner = created));
+  const sessionId = `session-${Date.now().toString(36)}`;
+  if (options.fake) {
+    const fake = new FakeDesktop();
+    surface = fake;
+    ax = fake;
+  } else {
+    desktopRuntime = await createDesktopRuntime(platform);
+    surface = desktopRuntime.surface;
+    ax = desktopRuntime.ax;
+  }
 
   if (options.script) {
     const scriptPath = resolve(options.script);
@@ -1226,6 +1388,13 @@ export async function runAgentCommand(
     if (options.frames !== false) vision = provider;
   }
 
+  if (options.record !== undefined) {
+    recorder = new DesktopRecorder(surface, {
+      outputDir: resolve(options.record),
+      sessionId,
+    });
+  }
+
   // CI never prompts: without a confirmation callback the policy refuses
   // consequential actions instead (an unattended run).
   const readline = runtime.interactive
@@ -1233,14 +1402,16 @@ export async function runAgentCommand(
     : undefined;
 
   try {
-    return await runAgentSession({
-      sessionId: `session-${Date.now().toString(36)}`,
+    const session = await runAgentSession({
+      sessionId,
       instruction,
       surface,
       planner,
       model,
       platform: agentPlatform(platform),
+      ...(ax === undefined ? {} : { ax }),
       ...(vision ? { vision } : {}),
+      ...(recorder === undefined ? {} : { recorder }),
       maxActions: parseInteger(options.maxActions, 'max-actions', 1),
       ...(readline
         ? {
@@ -1253,9 +1424,14 @@ export async function runAgentCommand(
           }
         : {}),
     });
+    if (recorder?.error()) {
+      fail(`Recording failed: ${recorder.error()?.message ?? 'unknown error'}`);
+    }
+    if (recorder?.runDir) runtime.info(`\nRecording saved to ${recorder.runDir}`);
+    return session;
   } finally {
     readline?.close();
-    runner?.dispose();
+    desktopRuntime?.dispose();
   }
 }
 

@@ -7,12 +7,14 @@
  */
 import { randomUUID } from 'node:crypto';
 import {
-  createDesktopSurface,
+  createDesktopRuntime,
   InputArbiter,
   runAgentSession,
   type AgentPlanner,
+  type AxSource,
   type DesktopSurface,
-  type PersistentHelperRunner,
+  type ModelProvider,
+  type SessionRecorder,
 } from '@journey/core';
 import type { AgentSession } from '@journey/protocol';
 import type { ConfirmationQueue } from './confirm.js';
@@ -29,27 +31,38 @@ export interface SessionDeps {
   planner: AgentPlanner;
   confirmations: ConfirmationQueue;
   onStatus(status: SessionStatus): void;
+  /** UI Automation source for element grounding, shared with the surface. */
+  ax?: AxSource;
+  /** Vision adapter for the pixel fallback, when the surface can capture frames. */
+  vision?: ModelProvider;
+  /** Real model label for the session journal. */
+  model?: { provider: string; name: string };
+  /** Opt-in desktop recording; frames stay ephemeral when absent. */
+  recorder?: SessionRecorder | undefined;
 }
 
-/** The desktop surface plus the handle that disposes its helper runner. */
+/** The desktop runtime plus the handle that disposes its helper runner. */
 export interface ShellSurface {
   surface: DesktopSurface;
+  ax?: AxSource;
   dispose(): void;
 }
 
 /**
  * Build the desktop surface for the shell on a platform. Windows gets the
- * Windows adapter; other platforms fail with UnsupportedPlatformError before
- * any helper process starts. The caller disposes the handle when the run ends.
+ * Windows adapter and its UI Automation source from one helper runner; other
+ * platforms fail with UnsupportedPlatformError before any helper starts. The
+ * caller disposes the handle when the run ends.
  */
 export async function createShellSurface(
   platform: NodeJS.Platform = process.platform,
 ): Promise<ShellSurface> {
-  let runner: PersistentHelperRunner | undefined;
-  const surface = await createDesktopSurface(platform, (created) => {
-    runner = created;
-  });
-  return { surface, dispose: () => runner?.dispose() };
+  const runtime = await createDesktopRuntime(platform);
+  return {
+    surface: runtime.surface,
+    ...(runtime.ax === undefined ? {} : { ax: runtime.ax }),
+    dispose: () => runtime.dispose(),
+  };
 }
 
 /**
@@ -79,18 +92,18 @@ function outcomeCaption(outcome: AgentSession['outcome']): string {
 /**
  * Run one bounded desktop session.
  *
- * The engine loop has no signal option in this version, so an abort engages
- * the kill switch (checked at the next action boundary) and denies every
- * confirmation waiting for an answer. The signal is still honoured up front:
- * an already-aborted run never reaches the planner.
+ * An abort engages the kill switch (so no further action can dispatch even at
+ * a boundary), cancels the engine's provider and surface waits through the
+ * signal, and denies every confirmation waiting for an answer. The signal is
+ * also honoured up front: an already-aborted run never reaches the planner.
  */
 export async function runDesktopSession(
   deps: SessionDeps,
   instruction: string,
-  options: { maxActions?: number; signal?: AbortSignal } = {},
+  options: { maxActions?: number; signal?: AbortSignal; arbiter?: InputArbiter } = {},
 ): Promise<AgentSession> {
   const { signal } = options;
-  const arbiter = new InputArbiter();
+  const arbiter = options.arbiter ?? new InputArbiter();
   const abort = (): void => {
     arbiter.engage(STOP_REASON);
     deps.confirmations.denyAll();
@@ -103,21 +116,25 @@ export async function runDesktopSession(
     }
     signal?.addEventListener('abort', abort, { once: true });
 
-    // The surface wrapper reports when an action is really being performed.
+    // The surface wrapper reports when an action is really being performed and
+    // forwards every frame and cancellation option the engine supplies.
+    const baseSurface = deps.surface;
+    const captureFrame = baseSurface.captureFrame;
     const surface: DesktopSurface = {
-      frontWindow: () => deps.surface.frontWindow(),
-      listWindows: () => deps.surface.listWindows(),
-      capture: () => deps.surface.capture(),
-      perform: async (action) => {
+      frontWindow: () => baseSurface.frontWindow(),
+      listWindows: () => baseSurface.listWindows(),
+      capture: () => baseSurface.capture(),
+      ...(captureFrame === undefined ? {} : { captureFrame: () => captureFrame.call(baseSurface) }),
+      perform: async (action, performOptions) => {
         deps.onStatus({ state: 'acting', caption: `Running ${action.kind}…` });
-        return deps.surface.perform(action);
+        return baseSurface.perform(action, performOptions);
       },
     };
 
     const planner: AgentPlanner = {
-      async propose(input) {
+      async propose(input, proposeOptions) {
         deps.onStatus({ state: 'planning', caption: 'Planning the next step…' });
-        return deps.planner.propose(input);
+        return deps.planner.propose(input, proposeOptions);
       },
     };
 
@@ -126,9 +143,13 @@ export async function runDesktopSession(
       instruction,
       surface,
       planner,
-      model: DESKTOP_MODEL,
+      model: deps.model ?? DESKTOP_MODEL,
       arbiter,
+      ...(deps.ax === undefined ? {} : { ax: deps.ax }),
+      ...(deps.vision === undefined ? {} : { vision: deps.vision }),
+      ...(deps.recorder === undefined ? {} : { recorder: deps.recorder }),
       ...(options.maxActions === undefined ? {} : { maxActions: options.maxActions }),
+      ...(signal === undefined ? {} : { signal }),
       confirm: async (action, reasons) => {
         // Register with the queue before announcing it, so the shell can
         // publish the pending card when it sees the waiting status.

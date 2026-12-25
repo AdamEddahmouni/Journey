@@ -193,6 +193,7 @@ function Invoke-Helper([string]$Command, [string[]]$HelperArgs) {
     # uia-tree [hwnd] [budgetMs]: dump one window's UI Automation tree.
     Add-Type -AssemblyName UIAutomationClient
     Add-Type -AssemblyName UIAutomationTypes
+    Add-Type -AssemblyName WindowsBase
     $refs = @(
       [System.Windows.Automation.AutomationElement].Assembly.Location
       [System.Windows.Automation.ControlType].Assembly.Location
@@ -253,45 +254,35 @@ public class AgentUia {
   }
 
   public AgentUiaNode Walk(IntPtr hwnd) {
-    AutomationElement root = AutomationElement.FromHandle(hwnd);
-    if (root == null) return null;
-    var cache = new CacheRequest();
-    cache.Add(AutomationElement.NameProperty);
-    cache.Add(AutomationElement.ControlTypeProperty);
-    cache.Add(AutomationElement.BoundingRectangleProperty);
-    cache.Add(AutomationElement.IsEnabledProperty);
-    cache.Add(AutomationElement.HasKeyboardFocusProperty);
-    cache.Add(AutomationElement.IsOffscreenProperty);
-    cache.Add(AutomationElement.AutomationIdProperty);
-    cache.Add(ValuePattern.ValueProperty);
-    cache.TreeFilter = Automation.ControlViewCondition;
     clock.Start();
-    using (cache.Activate()) {
-      return Read(root, 0);
-    }
+    AutomationElement root;
+    try { root = AutomationElement.FromHandle(hwnd); } catch (Exception) { return null; }
+    if (root == null) return null;
+    return Read(root, 0);
   }
 
   private AgentUiaNode Read(AutomationElement element, int depth) {
     if (Exhausted()) return null;
     count++;
-    AutomationElement.AutomationElementInformation info;
-    try { info = element.Cached; } catch (Exception) { return null; }
     var node = new AgentUiaNode();
-    node.role = info.ControlType == null ? "Unknown" : info.ControlType.ProgrammaticName.Replace("ControlType.", "");
-    node.name = info.Name == null ? "" : info.Name;
-    node.enabled = info.IsEnabled;
-    node.focused = info.HasKeyboardFocus;
-    node.offscreen = info.IsOffscreen;
-    node.automationId = info.AutomationId == null ? "" : info.AutomationId;
-    System.Windows.Rect rect = info.BoundingRectangle;
-    node.bounds = new AgentUiaBounds();
-    node.bounds.x = Pixels(rect.X);
-    node.bounds.y = Pixels(rect.Y);
-    node.bounds.width = Math.Max(0, Pixels(rect.Width));
-    node.bounds.height = Math.Max(0, Pixels(rect.Height));
     try {
-      var value = (ValuePattern)element.GetCachedPattern(ValuePattern.Pattern);
-      if (value != null) node.value = value.Cached.Value;
+      AutomationElement.AutomationElementInformation info = element.Current;
+      node.role = info.ControlType == null ? "Unknown" : info.ControlType.ProgrammaticName.Replace("ControlType.", "");
+      node.name = info.Name == null ? "" : info.Name;
+      node.enabled = info.IsEnabled;
+      node.focused = info.HasKeyboardFocus;
+      node.offscreen = info.IsOffscreen;
+      node.automationId = info.AutomationId == null ? "" : info.AutomationId;
+      System.Windows.Rect rect = info.BoundingRectangle;
+      node.bounds = new AgentUiaBounds();
+      node.bounds.x = Pixels(rect.X);
+      node.bounds.y = Pixels(rect.Y);
+      node.bounds.width = Math.Max(0, Pixels(rect.Width));
+      node.bounds.height = Math.Max(0, Pixels(rect.Height));
+    } catch (Exception) { return null; }
+    try {
+      var value = (ValuePattern)element.GetCurrentPattern(ValuePattern.Pattern);
+      if (value != null) node.value = value.Current.Value;
     } catch (Exception) { }
     if (depth >= maxDepth) return node;
     TreeWalker walker = TreeWalker.ControlViewWalker;
@@ -356,8 +347,12 @@ public class AgentUia {
     }
     'scroll' {
       [AgentWin32]::SetCursorPos([int]$HelperArgs[0], [int]$HelperArgs[1]) | Out-Null
-      [AgentWin32]::mouse_event([AgentWin32]::WHEEL, 0, 0, [uint32]([int]$HelperArgs[2] -band 0xffffffff), [UIntPtr]::Zero)
-      return @{ scrolled = [int]$HelperArgs[2] }
+      $delta = [int]$HelperArgs[2]
+      # mouse_event takes the signed wheel delta as a two's-complement uint32;
+      # PowerShell cannot cast a negative int directly to uint32.
+      $wheelData = [BitConverter]::ToUInt32([BitConverter]::GetBytes($delta), 0)
+      [AgentWin32]::mouse_event([AgentWin32]::WHEEL, 0, 0, $wheelData, [UIntPtr]::Zero)
+      return @{ scrolled = $delta }
     }
     'type' {
       Add-Type -AssemblyName System.Windows.Forms

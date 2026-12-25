@@ -70,9 +70,10 @@ describe('createShellSurface', () => {
     },
   );
 
-  it('builds the Windows surface through the factory on win32', async () => {
+  it('builds the Windows surface and shared accessibility source on win32', async () => {
     const shell = await createShellSurface('win32');
     expect(shell.surface).toBeInstanceOf(WindowsDesktop);
+    expect(shell.ax).toBeDefined();
     expect(() => shell.dispose()).not.toThrow();
   });
 });

@@ -255,6 +255,68 @@ describe('WindowsDesktop', () => {
     expect(runner.calls[0]).toEqual(['click', '5', '6', 'right']);
   });
 
+  it('types text in chunks without losing escaped characters', async () => {
+    const runner = new FakeRunner();
+    const text = 'a+b^c'.repeat(6);
+    const result = await new WindowsDesktop({ runner }).perform(
+      action({ kind: 'keys', id: 'k1', input: { type: 'text', text } }),
+    );
+    expect(result).toEqual({ ok: true });
+    expect(runner.calls.length).toBeGreaterThan(1);
+    expect(runner.calls.map((call) => call[1] ?? '').join('')).toBe(escapeSendKeys(text));
+  });
+
+  it('stops typing between chunks when real input cancels the action', async () => {
+    const controller = new AbortController();
+    const runner = new FakeRunner();
+    runner.onRun = (command) => {
+      if (command === 'type') controller.abort();
+    };
+    const result = await new WindowsDesktop({ runner }).perform(
+      action({ kind: 'keys', id: 'k1', input: { type: 'text', text: 'a'.repeat(40) } }),
+      { signal: controller.signal },
+    );
+    expect(result).toMatchObject({ ok: false, detail: /Cancelled/ });
+    expect(runner.calls).toHaveLength(1);
+    expect(runner.calls[0]?.[1]).toHaveLength(16);
+  });
+
+  it('stops a double-click before the second click when cancelled', async () => {
+    const controller = new AbortController();
+    const runner = new FakeRunner();
+    runner.onRun = (command) => {
+      if (command === 'click') controller.abort();
+    };
+    const result = await new WindowsDesktop({ runner }).perform(
+      action({
+        kind: 'pointer',
+        id: 'p1',
+        gesture: { type: 'doubleClick', point: { x: 5, y: 6 }, button: 'left' },
+      }),
+      { signal: controller.signal },
+    );
+    expect(result).toMatchObject({ ok: false, detail: /Cancelled/ });
+    expect(runner.calls).toEqual([['click', '5', '6', 'left']]);
+  });
+
+  it('does not type when cancelled after focusing the target window', async () => {
+    const controller = new AbortController();
+    const runner = new FakeRunner();
+    runner.outputs = [JSON.stringify({ focused: true })];
+    runner.onRun = (command) => {
+      if (command === 'focus') controller.abort();
+    };
+    const result = await new WindowsDesktop({ runner }).perform(
+      action({ kind: 'keys', id: 'k1', input: { type: 'text', text: 'hello' } }),
+      {
+        signal: controller.signal,
+        targetWindow: { app: 'notepad.exe', title: 'Untitled', handle: '20' },
+      },
+    );
+    expect(result).toMatchObject({ ok: false, detail: /Cancelled/ });
+    expect(runner.calls).toEqual([['focus', '20']]);
+  });
+
   it('refuses an unsupported chord without sending anything', async () => {
     const runner = new FakeRunner();
     const result = await new WindowsDesktop({ runner }).perform(

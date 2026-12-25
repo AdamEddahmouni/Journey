@@ -150,6 +150,9 @@ rename a scene across every step that uses it, clear it, or auto-segment the pro
 - Runs live in `artifacts/runs/` and appear in the runs panel with their duration (or status when no video exists). The
   video player streams the produced file.
 - Re-export a run as MP4, WebM or GIF from the runs panel.
+- For a desktop run opened with Open in Studio, saving the editor writes the edited project back into that run and
+  rebuilds the run's `timeline.json` and `frames.json` timing from the edited steps, so Export re-renders the saved
+  edits from the stored frames. The saved project remembers the run link (`runId`). Saving never re-runs desktop actions.
 
 ## API surface
 
