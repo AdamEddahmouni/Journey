@@ -4,15 +4,23 @@
 
 > **Historical record.** Written at this point in time; not current status or policy.
 
-**Reconstructed 2026-12-25.** The original M0 spike report and its raw measurements are not in the
-repository or its history. This retrospective records only facts that later repository evidence
-supports. It is not the original measurement report and must not be cited as one.
+**Reconstructed 2026-12-25, with recovered records.** The original M0 results and reuse shortlist
+were recovered from the unmerged `spike/agent-m0` branch and are preserved as historical records in
+[agent-m0-spike-results.md](agent-m0-spike-results.md) and
+[agent-m0-reuse-shortlist.md](agent-m0-reuse-shortlist.md). This retrospective records the later
+evidence and decisions that close M0. It is not the original measurement report and must not be
+cited as one.
 
 ## What is known
 
 - The M0 plan ([agent-m0-spike-plan.md](agent-m0-spike-plan.md)) set out Windows capture, input,
   overlay, local-model round-trip and latency experiments. Its provisional thresholds were
   planning targets, not measured results.
+- **Original M0 measurements.** [agent-m0-spike-results.md](agent-m0-spike-results.md) records the
+  measurements written during the spike, including overlay startup and memory, capture methods, UI
+  Automation timing, model round-trip latency and 0/24 grounding accuracy for both tested local
+  models. The Tauri comparison and foreground input test were blocked; no M0 threshold is claimed
+  as met.
 - **D1 - shell: Electron.** The shell is implemented in `apps/desktop` as an Electron application
   (`apps/desktop/package.json` declares Electron `^45.0.0`; the lockfile resolves 45.8.2). The
   decision and its architecture are recorded in
@@ -32,19 +40,22 @@ supports. It is not the original measurement report and must not be cited as one
   scripted local endpoint. See [agent-m1-progress.md](agent-m1-progress.md) for the exact evidence
   and its limits.
 
-## What was not recovered
+## What is not merged or was not measured
 
-- The original spike report, raw measurement logs and spike code (`spikes/agent-m0/`).
-- Measured capture cadence, input latency, memory comparison against Tauri, model time-to-first-token
-  and fixture grounding accuracy from the spike.
-- Any committed JSON latency baseline or the original shortlist scoring table.
+- The disposable probe scripts and Tauri scaffold under `spikes/agent-m0/` remain only on the
+  `spike/agent-m0` branch. The M0 plan marks them disposable and they are not merged.
+- The Tauri memory comparison and the user-priority input check were blocked or not run, as recorded
+  in [agent-m0-spike-results.md](agent-m0-spike-results.md).
+- Raw logs and a JSON latency baseline were not committed; the results document records the
+  measurements that were written down.
 
-Those gaps are recorded as unknown. Later measurements above do not replace the missing M0
-measurements, and no M0 threshold is claimed as met.
+Later measurements above do not replace the original M0 measurements, and no M0 threshold is
+claimed as met.
 
 ## Outcome
 
-M0 is closed for planning purposes through this retrospective and the downstream evidence. D1 and
-D8 are resolved in the [master plan](agent-master-plan.md#13-decision-register); M1 and M3 progress
-is tracked in [agent-m1-progress.md](agent-m1-progress.md). If raw M0 records are recovered later,
-they should be preserved as a separate historical artifact rather than merged into this account.
+M0 is closed for planning purposes through the recovered original records, this retrospective and
+the downstream evidence. D1 and D8 are resolved in the
+[master plan](agent-master-plan.md#13-decision-register); M1 and M3 progress is tracked in
+[agent-m1-progress.md](agent-m1-progress.md). The recovered original records stay separate rather
+than being merged into this account.

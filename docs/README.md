@@ -168,8 +168,10 @@ the usage guides.
 
 | Document                                                                                                                            | Status     |
 | ----------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| [Portfolio reuse shortlist (M0)](engineering/agent-m0-reuse-shortlist.md)                                                           | historical |
 | [Agent M0 spike implementation plan](engineering/agent-m0-spike-plan.md)                                                            | historical |
 | [Agent M0 spike report - retrospective](engineering/agent-m0-spike-report.md)                                                       | historical |
+| [Agent M0 spike results](engineering/agent-m0-spike-results.md)                                                                     | historical |
 | [Agent protocol slice implementation plan (M1 part 1)](engineering/agent-m1-protocol-plan.md)                                       | historical |
 | [Local AI planning qualification (U03)](engineering/ai-qualification.md)                                                            | historical |
 | [Independent application qualification - TodoMVC (U04)](engineering/application-qualification.md)                                   | historical |
@@ -247,5 +249,5 @@ the usage guides.
 | [Example demonstration videos](../examples/videos/README.md)                       | current    |
 | [Tests](../tests/README.md)                                                        | current    |
 
-_103 documents listed, generated from [manifest.json](manifest.json). See that file for the 5 explicit exemptions._
+_105 documents listed, generated from [manifest.json](manifest.json). See that file for the 5 explicit exemptions._
 <!-- docs-catalog:end -->

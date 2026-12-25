@@ -173,12 +173,22 @@
     },
 
     {
+      "path": "docs/engineering/agent-m0-reuse-shortlist.md",
+      "section": "engineering-records",
+      "status": "historical"
+    },
+    {
       "path": "docs/engineering/agent-m0-spike-plan.md",
       "section": "engineering-records",
       "status": "historical"
     },
     {
       "path": "docs/engineering/agent-m0-spike-report.md",
+      "section": "engineering-records",
+      "status": "historical"
+    },
+    {
+      "path": "docs/engineering/agent-m0-spike-results.md",
       "section": "engineering-records",
       "status": "historical"
     },
