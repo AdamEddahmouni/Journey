@@ -1,5 +1,13 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createCanvas } from '@napi-rs/canvas';
@@ -11,6 +19,7 @@ import { FakeDesktop } from '../desktop/fake.js';
 import { frameGeometryOf, type ScreenFrame } from '../desktop/surface.js';
 import { runAgentSession } from '../desktop/loop.js';
 import { projectSessionToDesktopProject, writeDesktopProjection } from './projection.js';
+import { applyDesktopProjectToRun } from './run-project.js';
 
 // Export shells out to FFmpeg; CI verify jobs do not install it, so this test
 // is skipped there like the other media export tests.
@@ -107,18 +116,37 @@ const recordedSession: AgentSession = {
   ],
 };
 
-function writeRawRecording(sessionId: string): string {
+interface FixtureFrame {
+  file: string;
+  tMs: number;
+  width: number;
+  height: number;
+  stepId?: string;
+  phase?: 'before' | 'after';
+}
+
+interface FixtureAction {
+  id: string;
+  kind: string;
+  app?: string;
+  startedAtMs: number;
+  endedAtMs?: number;
+  result?: string;
+}
+
+function writeRecordingFixture(
+  sessionId: string,
+  fixture: { frames: FixtureFrame[]; actions: FixtureAction[]; endedAtMs: number },
+): string {
   const dir = tempDir();
   mkdirSync(join(dir, 'frames'), { recursive: true });
-  writeFileSync(join(dir, 'frames', '00001.png'), png(320, 200, '#111827'));
-  writeFileSync(join(dir, 'frames', '00002.png'), png(320, 200, '#1d4ed8'));
-  writeFileSync(
-    join(dir, 'frames.json'),
-    JSON.stringify([
-      { file: '00001.png', tMs: 0, width: 320, height: 200, stepId: 'a1', phase: 'before' },
-      { file: '00002.png', tMs: 10_000, width: 320, height: 200, stepId: 'a2', phase: 'after' },
-    ]),
-  );
+  fixture.frames.forEach((frame, index) => {
+    writeFileSync(
+      join(dir, 'frames', frame.file),
+      png(320, 200, index % 2 === 0 ? '#111827' : '#1d4ed8'),
+    );
+  });
+  writeFileSync(join(dir, 'frames.json'), JSON.stringify(fixture.frames));
   writeFileSync(
     join(dir, 'recording.json'),
     JSON.stringify({
@@ -126,20 +154,57 @@ function writeRawRecording(sessionId: string): string {
       kind: 'agent.recording',
       sessionId,
       createdAt: '2026-12-24T00:00:00.000Z',
-      endedAtMs: 10_400,
+      endedAtMs: fixture.endedAtMs,
       geometry: frameGeometry(),
       viewport: { width: 320, height: 200 },
-      frames: 2,
+      frames: fixture.frames.length,
       framesBytes: 100,
       maxBytes: 1_000_000,
-      actions: [
-        { id: 'a1', kind: 'pointer', startedAtMs: 0, endedAtMs: 500, result: 'executed' },
-        { id: 'a2', kind: 'keys', startedAtMs: 10_000, endedAtMs: 10_400, result: 'executed' },
-      ],
+      actions: fixture.actions,
     }),
   );
   writeFileSync(join(dir, 'session.json'), JSON.stringify(recordedSession));
   return dir;
+}
+
+function writeRawRecording(sessionId: string, offsetMs = 0): string {
+  return writeRecordingFixture(sessionId, {
+    frames: [
+      {
+        file: '00001.png',
+        tMs: offsetMs,
+        width: 320,
+        height: 200,
+        stepId: 'a1',
+        phase: 'before',
+      },
+      {
+        file: '00002.png',
+        tMs: 10_000 + offsetMs,
+        width: 320,
+        height: 200,
+        stepId: 'a2',
+        phase: 'after',
+      },
+    ],
+    actions: [
+      {
+        id: 'a1',
+        kind: 'pointer',
+        startedAtMs: offsetMs,
+        endedAtMs: 500 + offsetMs,
+        result: 'executed',
+      },
+      {
+        id: 'a2',
+        kind: 'keys',
+        startedAtMs: 10_000 + offsetMs,
+        endedAtMs: 10_400 + offsetMs,
+        result: 'executed',
+      },
+    ],
+    endedAtMs: 10_400 + offsetMs,
+  });
 }
 
 describe('desktop recording and projection (M3)', () => {
@@ -220,6 +285,93 @@ describe('desktop recording and projection (M3)', () => {
     expect(() => projectSessionToDesktopProject({ ...recordedSession, entries: [] })).toThrow(
       /no executed actions/,
     );
+  });
+
+  it('caps the opening idle gap before the first action and frame', () => {
+    const recordingDir = writeRawRecording(recordedSession.id, 60_000);
+    const result = projectSessionToDesktopProject(recordedSession, {
+      recordingDir,
+      maxIdleGapMs: 1_000,
+    });
+    expect(result.project.steps.map((step) => [step.id, step.atMs, step.holdMs])).toEqual([
+      ['a1', 1_000, 500],
+      ['a2', 2_500, 400],
+    ]);
+    expect(result.frames.map((frame) => frame.tMs)).toEqual([1_000, 2_500]);
+    expect(result.timeline.endedAtMs).toBe(3_200);
+  });
+
+  it('rejects a recording that belongs to another session', () => {
+    const recordingDir = writeRawRecording('another-session');
+    expect(() => projectSessionToDesktopProject(recordedSession, { recordingDir })).toThrow(
+      /different session/,
+    );
+  });
+
+  it('drops frames from actions that did not execute and keeps the projected run valid', () => {
+    const failedSession: AgentSession = {
+      ...recordedSession,
+      entries: [recordedSession.entries[0]!, { ...recordedSession.entries[1]!, result: 'failed' }],
+    };
+    const recordingDir = writeRecordingFixture(failedSession.id, {
+      frames: [
+        { file: '00001.png', tMs: 0, width: 320, height: 200, stepId: 'a1', phase: 'before' },
+        { file: '00002.png', tMs: 500, width: 320, height: 200, stepId: 'a1', phase: 'after' },
+        { file: '00003.png', tMs: 1_000, width: 320, height: 200, stepId: 'a2', phase: 'before' },
+        { file: '00004.png', tMs: 1_400, width: 320, height: 200, stepId: 'a2', phase: 'after' },
+      ],
+      actions: [
+        {
+          id: 'a1',
+          kind: 'pointer',
+          app: 'notepad.exe',
+          startedAtMs: 0,
+          endedAtMs: 500,
+          result: 'executed',
+        },
+        { id: 'a2', kind: 'keys', startedAtMs: 1_000, endedAtMs: 1_400, result: 'failed' },
+      ],
+      endedAtMs: 1_400,
+    });
+    const result = projectSessionToDesktopProject(failedSession, {
+      recordingDir,
+      maxIdleGapMs: 1_000,
+    });
+    expect(result.project.steps.map((step) => step.id)).toEqual(['a1']);
+    expect(result.frames.map((frame) => frame.file)).toEqual(['00001.png', '00002.png']);
+    expect(result.warnings).toContain(
+      'Skipped 2 frame(s) recorded for actions that did not execute.',
+    );
+    const expectedBytes =
+      statSync(join(recordingDir, 'frames', '00001.png')).size +
+      statSync(join(recordingDir, 'frames', '00002.png')).size;
+    expect(result.project.source?.recording.frames).toBe(2);
+    expect(result.project.source?.recording.framesBytes).toBe(expectedBytes);
+
+    const written = writeDesktopProjection(failedSession, recordingDir, {
+      outputDir: tempDir(),
+      maxIdleGapMs: 1_000,
+    });
+    expect(written.frames.map((frame) => frame.file)).toEqual(['00001.png', '00002.png']);
+    expect(
+      (JSON.parse(readFileSync(join(written.runDir, 'frames.json'), 'utf8')) as unknown[]).length,
+    ).toBe(2);
+    const projectedMeta = JSON.parse(
+      readFileSync(join(written.runDir, 'recording.json'), 'utf8'),
+    ) as {
+      frames: number;
+      framesBytes: number;
+      actions: Array<{ id: string; kind?: string; app?: string }>;
+    };
+    expect(projectedMeta.frames).toBe(2);
+    expect(projectedMeta.framesBytes).toBe(expectedBytes);
+    expect(projectedMeta.actions).toHaveLength(1);
+    expect(projectedMeta.actions[0]).toMatchObject({
+      id: 'a1',
+      kind: 'pointer',
+      app: 'notepad.exe',
+    });
+    expect(() => applyDesktopProjectToRun(written.runDir, written.project)).not.toThrow();
   });
 
   it.skipIf(!hasFfmpeg)(

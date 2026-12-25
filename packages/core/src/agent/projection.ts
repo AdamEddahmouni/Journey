@@ -76,6 +76,7 @@ interface RawFrame {
 
 interface RawRecordingAction {
   id: string;
+  kind?: string;
   startedAtMs: number;
   endedAtMs?: number;
   result?: string;
@@ -104,6 +105,23 @@ function cleanNumber(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 }
 
+function framesBytesOf(
+  recordingDir: string | undefined,
+  frames: readonly RawFrame[],
+): number | undefined {
+  if (recordingDir === undefined) return undefined;
+  let bytes = 0;
+  for (const frame of frames) {
+    try {
+      bytes += statSync(join(recordingDir, 'frames', frame.file)).size;
+    } catch {
+      // writeDesktopProjection reports missing frames; omit stale metadata here.
+      return undefined;
+    }
+  }
+  return bytes;
+}
+
 function readRecordingMeta(
   recordingDir: string | undefined,
   warnings: string[],
@@ -129,6 +147,7 @@ function readRecordingMeta(
       const endedAtMs = cleanNumber(record.endedAtMs);
       actions.push({
         id,
+        ...(typeof record.kind === 'string' ? { kind: record.kind } : {}),
         startedAtMs: Math.max(0, Math.round(startedAtMs)),
         ...(endedAtMs === undefined ? {} : { endedAtMs: Math.max(0, Math.round(endedAtMs)) }),
         ...(typeof record.result === 'string' ? { result: record.result } : {}),
@@ -229,9 +248,9 @@ function readRawFrames(recordingDir: string | undefined, warnings: string[]): Ra
 
 /**
  * Build a monotone time mapping that caps every gap between consecutive
- * breakpoints at `maxGapMs`. All frame and action times are breakpoints, so
- * querying a raw breakpoint returns its compacted time and frames stay aligned
- * with their actions.
+ * breakpoints at `maxGapMs`, including the opening gap from zero. All frame
+ * and action times are breakpoints, so querying a raw breakpoint returns its
+ * compacted time and frames stay aligned with their actions.
  */
 function buildCompactor(times: number[], maxGapMs: number): (rawMs: number) => number {
   const sorted = [
@@ -340,8 +359,19 @@ function buildProjection(
   }
 
   const meta = readRecordingMeta(options.recordingDir, warnings);
+  if (meta?.sessionId !== undefined && meta.sessionId !== null && meta.sessionId !== session.id) {
+    throw new Error('The recording belongs to a different session than the supplied session.');
+  }
   if (meta?.error !== undefined) warnings.push(`Recording reported an error: ${meta.error}`);
-  const rawFrames = readRawFrames(options.recordingDir, warnings);
+  const executedIds = new Set(executed.map((entry) => entry.action.id));
+  const allRawFrames = readRawFrames(options.recordingDir, warnings);
+  const rawFrames = allRawFrames.filter(
+    (frame) => frame.stepId === undefined || executedIds.has(frame.stepId),
+  );
+  const skippedFrames = allRawFrames.length - rawFrames.length;
+  if (skippedFrames > 0) {
+    warnings.push(`Skipped ${skippedFrames} frame(s) recorded for actions that did not execute.`);
+  }
   const maxIdleGapMs = Math.max(0, options.maxIdleGapMs ?? DEFAULT_MAX_IDLE_GAP_MS);
   const defaultHoldMs = clamp(
     Math.round(options.defaultHoldMs ?? DEFAULT_HOLD_MS),
@@ -383,6 +413,7 @@ function buildProjection(
   });
 
   const breakpoints = [
+    0,
     ...rawFrames.map((frame) => frame.tMs),
     ...rawSteps.flatMap((step) => [step.rawStart, step.rawEnd]),
   ];
@@ -479,9 +510,10 @@ function buildProjection(
   );
   const timeline: Timeline = { viewport, endedAtMs, events };
 
+  const projectedFramesBytes = framesBytesOf(options.recordingDir, rawFrames) ?? meta?.framesBytes;
   const recording: NonNullable<DesktopProject['source']>['recording'] = {
     frames: frames.length,
-    ...(meta?.framesBytes === undefined ? {} : { framesBytes: meta.framesBytes }),
+    ...(projectedFramesBytes === undefined ? {} : { framesBytes: projectedFramesBytes }),
     durationMs: endedAtMs,
     ...(meta?.geometry === undefined ? {} : { geometry: meta.geometry }),
   };
@@ -631,30 +663,40 @@ export function writeDesktopProjection(
       `${JSON.stringify(projection.timeline, null, 2)}\n`,
     );
     writeFileSync(join(runDir, 'session.json'), `${JSON.stringify(session, null, 2)}\n`);
-    const rawMetaPath = join(recordingDirResolved, 'recording.json');
-    if (existsSync(rawMetaPath)) {
-      copyFileSync(rawMetaPath, join(runDir, 'recording.json'));
-    } else {
-      writeFileSync(
-        join(runDir, 'recording.json'),
-        `${JSON.stringify(
-          {
-            schemaVersion: 1,
-            kind: 'agent.recording',
-            sessionId: session.id,
-            createdAt: session.createdAt,
-            endedAtMs: projection.timeline.endedAtMs,
-            geometry: projection.geometry ?? null,
-            viewport: projection.timeline.viewport,
-            frames: projection.frames.length,
-            framesBytes,
-            actions: [],
-          },
-          null,
-          2,
-        )}\n`,
-      );
+    const sourceMeta = projection.sourceRecording;
+    const executedIds = new Set(project.steps.map((step) => step.id));
+    let rawMeta: Record<string, unknown> | undefined;
+    try {
+      const parsed = JSON.parse(
+        readFileSync(join(recordingDirResolved, 'recording.json'), 'utf8'),
+      ) as unknown;
+      if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        rawMeta = parsed as Record<string, unknown>;
+      }
+    } catch {
+      // buildProjection already warned about missing or unreadable metadata.
     }
+    const rawActions = Array.isArray(rawMeta?.actions) ? rawMeta.actions : [];
+    const actions = rawActions.filter((candidate) => {
+      if (candidate === null || typeof candidate !== 'object') return false;
+      const id = (candidate as { id?: unknown }).id;
+      return typeof id === 'string' && executedIds.has(id);
+    });
+    const recordingMeta: Record<string, unknown> = {
+      schemaVersion: sourceMeta?.schemaVersion ?? 1,
+      kind: sourceMeta?.kind ?? 'agent.recording',
+      sessionId: sourceMeta?.sessionId ?? session.id,
+      createdAt: sourceMeta?.createdAt ?? session.createdAt,
+      ...(rawMeta ?? {}),
+    };
+    recordingMeta.sessionId = sourceMeta?.sessionId ?? session.id;
+    recordingMeta.endedAtMs = projection.timeline.endedAtMs;
+    recordingMeta.geometry = sourceMeta?.geometry ?? null;
+    recordingMeta.viewport = projection.timeline.viewport;
+    recordingMeta.frames = projection.frames.length;
+    recordingMeta.framesBytes = framesBytes;
+    recordingMeta.actions = actions;
+    writeFileSync(join(runDir, 'recording.json'), `${JSON.stringify(recordingMeta, null, 2)}\n`);
     const manifest: RunManifest = {
       schemaVersion: 1,
       id: basename(runDir),
