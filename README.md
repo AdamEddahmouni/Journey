@@ -4,7 +4,7 @@
 
 Journey turns real websites and web applications into cinematic, repeatable product demonstrations - intelligent planning, real browser interactions and automatic camera direction.
 
-<sub>Deterministic planning needs no AI model; Chromium-only; Windows 11 and WSL2 qualified; experimental desktop agent is Windows-only and not live-desktop qualified; installs from source.</sub>
+<sub>Deterministic planning needs no AI model; Chromium-only; Windows 11 and WSL2 qualified; experimental desktop agent is Windows-only; scripted input qualified on one Windows 11 desktop, model grounding unqualified; installs from source.</sub>
 
 [![Version](https://img.shields.io/badge/version-v0.3.0-65D6E8?labelColor=0B0F14)](CHANGELOG.md) [![Node 22.13+](https://img.shields.io/badge/Node-22.13%2B-5FA04E?logo=node.js&logoColor=white&labelColor=0B0F14)](https://nodejs.org) [![Platform](https://img.shields.io/badge/platform-Windows%2011%20%2B%20WSL2%20Linux-0078D4?labelColor=0B0F14)](docs/product/compatibility.md) [![Local-first](https://img.shields.io/badge/local--first-no%20cloud%20rendering-65D6E8?labelColor=0B0F14)](docs/product/privacy.md) [![License](https://img.shields.io/badge/license-Apache--2.0-65D6E8?labelColor=0B0F14)](LICENSE)
 
@@ -66,9 +66,10 @@ journey agent "<instruction>"
 
 The agent plans and runs desktop steps - pointer, keyboard, window and wait-for actions - under a
 safety policy: consequential actions ask for confirmation first, unattended runs refuse them, and
-Ctrl+C stops a run. The CLI constructs a Windows adapter, but the real Windows input path has
-**not been qualified on a live desktop**. macOS and Linux adapters exist in the engine but are
-not wired up in the CLI. See the [desktop agent guide](docs/usage/agent.md) and the
+Ctrl+C stops a run. The CLI constructs a Windows adapter. Scripted input passed live
+qualification on one Windows 11 desktop, but model grounding is unqualified. macOS and Linux
+adapters exist in the engine but are not wired up in the CLI. See the
+[desktop agent guide](docs/usage/agent.md) and the
 [CLI reference](docs/usage/cli-reference.md) for `journey agent` and its options.
 
 ## Why Journey

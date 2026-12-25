@@ -24,6 +24,9 @@ windows, IPC and the agent engine together, and the decision logic lives in smal
   work area.
 - `src/overlay-window.ts` - the overlay window flags, web preferences and setup, shared by the
   desktop shell and the capture exclusion check's unprotected control overlay.
+- `src/input-monitor.ts` - `startInputMonitor`, `parseInputMonitorLine`, `DoubleEscapeDetector`
+  and `SyntheticInputGate`. It reports Windows hook input so the shell can tell the user's input
+  from its own injected actions and stop on a double Escape; the hooks never swallow input.
 - `src/preload.ts` - the context bridge that exposes `window.journey` (`start`, `onStatus`,
   `onConfirm`, `respond`, `stop`). The renderer gets no Node access.
 - `src/preload.mts` - the preload entry point Electron actually loads (see the ESM note below).
