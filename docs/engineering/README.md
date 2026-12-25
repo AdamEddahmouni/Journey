@@ -4,41 +4,81 @@ How Journey is engineered: the standard, the workflow, the procedures, quality, 
 These documents are the authoritative source for maintainers and contributors. Product and user
 documentation lives in sibling folders (`docs/product`, `docs/usage`, `docs/architecture`, `docs/release`).
 
-| Document                                                       | Answers                                                                          |
-| -------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| [engineering-standard.md](engineering-standard.md)             | What good code and engineering decisions look like here                          |
-| [development-workflow.md](development-workflow.md)             | How a change moves from idea to merged PR (classes, branches, commits, review)   |
-| [procedures.md](procedures.md)                                 | Step-by-step SOPs for engineering, QA, stewardship and Journey-specific work     |
-| [quality-and-validation.md](quality-and-validation.md)         | How demonstrations, motion, capture, Studio and brand quality are judged         |
-| [capture-benchmark.md](capture-benchmark.md)                   | Capture cadence benchmark: workload, metrics, budgets and CI enforcement         |
-| [resource-profiles.md](resource-profiles.md)                   | Which checks to run when, and how to keep development light on a laptop          |
-| [v0.3.0-model-free-research.md](v0.3.0-model-free-research.md) | What was investigated without AI, what is proven, and what is not                |
-| [v0.3.0-checkpoint-2.md](v0.3.0-checkpoint-2.md)               | The second v0.3.0 checkpoint: functionality, measurements and limits             |
-| [v0.3.0-checkpoint-3.md](v0.3.0-checkpoint-3.md)               | The third v0.3.0 checkpoint: creative production and real-world qualification    |
-| [v0.3.0-checkpoint-4.md](v0.3.0-checkpoint-4.md)               | The fourth v0.3.0 checkpoint: product completion and release convergence         |
-| [tooling.md](tooling.md)                                       | Approved tools, adoption decisions and plugin/MCP security                       |
-| [release-and-maintenance.md](release-and-maintenance.md)       | Versioning, release gates, incidents, maintenance and open blockers              |
-| [status.md](status.md)                                         | Generated snapshot: version, license, latest changelog entry and document counts |
-| [templates/](templates/README.md)                              | Reusable formats for requirements registers, postmortems and decision records    |
-
-### v0.2.0 campaign evidence
-
-| Document                                                             | Answers                                                                    |
-| -------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| [v0.2.0-requirements-register.md](v0.2.0-requirements-register.md)   | Requirement by requirement: what exists, how it is qualified, what remains |
-| [v0.2.0-progress.md](v0.2.0-progress.md)                             | The campaign's current checkpoint state                                    |
-| [v0.2.0-security-review.md](v0.2.0-security-review.md)               | Attack surfaces, findings, tool outputs and supply-chain assessment        |
-| [v0.2.0-performance.md](v0.2.0-performance.md)                       | Reproducible timings, process-tree memory and reliability evidence         |
-| [v0.2.0-platform-qualification.md](v0.2.0-platform-qualification.md) | What was actually exercised on Windows, Linux and macOS                    |
-| [v0.2.0-final-review.md](v0.2.0-final-review.md)                     | Independent multi-perspective review and how findings were resolved        |
-| [showcases.md](showcases.md)                                         | The flagship real-application demonstrations and how to play them          |
+Current status is generated in [status.md](status.md) from the workspace manifests,
+[`docs/releases.json`](../releases.json) and `CHANGELOG.md`. Release policy is in
+[release-and-maintenance.md](release-and-maintenance.md).
 
 Start with [CONTRIBUTING.md](../../CONTRIBUTING.md) for setup. Agents start with
 [AGENTS.md](../../AGENTS.md), which points back here for detail.
 
+<!-- engineering-index:begin -->
+
+## Engineering policy
+
+| Document                                                               | Status  |
+| ---------------------------------------------------------------------- | ------- |
+| [Capture cadence benchmark](capture-benchmark.md)                      | current |
+| [Development workflow](development-workflow.md)                        | current |
+| [Journey Engineering Standard](engineering-standard.md)                | current |
+| [Development procedures](procedures.md)                                | current |
+| [Quality and validation](quality-and-validation.md)                    | current |
+| [Release and maintenance](release-and-maintenance.md)                  | current |
+| [Development and verification resource profiles](resource-profiles.md) | current |
+| [Repository status](status.md)                                         | current |
+| [Tooling](tooling.md)                                                  | current |
+
+## Active engineering work
+
+| Document                                                                | Status  |
+| ----------------------------------------------------------------------- | ------- |
+| [Journey agent implementation roadmap](agent-implementation-roadmap.md) | current |
+| [Agent M1 progress](agent-m1-progress.md)                               | current |
+| [Journey desktop agent master plan](agent-master-plan.md)               | current |
+
+## Engineering records
+
+| Document                                                                                                                | Status     |
+| ----------------------------------------------------------------------------------------------------------------------- | ---------- |
+| [Agent M0 spike implementation plan](agent-m0-spike-plan.md)                                                            | historical |
+| [Agent M0 spike report - retrospective](agent-m0-spike-report.md)                                                       | historical |
+| [Agent protocol slice implementation plan (M1 part 1)](agent-m1-protocol-plan.md)                                       | historical |
+| [Local AI planning qualification (U03)](ai-qualification.md)                                                            | historical |
+| [Independent application qualification - TodoMVC (U04)](application-qualification.md)                                   | historical |
+| [Desktop capture hardening matrix](capture-hardening.md)                                                                | historical |
+| [Grounding qualification: can a local VLM click the right element?](grounding-qualification.md)                         | historical |
+| [Planning-quality benchmark](intelligence-benchmark.md)                                                                 | historical |
+| [J015 qualification - demonstration intelligence](j015-qualification.md)                                                | historical |
+| [J016 qualification - cinematic motion and presentation](j016-qualification.md)                                         | historical |
+| [J017 qualification - media integrity](j017-qualification.md)                                                           | historical |
+| [Linux x64 CLI archive qualification (U07)](linux-cli-qualification.md)                                                 | historical |
+| [Flagship demonstrations (v0.2.0)](showcases.md)                                                                        | historical |
+| [v0.2.0 independent final review (R23)](v0.2.0-final-review.md)                                                         | historical |
+| [v0.2.0 performance and reliability evidence (R17 / J023)](v0.2.0-performance.md)                                       | historical |
+| [v0.2.0 platform qualification (R19 / J025)](v0.2.0-platform-qualification.md)                                          | historical |
+| [v0.2.0 campaign progress](v0.2.0-progress.md)                                                                          | historical |
+| [v0.2.0 independent closeout review (R25)](v0.2.0-r25-closeout.md)                                                      | historical |
+| [v0.2.0 release-readiness register (R26-R32)](v0.2.0-release-readiness-register.md)                                     | historical |
+| [v0.2.0 requirements-to-evidence register](v0.2.0-requirements-register.md)                                             | historical |
+| [v0.2.0 security and supply-chain review (R18 / J024)](v0.2.0-security-review.md)                                       | historical |
+| [v0.3.0 checkpoint 2 - local development record](v0.3.0-checkpoint-2.md)                                                | historical |
+| [v0.3.0 checkpoint 3 - creative production and real-world qualification](v0.3.0-checkpoint-3.md)                        | historical |
+| [v0.3.0 checkpoint 4 - product completion and release convergence](v0.3.0-checkpoint-4.md)                              | historical |
+| [v0.3.0 checkpoint 5 - feature freeze, product qualification and release-candidate preparation](v0.3.0-checkpoint-5.md) | historical |
+| [v0.3.0 encoder qualification (issue #48)](v0.3.0-encoder-qualification.md)                                             | historical |
+| [v0.3.0 technical master plan](v0.3.0-master-plan.md)                                                                   | historical |
+| [v0.3.0 model-free research notes](v0.3.0-model-free-research.md)                                                       | historical |
+| [v0.3.0 Track C - qualification baseline](v0.3.0-track-c-baseline.md)                                                   | historical |
+
+## Engineering templates
+
+| Document                                                                          | Status   |
+| --------------------------------------------------------------------------------- | -------- |
+| [<date> - <incident title>](templates/postmortem.md)                              | template |
+| [Templates](templates/README.md)                                                  | current  |
+| [<version> requirements-to-evidence register](templates/requirements-register.md) | template |
+
+<!-- engineering-index:end -->
+
 Rules of the road: one authoritative location per instruction, commands are tested, and documents are
-formatted with Prettier like everything else.
-
-## Deferred improvements
-
-`journey doctor` now checks Node.js, FFmpeg, `ffprobe`, Chromium and the optional AI endpoint, and it can validate a project file. Remaining platform qualification and release blockers are tracked in [release-and-maintenance.md](release-and-maintenance.md).
+formatted with Prettier like everything else. Historical records and dated snapshots are marked with a
+banner and are not current policy or status.

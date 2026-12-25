@@ -2,6 +2,8 @@
 
 - Status: accepted
 - Date: 2026-12-11
+- Supersedes: none
+- Superseded by: none
 - Related: J017 (media integrity)
 
 ## Context

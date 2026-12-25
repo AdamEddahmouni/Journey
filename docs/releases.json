@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "currentVersion": "0.3.0",
+  "releases": [
+    {
+      "version": "0.3.0",
+      "date": "2026-12-18",
+      "qualification": "qualified milestone",
+      "tag": null,
+      "githubRelease": false,
+      "notes": "docs/release/v0.3.0.md",
+      "evidence": "docs/engineering/v0.3.0-checkpoint-5.md"
+    },
+    {
+      "version": "0.2.0",
+      "date": "2026-12-15",
+      "qualification": "qualified milestone",
+      "tag": null,
+      "githubRelease": false,
+      "notes": "docs/release/v0.2.0.md",
+      "evidence": "docs/release/v0.2.0-approval-register.md"
+    },
+    {
+      "version": "0.1.0",
+      "date": "2026-12-09",
+      "qualification": "qualified release",
+      "tag": "v0.1.0",
+      "githubRelease": false,
+      "notes": "docs/release/v0.1.0.md",
+      "evidence": null
+    }
+  ]
+}

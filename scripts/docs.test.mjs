@@ -1,0 +1,385 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+
+import { afterEach, describe, expect, it } from 'vitest';
+
+import {
+  checkLinks,
+  cliDocumentationProblems,
+  validateAdrFiles,
+  validateManifest,
+  validateReleases,
+} from './lib/docs.mjs';
+
+const roots = [];
+
+function fixture(files) {
+  const root = mkdtempSync(join(tmpdir(), 'journey-docs-'));
+  roots.push(root);
+  for (const [path, content] of Object.entries(files)) {
+    const full = join(root, path);
+    mkdirSync(dirname(full), { recursive: true });
+    writeFileSync(full, content);
+  }
+  return root;
+}
+
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+describe('documentation links', () => {
+  it('accepts inline, reference and directory links, anchors, and ignores fenced code', () => {
+    const root = fixture({
+      'docs/a.md': [
+        '# Top',
+        '',
+        '[inline](b.md#target-heading)',
+        '[reference][target]',
+        '![image](../assets/pixel.txt)',
+        '',
+        '```md',
+        '[ignored](missing.md)',
+        '```',
+        '',
+        '`[inline-code](missing-too.md)`',
+        '',
+        '[target]: b.md',
+        '',
+      ].join('\n'),
+      'docs/b.md': '# Target heading\n\n[directory](../other)\n',
+      'other/README.md': '# Other\n',
+      'assets/pixel.txt': 'x',
+    });
+    expect(checkLinks(root, ['docs/a.md', 'docs/b.md'])).toEqual([]);
+  });
+
+  it('reports broken files, anchors, reference targets and directories without a README', () => {
+    const root = fixture({
+      'docs/bad.md': [
+        '# Bad',
+        '',
+        '[file](missing.md)',
+        '[anchor](#no-such-heading)',
+        '[reference][missing]',
+        '[directory](empty-folder)',
+        '',
+        '[missing]: missing-reference.md',
+        '',
+      ].join('\n'),
+      'docs/empty-folder/note.txt': 'x',
+    });
+    const problems = checkLinks(root, ['docs/bad.md']);
+    expect(problems.some((message) => message.includes('broken link -> missing.md'))).toBe(true);
+    expect(
+      problems.some((message) => message.includes('broken link -> missing-reference.md')),
+    ).toBe(true);
+    expect(
+      problems.some((message) => message.includes('missing heading anchor -> #no-such-heading')),
+    ).toBe(true);
+    expect(problems.some((message) => message.includes('directory link has no README.md'))).toBe(
+      true,
+    );
+  });
+});
+
+describe('document manifest', () => {
+  const sections = [
+    { id: 'start', title: 'Start', area: 'Start here' },
+    { id: 'use', title: 'Use', area: 'Use Journey' },
+  ];
+
+  function validManifest() {
+    return {
+      schemaVersion: 1,
+      sections,
+      exemptions: [{ path: 'extra.md', reason: 'Test exemption.' }],
+      documents: [
+        { path: 'docs/README.md', section: 'start', status: 'current' },
+        { path: 'docs/guide.md', section: 'use', status: 'current' },
+        { path: 'docs/old.md', section: 'use', status: 'historical' },
+      ],
+    };
+  }
+
+  function validFiles() {
+    return {
+      'docs/README.md': '# Docs\n',
+      'docs/guide.md': '# Guide\n',
+      'docs/old.md': '# Old\n\n<!-- docs-status:historical -->\n\n> Historical record.\n',
+      'extra.md': '# Extra\n',
+    };
+  }
+
+  const files = ['docs/README.md', 'docs/guide.md', 'docs/old.md', 'extra.md'];
+
+  it('accepts complete classification with matching status banners', () => {
+    const root = fixture(validFiles());
+    expect(validateManifest(root, validManifest(), files)).toEqual([]);
+  });
+
+  it('rejects unclassified files, stale classifications and missing or unexpected banners', () => {
+    const root = fixture(validFiles());
+    writeFileSync(join(root, 'docs/new.md'), '# New\n');
+    expect(validateManifest(root, validManifest(), [...files, 'docs/new.md'])).toContain(
+      'Markdown file is not classified in docs/manifest.json: docs/new.md (classify it or add an exemption)',
+    );
+
+    const stale = validManifest();
+    stale.documents.push({ path: 'docs/deleted.md', section: 'use', status: 'current' });
+    expect(validateManifest(root, stale, files)).toContain(
+      'docs/manifest.json: classified file is not in the Markdown file set: docs/deleted.md',
+    );
+
+    writeFileSync(join(root, 'docs/old.md'), '# Old\n');
+    expect(validateManifest(root, validManifest(), files)).toContain(
+      'docs/old.md: status is historical but the banner marker is missing',
+    );
+
+    writeFileSync(
+      join(root, 'docs/old.md'),
+      '# Old\n\n<!-- docs-status:historical -->\n\n> Historical record.\n',
+    );
+    const wrongStatus = validManifest();
+    wrongStatus.documents.find((entry) => entry.path === 'docs/old.md').status = 'current';
+    expect(validateManifest(root, wrongStatus, files)).toContain(
+      'docs/old.md: has a historical banner marker but manifest status is current',
+    );
+  });
+});
+
+describe('release registry', () => {
+  const changelog = [
+    '# Changelog',
+    '',
+    '## [Unreleased]',
+    '',
+    '## [1.0.0] - 2026-01-02',
+    '',
+    '### Added',
+    '',
+    '- Feature.',
+    '',
+  ].join('\n');
+
+  function root() {
+    return fixture({
+      'docs/release/v1.0.0.md': '# v1.0.0\n',
+      'docs/engineering/evidence.md': '# Evidence\n',
+    });
+  }
+
+  function registry() {
+    return {
+      schemaVersion: 1,
+      currentVersion: '1.0.0',
+      releases: [
+        {
+          version: '1.0.0',
+          date: '2026-01-02',
+          qualification: 'qualified milestone',
+          tag: null,
+          githubRelease: false,
+          notes: 'docs/release/v1.0.0.md',
+          evidence: 'docs/engineering/evidence.md',
+        },
+      ],
+    };
+  }
+
+  it('accepts a registry that matches the product version, changelog and files', () => {
+    expect(validateReleases(root(), registry(), '1.0.0', changelog)).toEqual([]);
+  });
+
+  it('rejects version drift, changelog drift, bad tags and missing files', () => {
+    const bad = registry();
+    bad.currentVersion = '2.0.0';
+    bad.releases[0].date = '2026-01-03';
+    bad.releases[0].tag = 'v2.0.0';
+    bad.releases[0].evidence = 'docs/engineering/missing.md';
+    const problems = validateReleases(root(), bad, '1.0.0', changelog);
+    expect(problems).toContain(
+      'docs/releases.json: currentVersion 2.0.0 does not match package version 1.0.0',
+    );
+    expect(problems).toContain(
+      'CHANGELOG.md: [1.0.0] date 2026-01-02 does not match releases.json 2026-01-03',
+    );
+    expect(problems).toContain('docs/releases.json: 1.0.0 tag must be null or v1.0.0');
+    expect(problems).toContain(
+      'docs/releases.json: 1.0.0 evidence does not exist: docs/engineering/missing.md',
+    );
+  });
+
+  it('rejects missing release entries and unsorted releases', () => {
+    const unsorted = {
+      schemaVersion: 1,
+      currentVersion: '2.0.0',
+      releases: [
+        {
+          version: '1.0.0',
+          date: '2026-01-02',
+          qualification: 'qualified release',
+          tag: 'v1.0.0',
+          githubRelease: false,
+          notes: 'docs/release/v1.0.0.md',
+          evidence: null,
+        },
+        {
+          version: '2.0.0',
+          date: '2026-02-02',
+          qualification: 'qualified milestone',
+          tag: null,
+          githubRelease: false,
+          notes: 'docs/release/v2.0.0.md',
+          evidence: null,
+        },
+      ],
+    };
+    const problems = validateReleases(
+      root(),
+      unsorted,
+      '2.0.0',
+      `${changelog}\n## [2.0.0] - 2026-02-02\n`,
+    );
+    expect(problems).toContain(
+      'docs/releases.json: releases must be unique and in descending version order',
+    );
+    expect(problems).toContain(
+      'docs/releases.json: 2.0.0 release notes do not exist: docs/release/v2.0.0.md',
+    );
+  });
+
+  it('requires the Unreleased section first and an entry for every changelog release', () => {
+    const withoutUnreleased = '# Changelog\n\n## [1.0.0] - 2026-01-02\n';
+    expect(validateReleases(root(), registry(), '1.0.0', withoutUnreleased)).toContain(
+      'CHANGELOG.md: [Unreleased] section is missing',
+    );
+    const withExtraRelease = `${changelog}\n## [0.9.0] - 2025-12-01\n`;
+    expect(validateReleases(root(), registry(), '1.0.0', withExtraRelease)).toContain(
+      'docs/releases.json: missing entry for changelog release 0.9.0',
+    );
+  });
+});
+
+describe('CLI reference coverage', () => {
+  const source = [
+    'program',
+    "  .command('init')",
+    'const session = program',
+    "  .command('session')",
+    'session',
+    "  .command('save <url>')",
+    'session',
+    "  .command('project <session>')",
+    'program',
+    "  .command('compose <file>')",
+  ].join('\n');
+
+  const reference = [
+    '# CLI reference',
+    '',
+    '## Commands at a glance',
+    '',
+    '| Command | Purpose |',
+    '| --- | --- |',
+    '| `init` | Start |',
+    '| `session save <url>` | Save |',
+    '| `session project <session>` | Project |',
+    '| `compose <file>` | Compose |',
+    '',
+    '## `init`',
+    '',
+    '## `compose <file>`',
+    '',
+    '## `session save <url>`',
+    '',
+    '## `session project <session>`',
+    '',
+    '### JSON document',
+    '',
+    '| Command | Result |',
+    '| --- | --- |',
+    '| `init` | Start |',
+    '| `compose` | Compose |',
+    '| `session project` | Project |',
+    '',
+  ].join('\n');
+
+  it('accepts every registered command in the glance table, a section, and CI results', () => {
+    expect(cliDocumentationProblems(source, reference)).toEqual([]);
+  });
+
+  it('reports commands missing from the glance table, sections, and JSON result table', () => {
+    const incomplete = reference
+      .replace('| `compose <file>` | Compose |\n', '')
+      .replace('## `session project <session>`\n', '')
+      .replace('| `session project` | Project |\n', '');
+    const problems = cliDocumentationProblems(source, incomplete);
+    expect(problems).toContain('CLI reference: Commands at a glance is missing `compose`');
+    expect(problems).toContain('CLI reference: missing command section for `session project`');
+    expect(problems).toContain('CLI reference: JSON result table is missing `session project`');
+  });
+});
+
+describe('decision records', () => {
+  function adr(number, fields, title = 'Decision') {
+    return `# ${number} - ${title}\n\n${fields}\n\n## Context\n\nText.\n`;
+  }
+
+  const accepted = [
+    '- Status: accepted',
+    '- Date: 2026-01-01',
+    '- Supersedes: none',
+    '- Superseded by: none',
+  ].join('\n');
+  const proposed = [
+    '- Status: proposed',
+    '- Date: 2026-01-02',
+    '- Supersedes: none',
+    '- Superseded by: none',
+  ].join('\n');
+
+  it('accepts valid statuses, dates, numbering and references', () => {
+    const root = fixture({
+      'docs/decisions/0001-first.md': adr('0001', accepted),
+      'docs/decisions/0002-second.md': adr('0002', proposed),
+    });
+    expect(
+      validateAdrFiles(root, ['docs/decisions/0001-first.md', 'docs/decisions/0002-second.md']),
+    ).toEqual([]);
+  });
+
+  it('rejects freeform status, invalid dates, heading drift, duplicates and unknown references', () => {
+    const freeform = accepted.replace('accepted', 'accepted in principle');
+    const unknown = '0003';
+    const root = fixture({
+      'docs/decisions/0001-first.md': adr('0001', accepted),
+      'docs/decisions/0001-duplicate.md': adr('0001', freeform.replace('2026-01-01', '2026-02-30')),
+      'docs/decisions/0002-second.md': adr(unknown, accepted.replace('none', '9999')),
+    });
+    const files = [
+      'docs/decisions/0001-first.md',
+      'docs/decisions/0001-duplicate.md',
+      'docs/decisions/0002-second.md',
+    ];
+    const problems = validateAdrFiles(root, files);
+    expect(problems).toContain(
+      'docs/decisions: duplicate ADR number 0001 (docs/decisions/0001-first.md and docs/decisions/0001-duplicate.md)',
+    );
+    expect(
+      problems.some((message) =>
+        message.startsWith('docs/decisions/0001-duplicate.md: Status must be one of'),
+      ),
+    ).toBe(true);
+    expect(problems).toContain(
+      'docs/decisions/0001-duplicate.md: Date must be YYYY-MM-DD (found "2026-02-30")',
+    );
+    expect(problems).toContain(
+      'docs/decisions/0002-second.md: heading number 0003 does not match file number 0002',
+    );
+    expect(problems).toContain(
+      'docs/decisions/0002-second.md: Supersedes references unknown ADR 9999',
+    );
+  });
+});

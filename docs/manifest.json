@@ -1,0 +1,402 @@
+{
+  "schemaVersion": 1,
+  "sections": [
+    { "id": "start", "title": "Documentation entry point", "area": "Start here" },
+    { "id": "entry-points", "title": "Repository entry points", "area": "Start here" },
+    { "id": "usage", "title": "Using Journey", "area": "Use Journey" },
+    { "id": "product", "title": "Product and support", "area": "Use Journey" },
+    { "id": "architecture", "title": "Architecture", "area": "Understand" },
+    { "id": "decisions", "title": "Decision records (ADRs)", "area": "Understand" },
+    { "id": "engineering-policy", "title": "Engineering policy", "area": "Engineering" },
+    { "id": "engineering-active", "title": "Active engineering work", "area": "Engineering" },
+    { "id": "engineering-records", "title": "Engineering records", "area": "Engineering" },
+    { "id": "engineering-templates", "title": "Engineering templates", "area": "Engineering" },
+    { "id": "releases", "title": "Current release record", "area": "Releases" },
+    { "id": "release-history", "title": "Release history", "area": "Releases" },
+    { "id": "specialized", "title": "Specialized documents", "area": "Project surfaces" }
+  ],
+  "exemptions": [
+    {
+      "path": ".agents/skills/journey-mcp/SKILL.md",
+      "reason": "Portable agent skill instructions; excluded from the project documentation catalog."
+    },
+    {
+      "path": ".agents/skills/journey-orient/SKILL.md",
+      "reason": "Portable agent skill instructions; excluded from the project documentation catalog."
+    },
+    {
+      "path": ".agents/skills/journey-review/SKILL.md",
+      "reason": "Portable agent skill instructions; excluded from the project documentation catalog."
+    },
+    {
+      "path": ".agents/skills/journey-verify/SKILL.md",
+      "reason": "Portable agent skill instructions; excluded from the project documentation catalog."
+    },
+    {
+      "path": ".github/PULL_REQUEST_TEMPLATE.md",
+      "reason": "Repository pull-request template, not project documentation."
+    }
+  ],
+  "documents": [
+    { "path": "docs/README.md", "section": "start", "status": "current" },
+
+    { "path": "AGENTS.md", "section": "entry-points", "status": "current" },
+    { "path": "CLAUDE.md", "section": "entry-points", "status": "current" },
+    { "path": "README.md", "section": "entry-points", "status": "current" },
+    { "path": "CONTRIBUTING.md", "section": "entry-points", "status": "current" },
+    { "path": "GOVERNANCE.md", "section": "entry-points", "status": "current" },
+    { "path": "SECURITY.md", "section": "entry-points", "status": "current" },
+    { "path": "SUPPORT.md", "section": "entry-points", "status": "current" },
+    { "path": "CODE_OF_CONDUCT.md", "section": "entry-points", "status": "current" },
+    { "path": "THIRD_PARTY_NOTICES.md", "section": "entry-points", "status": "current" },
+    { "path": "CHANGELOG.md", "section": "entry-points", "status": "current" },
+
+    { "path": "docs/usage/agent.md", "section": "usage", "status": "current" },
+    { "path": "docs/usage/api.md", "section": "usage", "status": "current" },
+    { "path": "docs/usage/cli-reference.md", "section": "usage", "status": "current" },
+    { "path": "docs/usage/mcp.md", "section": "usage", "status": "current" },
+    { "path": "docs/usage/project-format.md", "section": "usage", "status": "current" },
+    { "path": "docs/usage/quick-start.md", "section": "usage", "status": "current" },
+    { "path": "docs/usage/studio.md", "section": "usage", "status": "current" },
+    { "path": "docs/usage/troubleshooting.md", "section": "usage", "status": "current" },
+
+    { "path": "docs/product/compatibility.md", "section": "product", "status": "current" },
+    { "path": "docs/product/positioning.md", "section": "product", "status": "current" },
+    { "path": "docs/product/privacy.md", "section": "product", "status": "current" },
+    { "path": "docs/product/roadmap.md", "section": "product", "status": "current" },
+    { "path": "docs/product/mvp-spec.md", "section": "product", "status": "historical" },
+
+    { "path": "docs/architecture/overview.md", "section": "architecture", "status": "current" },
+
+    { "path": "docs/decisions/README.md", "section": "decisions", "status": "current" },
+    { "path": "docs/decisions/0001-initial-stack.md", "section": "decisions", "status": "current" },
+    {
+      "path": "docs/decisions/0002-capture-method.md",
+      "section": "decisions",
+      "status": "current"
+    },
+    {
+      "path": "docs/decisions/0003-presentation-stage-and-manifest.md",
+      "section": "decisions",
+      "status": "current"
+    },
+    {
+      "path": "docs/decisions/0004-motion-keyframes.md",
+      "section": "decisions",
+      "status": "current"
+    },
+    {
+      "path": "docs/decisions/0005-keyboard-actions.md",
+      "section": "decisions",
+      "status": "proposed"
+    },
+    {
+      "path": "docs/decisions/0006-multi-clip-composition.md",
+      "section": "decisions",
+      "status": "proposed"
+    },
+    {
+      "path": "docs/decisions/0007-desktop-agent-os-automation.md",
+      "section": "decisions",
+      "status": "current"
+    },
+    {
+      "path": "docs/decisions/0008-desktop-capture-method.md",
+      "section": "decisions",
+      "status": "current"
+    },
+    {
+      "path": "docs/decisions/0009-desktop-project-schema.md",
+      "section": "decisions",
+      "status": "current"
+    },
+    {
+      "path": "docs/decisions/0010-electron-desktop-shell.md",
+      "section": "decisions",
+      "status": "current"
+    },
+    { "path": "docs/decisions/template.md", "section": "decisions", "status": "template" },
+
+    { "path": "docs/engineering/README.md", "section": "engineering-policy", "status": "current" },
+    { "path": "docs/engineering/status.md", "section": "engineering-policy", "status": "current" },
+    {
+      "path": "docs/engineering/capture-benchmark.md",
+      "section": "engineering-policy",
+      "status": "current"
+    },
+    {
+      "path": "docs/engineering/development-workflow.md",
+      "section": "engineering-policy",
+      "status": "current"
+    },
+    {
+      "path": "docs/engineering/engineering-standard.md",
+      "section": "engineering-policy",
+      "status": "current"
+    },
+    {
+      "path": "docs/engineering/procedures.md",
+      "section": "engineering-policy",
+      "status": "current"
+    },
+    {
+      "path": "docs/engineering/quality-and-validation.md",
+      "section": "engineering-policy",
+      "status": "current"
+    },
+    {
+      "path": "docs/engineering/release-and-maintenance.md",
+      "section": "engineering-policy",
+      "status": "current"
+    },
+    {
+      "path": "docs/engineering/resource-profiles.md",
+      "section": "engineering-policy",
+      "status": "current"
+    },
+    { "path": "docs/engineering/tooling.md", "section": "engineering-policy", "status": "current" },
+
+    {
+      "path": "docs/engineering/agent-implementation-roadmap.md",
+      "section": "engineering-active",
+      "status": "current"
+    },
+    {
+      "path": "docs/engineering/agent-m1-progress.md",
+      "section": "engineering-active",
+      "status": "current"
+    },
+    {
+      "path": "docs/engineering/agent-master-plan.md",
+      "section": "engineering-active",
+      "status": "current"
+    },
+
+    {
+      "path": "docs/engineering/agent-m0-spike-plan.md",
+      "section": "engineering-records",
+      "status": "historical"
+    },
+    {
+      "path": "docs/engineering/agent-m0-spike-report.md",
+      "section": "engineering-records",
+      "status": "historical"
+    },
+    {
+      "path": "docs/engineering/agent-m1-protocol-plan.md",
+      "section": "engineering-records",
+      "status": "historical"
+    },
+    {
+      "path": "docs/engineering/ai-qualification.md",
+      "section": "engineering-records",
+      "status": "historical"
+    },
+    {
+      "path": "docs/engineering/application-qualification.md",
+      "section": "engineering-records",
+      "status": "historical"
+    },
+    {
+      "path": "docs/engineering/capture-hardening.md",
+      "section": "engineering-records",
+      "status": "historical"
+    },
+    {
+      "path": "docs/engineering/grounding-qualification.md",
+      "section": "engineering-records",
+      "status": "historical"
+    },
+    {
+      "path": "docs/engineering/intelligence-benchmark.md",
+      "section": "engineering-records",
+      "status": "historical"
+    },
+    {
+      "path": "docs/engineering/j015-qualification.md",
+      "section": "engineering-records",
+      "status": "historical"
+    },
+    {
+      "path": "docs/engineering/j016-qualification.md",
+      "section": "engineering-records",
+      "status": "historical"
+    },
+    {
+      "path": "docs/engineering/j017-qualification.md",
+      "section": "engineering-records",
+      "status": "historical"
+    },
+    {
+      "path": "docs/engineering/linux-cli-qualification.md",
+      "section": "engineering-records",
+      "status": "historical"
+    },
+    {
+      "path": "docs/engineering/showcases.md",
+      "section": "engineering-records",
+      "status": "historical"
+    },
+    {
+      "path": "docs/engineering/v0.2.0-final-review.md",
+      "section": "engineering-records",
+      "status": "historical"
+    },
+    {
+      "path": "docs/engineering/v0.2.0-performance.md",
+      "section": "engineering-records",
+      "status": "historical"
+    },
+    {
+      "path": "docs/engineering/v0.2.0-platform-qualification.md",
+      "section": "engineering-records",
+      "status": "historical"
+    },
+    {
+      "path": "docs/engineering/v0.2.0-progress.md",
+      "section": "engineering-records",
+      "status": "historical"
+    },
+    {
+      "path": "docs/engineering/v0.2.0-r25-closeout.md",
+      "section": "engineering-records",
+      "status": "historical"
+    },
+    {
+      "path": "docs/engineering/v0.2.0-release-readiness-register.md",
+      "section": "engineering-records",
+      "status": "historical"
+    },
+    {
+      "path": "docs/engineering/v0.2.0-requirements-register.md",
+      "section": "engineering-records",
+      "status": "historical"
+    },
+    {
+      "path": "docs/engineering/v0.2.0-security-review.md",
+      "section": "engineering-records",
+      "status": "historical"
+    },
+    {
+      "path": "docs/engineering/v0.3.0-checkpoint-2.md",
+      "section": "engineering-records",
+      "status": "historical"
+    },
+    {
+      "path": "docs/engineering/v0.3.0-checkpoint-3.md",
+      "section": "engineering-records",
+      "status": "historical"
+    },
+    {
+      "path": "docs/engineering/v0.3.0-checkpoint-4.md",
+      "section": "engineering-records",
+      "status": "historical"
+    },
+    {
+      "path": "docs/engineering/v0.3.0-checkpoint-5.md",
+      "section": "engineering-records",
+      "status": "historical"
+    },
+    {
+      "path": "docs/engineering/v0.3.0-encoder-qualification.md",
+      "section": "engineering-records",
+      "status": "historical"
+    },
+    {
+      "path": "docs/engineering/v0.3.0-master-plan.md",
+      "section": "engineering-records",
+      "status": "historical"
+    },
+    {
+      "path": "docs/engineering/v0.3.0-model-free-research.md",
+      "section": "engineering-records",
+      "status": "historical"
+    },
+    {
+      "path": "docs/engineering/v0.3.0-track-c-baseline.md",
+      "section": "engineering-records",
+      "status": "historical"
+    },
+
+    {
+      "path": "docs/engineering/templates/README.md",
+      "section": "engineering-templates",
+      "status": "current"
+    },
+    {
+      "path": "docs/engineering/templates/postmortem.md",
+      "section": "engineering-templates",
+      "status": "template"
+    },
+    {
+      "path": "docs/engineering/templates/requirements-register.md",
+      "section": "engineering-templates",
+      "status": "template"
+    },
+
+    { "path": "docs/release/v0.3.0.md", "section": "releases", "status": "snapshot" },
+
+    { "path": "docs/release/v0.1.0.md", "section": "release-history", "status": "snapshot" },
+    { "path": "docs/release/v0.2.0.md", "section": "release-history", "status": "snapshot" },
+    {
+      "path": "docs/release/github-polish-report.md",
+      "section": "release-history",
+      "status": "historical"
+    },
+    {
+      "path": "docs/release/github-presentation-manifest.md",
+      "section": "release-history",
+      "status": "historical"
+    },
+    {
+      "path": "docs/release/launch-materials.md",
+      "section": "release-history",
+      "status": "historical"
+    },
+    {
+      "path": "docs/release/licensing-recommendation.md",
+      "section": "release-history",
+      "status": "historical"
+    },
+    {
+      "path": "docs/release/provenance-audit.md",
+      "section": "release-history",
+      "status": "historical"
+    },
+    {
+      "path": "docs/release/v0.2.0-approval-register.md",
+      "section": "release-history",
+      "status": "historical"
+    },
+    {
+      "path": "docs/release/v0.2.0-final-report.md",
+      "section": "release-history",
+      "status": "historical"
+    },
+    {
+      "path": "docs/release/v0.2.0-launch-package.md",
+      "section": "release-history",
+      "status": "historical"
+    },
+    { "path": "docs/release/v0.2.0-rc.md", "section": "release-history", "status": "historical" },
+    {
+      "path": "docs/release/v0.3.0-handoff.md",
+      "section": "release-history",
+      "status": "historical"
+    },
+    { "path": "docs/release/v0.3.0-rc.md", "section": "release-history", "status": "historical" },
+
+    { "path": "apps/desktop/README.md", "section": "specialized", "status": "current" },
+    { "path": "brand/brand.md", "section": "specialized", "status": "current" },
+    { "path": "brand/motion-identity.md", "section": "specialized", "status": "current" },
+    { "path": "brand/review.md", "section": "specialized", "status": "historical" },
+    { "path": "examples/README.md", "section": "specialized", "status": "current" },
+    {
+      "path": "examples/showcases/grafana/README.md",
+      "section": "specialized",
+      "status": "current"
+    },
+    { "path": "examples/videos/README.md", "section": "specialized", "status": "current" },
+    { "path": "tests/README.md", "section": "specialized", "status": "current" }
+  ]
+}
