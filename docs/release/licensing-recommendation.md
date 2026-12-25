@@ -1,5 +1,9 @@
 # License recommendation (draft for founder approval)
 
+<!-- docs-status:historical -->
+
+> **Historical record.** Written at this point in time; not current status or policy.
+
 Status: **decided 2026-12-15 - Apache-2.0.** Copyright holder: Adam Eddahmouni. No CLA or DCO.
 The repository remains private until the remaining founder gates are approved.
 

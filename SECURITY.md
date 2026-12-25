@@ -18,9 +18,11 @@ unavailable, ask the maintainer for a private channel through
 
 You should receive an acknowledgement, and coordinated disclosure can be arranged after a fix is available.
 
-## Security model (initial)
+## Security model
 
-- Restricted, versioned action protocol: no arbitrary JavaScript, shell or OS automation.
+- Restricted, versioned action protocols: browser runs use the closed browser action protocol;
+  the experimental desktop agent uses the separate closed, typed desktop action set (ADR 0007).
+  Neither executes arbitrary JavaScript or shell commands.
 - Destructive and purchase actions blocked by default.
 - Top-level navigation limited to approved origins (see containment boundaries below); loopback-only
   Studio API with exact Host validation and a per-session token.
@@ -60,12 +62,12 @@ frames, WebSockets) is outside the guard.
   consequential or pointing at a URL that looks consequential (for example `/delete` or `/checkout`).
   Both checks are heuristics: a route that performs a destructive GET with an innocent label and path
   could still be visited.
-- AI planning sends the demonstration objective and the discovered application map - page URLs,
-  titles, headings, landmarks, and control labels with roles, states and select options - to the
-  configured OpenAI-compatible endpoint. URL userinfo and fragments are removed and sensitive
+- Browser AI planning sends the demonstration objective and the discovered application map - page
+  URLs, titles, headings, landmarks, and control labels with roles, states and select options - to
+  the configured OpenAI-compatible endpoint. URL userinfo and fragments are removed and sensitive
   query values, options and states are redacted first, but that metadata is page content and may
-  still contain sensitive information. Typed field values, cookies and screenshots are not sent.
-  Deterministic planning sends nothing.
+  still contain sensitive information. Typed field values, cookies and screenshots are not sent by
+  browser planning. Deterministic planning sends nothing.
 - Service workers are blocked during discovery, recording, preview and live presentation so that
   routing remains authoritative.
 - Live presentation (`journey present`) installs the same navigation guard and safety policy as a
@@ -88,6 +90,39 @@ frames, WebSockets) is outside the guard.
   Journey does not write session state into a project or a log, but a value the application displays
   on screen is recorded like any other content. Treat run directories and exports as confidential,
   review them before sharing, and delete them when done.
+
+### Desktop agent (experimental)
+
+The desktop agent is a separate pipeline from browser demonstrations. It uses the closed, typed
+desktop action set in ADR 0007 and the policy engine. It is not a browser sandbox or an OS sandbox.
+Its main limits are:
+
+- **No origin boundary.** Once an action is dispatched, it is a real pointer or keyboard event in
+  the application in front. Application identity is a recorded name, not a security boundary.
+- **Prompt injection is in scope.** Window titles, window names, on-screen text and documents are
+  untrusted input to the model. The policy and confirmation steps are mitigations; they do not
+  understand intent.
+- **The policy is not a sandbox.** Consequential actions ask for confirmation in interactive
+  runs. Unattended runs, including CI and piped stdin, deny them and have no override flag.
+  Heuristic risk classes can misclassify an application or action; the action bound limits run
+  length but does not make an action safe.
+- **Screenshots leave the machine with a remote model.** In the CLI, each proposal sends the
+  instruction, application names and window titles, recent outcomes, and one desktop screenshot
+  to the configured endpoint unless `--no-frames` is passed. An accessibility grounding failure
+  can send one extra screenshot for the pixel fallback unless frames are off. The desktop shell
+  sends frames with no shell toggle. Typed text is not added as a field, but anything visible on
+  screen can appear in a screenshot. `--script` runs without a model.
+- **Model grounding is unqualified.** Scripted desktop input was qualified on one Windows 11
+  desktop. Tested local grounding models failed the production grounding and task gate. macOS
+  and Linux adapters exist in the engine but are not wired into the CLI.
+- **Recording is opt-in, but journals and recordings are sensitive.** `--record` or the shell
+  record toggle stores frames and a timeline locally. `agent.session` journals are redacted at
+  write time, not guaranteed anonymous: instructions, app names, typed text outside high-risk
+  applications and some window titles can remain. A projected schemaVersion 2 project only plays
+  and exports captured frames; Studio never re-executes OS actions from it.
+
+The full operator rules and privacy detail are in the [desktop agent guide](docs/usage/agent.md)
+and [privacy guide](docs/product/privacy.md).
 
 ## Real-application probe results (v0.3.0)
 

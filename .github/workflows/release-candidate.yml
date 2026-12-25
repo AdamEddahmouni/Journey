@@ -1,13 +1,13 @@
-name: Release candidate (private)
+name: Release candidate (local)
 
-# Builds the private v0.2.0 packaging candidates. It never publishes, tags or
-# pushes anything: the only output is a workflow artifact that expires.
+# Builds local packaging candidates for the current checkout. It never publishes,
+# tags or pushes anything: the only output is a workflow artifact that expires.
 # Dispatch it manually and type "prepare" to confirm.
 on:
   workflow_dispatch:
     inputs:
       confirm:
-        description: 'Type "prepare" to build private release artifacts (nothing is published)'
+        description: 'Type "prepare" to build local release candidate artifacts (nothing is published)'
         required: true
         type: string
 
@@ -36,6 +36,6 @@ jobs:
       - run: node scripts/package-local.mjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: journey-v0.2.0-private-candidates
+          name: journey-local-candidates
           path: artifacts/packaging
           retention-days: 7

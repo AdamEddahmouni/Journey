@@ -1,5 +1,9 @@
 # Flagship demonstrations (v0.2.0)
 
+<!-- docs-status:historical -->
+
+> **Historical record.** Written at this point in time; not current status or policy.
+
 Real applications, hosted locally, recorded with the actual Journey pipeline. No application
 behaviour is faked and no production account or data is used.
 

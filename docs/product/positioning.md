@@ -68,14 +68,27 @@ can be replayed, edited and re-exported without touching the browser again.
 - **Safe by default.** Approved origins for top-level navigation, blocked
   consequential actions, bounded discovery.
 
+## Experimental desktop agent
+
+A separate, experimental desktop path lives on `main` as Unreleased work after the v0.3.0 cut.
+`journey agent` drives a Windows desktop through a closed, typed action set under a policy engine,
+and opt-in recordings can be projected into schemaVersion 2 desktop projects for Studio editing and
+export. Scripted input is qualified on one Windows 11 desktop; real-model grounding and
+model-driven tasks are not qualified. Playback and export never re-execute desktop actions. It is
+not part of the v0.3.0 qualified milestone, and the [roadmap](roadmap.md) describes its limits.
+
 ## What people will expect that does not exist
 
-- Captions, narration, music and audio mixing.
+- Audio narration, music, automatic captions and audio mixing. Manual caption overlays exist as
+  structured presentation elements.
 - Sharing links, embeds, analytics and a hosted library.
-- A timeline editor with keyframes and multi-clip trimming.
+- A Studio timeline for multi-clip trimming. A keyframe timeline and motion editor exist; `journey
+compose` is an experimental CLI format for multi-clip composition, with no Studio surface.
 - Browser-extension capture and in-app planning.
-- Broader platform support (macOS, native Linux, Firefox/WebKit).
-- Real-model AI planning that is reliably good; today it is experimental.
+- Broader platform support (macOS, native Linux, Firefox/WebKit) and a qualified model-driven
+  desktop agent on every platform.
+- Reliable general AI planning. Browser planning integration is qualified and Qwen2.5 7B qualified
+  on one fixture app; desktop model grounding is unqualified.
 
 These are tracked in the [roadmap](roadmap.md), not promised here.
 
@@ -89,11 +102,12 @@ These are tracked in the [roadmap](roadmap.md), not promised here.
 
 ## Claims discipline
 
-Can say: real Chromium interactions; local-first with no telemetry; Apache-2.0;
-MP4/WebM/GIF; four presentation stages; Windows 11 and WSL2 Linux qualified;
-Grafana OSS and TodoMVC exercised as independent applications; deterministic
-planning with no model.
+Can say: real Chromium interactions; local-first with no telemetry; Apache-2.0; MP4, WebM and
+GIF export (GIF is bounded to 1280x720, 20 fps and 30 seconds); configurable presentation stages
+(16:9 at 1080p or 720p, 1:1, 4:5 and 9:16); Windows 11 and WSL2 Linux qualified; Grafana OSS,
+TodoMVC, MkDocs Material, PocketBase, Vikunja and Django Oscar exercised with recorded
+limitations; deterministic planning with no model.
 
-Cannot say yet: that the demos look good (human visual acceptance is pending),
-that it works with any application, that AI planning reliably produces good
-plans, or any performance or quality claim beyond the recorded evidence.
+Cannot say yet: that the demos look good (human visual acceptance is pending), that it works with
+any application, that AI planning reliably produces good plans, that the desktop agent is
+model-qualified, or any performance or quality claim beyond the recorded evidence.

@@ -34,8 +34,10 @@ maintainer confirms it. Maintainers can step down at any time.
 
 ## Roadmap
 
-The roadmap is the milestone list in the [MVP specification](docs/product/mvp-spec.md) and the GitHub
-issue tracker. It changes by maintainer decision, not by unilateral PR.
+The active roadmap is [docs/product/roadmap.md](docs/product/roadmap.md), with detailed sequencing
+in the GitHub issue tracker. The [MVP specification](docs/product/mvp-spec.md) is the v0.1.0
+product contract and historical baseline, not the current roadmap. The current roadmap covers the
+v0.3 line and the desktop-agent program. It changes by maintainer decision, not by unilateral PR.
 
 ## Licensing
 

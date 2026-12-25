@@ -6,36 +6,41 @@ changes, and how to move a checkout or project forward.
 
 ## Support matrix
 
-| Item                       | Supported                                                                                                                                                                                   |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Node.js                    | LTS lines only: 22.13+, 24 or 26 (26 recommended). 22.13 is the floor because pnpm 11.9 requires it and ESLint 10 requires it on the 22 line. Odd-numbered Current lines are not supported. |
-| pnpm                       | 11 or newer (`packageManager` pins 11.9.0)                                                                                                                                                  |
-| Project schema             | `schemaVersion` 1 (browser projects) and `schemaVersion` 2 (desktop projects from agent sessions; see ADR 0009)                                                                             |
-| Browser engine             | Chromium via Playwright                                                                                                                                                                     |
-| MCP protocol revision      | `2024-11-05` (stdio, tools capability)                                                                                                                                                      |
-| Windows 11 (x64)           | Qualified: build, tests, CLI, Studio, recording and export. Latest full run at the Phase 1 integration: 315 passed, 11 skipped of 326                                                       |
-| Linux (x64, WSL2 Ubuntu)   | Re-qualified at the Phase 1 integration (2026-12-16, FFmpeg 7.0.2 and Chromium): 316 passed, 10 skipped of 326. Without FFmpeg, video export is unavailable. Native Linux is not qualified. |
-| FFmpeg                     | Required for video export, with `ffprobe` from the same distribution. Qualified with FFmpeg 9.0 (Windows) and 7.0.2 (WSL2).                                                                 |
-| macOS (x64 or arm64)       | Not qualified (no environment available)                                                                                                                                                    |
-| Windows arm64, Linux arm64 | Not qualified (no environment available; the x64 build is what is tested)                                                                                                                   |
-| 32-bit x86                 | Not qualified (no 32-bit environment available)                                                                                                                                             |
+| Item                       | Supported                                                                                                                                                                                              |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Node.js                    | Node.js LTS lines only: 22.13+, 24, or 26 (26 recommended). 22.13 is the floor because pnpm 11.9 requires it and ESLint 10 requires it on the 22 line. Odd-numbered Current lines are not supported.   |
+| pnpm                       | 11 or newer (`packageManager` pins 11.9.0)                                                                                                                                                             |
+| Project schema             | `schemaVersion` 1 (browser projects) and `schemaVersion` 2 (desktop projects from agent sessions; see ADR 0009)                                                                                        |
+| Browser engine             | Chromium via Playwright                                                                                                                                                                                |
+| MCP protocol revision      | `2024-11-05` (stdio, tools capability)                                                                                                                                                                 |
+| Windows 11 (x64)           | Qualified: build, tests, CLI, Studio, recording and export. See the dated historical suite evidence below.                                                                                             |
+| Linux (x64, WSL2 Ubuntu)   | Qualified when FFmpeg is available (re-qualified at the Phase 1 integration on 2026-12-16 with FFmpeg 7.0.2 and Chromium). Without FFmpeg, video export is unavailable. Native Linux is not qualified. |
+| FFmpeg                     | Required for video export, with `ffprobe` from the same distribution. Qualified with FFmpeg 9.0 (Windows) and 7.0.2 (WSL2).                                                                            |
+| macOS (x64 or arm64)       | Not qualified (no environment available)                                                                                                                                                               |
+| Windows arm64, Linux arm64 | Not qualified (no environment available; the x64 build is what is tested)                                                                                                                              |
+| 32-bit x86                 | Not qualified (no 32-bit environment available)                                                                                                                                                        |
 
 Do not assume broader platform support than this table states. Browser automation is
 Chromium-only. Node.js support is the range declared in `engines`
 (`^22.13.0 || ^24.0.0 || ^26.0.0`); odd-numbered "Current" lines are not supported, and CI runs
-22.13, 24 and 26. At the Phase 1 integration the suite was re-executed on 22.13.0, 22.23.5, 24.24.0
-and 26.15.0 with identical results (315 passed, 11 skipped each).
-Test counts grow as tests are added: the R19 Linux count is preserved as a historical result,
-and a lower older count is not a failure.
+22.13, 24 and 26.
+
+Historical suite evidence (Phase 1 integration, 2026-12-16; not a current test count): the suite
+recorded 315 passed and 11 skipped of 326 on Windows 11 x64, and 316 passed and 10 skipped of 326 on
+Linux x64 WSL2 Ubuntu. The Phase 1 integration also ran on Node 22.13.0, 22.23.5, 24.24.0 and
+26.15.0. Test counts grow as tests are added; older counts are historical results, not failures.
 
 ## What is compatible
 
-- **Projects.** `schemaVersion` 1 is stable for browser demonstrations. v0.1.0 projects load in v0.2.0 unchanged. An opt-in desktop project uses `schemaVersion` 2 (`kind: "desktop"`), as decided in [ADR 0009](../decisions/0009-desktop-project-schema.md); v1 readers reject it explicitly, and browser projects are never silently converted.
+- **Projects.** `schemaVersion` 1 is stable for browser demonstrations. v0.1.0 projects load in v0.2.0 and v0.3.0 unchanged. An opt-in desktop project uses `schemaVersion` 2 (`kind: "desktop"`), as decided in [ADR 0009](../decisions/0009-desktop-project-schema.md); v1 readers reject it explicitly, and browser projects are never silently converted. See [Project format](../usage/project-format.md#reader-support) for the full reader table:
+  - Studio opens, edits, saves and imports both versions through `anyProjectSchema`; new Studio preview or record jobs accept browser v1 projects only.
+  - The CLI project commands `validate`, `preview`, `record`, `present` and `doctor [project]` read browser v1 only and reject v2. `journey session project` writes v2; `journey export <run>` re-composes runs from either schema.
+  - MCP `journey_inspect_project` and `journey_validate_project` read browser v1 only; `journey_export_run` re-composes an existing run.
 - **New fields are additive and optional.** `scene` on a step, and manifest/timeline fields such
   as `framesBytes` and `dispatchedAtMs`, do not invalidate older files.
 - **Runs.** Older run directories can still be re-exported (`journey export <run>`), as long as
   `frames.json`, `timeline.json` and the frames exist.
-- **The closed action protocol.** No action was added or changed in v0.2.0.
+- **The closed browser action protocol.** No browser action was added or changed in v0.2.0 or v0.3.0. The desktop agent has a separate closed action set (`pointer`, `keys`, `window`, `waitFor`, ADR 0007).
 - **Agent session documents.** Desktop agent sessions are recorded as `agent.session`
   documents, not Journey projects. They have their own schema version. A recorded session can
   be projected explicitly into a schemaVersion 2 desktop project with
@@ -73,8 +78,9 @@ application behaves unexpectedly, report it with the compatibility template.
   where possible.
 - Engine exports in `@journey/core` are pre-1.0 and may change signature.
 - The Studio HTTP API is internal to its bundled UI and is not a compatibility promise.
-- A reader older than a project strips fields it does not know. Re-saving with an older reader
-  drops them, so edit newer projects with a matching Journey version.
+- Within browser schema v1, an older reader strips fields it does not know. Re-saving with an older
+  reader drops them, so edit newer v1 projects with a matching Journey version. A v1 reader rejects a
+  schemaVersion 2 desktop project explicitly; edit or export v2 projects with a current checkout.
 
 ## Migrating from v0.1.0
 
@@ -101,11 +107,61 @@ No project or run migration step is required. What is new in v0.2.0:
 Existing scripts keep working: `export` still defaults to MP4 at the stored presentation, and
 `record` still writes to `artifacts/runs`.
 
+## Migrating from v0.2.0
+
+`v0.3.0` is a qualified milestone on `main`; it is not tagged or published as a GitHub Release. The
+only tagged release is `v0.1.0`. Update a checkout with:
+
+```sh
+git pull
+pnpm install
+pnpm build
+pnpm --filter @journey/core exec playwright install chromium
+pnpm journey doctor
+```
+
+No project or run migration is required for browser demonstrations. What is new in the v0.3.0
+snapshot:
+
+- Deterministic planning decomposes multi-part objectives into ordered clauses, follows a
+  narrative across pages, respects a target duration and explains its choices.
+- Discovery models feature groups and dialog/menu views; Studio adds an application map,
+  exclusions and grounded step insertion.
+- Studio adds a scrubbable timeline, draggable and keyboard-editable motion keyframes, structured
+  presentation elements (title/end cards, chapters, manual captions, lower thirds, callouts,
+  highlights and numbered steps), brand settings and templates.
+- Export adds `--quality draft|balanced|high`, a GIF two-pass palette and a verified per-run export
+  cache. GIF remains bounded to 1280x720, 20 fps and 30 seconds.
+- Browser-level Studio interaction and accessibility qualification; the closed browser action
+  protocol is unchanged.
+
+New browser project fields are optional inside schemaVersion 1. A v0.2.0 checkout can read a
+v0.3.0 browser project that uses only v0.2.0 fields; keyframes and presentation elements are
+dropped if a v0.2.0 reader re-saves the project. Schema version 2 desktop projects and projected
+desktop runs need a current checkout.
+
+### Changes after the v0.3.0 cut on `main`
+
+The version on `main` is still `0.3.0`, with Unreleased work on top of the qualified milestone:
+
+- The experimental Windows desktop agent (`journey agent`, `journey session project`) and Studio
+  v2 desktop projects; scripted input is qualified on one Windows 11 desktop, while model-driven
+  grounding is unqualified.
+- Opt-in `--no-side-effects` request blocking and allowlisting on browser commands.
+- `--ci` unattended mode with one JSON document on stdout and classified exit codes.
+- Experimental `journey compose` for a separate multi-clip composition document.
+- Follow-up fixes including #62 (hidden controls activated through their visible label) and #63
+  (state-dependent plan targets).
+
+These changes are not part of the v0.3.0 snapshot and are not tagged or published.
+
 ## Reverting
 
-The project format did not change, so a v0.1.0 checkout can read v0.2.0 projects that use only
-v0.1.0 fields. A project that uses `scene` loses that field if re-saved by v0.1.0. Session files
-are plain Playwright storage states and are not read by v0.1.0 commands.
+The browser project format did not change between v0.1.0 and v0.2.0, so a v0.1.0 checkout can read
+v0.2.0 browser projects that use only v0.1.0 fields. A project that uses `scene` loses that field if
+re-saved by v0.1.0. Session files are plain Playwright storage states and are not read by v0.1.0
+commands. Schema version 2 desktop projects and projected desktop runs are rejected by v0.1.0 and
+v0.2.0 readers; keep a matching checkout to open or export them.
 
 ## Version sources
 

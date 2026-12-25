@@ -1,5 +1,9 @@
 # GitHub presentation manifest (v0.2.0)
 
+<!-- docs-status:historical -->
+
+> **Historical record.** Written at this point in time; not current status or policy.
+
 Every proposed change to the remote repository, in one place. The founder authorized the
 non-public items on 2026-12-15, so **a subset has been executed** (below); the rest stays pending.
 The local documentation and assets in this branch are prepared; any remaining remote mutation

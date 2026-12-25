@@ -1,5 +1,9 @@
 # Launch materials (drafts)
 
+<!-- docs-status:historical -->
+
+> **Historical record.** Written at this point in time; not current status or policy.
+
 Status: **drafts, nothing published.** Every item is gated by F-06 in the
 [approval register](v0.2.0-approval-register.md). Claims follow
 [positioning](../product/positioning.md): no quality claims before human visual

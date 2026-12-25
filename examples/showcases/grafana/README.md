@@ -35,8 +35,8 @@ developed application locally with synthetic data only.
 
 ## The demonstration
 
-The Journey project (`grafana.journey.json`) is a 10-step, manually authored sequence. It is not
-claimed to be fully automatic:
+The Journey project (`grafana.journey.json`) is a manually authored, 10-step sequence across five
+phases. It is not claimed to be fully automatic:
 
 1. Open the dashboard.
 2. Change the time range from the last 6 hours to the last 30 minutes.

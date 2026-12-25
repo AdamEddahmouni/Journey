@@ -1,5 +1,9 @@
 # J016 qualification - cinematic motion and presentation
 
+<!-- docs-status:historical -->
+
+> **Historical record.** Written at this point in time; not current status or policy.
+
 This record covers the J016 campaign: natural cursor motion, interaction
 choreography, scroll presentation, intelligent camera framing and zoom,
 navigation continuity, pacing, and truthful presentation configuration. It is

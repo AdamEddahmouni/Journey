@@ -1,7 +1,9 @@
 # 0004 - Motion keyframes as an additive, bounded protocol field
 
-- Status: accepted in principle (2026-12-17); the vertical slice is implemented and awaiting independent review
+- Status: accepted
 - Date: 2026-12-17
+- Supersedes: none
+- Superseded by: none
 - Context: v0.3.0 Track B (Studio timeline editing, per-step motion), issues #6 and #7
 
 ## Context

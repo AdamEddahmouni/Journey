@@ -18,6 +18,9 @@ Read [Security posture](#security-posture) before pointing it at a real machine.
 
 ## Run it
 
+Like the rest of the CLI, the agent requires Node.js LTS lines only: 22.13+, 24, or 26 (26
+recommended), and pnpm 11+.
+
 ```sh
 # Exercise the loop and the policy: no model, no real desktop
 pnpm journey agent "open notepad" --fake --script actions.json --json
@@ -160,23 +163,24 @@ Recording is opt-in. Pass `--record <dir>` to save frames at action boundaries, 
 `--record`, frames are captured only for a proposal or the vision fallback and are discarded.
 
 ```sh
-journey agent "fill the note" --record artifacts/runs
-journey session project artifacts/runs/<run>/session.json \
+pnpm journey agent "fill the note" --record artifacts/runs
+pnpm journey session project artifacts/runs/<run>/session.json \
   --recording artifacts/runs/<run> \
   -o artifacts/projects/desktop-demo.journey.json \
   --run-dir artifacts/runs
-journey export artifacts/runs/<projected-run> --format webm
+pnpm journey export artifacts/runs/<projected-run> --format webm
 ```
 
-Projection writes a `schemaVersion` 2 desktop project (`kind: "desktop"`) and a run directory with
+Projection writes a [schemaVersion 2 desktop project](project-format.md#desktop-projects-schemaversion-2) (`kind: "desktop"`) and a run directory with
 copied frames, a compacted timeline, the redacted session and a manifest whose source is
 `desktop`. It keeps executed entries only, trims long idle gaps, maps grounding rectangles to
 normalized focus regions, and carries the redaction report (ADR 0009). Old schemaVersion 1
 browser projects remain valid and are not rewritten.
 
-Studio opens v2 desktop projects in a dedicated editor (steps, timeline, scenes, focus regions,
-presentation elements and the redaction report). Playback and export use the captured frames and
-timeline only; they never dispatch desktop actions to the operating system. Re-executing OS
+Studio opens v2 desktop projects in a dedicated editor for steps, timeline, scenes, holds,
+presentation elements and the redaction report, and shows recorded focus regions. Playback and
+export use the captured frames and timeline only; they never dispatch desktop actions to the
+operating system. Re-executing OS
 actions remains an `agent.task` operation under the policy engine. The desktop shell adds a
 record toggle, an agent sessions panel with Open in Studio, and an embedded Studio window.
 
@@ -307,8 +311,8 @@ session, and read the journal afterwards. Use `--fake` to rehearse a script safe
   CLI path.
 - **The real surface is Windows-only.** The CLI constructs the Windows adapter; macOS and Linux
   adapters exist in the engine but are not wired here.
-- **The desktop shell is not part of this command.** No overlay, confirmation queue or global
-  shortcut from `apps/desktop`.
+- **This CLI command does not launch the desktop shell.** The Electron overlay, control window,
+  record toggle and embedded Studio belong to `apps/desktop`; `journey agent` uses the CLI surface.
 
 ## Common failures
 

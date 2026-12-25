@@ -10,9 +10,9 @@ weight, and a camera that reframes without disorienting.
    path already taken; the cursor is the subject and always ends at the
    target, not near it.
 2. **Distance sets effort.** Cursor travel uses a Fitts-aware duration
-   (`90 + 150 × step index` ms, scaled and clamped by the pace profile): a
-   long move takes longer than a short one, and the easing is cubic
-   (ease-in-out), never linear.
+   (`(90 + 150 × log2(distance / target width + 1))` ms, scaled and clamped
+   by the pace profile): a long move to a small target takes longer, and the
+   easing is cubic (ease-in-out), never linear.
 3. **The camera is patient.** Camera shots are grouped with hysteresis: a
    small layout change does not yank the frame, a page change resets it, and
    long scrolls release an aggressive zoom back toward the overview. Zoom is

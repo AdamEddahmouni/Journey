@@ -11,12 +11,35 @@ machine, and how to delete it.
 | Recorded frames, timeline and videos | `artifacts/runs/<timestamp>-<name>/`                         |
 | Executed and saved projects          | Run directory, `artifacts/projects/`, or any path you choose |
 | Authorized session state             | `artifacts/sessions/session.json` by default                 |
+| Desktop agent session journal        | `--out <file>`, or printed with `--json`; stored locally     |
+| Opt-in desktop recording             | The directory passed to `journey agent --record <dir>`       |
+| Projected desktop project and run    | `artifacts/projects/` (or `--out`) and `artifacts/runs/`     |
 | Studio jobs and progress             | In the Studio process; nothing is persisted beyond the run   |
 | Discovery and planning data          | In memory; written only when you write a project file        |
 
 No telemetry, analytics, crash reporting or update checks are implemented. `artifacts/` is
 gitignored so recorded media is not committed by accident, but the files are still on disk: a
 recording of a signed-in app can contain personal data in its frames.
+
+### Desktop agent journals and recordings
+
+- **Journals are redacted at write time, not read time.** Typed text in high-risk applications and
+  matched window titles are redacted, but the instruction, application names, typed text in
+  ordinary applications and some window content can remain. A journal is sensitive even without
+  frames.
+- **Recordings are opt-in.** Without `--record`, screenshots are captured for a model proposal or
+  the vision fallback and discarded; they never enter the journal or a run directory. With
+  `--record`, frames, `frames.json`, `timeline.json`, `recording.json` and a copy of `session.json`
+  are saved in the chosen run directory.
+- **Projection copies local media.** `journey session project` writes a schemaVersion 2 desktop
+  project under `artifacts/projects/` (or `--out`) and a run under `artifacts/runs/` with copied
+  frames, a compacted timeline, the redacted session and a manifest. It keeps executed actions
+  only and carries the redaction report (ADR 0009). Studio saving into that run keeps the link.
+- **Screenshots and recordings can show anything on screen.** Desktop screenshots sent to a
+  configured model are covered under [What the desktop agent sends](#what-the-desktop-agent-sends).
+  Opt-in frames and exported videos can contain credentials, personal data and values typed into
+  fields. Review journals, frames, projects and exports before sharing them, and delete them when
+  done.
 
 ## What can leave the machine
 
@@ -163,8 +186,11 @@ Journey writes only to the working directory (and to session or output paths you
 
 - run directories (`artifacts/runs/<id>/`): captured frames, timeline, manifest, the executed
   project and the exported video;
-- saved projects (`artifacts/projects/` or paths you choose) and re-exports;
+- saved projects (`artifacts/projects/` or paths you choose, including desktop v2 projects) and
+  re-exports;
 - session files (`artifacts/sessions/` by default);
+- desktop agent journals written with `--out` (or printed only, when no path is given), opt-in
+  recording directories, and projected desktop runs under `artifacts/runs/`;
 - Studio jobs and progress, which live in the Studio process and vanish when it exits.
 
 Delete those files, or the whole `artifacts/` directory, to remove them. There is no service to

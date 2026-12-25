@@ -1,5 +1,9 @@
 # Desktop capture hardening matrix
 
+<!-- docs-status:historical -->
+
+> **Historical record.** Written at this point in time; not current status or policy.
+
 Internal engineering record, 2026-12-24. This records the live display matrix
 for overlay capture exclusion and geometry. It is evidence about specific
 hardware and builds, not a platform-wide guarantee.

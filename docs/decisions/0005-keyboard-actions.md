@@ -1,10 +1,16 @@
 # 0005 - Semantic keyboard actions for common application workflows
 
-- Status: proposed (research only; no protocol change is made until it is accepted)
+- Status: proposed
 - Date: 2026-12-17
+- Supersedes: none
+- Superseded by: none
 - Context: v0.3.0 keyboard research (Track C / issue #49 follow-up, the TodoMVC finding)
-- Related: [0004 - Motion keyframes](0004-motion-keyframes.md), the closed action protocol
-  (`packages/protocol/src/schema.ts`), the safety policy (`packages/core/src/safety`)
+- Related: [0004 - Motion keyframes](0004-motion-keyframes.md),
+  [0006 - Multi-clip presentation composition](0006-multi-clip-composition.md),
+  [0009 - Desktop project schema version 2](0009-desktop-project-schema.md), the closed action
+  protocol (`packages/protocol/src/schema.ts`), the safety policy (`packages/core/src/safety`)
+
+Status detail: proposed for research only. No protocol change is made until this record is accepted.
 
 ## Context
 
@@ -54,15 +60,21 @@ A new action, not a modifier on an existing one:
 
 ## Compatibility implications
 
-Adding an action is a **major protocol change**: `ACTION_NAMES` grows and `schemaVersion` must
-move from 1 to 2, because a v0.2 reader cannot execute a `press` step and silently dropping it
-would change the demonstration. The project format's documented rule is that a new action or a
-changed meaning bumps the version.
+Adding an action is a **major protocol change**: `ACTION_NAMES` grows and the browser Journey
+project schema version must move to the next free version, because a v0.2 reader cannot execute
+a `press` step and silently dropping it would change the demonstration. The project format's
+documented rule is that a new action or a changed meaning bumps the version.
+
+**Schema allocation note (2026-12-24).** [ADR 0009](0009-desktop-project-schema.md) assigns
+literal `schemaVersion: 2` to desktop projects (`kind: "desktop"`). A browser project with `press`
+therefore cannot use version 2. If this record is accepted, it takes the next free browser project
+schema version (currently 3) and includes a migration note.
 
 This is the main reason the record is proposed rather than accepted. Options:
 
-1. Bump to `schemaVersion: 2` with a migration note (v1 projects remain readable; v2 projects
-   are rejected by old readers with a clear message). This is the honest option.
+1. Move to the next free schema version (currently 3) with a migration note (v1 projects remain
+   readable; projects with the new version are rejected by old readers with a clear message). This
+   is the honest option.
 2. Extend `type` with `submit: true`. It changes the meaning of an existing action and is
    therefore also a version bump, with a worse contract.
 3. Do nothing and keep the documented TodoMVC limit. The demonstration still teaches the
@@ -131,9 +143,11 @@ the two questions that are cheap to settle in code:
 - the safety rules as a pure decision: sensitive fields refused, Enter blocked by a consequential
   submitter unless explicitly allowed, arrows/Space restricted by role, Escape dismiss-only.
 
-The compatibility evaluation is recorded in the module: a `press` writer needs
-`schemaVersion: 2`, v1 projects stay readable and unchanged, and a v1 reader must reject a v2
-project with a clear message rather than drop the step. `supportsKeyboardPress(version)` is the
+The compatibility evaluation is recorded in the module: a `press` writer needs the next free
+schema version (currently 3; schema version 2 is reserved for desktop projects by ADR 0009), v1
+projects stay readable and unchanged, and an old reader must reject the new version with a clear
+message rather than drop the step. The prototype was written before ADR 0009 and its original
+version-2 note is superseded by the allocation rule above. `supportsKeyboardPress(version)` is the
 smallest useful capability check; a full negotiation mechanism is not justified by one action.
 
 What was not prototyped, and why: the Actor-side focus verification, trusted key dispatch and
@@ -144,5 +158,6 @@ is the reason to wait.
 ## Disposition
 
 Research documented; the safety contract is prototyped in isolation, with no protocol change and
-nothing integrated into the Actor. Promote it only when the schema-version decision is made; the
-finding stays recorded as a known limitation of the current protocol.
+nothing integrated into the Actor. Promote it only when this record is accepted and the next free
+schema version is assigned; the finding stays recorded as a known limitation of the current
+protocol.

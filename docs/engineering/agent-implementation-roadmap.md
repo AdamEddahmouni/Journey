@@ -8,22 +8,22 @@
 > decisions those plans depend on.
 
 - Status: active, 2026-12-25. M1 is qualified on one Windows 11 desktop; the M3 CLI recording/projection/export path and the Electron shell's recording, embedded Studio Open in Studio, edit, save and run re-export flow are verified live (the shell run used a scripted local endpoint); other Studio and shell paths have synthetic evidence.
-- Baseline: `origin/main` at `d158980` (v0.3.0 merged) plus the `feat/plan-execution` work.
+- Baseline: `main`; the agent M1/M3 work was merged in `fdd1747` (with v0.3.0 already on `main`).
 - Sizing: relative, not a promise. The program is XL.
 
 ## 1. Gates
 
 A milestone is not "done" because its tasks are checked; it is done when its gate evidence exists.
 
-| Gate | Milestone | Question answered                                  | Exit evidence                                                            |
-| ---- | --------- | -------------------------------------------------- | ------------------------------------------------------------------------ |
-| G0   | M0        | Shell, model baseline and latency baseline decided | Spike report with measurements; D1 and D8 resolved in the master plan    |
-| G1   | M1        | Journey can operate a computer under control       | Five scripted desktop tasks pass; policy table green; kill switch proven |
-| G2   | M2        | Journey keeps up with a person                     | Latency budgets met; barge-in at every state; a voice session recorded   |
-| G3   | M3        | A session becomes a polished, repeatable artifact  | Export, edit, re-export; Studio embedded; old projects still open        |
-| G4   | M4        | The platform claim is evidence-backed              | Matrix rows per OS or explicit unqualified cells with reasons            |
-| G5   | M5        | The ecosystem exists                               | A parameterized task replays; a skill pack installs; MCP tools qualified |
-| G6   | M6        | It scales                                          | Parallel sessions, a revocable share, and a hosted-tier decision         |
+| Gate | Milestone | Question answered                                 | Exit evidence                                                             |
+| ---- | --------- | ------------------------------------------------- | ------------------------------------------------------------------------- |
+| G0   | M0        | Shell and model baseline decided; latency unknown | Retrospective report; D1 and D8 resolved; missing measurements as unknown |
+| G1   | M1        | Journey can operate a computer under control      | Five scripted desktop tasks pass; policy table green; kill switch proven  |
+| G2   | M2        | Journey keeps up with a person                    | Latency budgets met; barge-in at every state; a voice session recorded    |
+| G3   | M3        | A session becomes a polished, repeatable artifact | Export, edit, re-export; Studio embedded; old projects still open         |
+| G4   | M4        | The platform claim is evidence-backed             | Matrix rows per OS or explicit unqualified cells with reasons             |
+| G5   | M5        | The ecosystem exists                              | A parameterized task replays; a skill pack installs; MCP tools qualified  |
+| G6   | M6        | It scales                                         | Parallel sessions, a revocable share, and a hosted-tier decision          |
 
 Gate evidence recorded on 2026-12-24 and 2026-12-25: **G1 met** on one Windows 11 desktop (five
 scripted tasks, policy table and kill switch; [agent-m1-progress.md](agent-m1-progress.md)).
@@ -82,8 +82,13 @@ Full plan: [agent-m0-spike-plan.md](agent-m0-spike-plan.md).
 | M0-07 | A2  | Input injection prototype in a disposable app             | Click/type log; user-priority check          | -         |
 | M0-08 | A5  | Local model round trip over an OpenAI-compatible endpoint | TTFT, tokens/s, parsed action JSON           | M0-04     |
 | M0-09 | A5  | Model shortlist scored on fixture screens                 | Grounding accuracy and speed table           | M0-08     |
-| M0-10 | A4  | End-to-end latency baseline                               | p50/p95 per stage, committed JSON            | M0-02..09 |
-| M0-11 | All | Spike report, ADR updates, M1 go/no-go                    | Report merged; D1/D8 recorded                | M0-01..10 |
+| M0-10 | A4  | End-to-end latency baseline                               | Not recovered; recorded as unknown           | M0-02..09 |
+| M0-11 | All | Spike report, ADR updates, M1 go/no-go                    | Retrospective merged; D1/D8 recorded         | M0-01..10 |
+
+M0 is closed by the [retrospective](agent-m0-spike-report.md). The original measurements are not in
+the repository and the M0-10 latency baseline was not recovered; those values remain unknown and no
+M0 threshold is claimed as met. D1 (Electron) and D8 (no qualified local model default) are
+resolved in the [master plan](agent-master-plan.md#13-decision-register).
 
 ## 4. M1 - Desktop foundation
 

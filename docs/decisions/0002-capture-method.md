@@ -2,6 +2,8 @@
 
 - Status: accepted
 - Date: 2026-12-09
+- Supersedes: none
+- Superseded by: none
 - Related: J002 (end-to-end technical feasibility)
 
 ## Context

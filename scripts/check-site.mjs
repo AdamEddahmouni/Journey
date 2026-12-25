@@ -6,11 +6,50 @@
  * Usage: node scripts/check-site.mjs [origin] [outputDir]
  */
 /* global document, window, getComputedStyle */
-import { mkdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { createServer } from 'node:http';
+import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
+import { extname, join, normalize, sep } from 'node:path';
 import { chromium } from 'playwright';
 
-const origin = process.argv[2] ?? 'http://127.0.0.1:4319';
+const siteDir = join(process.cwd(), 'site');
+const types = {
+  '.css': 'text/css',
+  '.gif': 'image/gif',
+  '.html': 'text/html; charset=utf-8',
+  '.jpg': 'image/jpeg',
+  '.js': 'text/javascript',
+  '.json': 'application/json',
+  '.mp4': 'video/mp4',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+  '.webm': 'video/webm',
+};
+let origin = process.argv[2];
+let server = null;
+if (!origin) {
+  server = createServer((request, response) => {
+    const pathname = decodeURIComponent(new URL(request.url ?? '/', 'http://127.0.0.1').pathname);
+    const relative = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
+    const candidate = normalize(join(siteDir, relative));
+    if (
+      !candidate.startsWith(`${siteDir}${sep}`) ||
+      !existsSync(candidate) ||
+      !statSync(candidate).isFile()
+    ) {
+      response.writeHead(404);
+      response.end('Not found');
+      return;
+    }
+    response.writeHead(200, {
+      'content-type': types[extname(candidate).toLowerCase()] ?? 'application/octet-stream',
+    });
+    response.end(readFileSync(candidate));
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  origin = `http://127.0.0.1:${address.port}`;
+  console.log(`Serving ${siteDir} at ${origin}`);
+}
 const outDir = process.argv[3] ?? 'artifacts/showcases';
 mkdirSync(outDir, { recursive: true });
 
@@ -300,6 +339,7 @@ try {
   await page.close();
 } finally {
   await browser.close();
+  if (server) await new Promise((resolve) => server.close(resolve));
 }
 
 if (problems.length > 0) {

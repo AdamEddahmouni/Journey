@@ -1,5 +1,9 @@
 # GitHub presentation campaign - final report
 
+<!-- docs-status:historical -->
+
+> **Historical record.** Written at this point in time; not current status or policy.
+
 **Status: LOCALLY COMPLETE - REMOTE INTEGRATION NOT AUTHORIZED.**
 
 This report closes the GitHub excellence and repository presentation campaign. The product

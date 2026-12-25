@@ -1,7 +1,8 @@
 # Public API and package entry points
 
 Journey is a pnpm workspace. Nothing is published to a registry yet; the packages are consumed
-from the checkout. All packages are ESM (`"type": "module"`) and require Node.js 22.13+.
+from the checkout. All packages are ESM (`"type": "module"`) and require Node.js LTS lines only:
+22.13+, 24, or 26 (26 recommended).
 
 | Package             | Entry point              | Resolves to                             |
 | ------------------- | ------------------------ | --------------------------------------- |
@@ -24,6 +25,11 @@ import {
   projectSchema,
   parseProject,
   safeParseProject,
+  desktopProjectSchema,
+  anyProjectSchema,
+  parseAnyProject,
+  safeParseAnyProject,
+  DESKTOP_PROJECT_VERSION,
   stepSchema,
   targetSchema,
   motionSchema,
@@ -36,9 +42,13 @@ import {
 } from '@journey/protocol';
 ```
 
-`parseProject(input)` throws on invalid input; `safeParseProject(input)` returns a
-`{ success, data | error }` result for UI and CLI validation flows. The exported schemas are Zod
-schemas, so they compose with `zod` in your own validation.
+`parseProject(input)` throws on invalid schema version 1 browser input; `safeParseProject(input)`
+returns a `{ success, data | error }` result for UI and CLI validation flows. `parseAnyProject` and
+`anyProjectSchema` accept both v1 browser and v2 desktop projects; use them only where both are
+valid, as Studio does when opening, importing or saving projects. The CLI project commands and MCP
+project tools keep the v1-only `parseProject` boundary. See
+[Project format](project-format.md#reader-support). The exported schemas are Zod schemas, so they
+compose with `zod` in your own validation.
 
 ## `@journey/core`
 
@@ -109,8 +119,9 @@ runs the built binary. See the [CLI reference](cli-reference.md).
 
 ## Stability
 
-- `@journey/protocol`: the project format is versioned by `schemaVersion`; additive optional
-  fields stay within version 1, breaking changes require a bump and a migration note.
+- `@journey/protocol`: the project format is versioned by `schemaVersion`. Additive optional
+  fields stay within browser version 1; breaking browser changes require a new version and a
+  migration note. Version 2 is the desktop project schema (ADR 0009); v1 readers reject it.
 - `@journey/core`: the exported functions are used by the CLI and Studio, but the engine is
   pre-1.0 and signatures may change between minor versions.
 - `@journey/studio`: only the `./server` entry point is exported.

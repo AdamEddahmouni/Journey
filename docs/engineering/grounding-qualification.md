@@ -1,5 +1,9 @@
 # Grounding qualification: can a local VLM click the right element?
 
+<!-- docs-status:historical -->
+
+> **Historical record.** Written at this point in time; not current status or policy.
+
 Internal engineering record, 2026-12-23. This is not a release announcement.
 
 ## Purpose

@@ -1,5 +1,9 @@
 # J017 qualification - media integrity
 
+<!-- docs-status:historical -->
+
+> **Historical record.** Written at this point in time; not current status or policy.
+
 This record covers the J017 campaign: capture timing, frame reconstruction,
 presentation dimensions, compositor correctness, recording/export lifecycle and
 media verification. It is engineering evidence, not a claim of cinematic

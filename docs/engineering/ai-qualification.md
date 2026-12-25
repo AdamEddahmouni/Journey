@@ -1,5 +1,9 @@
 # Local AI planning qualification (U03)
 
+<!-- docs-status:historical -->
+
+> **Historical record.** Written at this point in time; not current status or policy.
+
 Internal engineering record, 2026-12-16. This documents which free local models
 can drive Journey's optional AI planner, on which hardware, with what evidence.
 It is not a release announcement.

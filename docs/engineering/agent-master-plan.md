@@ -8,11 +8,10 @@ This is not a release announcement. Nothing here is scheduled or promised until 
 slice is implemented and qualified. No dates are given.
 
 - Status: active, 2026-12-25; scoping decisions resolved 2026-12-22 (section 13).
-- Baseline: `origin/main` at `d158980`, with v0.3.0 merged; the current execution branch is
-  `feat/plan-execution`. M1 is qualified on one Windows 11 desktop, and M3 has live CLI and
-  Electron shell evidence (recording, embedded Studio Open in Studio, edit/save and run
-  re-export) plus synthetic evidence for the remaining Studio paths; see
-  [agent-m1-progress.md](agent-m1-progress.md).
+- Baseline: `main`; v0.3.0 is merged, and the agent M1/M3 work was merged in `fdd1747`. M1
+  is qualified on one Windows 11 desktop, and M3 has live CLI and Electron shell evidence (recording,
+  embedded Studio Open in Studio, edit/save and run re-export) plus synthetic evidence for the
+  remaining Studio paths; see [agent-m1-progress.md](agent-m1-progress.md).
 - Evidence base: the architecture overview, the roadmap, the MVP specification, the v0.2.0
   registers, the existing platform qualification records and the public documentation of OpenAI's
   Skydive (December 2026). No new research was started for this plan; model and library choices are
@@ -143,9 +142,9 @@ Following the existing package structure rather than inventing a parallel one:
 - `packages/core/src/voice` - voice activity detection, speech-to-text and text-to-speech adapters.
 - `packages/protocol/src/agent` - the session journal and task documents, plus the desktop action
   kinds and risk annotations.
-- `apps/desktop` - the desktop shell (Electron by default; Tauri only if the M0 spike justifies a
-  Node sidecar or the engine moves): main process (engine, OS access), preload with a narrow typed
-  IPC surface, overlay renderer and control panel.
+- `apps/desktop` - the Electron desktop shell (D1; [ADR 0010](../decisions/0010-electron-desktop-shell.md)):
+  main process (engine, OS access), preload with a narrow typed IPC surface, overlay renderer and
+  control panel.
 - `apps/cli` - a `journey agent` command that runs the same engine headlessly.
 - Reused: `actor` (browser), `motion`, `capture`, `replay`, `director`, `explorer`, `validation`,
   `session`, `apps/studio`.
@@ -623,17 +622,18 @@ local sessions, no upload without the same per-provider privacy record.
 ## 6. Milestones
 
 Milestones are named, not versioned. With D6 resolved (the agent program is the main line), these
-milestones define the post-v0.3 release direction; the roadmap page is reconciled in a follow-up.
+milestones define the post-v0.3 release direction; the [roadmap page](../product/roadmap.md)
+describes this direction.
 
-| Milestone                    | Contents                                                                                                 | Exit criteria                                                                                              |
-| ---------------------------- | -------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| M0 Spike                     | Desktop shell (Electron or Tauri), Windows capture, input injection, overlay, one local model round trip | A text request clicks and types in a disposable app through a local model; latency baseline recorded       |
-| M1 Desktop foundation        | A1-A3, A5, A7 basics, A8 session schema, A4 text-only loop                                               | Five scripted desktop tasks pass; policy table green; kill switch and confirmation proven; journal replays |
-| M2 Real-time and voice       | A4 streaming, A6                                                                                         | Latency budgets met on the reference machine; barge-in at every state; voice session recorded              |
-| M3 One application           | A9                                                                                                       | A live session exported, edited and re-exported as a demo; Studio runs inside the desktop app              |
-| M4 All operating systems     | A14 for macOS and Linux                                                                                  | The platform matrix has evidence rows for each OS or an explicit unqualified cell with the reason          |
-| M5 Automations and ecosystem | A10, A11, A13                                                                                            | A task replayed with parameters; a skill pack installed; MCP tools qualified                               |
-| M6 Scale                     | A12, A15 (if decided)                                                                                    | Parallel sessions, a revocable share, and a funded-service decision                                        |
+| Milestone                    | Contents                                                                                                         | Exit criteria                                                                                              |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| M0 Spike                     | Closed retrospective: shell choice, Windows capture, input injection, overlay, local-model grounding evaluations | Closed through [the retrospective](agent-m0-spike-report.md) and D1/D8; no latency baseline is claimed     |
+| M1 Desktop foundation        | A1-A3, A5, A7 basics, A8 session schema, A4 text-only loop                                                       | Five scripted desktop tasks pass; policy table green; kill switch and confirmation proven; journal replays |
+| M2 Real-time and voice       | A4 streaming, A6                                                                                                 | Latency budgets met on the reference machine; barge-in at every state; voice session recorded              |
+| M3 One application           | A9                                                                                                               | A live session exported, edited and re-exported as a demo; Studio runs inside the desktop app              |
+| M4 All operating systems     | A14 for macOS and Linux                                                                                          | The platform matrix has evidence rows for each OS or an explicit unqualified cell with the reason          |
+| M5 Automations and ecosystem | A10, A11, A13                                                                                                    | A task replayed with parameters; a skill pack installed; MCP tools qualified                               |
+| M6 Scale                     | A12, A15 (if decided)                                                                                            | Parallel sessions, a revocable share, and a funded-service decision                                        |
 
 M1 is the first point at which Journey can honestly say it operates a computer. Everything before
 it is the foundation.
@@ -643,11 +643,13 @@ The task-level inventory for every milestone is
 [agent-m0-spike-plan.md](agent-m0-spike-plan.md).
 
 Current evidence (2026-12-25): M1 live qualification and M3 live CLI and shell recording evidence
-are recorded in [agent-m1-progress.md](agent-m1-progress.md); capture matrix and unqualified cells
-are in [capture-hardening.md](capture-hardening.md); model grounding results are in
+are recorded in [agent-m1-progress.md](agent-m1-progress.md); the M0 closure is the retrospective
+[agent-m0-spike-report.md](agent-m0-spike-report.md); capture matrix and unqualified cells are in
+[capture-hardening.md](capture-hardening.md); model grounding results are in
 [grounding-qualification.md](grounding-qualification.md) (both tested local models are not
 qualified); M3 schema and projection are in
-[ADR 0009](../decisions/0009-desktop-project-schema.md).
+[ADR 0009](../decisions/0009-desktop-project-schema.md), and the shell choice is
+[ADR 0010](../decisions/0010-electron-desktop-shell.md).
 
 ## 7. Protocol impact summary
 
@@ -658,8 +660,10 @@ qualified); M3 schema and projection are in
   only through an explicit `schemaVersion` 2 desktop project document, recorded in
   [ADR 0009](../decisions/0009-desktop-project-schema.md) with old-reader behavior and a migration
   note; v1 projects are unchanged.
-- Decision records required: OS automation (revises the architecture invariant), a second capture
-  method (revises ADR 0002), and the Electron/desktop stack (extends ADR 0001).
+- Decision records: OS automation ([ADR 0007](../decisions/0007-desktop-agent-os-automation.md)),
+  a second capture method ([ADR 0008](../decisions/0008-desktop-capture-method.md)), desktop project
+  schema ([ADR 0009](../decisions/0009-desktop-project-schema.md)), and the Electron desktop shell
+  ([ADR 0010](../decisions/0010-electron-desktop-shell.md)).
 
 ## 8. Platform matrix
 
@@ -737,8 +741,8 @@ to leave unattended. The documentation says that plainly.
 | Wayland input injection limits          | Documented as a platform limit; X11 qualified first                          |
 | Local model quality or speed is poor    | Provider-agnostic gateway; negative results recorded; hosted tier optional   |
 | Prompt injection                        | Closed action set, policy not model, consequential actions confirmed         |
-| Native modules in the desktop shell     | The M0 spike decides the architecture before any large investment            |
-| Latency worse than screenshot loops     | Measured budgets from the spike onward, not claims                           |
+| Native modules in the desktop shell     | Electron selected (ADR 0010); the shell stays thin and testable              |
+| Latency worse than screenshot loops     | Measure before setting budgets; record unknown measurements                  |
 | Privacy incident through the journal    | Redaction at write time, retention off by default, denylist                  |
 | Maintenance across three platforms      | Tiered support with explicit evidence, not equal promises                    |
 
@@ -747,8 +751,9 @@ to leave unattended. The documentation says that plainly.
 Resolved by the founder on 2026-12-22. Each entry keeps the question for context and records the
 resolution.
 
-- **D1 - Shell: Electron or Tauri?** Decided after the M0 spike. Electron stays the default until
-  then; the spike measures latency and memory and the choice follows the evidence.
+- **D1 - Shell: Electron or Tauri?** Resolved: Electron. The M0 spike is closed by the
+  [retrospective](agent-m0-spike-report.md); Electron is implemented in `apps/desktop` and recorded
+  in [ADR 0010](../decisions/0010-electron-desktop-shell.md). Tauri is not adopted.
 - **D2 - Platform order.** All three platforms are developed in parallel with cross-platform
   interfaces from day one. No Mac device is available at the moment, so macOS qualification stays
   blocked on hardware; Windows is qualified now and Linux can be exercised in CI.
@@ -759,11 +764,13 @@ resolution.
   list; per-app autonomy is an explicit opt-in.
 - **D5 - Voice default.** Push-to-talk first; the wake word is an option later.
 - **D6 - Roadmap reconciliation.** The agent program becomes the main line. Existing v0.4
-  integration issues (#10-#13, #20, #21) fold into A13 or later milestones; the roadmap page is
-  reconciled in a follow-up.
+  integration issues (#10-#13, #20, #21) fold into A13 or later milestones; the
+  [roadmap page](../product/roadmap.md) describes this direction.
 - **D7 - Browser fast path.** Kept: Playwright/DOM remains the precise path for browser targets.
-- **D8 - Local model baseline.** Decided at the M0 spike from a shortlist, recorded as a
-  qualification table rather than a commitment.
+- **D8 - Local model baseline.** Resolved: no local model is qualified as a default. The models
+  tested in [grounding-qualification.md](grounding-qualification.md) failed the production prompt
+  and five-task gate. Live model runs require a user-configured OpenAI-compatible endpoint; the
+  scripted accessibility-first path is the qualified path.
 - **D9 - Hosted tier timing.** Later (A15), after the local product is usable, with a separate
   decision about funding and operations.
 
@@ -779,12 +786,13 @@ resolution.
   motion, compositor or encoding changed.
 - A checkpoint commit and an updated progress record.
 
-## 15. What must be true before this starts
+## 15. Preconditions and M0 outcome
 
-1. The v0.3.0 release candidate is merged or explicitly parked; the agent program must not
-   compete with it for the same branches.
-2. The decision records for OS automation, the second capture method and the desktop stack are
-   accepted.
-3. The M0 spike proves capture, input, overlay and a model round trip on Windows before the plan
-   commits to Electron or to any workstream above M1.
+1. v0.3.0 merged before M1 work landed; the agent program does not compete with the v0.3 line for
+   the same branches.
+2. Decision records 0007 (OS automation), 0008 (desktop capture), 0009 (desktop project schema) and
+   0010 (Electron shell) are accepted.
+3. M0 is closed by the retrospective [agent-m0-spike-report.md](agent-m0-spike-report.md). It records
+   the evidence that exists and marks unrecovered spike measurements as unknown. Electron is adopted;
+   no local model baseline is qualified.
 4. The founder accepts that this is a multi-year program, not the next release.

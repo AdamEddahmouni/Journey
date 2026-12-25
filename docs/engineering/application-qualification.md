@@ -1,5 +1,9 @@
 # Independent application qualification - TodoMVC (U04)
 
+<!-- docs-status:historical -->
+
+> **Historical record.** Written at this point in time; not current status or policy.
+
 Internal engineering record, 2026-12-17. A second independently developed
 application was run through Journey to test discovery, planning, recording and
 output composition beyond the Grafana showcase. Local only; synthetic data; no

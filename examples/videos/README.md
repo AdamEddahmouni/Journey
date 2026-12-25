@@ -3,10 +3,10 @@
 Journey-generated MP4s of the fixture landing page, recorded from
 [`examples/fixture-demo`](../fixture-demo/demo.journey.json).
 
-| File                     | Theme | Pace   | How it was produced                                      |
-| ------------------------ | ----- | ------ | -------------------------------------------------------- |
-| `landing-page-dark.mp4`  | Dark  | Normal | `journey record examples/fixture-demo/demo.journey.json` |
-| `landing-page-light.mp4` | Light | Fast   | `journey export <run> --theme light --pace fast`         |
+| File                     | Theme | Pace   | How it was produced                                           |
+| ------------------------ | ----- | ------ | ------------------------------------------------------------- |
+| `landing-page-dark.mp4`  | Dark  | Normal | `pnpm journey record examples/fixture-demo/demo.journey.json` |
+| `landing-page-light.mp4` | Light | Fast   | `pnpm journey export <run> --theme light --pace fast`         |
 
 Reproduce them:
 
