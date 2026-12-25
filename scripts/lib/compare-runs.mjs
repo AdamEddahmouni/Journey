@@ -3,6 +3,15 @@
  * and sample frames inside the shorter run.
  */
 
+/** TrueType fonts checked when --font is not given. */
+export const DEFAULT_FONT_CANDIDATES = [
+  'C:/Windows/Fonts/arial.ttf',
+  '/System/Library/Fonts/Supplemental/Arial.ttf',
+  '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
+  '/usr/share/fonts/TTF/DejaVuSans.ttf',
+  '/usr/share/fonts/dejavu/DejaVuSans.ttf',
+];
+
 /** Parse CLI arguments for compare-runs.mjs; return `{ error }` on invalid input. */
 export function parseCompareArgs(argv) {
   const allowed = new Set(['--out', '--samples', '--json', '--font']);
