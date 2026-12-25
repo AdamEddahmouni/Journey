@@ -296,14 +296,35 @@ describe('CLI reference coverage', () => {
   const source = [
     'program',
     "  .command('init')",
+    "  .option('-o, --out <file>', 'output file', 'demo.journey.json')",
+    "  .option('--url <url>', 'target application URL')",
     'const session = program',
     "  .command('session')",
+    'function addShared(command: Command): Command {',
+    '  return command',
+    "    .option('--shared <value>', 'shared option');",
+    '}',
+    'addSessionOption(',
+    '  addShared(',
+    '    session',
+    "      .command('save <url>')",
+    "      .option('-o, --out <file>', 'session file')",
+    '  ),',
+    ').action(() => {});',
     'session',
-    "  .command('save <url>')",
+    "  .command('clear <file>')",
+    "  .option('--force', 'force removal')",
+    '  .action(() => {});',
     'session',
     "  .command('project <session>')",
+    "  .option('--recording <dir>', 'recording directory')",
+    '  .action(() => {});',
     'program',
     "  .command('compose <file>')",
+    '  .action(() => {});',
+    'function addSessionOption(command: Command): Command {',
+    "  return command.option('--storage-state <file>', 'session state');",
+    '}',
   ].join('\n');
 
   const reference = [
@@ -315,16 +336,40 @@ describe('CLI reference coverage', () => {
     '| --- | --- |',
     '| `init` | Start |',
     '| `session save <url>` | Save |',
+    '| `session clear <file>` | Clear |',
     '| `session project <session>` | Project |',
     '| `compose <file>` | Compose |',
     '',
     '## `init`',
     '',
+    '| Option | Default | Meaning |',
+    '| --- | --- | --- |',
+    '| `-o, --out` | `demo.journey.json` | Output file |',
+    '| `--url` | none | Target URL |',
+    '',
     '## `compose <file>`',
     '',
-    '## `session save <url>`',
+    '## `session save <url>` / `session clear <file>`',
+    '',
+    '### `session save <url>`',
+    '',
+    '| Option | Meaning |',
+    '| --- | --- |',
+    '| `-o, --out` | Session file |',
+    '| `--shared` | Shared option |',
+    '| `--storage-state <file>` | Session state |',
+    '',
+    '### `session clear <file>`',
+    '',
+    '| Option | Meaning |',
+    '| --- | --- |',
+    '| `--force` | Force removal |',
     '',
     '## `session project <session>`',
+    '',
+    '| Option | Meaning |',
+    '| --- | --- |',
+    '| `--recording <dir>` | Recording directory |',
     '',
     '### JSON document',
     '',
@@ -332,11 +377,12 @@ describe('CLI reference coverage', () => {
     '| --- | --- |',
     '| `init` | Start |',
     '| `compose` | Compose |',
+    '| `session clear` | Clear |',
     '| `session project` | Project |',
     '',
   ].join('\n');
 
-  it('accepts every registered command in the glance table, a section, and CI results', () => {
+  it('accepts every registered command, option table, section, and CI result', () => {
     expect(cliDocumentationProblems(source, reference)).toEqual([]);
   });
 
@@ -349,6 +395,43 @@ describe('CLI reference coverage', () => {
     expect(problems).toContain('CLI reference: Commands at a glance is missing `compose`');
     expect(problems).toContain('CLI reference: missing command section for `session project`');
     expect(problems).toContain('CLI reference: JSON result table is missing `session project`');
+  });
+
+  it('reports source options missing from a command section', () => {
+    const drifted = source.replace(
+      "  .command('compose <file>')",
+      "  .command('compose <file>')\n  .option('--theme <theme>', 'theme')",
+    );
+    expect(cliDocumentationProblems(drifted, reference)).toContain(
+      'CLI reference: `compose` section is missing option `--theme`',
+    );
+  });
+
+  it('reports shared helper options missing from the section that uses them', () => {
+    const incomplete = reference.replace('| `--shared` | Shared option |\n', '');
+    const problems = cliDocumentationProblems(source, incomplete);
+    expect(problems).toContain(
+      'CLI reference: `session save` section is missing option `--shared`',
+    );
+    expect(problems).not.toContain(
+      'CLI reference: `session clear` section is missing option `--shared`',
+    );
+  });
+
+  it('reports documented options that the command does not register', () => {
+    const drifted = reference.replace(
+      '| `--url` | none | Target URL |',
+      '| `--url` | none | Target URL |\n| `--ghost` | off | Unknown |',
+    );
+    expect(cliDocumentationProblems(source, drifted)).toContain(
+      'CLI reference: `init` section documents unknown option `--ghost`',
+    );
+  });
+
+  it('attributes option rows in a shared section through command subheadings', () => {
+    const drifted = reference.replace('### `session save <url>`\n', '');
+    const problems = cliDocumentationProblems(source, drifted);
+    expect(problems.some((message) => message.includes('need a command subheading'))).toBe(true);
   });
 });
 

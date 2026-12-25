@@ -378,27 +378,182 @@ export function validateReleases(root, registry, productVersion, changelog) {
   return problems;
 }
 
-/** Validate that CLI reference commands, headings and CI result rows cover the CLI source. */
+const CLI_OPTION_ROW = /^\|\s*`([^`]+)`/;
+
+const optionFlagName = (flags) => {
+  const long = /--[A-Za-z0-9-]+/.exec(flags);
+  if (long) return long[0];
+  const short = /(?:^|[\s,])(-[A-Za-z])(?=$|[\s,])/.exec(flags);
+  return short ? short[1] : null;
+};
+
+const documentedOptionFlags = (cell) => {
+  const long = cell.match(/--[A-Za-z0-9-]+/g);
+  if (long) return long;
+  return [...cell.matchAll(/(?:^|[\s,])(-[A-Za-z])(?=$|[\s,])/g)].map((match) => match[1]);
+};
+
+function skipQuotedText(source, start) {
+  const quote = source[start];
+  let index = start + 1;
+  while (index < source.length) {
+    const char = source[index];
+    if (char === '\\') {
+      index += 2;
+      continue;
+    }
+    if (quote === '`' && char === '$' && source[index + 1] === '{') {
+      const close = matchingDelimiter(source, index + 1, '{', '}');
+      index = close === -1 ? source.length : close + 1;
+      continue;
+    }
+    if (char === quote) return index + 1;
+    index += 1;
+  }
+  return source.length;
+}
+
+function matchingDelimiter(source, openIndex, open, close) {
+  let depth = 0;
+  let index = openIndex;
+  while (index < source.length) {
+    const char = source[index];
+    if (char === "'" || char === '"' || char === '`') {
+      index = skipQuotedText(source, index);
+      continue;
+    }
+    if (char === '/' && source[index + 1] === '/') {
+      const newline = source.indexOf('\n', index + 2);
+      index = newline === -1 ? source.length : newline + 1;
+      continue;
+    }
+    if (char === '/' && source[index + 1] === '*') {
+      const commentEnd = source.indexOf('*/', index + 2);
+      index = commentEnd === -1 ? source.length : commentEnd + 2;
+      continue;
+    }
+    if (char === open) depth += 1;
+    else if (char === close) {
+      depth -= 1;
+      if (depth === 0) return index;
+    }
+    index += 1;
+  }
+  return -1;
+}
+
+/** Shared option helpers declared in the CLI source, e.g. addPlanOptions(command). */
+function helperOptionDefinitions(source) {
+  const definitions = new Map();
+  const pattern = /function\s+(add[A-Z]\w*)\s*\(\s*command:\s*Command\s*\)\s*:\s*Command\s*\{/g;
+  let match;
+  while ((match = pattern.exec(source))) {
+    const open = source.indexOf('{', match.index + match[0].length - 1);
+    const close = matchingDelimiter(source, open, '{', '}');
+    const body = source.slice(open + 1, close === -1 ? source.length : close);
+    const options = [...body.matchAll(/\.option\(\s*['"]([^'"]+)['"]/g)]
+      .map((entry) => optionFlagName(entry[1]))
+      .filter(Boolean);
+    const calls = [...body.matchAll(/\b(add[A-Z]\w*)\s*\(/g)].map((entry) => entry[1]);
+    definitions.set(match[1], { options, calls });
+  }
+  return definitions;
+}
+
+function collectHelperOptions(name, definitions, options, seen) {
+  if (seen.has(name)) return;
+  const definition = definitions.get(name);
+  if (!definition) return;
+  seen.add(name);
+  for (const option of definition.options) options.add(option);
+  for (const call of definition.calls) collectHelperOptions(call, definitions, options, seen);
+}
+
+/** Helper calls that wrap a command chain, e.g. addSessionOption(addPlanOptions(program...)). */
+function wrapperHelperNames(source, commandIndex) {
+  const helpers = [];
+  let index = commandIndex - 1;
+  const skipSpace = () => {
+    while (index >= 0 && /\s/.test(source[index])) index -= 1;
+  };
+  const readWord = () => {
+    const end = index + 1;
+    while (index >= 0 && /[A-Za-z0-9_$]/.test(source[index])) index -= 1;
+    return source.slice(index + 1, end);
+  };
+  skipSpace();
+  const receiver = readWord();
+  if (!receiver) return helpers;
+  skipSpace();
+  while (index >= 0 && source[index] === '(') {
+    index -= 1;
+    skipSpace();
+    const name = readWord();
+    if (!/^add[A-Z]/.test(name)) break;
+    helpers.push(name);
+    skipSpace();
+  }
+  return helpers;
+}
+
+/** Option names registered by chained .option(...) calls after a .command(...) call. */
+function optionCallsAfter(source, startIndex) {
+  const options = new Set();
+  let index = startIndex;
+  while (index < source.length) {
+    while (index < source.length && /\s/.test(source[index])) index += 1;
+    if (source[index] !== '.') break;
+    const nameStart = index + 1;
+    let cursor = nameStart;
+    while (cursor < source.length && /[A-Za-z0-9_$]/.test(source[cursor])) cursor += 1;
+    const method = source.slice(nameStart, cursor);
+    while (cursor < source.length && /\s/.test(source[cursor])) cursor += 1;
+    if (source[cursor] !== '(' || method === 'action') break;
+    const close = matchingDelimiter(source, cursor, '(', ')');
+    if (close === -1) break;
+    if (method === 'option') {
+      const flags = /^\s*['"]([^'"]+)['"]/.exec(source.slice(cursor + 1, close))?.[1];
+      const name = flags ? optionFlagName(flags) : null;
+      if (name) options.add(name);
+    }
+    index = close + 1;
+  }
+  return options;
+}
+
+function isSessionSubcommand(source, commandIndex) {
+  const before = source.slice(0, commandIndex).split(/\r?\n/);
+  for (let step = 2; step <= 4; step += 1) {
+    const line = before[before.length - step];
+    if (line === undefined) break;
+    const text = line.trim();
+    if (text === 'session') return true;
+    if (text !== '') return false;
+  }
+  return false;
+}
+
+/** Validate that CLI reference commands, headings, options and CI result rows cover the CLI source. */
 export function cliDocumentationProblems(commandsSource, reference) {
   const problems = [];
+  const helpers = helperOptionDefinitions(commandsSource);
   const all = [];
   const nested = new Set();
-  const lines = commandsSource.split(/\r?\n/);
-  for (let index = 0; index < lines.length; index += 1) {
-    const match = /^\s*\.command\('([^']+)'\)/.exec(lines[index]);
-    if (!match) continue;
+  const commandOptions = new Map();
+  const commandPattern = /\.command\('([^']+)'\)/g;
+  let match;
+  while ((match = commandPattern.exec(commandsSource))) {
     const name = match[1].split(/\s+/)[0];
+    const isNested = isSessionSubcommand(commandsSource, match.index);
     all.push(name);
-    let previous = index - 1;
-    while (previous >= 0 && index - previous <= 3) {
-      const text = lines[previous].trim();
-      if (text === 'session') {
-        nested.add(name);
-        break;
-      }
-      if (text !== '') break;
-      previous -= 1;
+    if (isNested) nested.add(name);
+    const key = isNested ? `session ${name}` : name;
+    const options = optionCallsAfter(commandsSource, match.index + match[0].length);
+    for (const helper of wrapperHelperNames(commandsSource, match.index)) {
+      collectHelperOptions(helper, helpers, options, new Set());
     }
+    if (!commandOptions.has(key)) commandOptions.set(key, new Set());
+    for (const option of options) commandOptions.get(key).add(option);
   }
   const topLevel = [...new Set(all.filter((name) => !nested.has(name)))];
   const sessionSubcommands = [...new Set(all.filter((name) => nested.has(name)))];
@@ -453,6 +608,86 @@ export function cliDocumentationProblems(commandsSource, reference) {
   for (const command of requiredResults) {
     if (!results.has(command)) {
       problems.push(`CLI reference: JSON result table is missing \`${command}\``);
+    }
+  }
+
+  const registeredKeys = [
+    ...topLevel.filter((name) => name !== 'session'),
+    ...sessionSubcommands.map((name) => `session ${name}`),
+  ];
+  const registered = new Set(registeredKeys);
+  const documentedOptions = new Map();
+  const sections = [];
+  let section = { heading: '', body: [] };
+  for (const line of reference.split(/\r?\n/)) {
+    if (/^## /.test(line)) {
+      sections.push(section);
+      section = { heading: line.slice(3).trim(), body: [] };
+    } else {
+      section.body.push(line);
+    }
+  }
+  sections.push(section);
+  for (const { heading, body } of sections) {
+    const keys = [
+      ...new Set(
+        [...heading.matchAll(/`([^`]+)`/g)]
+          .map((entry) => keyOf(entry[1]))
+          .filter((key) => registered.has(key)),
+      ),
+    ];
+    if (keys.length === 0) continue;
+    if (keys.length === 1) {
+      const set = new Set();
+      for (const line of body) {
+        const cell = CLI_OPTION_ROW.exec(line)?.[1];
+        if (!cell) continue;
+        for (const flag of documentedOptionFlags(cell)) set.add(flag);
+      }
+      const existing = documentedOptions.get(keys[0]) ?? new Set();
+      for (const flag of set) existing.add(flag);
+      documentedOptions.set(keys[0], existing);
+      continue;
+    }
+    let currentKey = null;
+    for (const line of body) {
+      const subheading = /^### (.+)$/.exec(line);
+      if (subheading) {
+        const subKeys = [...subheading[1].matchAll(/`([^`]+)`/g)]
+          .map((entry) => keyOf(entry[1]))
+          .filter((key) => keys.includes(key));
+        if (subKeys.length === 1) {
+          currentKey = subKeys[0];
+          if (!documentedOptions.has(currentKey)) documentedOptions.set(currentKey, new Set());
+          continue;
+        }
+      }
+      const cell = CLI_OPTION_ROW.exec(line)?.[1];
+      if (!cell) continue;
+      const flags = documentedOptionFlags(cell);
+      if (flags.length === 0) continue;
+      if (!currentKey) {
+        problems.push(
+          `CLI reference: option rows in the section for ${keys.map((key) => `\`${key}\``).join(' / ')} need a command subheading`,
+        );
+        continue;
+      }
+      for (const flag of flags) documentedOptions.get(currentKey).add(flag);
+    }
+  }
+  for (const key of registeredKeys) {
+    if (!headings.includes(key)) continue;
+    const expected = commandOptions.get(key) ?? new Set();
+    const documented = documentedOptions.get(key) ?? new Set();
+    for (const option of expected) {
+      if (!documented.has(option)) {
+        problems.push(`CLI reference: \`${key}\` section is missing option \`${option}\``);
+      }
+    }
+    for (const option of documented) {
+      if (!expected.has(option)) {
+        problems.push(`CLI reference: \`${key}\` section documents unknown option \`${option}\``);
+      }
     }
   }
   return problems;

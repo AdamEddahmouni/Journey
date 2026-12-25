@@ -394,17 +394,29 @@ invalid ranges and duplicate clip ids are named errors, never a silently shorter
 journey generate [options] <url>
 ```
 
-Plans a demonstration, prints it, asks for confirmation, then records it. It accepts the planning
-options (`--goal`, `--planner`, `--max-steps`, `--target-duration`, `--exclude`, `--steps`,
-`--max-pages`, `--max-depth`, `--discovery-timeout`), the side-effect options (`--no-side-effects`,
-`--allow-request`), and the recording and session options (`--theme`, `--pace`, `--headed`,
-`--allow-consequential-actions`, `--storage-state`), plus:
+Plans a demonstration, prints it, asks for confirmation, then records it.
 
-| Option            | Default                   | Meaning                                |
-| ----------------- | ------------------------- | -------------------------------------- |
-| `--name <name>`   | `Generated demonstration` | Project name                           |
-| `-o, --out <dir>` | `artifacts/runs`          | Runs directory                         |
-| `--yes`           | off                       | Record without asking for confirmation |
+| Option                          | Default                   | Meaning                                                      |
+| ------------------------------- | ------------------------- | ------------------------------------------------------------ |
+| `--goal <goal>`                 | none                      | Demonstration objective, e.g. "Show the onboarding flow"     |
+| `--planner <mode>`              | `automatic`               | `automatic`, `ai` (experimental) or `manual`                 |
+| `--max-steps <count>`           | `16`                      | Maximum generated steps (manual plans keep their own length) |
+| `--target-duration <s>`         | none                      | Rough demonstration length; scales how much of each page     |
+| `--exclude <target>`            | none                      | Serialized step target to leave out (repeatable)             |
+| `--steps <file>`                | none                      | Manual mode: a project file or a JSON array of steps         |
+| `--max-pages <count>`           | `10`                      | Maximum pages to discover                                    |
+| `--max-depth <depth>`           | `2`                       | Maximum link depth to discover                               |
+| `--discovery-timeout <s>`       | `60`                      | Discovery budget in seconds                                  |
+| `--no-side-effects`             | off                       | Block state-changing requests and stop fail-closed           |
+| `--allow-request <entry>`       | none                      | Allow one state-changing request (repeatable; see below)     |
+| `--storage-state <file>`        | none                      | Authorized session state for a signed-in application         |
+| `--theme <theme>`               | project theme             | `light` or `dark`                                            |
+| `--pace <pace>`                 | `normal`                  | `fast`, `normal` or `slow`                                   |
+| `--headed`                      | headless                  | Show the browser while recording                             |
+| `--allow-consequential-actions` | blocked                   | Permit clicks the safety policy blocks by default            |
+| `--name <name>`                 | `Generated demonstration` | Project name                                                 |
+| `-o, --out <dir>`               | `artifacts/runs`          | Runs directory                                               |
+| `--yes`                         | off                       | Record without asking for confirmation                       |
 
 It does not accept `--json` or `--no-export`. Under `--ci` it records without asking, exactly like
 `--yes`.
@@ -512,6 +524,8 @@ journey session save <url> [options]
 journey session clear <file>
 ```
 
+### `session save <url>`
+
 `save` opens a dedicated browser window, lets you sign in yourself, and writes the browser
 context's storage state after you press Enter. The URL must be `http` or `https`. It needs a
 human, so it is refused under `--ci` with exit code 2: save the session once, then pass the file
@@ -522,14 +536,17 @@ with `--storage-state`.
 | `-o, --out` | `artifacts/sessions/session.json` | Session file |
 
 The file is written atomically, owner-only (`0600`) on POSIX; on Windows it inherits its directory's
-ACL. `clear` deletes the file, which revokes Journey's use of the saved state. It does not sign out the
-application or invalidate the credentials the file contains: sign out there (or end the session in
-its account settings) to revoke it. The file holds cookies and local storage, so treat it as a
-password: keep it local, never commit it, and delete it when done. Journey never reads your personal
-browser profile, never writes session state into a project, and never sends it to an AI provider.
-Recordings made while signed in can contain personal data in their frames and exports - review
-them before sharing. See
+ACL. The file holds cookies and local storage, so treat it as a password: keep it local, never
+commit it, and delete it when done. Journey never reads your personal browser profile, never writes
+session state into a project, and never sends it to an AI provider. Recordings made while signed in
+can contain personal data in their frames and exports - review them before sharing. See
 [Demonstrating a signed-in application](quick-start.md#demonstrating-a-signed-in-application).
+
+### `session clear <file>`
+
+`clear` deletes the file, which revokes Journey's use of the saved state. It does not sign out the
+application or invalidate the credentials the file contains: sign out there (or end the session in
+its account settings) to revoke it.
 
 ## `session project <session>`
 
