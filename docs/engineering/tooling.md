@@ -67,9 +67,9 @@ affect media, projection or record/export code, the qualification scripts, tests
 that workflow itself (`scripts/media-changes.mjs`). The workflow starts on every pull request and a
 `Media qualification` gate job reports success when no media path changed, so that required check is
 never left pending. It can also be dispatched manually and uploads both result artifacts. The
-required checks on `main` are `Media qualification`, the three `verify` matrix jobs, `site` and
-`windows-helper`; the `recording` job runs only on pushes to `main` and manual dispatch, so it is
-not a pull-request required check. The website
+required checks on `main` are `Media qualification`, `verify (22.13)`, `verify (24)`, `verify (26)`,
+`site` and `windows-helper`; the `recording` job runs only on pushes to `main` and manual dispatch,
+so it is not a pull-request required check. The website
 check (`pnpm check:site`) runs in its own job on pushes to `main`, pull requests and dispatch; it
 checks layout, keyboard order, accessibility invariants and local links at desktop, mobile, zoomed
 and narrow widths, and keeps the screenshots as a short-lived CI artifact. The overlay capture
