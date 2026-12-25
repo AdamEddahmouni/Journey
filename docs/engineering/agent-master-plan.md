@@ -7,10 +7,11 @@ text - and still turn the result into an editable demonstration or a repeatable 
 This is not a release announcement. Nothing here is scheduled or promised until the corresponding
 slice is implemented and qualified. No dates are given.
 
-- Status: active, 2026-12-24; scoping decisions resolved 2026-12-22 (section 13).
+- Status: active, 2026-12-25; scoping decisions resolved 2026-12-22 (section 13).
 - Baseline: `origin/main` at `d158980`, with v0.3.0 merged; the current execution branch is
   `feat/plan-execution`. M1 is qualified on one Windows 11 desktop, and M3 has live CLI and
-  Electron shell recording evidence plus synthetic Studio evidence; see
+  Electron shell evidence (recording, embedded Studio Open in Studio, edit/save and run
+  re-export) plus synthetic evidence for the remaining Studio paths; see
   [agent-m1-progress.md](agent-m1-progress.md).
 - Evidence base: the architecture overview, the roadmap, the MVP specification, the v0.2.0
   registers, the existing platform qualification records and the public documentation of OpenAI's

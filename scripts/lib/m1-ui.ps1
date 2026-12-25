@@ -2,7 +2,7 @@
 # Runs per-monitor DPI aware so UIA bounds and pointer coordinates are physical pixels.
 param(
   [Parameter(Mandatory = $true)]
-  [ValidateSet('windows', 'elements', 'invoke', 'setvalue', 'keychord', 'doubleescape', 'key', 'click', 'tray-windows', 'tray-elements', 'tray-invoke', 'tray-probe', 'tray-stop')]
+  [ValidateSet('foreground', 'windows', 'elements', 'invoke', 'setvalue', 'keychord', 'doubleescape', 'key', 'click', 'tray-windows', 'tray-elements', 'tray-invoke', 'tray-probe', 'tray-stop')]
   [string]$Action,
   [int]$ProcessId = 0,
   [long]$Hwnd = 0,
@@ -195,6 +195,16 @@ function Get-TrayRoot {
 }
 
 switch ($Action) {
+  'foreground' {
+    $hwnd = [M1UiWin32]::GetForegroundWindow()
+    [uint32]$ownerPid = 0
+    [M1UiWin32]::GetWindowThreadProcessId($hwnd, [ref]$ownerPid) | Out-Null
+    $builder = [System.Text.StringBuilder]::new(512)
+    [M1UiWin32]::GetWindowText($hwnd, $builder, $builder.Capacity) | Out-Null
+    $processName = ''
+    try { $processName = (Get-Process -Id ([int]$ownerPid) -ErrorAction Stop).ProcessName } catch { }
+    ConvertTo-Json -InputObject @{ hwnd = [long]$hwnd; processId = [int]$ownerPid; process = $processName; title = $builder.ToString() } -Compress
+  }
   'windows' {
     $rows = @()
     foreach ($record in [M1UiWin32]::Windows([uint32]$ProcessId)) {

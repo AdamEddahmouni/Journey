@@ -184,10 +184,15 @@ On 2026-12-24 a live Windows fixture session was recorded with `journey agent --
 with `journey session project`, and exported to MP4, WebM and GIF with a byte-identical cache-hit
 re-export. On 2026-12-25 a live Electron shell run used the control window's record toggle for
 3 actions (window focus, element click, `waitFor`), opened the embedded Studio window, and used
-Open in Studio to load the projected 3-step schemaVersion 2 project; the fixture state was
-unchanged by Studio. The shell run used a loopback OpenAI-compatible scripted stub, not a real
-model (`scripts/qualify-m3-shell.mjs`, `artifacts/m3/shell-live/evidence.json`); model grounding
-remains unqualified.
+Open in Studio to load the projected 3-step schemaVersion 2 project. In that window it edited the
+project (name `Edited desktop shell flow`, step 1 scene `Fixture shell`, step 2 hold 1234 ms),
+saved it as a Studio project, and re-exported the projected run to a 244,443-byte H.264 MP4 at
+1920x1080 @ 30 fps (314 frames, 10.47 s) that the Demonstration video player loaded. Studio did
+not dispatch desktop actions: the fixture state was unchanged and the stored recording kept
+3 journal entries and 6 frames. The saved copy is a separate Studio project; re-export uses the
+run's stored frames, timeline and project. The shell run used a loopback OpenAI-compatible
+scripted stub, not a real model (`scripts/qualify-m3-shell.mjs`,
+`artifacts/m3/shell-live/evidence.json`); model grounding remains unqualified.
 
 ## Policy and confirmation
 
@@ -277,12 +282,14 @@ session, and read the journal afterwards. Use `--fake` to rehearse a script safe
   and a negative virtual-desktop origin are not available on this machine, so that cell is recorded
   as unqualified and is not simulated. The GDI fallback has been exercised live only on a single
   display.
-- **Live shell recording is qualified on one configuration with a scripted endpoint.** The CLI
-  pipeline is verified live on the Windows fixture (recording, projection and MP4/WebM/GIF
-  re-export). On 2026-12-25 the Electron control window's record toggle, the embedded Studio window
-  and the Open in Studio flow passed a live fixture run. The proposals came from a local scripted
-  stub, not a real model; model grounding is still unqualified. Other Studio paths use fake-desktop
-  and synthetic-frame evidence.
+- **Live shell recording and embedded Studio edit/save/re-export are qualified on one
+  configuration with a scripted endpoint.** The CLI pipeline is verified live on the Windows
+  fixture (recording, projection and MP4/WebM/GIF re-export). On 2026-12-25 the Electron control
+  window's record toggle, the embedded Studio window, Open in Studio, editing and saving the
+  project, and re-exporting the projected run passed a live fixture run. The saved copy was a
+  separate Studio project and re-export used the run's stored frames. The proposals came from a
+  local scripted stub, not a real model; model grounding is still unqualified. Other Studio paths
+  use fake-desktop and synthetic-frame evidence.
 - **Scripted input is qualified on one live desktop; model-driven input is not.** The Windows
   input adapter passed the five scripted M1 tasks with real input and the live overlay. The real
   model path did not pass: Holo1.5-7B and UI-TARS-1.5-7B both scored below usable grounding

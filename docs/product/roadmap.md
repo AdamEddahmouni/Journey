@@ -31,8 +31,9 @@ what is known to be limited, and which directions are actively tracked in the is
 - The desktop agent is experimental: the scripted Windows input path is qualified on one
   Windows 11 desktop; local model grounding and model-driven tasks are not qualified, and the
   policy is a mitigation, not a sandbox. The CLI desktop recording/projection/export path and the
-  Electron shell's live recording with embedded Studio Open in Studio passed fixture runs (the
-  shell run used a scripted local endpoint).
+  Electron shell's live recording with embedded Studio Open in Studio, edit, save and run re-export
+  passed fixture runs (the shell run used a scripted local endpoint; the saved edit is a separate
+  Studio project and re-export uses the run's stored frames).
 
 ## v0.2.1 - patch release
 
@@ -111,8 +112,9 @@ Agent program status (2026-12-25): M1 reached its gate on one Windows 11 desktop
 tasks, policy table, kill switch). M3 is implemented: a live Windows fixture session was
 recorded, projected to a schemaVersion 2 project, exported to MP4/WebM/GIF and cache-hit
 re-exported; a live Electron shell run recorded the fixture from the control window's record
-toggle and loaded the projected project through the embedded Studio window's Open in Studio
-(scripted local endpoint); other Studio paths have fake-desktop and synthetic-frame evidence.
+toggle, loaded the projected project through the embedded Studio window's Open in Studio, edited
+and saved it as a Studio project, and re-exported the projected run to H.264 MP4 (scripted local
+endpoint); other Studio paths have fake-desktop and synthetic-frame evidence.
 Real-model grounding is not qualified: both local models tested failed the production prompt and
 five-task gate. Dual-display mixed-DPI capture and overlay monitor-follow are unqualified (one
 display only), and WGC is deferred. See [Agent M1 progress](../engineering/agent-m1-progress.md).

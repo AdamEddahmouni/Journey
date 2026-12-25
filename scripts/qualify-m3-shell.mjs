@@ -5,18 +5,34 @@
  * Drives the built Journey Desktop shell through its real control window:
  * enables the record toggle, starts a session against a loopback
  * OpenAI-compatible stub, performs scripted actions on the real Windows
- * fixture through the Windows surface, then opens the embedded Studio window
- * and uses its "Open in Studio" action to project and load the recording.
+ * fixture through the Windows surface, then opens the embedded Studio window,
+ * uses its "Open in Studio" action to project and load the recording, edits and
+ * saves the desktop project, and re-exports the projected run from stored
+ * frames.
  *
  * The stub supplies deterministic proposals; every action is executed, every
  * frame is captured from the real screen, and the Electron control and Studio
- * windows are the shipping windows. Output: artifacts/m3/shell-live/
- * (gitignored).
+ * windows are the shipping windows. Output is staged and promoted to
+ * artifacts/m3/shell-live/ (gitignored) only after every check passes.
+ *
+ * Requires the built apps, ffprobe on PATH, and a desktop free of real input
+ * and other foreground apps. The run aborts before start if another app holds
+ * the foreground.
  *
  * Usage: node scripts/qualify-m3-shell.mjs [--skip-build]
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { createServer as createHttpServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { createServer as createNetServer } from 'node:net';
@@ -27,7 +43,8 @@ import { chromium } from 'playwright';
 /* global document, window */
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const outRoot = join(root, 'artifacts', 'm3', 'shell-live');
+const finalOutRoot = join(root, 'artifacts', 'm3', 'shell-live');
+const outRoot = join(root, 'artifacts', 'm3', 'shell-live-staging');
 const runsDir = join(outRoot, 'runs');
 const projectsDir = join(outRoot, 'projects');
 const fixtureDir = join(outRoot, 'fixture');
@@ -39,6 +56,9 @@ const uiHelper = join(root, 'scripts', 'lib', 'm1-ui.ps1');
 const FIXTURE_APP = 'journey-fixture.exe';
 const FIXTURE_TITLE = 'Journey M1 Fixture';
 const INSTRUCTION = 'Increment the fixture counter once.';
+const EDITED_NAME = 'Edited desktop shell flow';
+const EDITED_SCENE = 'Fixture shell';
+const EDITED_HOLD_MS = 1234;
 const skipBuild = process.argv.includes('--skip-build');
 
 function sleep(ms) {
@@ -66,6 +86,29 @@ function assert(condition, message) {
 
 function readJson(path) {
   return JSON.parse(readFileSync(path, 'utf8'));
+}
+
+function sha256(path) {
+  return createHash('sha256').update(readFileSync(path)).digest('hex');
+}
+
+function ffprobe(path) {
+  const result = spawnSync(
+    'ffprobe',
+    [
+      '-v',
+      'error',
+      '-show_entries',
+      'format=duration,format_name,size:stream=codec_name,width,height,r_frame_rate,pix_fmt',
+      '-of',
+      'json',
+      path,
+    ],
+    { encoding: 'utf8' },
+  );
+  if (result.error) throw new Error(`ffprobe is required on PATH: ${result.error.message}`);
+  if (result.status !== 0) throw new Error(`ffprobe failed for ${path}: ${result.stderr}`);
+  return JSON.parse(result.stdout);
 }
 
 function buildTargets() {
@@ -365,6 +408,25 @@ async function main() {
 
     await control.check('#record');
     await control.fill('#instruction', INSTRUCTION);
+    // A stray real click must never land in a person's app. Only our Electron
+    // window or the fixture may own the foreground; otherwise stop before the
+    // session starts. Then make the fixture foreground so the first journal
+    // entry records its app instead of a transient Desktop transition.
+    const foreground = runUiHelper('foreground');
+    const foregroundProcess = String(foreground.process ?? '').toLowerCase();
+    assert(
+      foregroundProcess === 'electron' || foregroundProcess === 'journey-fixture',
+      `Another app holds the foreground before start: ${foreground.process || 'unknown'} (${foreground.title || 'no title'}). Keep the desktop free and retry.`,
+    );
+    if (foregroundProcess !== 'journey-fixture') {
+      foregroundFixture();
+      await sleep(400);
+      const focused = runUiHelper('foreground');
+      assert(
+        String(focused.process ?? '').toLowerCase() === 'journey-fixture',
+        `The fixture did not take the foreground before start: ${focused.process || 'unknown'} (${focused.title || 'no title'}).`,
+      );
+    }
     await control.click('#start-form button[type="submit"]');
 
     await control.waitForFunction(
@@ -497,6 +559,75 @@ async function main() {
     );
     await studio.screenshot({ path: join(outRoot, 'studio-editor.png') });
 
+    // Edit the desktop project in the embedded Studio window, then save it.
+    const holdInput = studio.getByLabel('Hold ms for desktop step 2');
+    const sceneInput = studio.getByLabel('Scene for desktop step 1');
+    await nameInput.fill(EDITED_NAME);
+    await holdInput.fill(String(EDITED_HOLD_MS));
+    await sceneInput.fill(EDITED_SCENE);
+    const editedNameValue = await nameInput.inputValue();
+    const editedHoldValue = Number(await holdInput.inputValue());
+    const editedSceneValue = await sceneInput.inputValue();
+    assert(
+      editedNameValue === EDITED_NAME &&
+        editedHoldValue === EDITED_HOLD_MS &&
+        editedSceneValue === EDITED_SCENE,
+      `Editor did not keep the typed edits: ${JSON.stringify({
+        name: editedNameValue,
+        holdMs: editedHoldValue,
+        scene: editedSceneValue,
+      })}`,
+    );
+    await studio.getByRole('button', { name: 'Save desktop project' }).click();
+    await studio.getByRole('button', { name: 'Update saved project' }).waitFor({ timeout: 15_000 });
+    const savedProjectFile = await waitForCondition(
+      () => {
+        const files = readdirSync(projectsDir).filter((name) => name.endsWith('.journey.json'));
+        return files.length === 1 ? join(projectsDir, files[0]) : undefined;
+      },
+      10_000,
+      'saved desktop project file',
+      200,
+    );
+    const savedProjectId = savedProjectFile
+      .split(/[\\/]/)
+      .pop()
+      .replace(/\.journey\.json$/, '');
+    const savedStored = readJson(savedProjectFile);
+    const savedProject = savedStored.project;
+    assert(
+      savedProject.schemaVersion === 2 && savedProject.kind === 'desktop',
+      `Saved project schema was ${savedProject.schemaVersion}/${savedProject.kind}.`,
+    );
+    assert(
+      savedProject.name === editedNameValue,
+      `Saved project name was ${JSON.stringify(savedProject.name)}.`,
+    );
+    assert(
+      savedProject.steps.length === 3 &&
+        savedProject.steps[0].scene === editedSceneValue &&
+        savedProject.steps[1].holdMs === editedHoldValue &&
+        savedProject.steps[2].scene === FIXTURE_APP,
+      `Saved project edits did not persist: ${JSON.stringify(
+        savedProject.steps.map((step) => ({ scene: step.scene, holdMs: step.holdMs })),
+      )}`,
+    );
+    assert(
+      savedProject.source?.redaction?.redactedEntries === 1,
+      'Saved project lost the redaction report.',
+    );
+    const savedPanel = studio.locator('section[aria-labelledby="saved-heading"]');
+    const listedInSavedPanel = await waitForCondition(
+      async () => (await savedPanel.getByText(editedNameValue, { exact: true }).count()) > 0,
+      10_000,
+      'saved project in the Saved projects panel',
+      200,
+    );
+    await studio.screenshot({ path: join(outRoot, 'studio-saved.png') });
+    await savedPanel.scrollIntoViewIfNeeded();
+    await studio.waitForTimeout(200);
+    await studio.screenshot({ path: join(outRoot, 'studio-saved-list.png') });
+
     const projectedRunId = await waitForCondition(
       () => readdirSync(runsDir).find((id) => !beforeProjectDirs.has(id)),
       15_000,
@@ -543,10 +674,10 @@ async function main() {
         existsSync(join(projectedDir, 'recording.json')),
       'A projected run artifact is missing.',
     );
-    const fixtureFinal = fixture.state();
+    const fixtureAfterOpen = fixture.state();
     assert(
-      fixtureFinal.counter === 1,
-      `Studio changed the fixture state: counter ${fixtureFinal.counter}.`,
+      fixtureAfterOpen.counter === 1,
+      `Opening the project in Studio changed the fixture state: counter ${fixtureAfterOpen.counter}.`,
     );
     const studioWindows = parseWindows(electron.pid).map((window) => window.title);
     assert(
@@ -554,10 +685,97 @@ async function main() {
       `No OS window titled Journey Studio: ${studioWindows.join(', ')}`,
     );
 
+    // Re-export the projected run from the embedded Studio's Recent runs panel.
+    const exportButton = studio.getByRole('button', { name: `Export run ${projectedRunId}` });
+    await exportButton.waitFor({ timeout: 15_000 });
+    await exportButton.click();
+    const exportedManifest = await waitForCondition(
+      async () => {
+        const current = readJson(join(projectedDir, 'run.json'));
+        if (current.status === 'completed' || current.status === 'failed') return current;
+        const alerts = await studio.locator('[role="alert"]').allInnerTexts();
+        if (alerts.length > 0) {
+          throw new Error(`Studio reported an export error: ${alerts.join(' | ')}`);
+        }
+        return undefined;
+      },
+      120_000,
+      'embedded Studio export completion',
+      300,
+    );
+    assert(
+      exportedManifest.status === 'completed',
+      `Export manifest status was ${exportedManifest.status}: ${String(exportedManifest.error ?? '')}`,
+    );
+    assert(
+      typeof exportedManifest.video === 'string' && /^export-.*\.mp4$/.test(exportedManifest.video),
+      `Unexpected exported video name: ${String(exportedManifest.video)}`,
+    );
+    const exportedVideo = join(projectedDir, ...exportedManifest.video.split('/'));
+    assert(existsSync(exportedVideo), 'The exported video file is missing.');
+    assert(
+      exportedManifest.source === 'desktop' && exportedManifest.sessionId === session.id,
+      'The exported manifest lost its desktop source identity.',
+    );
+    assert(
+      exportedManifest.output?.width === 1920 &&
+        exportedManifest.output?.height === 1080 &&
+        exportedManifest.output?.fps === 30 &&
+        exportedManifest.output.frames > 0,
+      `Unexpected export output: ${JSON.stringify(exportedManifest.output)}`,
+    );
+    const probe = ffprobe(exportedVideo);
+    const videoStream = (probe.streams ?? [])[0];
+    assert(
+      videoStream?.codec_name === 'h264' &&
+        videoStream.width === 1920 &&
+        videoStream.height === 1080 &&
+        videoStream.r_frame_rate === '30/1',
+      `Unexpected ffprobe video stream: ${JSON.stringify(videoStream)}`,
+    );
+    const exportedDurationSeconds = Number(probe.format?.duration);
+    assert(
+      Number.isFinite(exportedDurationSeconds) && exportedDurationSeconds > 0.2,
+      `Unexpected exported duration: ${String(probe.format?.duration)}`,
+    );
+    assert(
+      exportedManifest.durationMs !== null &&
+        Math.abs(exportedManifest.durationMs / 1000 - exportedDurationSeconds) < 0.5,
+      `Manifest duration ${String(exportedManifest.durationMs)} ms disagrees with ffprobe ${String(probe.format?.duration)} s.`,
+    );
+    const videoElement = studio.locator('video[aria-label="Demonstration video"]');
+    await videoElement.waitFor({ timeout: 20_000 });
+    const videoSrc = await videoElement.getAttribute('src');
+    assert(
+      typeof videoSrc === 'string' && videoSrc.includes(projectedRunId),
+      `The embedded Studio video element does not point at the projected run: ${String(videoSrc)}`,
+    );
+    const exportMetaText = await studio
+      .locator('section[aria-labelledby="video-heading"]')
+      .innerText();
+    await videoElement.scrollIntoViewIfNeeded();
+    await studio.waitForTimeout(400);
+    await studio.screenshot({ path: join(outRoot, 'studio-export.png') });
+    const framesAfterExport = readdirSync(join(projectedDir, 'frames')).sort();
+    assert(
+      framesAfterExport.length === projectedFrames.length,
+      'Re-export changed the stored frame set.',
+    );
+    const sessionAfterExport = readJson(join(projectedDir, 'session.json'));
+    assert(
+      sessionAfterExport.entries.filter((entry) => 'action' in entry).length === 3,
+      'Re-export changed the stored session journal.',
+    );
+    const fixtureFinal = fixture.state();
+    assert(
+      fixtureFinal.counter === 1 && fixtureFinal.status === 'Counter: 1',
+      `Studio re-export changed the fixture state: ${JSON.stringify(fixtureFinal)}.`,
+    );
+
     const evidence = {
       generatedAt: new Date().toISOString(),
       evidenceKind:
-        'live Windows desktop session started from the Electron control window with a loopback OpenAI-compatible scripted stub; real input, real capture, embedded Studio window',
+        'live Windows desktop session started from the Electron control window with a loopback OpenAI-compatible scripted stub; real input, real capture, embedded Studio window with edit, save and re-export',
       environment: {
         platform: process.platform,
         electron: electronBinary(),
@@ -592,7 +810,7 @@ async function main() {
         urlOrigin: new URL(studio.url()).origin,
         sessionsRow: rawRowText,
         editorHeading: 'Desktop session project (schema v2)',
-        projectName: await nameInput.inputValue(),
+        projectName: project.name,
         redactionReport: redactionText,
         stepScenes,
         projectedRunId,
@@ -608,15 +826,64 @@ async function main() {
           presentation: project.presentation,
           redaction: project.source?.redaction ?? null,
         },
-        fixtureUnchanged: fixtureFinal.counter === 1,
+        fixtureUnchangedAfterOpen: fixtureAfterOpen.counter === 1,
+        edit: {
+          name: editedNameValue,
+          step1Scene: editedSceneValue,
+          step2HoldMs: editedHoldValue,
+        },
+        save: {
+          projectId: savedProjectId,
+          savedAt: savedStored.savedAt,
+          persisted: {
+            schemaVersion: savedProject.schemaVersion,
+            kind: savedProject.kind,
+            name: savedProject.name,
+            steps: savedProject.steps.map((step) => ({
+              scene: step.scene ?? null,
+              holdMs: step.holdMs ?? null,
+            })),
+            redaction: savedProject.source?.redaction ?? null,
+          },
+          listedInSavedPanel,
+        },
+        export: {
+          runId: projectedRunId,
+          video: exportedManifest.video,
+          bytes: statSync(exportedVideo).size,
+          sha256: sha256(exportedVideo),
+          manifest: {
+            status: exportedManifest.status,
+            source: exportedManifest.source,
+            sessionId: exportedManifest.sessionId,
+            durationMs: exportedManifest.durationMs,
+            output: exportedManifest.output,
+          },
+          ffprobe: probe,
+          videoSectionText: exportMetaText,
+          videoSrc,
+          storedFrames: framesAfterExport.length,
+          fixtureUnchanged: fixtureFinal.counter === 1,
+        },
       },
-      screenshots: ['control-window.png', 'studio-sessions.png', 'studio-editor.png'],
+      screenshots: [
+        'control-window.png',
+        'studio-sessions.png',
+        'studio-editor.png',
+        'studio-saved.png',
+        'studio-saved-list.png',
+        'studio-export.png',
+      ],
     };
     writeFileSync(join(outRoot, 'evidence.json'), `${JSON.stringify(evidence, null, 2)}\n`);
     writeFileSync(join(outRoot, 'electron.stdout.txt'), stdout);
     writeFileSync(join(outRoot, 'electron.stderr.txt'), stderr);
+    rmSync(finalOutRoot, { recursive: true, force: true });
+    renameSync(outRoot, finalOutRoot);
     process.stdout.write(`${JSON.stringify(evidence, null, 2)}\n`);
-    process.stdout.write('\nPASS  M3 shell live recording and embedded Studio Open in Studio\n');
+    process.stdout.write(
+      `\nPASS  M3 shell live recording, embedded Studio Open in Studio, edit, save and re-export\nEvidence: ${finalOutRoot}\n`,
+    );
   } finally {
     try {
       fixture?.child.kill();

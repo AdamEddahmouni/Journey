@@ -109,7 +109,14 @@ toggle for 3 real fixture actions (window focus, element click, `waitFor`),
 saved 6 frames at 2880x1800, opened the embedded Studio window from the
 control window, and used its Open in Studio action to project and load a
 3-step schemaVersion 2 project with 6 copied frames and the redaction report.
-The fixture state was unchanged by the Studio flow. The proposals came from a
+In that window the run edited the project name, step 1 scene and step 2 hold,
+saved it as a Studio project (schemaVersion 2, redaction report kept, listed
+under Saved projects), and re-exported the projected run to a 244,443-byte
+H.264 MP4 at 1920x1080 @ 30 fps (314 frames, 10.47 s) that the Demonstration
+video player loaded. Studio dispatched no desktop actions: the fixture counter
+stayed at 1 and the run kept 3 journal entries and 6 stored frames. The saved
+copy is a separate Studio project; re-export uses the run's stored frames,
+timeline and project, not later edits to that copy. The proposals came from a
 loopback OpenAI-compatible scripted stub, not a real model.
 
 ## Consequences
@@ -122,6 +129,6 @@ loopback OpenAI-compatible scripted stub, not a real model.
   distinct.
 - Limits: desktop recordings are stored locally and may show sensitive screen
   content; the redaction report covers journal secrets, not arbitrary pixels.
-  The CLI path and the Electron shell's recording with its embedded Studio
-  window are live-tested on one Windows fixture; the shell run used a scripted
-  local endpoint, and real-model grounding remains unqualified.
+  The CLI path and the Electron shell's recording, embedded Studio edit, save
+  and run re-export are live-tested on one Windows fixture; the shell run used
+  a scripted local endpoint, and real-model grounding remains unqualified.
