@@ -5,11 +5,12 @@
  * `FakeDesktop` provides windows and capture frames, the scripted planner
  * provides actions, and the Studio server is exercised through `inject`.
  *
- * Output: artifacts/m3/ (gitignored).
+ * Output: artifacts/m3/ (gitignored). Only this script's synthetic outputs are
+ * replaced; live evidence folders in the same directory are left untouched.
  */
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deflateSync } from 'node:zlib';
@@ -21,12 +22,13 @@ import {
   writeDesktopProjection,
 } from '../packages/core/dist/index.js';
 import { createStudioServer } from '../apps/studio/dist-server/server/app.js';
+import { clearSyntheticM3Outputs } from './lib/m3-evidence.mjs';
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const outRoot = join(root, 'artifacts', 'm3');
 const runsDir = join(outRoot, 'runs');
 const projectsDir = join(outRoot, 'projects');
-rmSync(outRoot, { recursive: true, force: true });
+clearSyntheticM3Outputs(outRoot);
 mkdirSync(runsDir, { recursive: true });
 mkdirSync(projectsDir, { recursive: true });
 
