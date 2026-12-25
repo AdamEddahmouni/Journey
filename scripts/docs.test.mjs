@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   checkLinks,
   cliDocumentationProblems,
+  readNumericConstants,
   validateAdrFiles,
   validateManifest,
   validateReleases,
@@ -443,6 +444,36 @@ describe('CLI reference coverage', () => {
     );
     expect(cliDocumentationProblems(source, drifted)).toContain(
       'CLI reference: `init` section documents unknown option `--ghost`',
+    );
+  });
+
+  it('resolves constant and arithmetic defaults', () => {
+    const constantSource = source.replace(
+      "    'http://localhost:3000'",
+      '    String(DEFAULT_EXPLORER_OPTIONS.timeoutMs / 1_000)',
+    );
+    const constants = { DEFAULT_EXPLORER_OPTIONS: { timeoutMs: 60_000 } };
+    const matching = reference.replace(
+      '| `--url <url>` | `http://localhost:3000` | Target URL |',
+      '| `--url <url>` | `60` | Target URL |',
+    );
+    expect(cliDocumentationProblems(constantSource, matching, constants)).toEqual([]);
+    const drifted = matching.replace('| `--url <url>` | `60` |', '| `--url <url>` | `30` |');
+    expect(cliDocumentationProblems(constantSource, drifted, constants)).toContain(
+      'CLI reference: `init` option `--url` default must be `60`',
+    );
+    expect(
+      readNumericConstants('export const DEFAULTS = { pages: 10, timeout: 60_000 };', ['DEFAULTS']),
+    ).toEqual({ DEFAULTS: { pages: 10, timeout: 60000 } });
+  });
+
+  it('reports duplicate option rows in a section', () => {
+    const duplicated = reference.replace(
+      '| `--url <url>` | `http://localhost:3000` | Target URL |',
+      '| `--url <url>` | `http://localhost:3000` | Target URL |\n| `--url <url>` | `http://localhost:3000` | Target URL |',
+    );
+    expect(cliDocumentationProblems(source, duplicated)).toContain(
+      'CLI reference: `init` section documents option `--url` more than once',
     );
   });
 

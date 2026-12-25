@@ -151,16 +151,16 @@ Runs bounded, read-only discovery and prints pages, headings, element counts (in
 controls), and, when present, views and transitions. It never submits forms or follows links that
 look consequential.
 
-| Option                    | Meaning                                                                |
-| ------------------------- | ---------------------------------------------------------------------- |
-| `--json`                  | Print the raw discovery result instead of the summary                  |
-| `--probe-states`          | Activate up to four safe view controls per page to observe transitions |
-| `--max-pages <count>`     | Maximum pages to discover (default 10)                                 |
-| `--max-depth <depth>`     | Maximum link depth to discover (default 2)                             |
-| `--discovery-timeout <s>` | Discovery budget in seconds (default 60)                               |
-| `--storage-state <file>`  | Authorized session state for a signed-in application                   |
-| `--no-side-effects`       | Block state-changing requests and stop fail-closed (see below)         |
-| `--allow-request <entry>` | Allow one state-changing request (repeatable; see below)               |
+| Option                    | Default | Meaning                                                                |
+| ------------------------- | ------- | ---------------------------------------------------------------------- |
+| `--json`                  | off     | Print the raw discovery result instead of the summary                  |
+| `--probe-states`          | off     | Activate up to four safe view controls per page to observe transitions |
+| `--max-pages <count>`     | `10`    | Maximum pages to discover                                              |
+| `--max-depth <depth>`     | `2`     | Maximum link depth to discover                                         |
+| `--discovery-timeout <s>` | `60`    | Discovery budget in seconds                                            |
+| `--storage-state <file>`  | none    | Authorized session state for a signed-in application                   |
+| `--no-side-effects`       | off     | Block state-changing requests and stop fail-closed (see below)         |
+| `--allow-request <entry>` | none    | Allow one state-changing request (repeatable; see below)               |
 
 Discovery is bounded to 10 pages, depth 2 and 60 seconds by default; the three budget options
 lower or raise those bounds for larger or smaller applications. State probing is opt-in:

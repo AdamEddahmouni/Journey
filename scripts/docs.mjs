@@ -22,6 +22,7 @@ import {
   cliDocumentationProblems,
   extractLinkTargets,
   markdownFiles,
+  readNumericConstants,
   validateAdrFiles,
   validateManifest,
   validateReleases,
@@ -430,6 +431,7 @@ async function check() {
   for (const message of cliDocumentationProblems(
     read('apps/cli/src/commands.ts'),
     read('docs/usage/cli-reference.md'),
+    readNumericConstants(read('packages/core/src/explorer/index.ts'), ['DEFAULT_EXPLORER_OPTIONS']),
   )) {
     problem(message);
   }

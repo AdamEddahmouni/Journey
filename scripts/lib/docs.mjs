@@ -406,19 +406,49 @@ function optionMethod(node) {
   return callee.name.text;
 }
 
-/** Read the flags and literal default value from an option registration call. */
-function optionFromCall(node) {
+function evaluateNumber(node, constants) {
+  if (ts.isNumericLiteral(node)) return Number(node.text.replace(/_/g, ''));
+  if (ts.isParenthesizedExpression(node)) return evaluateNumber(node.expression, constants);
+  if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression)) {
+    const holder = constants[node.expression.text];
+    const value = holder?.[node.name.text];
+    return typeof value === 'number' && Number.isFinite(value) ? value : null;
+  }
+  if (ts.isBinaryExpression(node)) {
+    const left = evaluateNumber(node.left, constants);
+    const right = evaluateNumber(node.right, constants);
+    if (left === null || right === null) return null;
+    if (node.operatorToken.kind === ts.SyntaxKind.SlashToken) return left / right;
+    if (node.operatorToken.kind === ts.SyntaxKind.AsteriskToken) return left * right;
+  }
+  return null;
+}
+
+/** Literal string or numeric default, including simple arithmetic and constant references. */
+function defaultText(node, constants) {
+  if (!node) return null;
+  if (ts.isStringLiteralLike(node)) return node.text;
+  if (
+    ts.isCallExpression(node) &&
+    ts.isIdentifier(node.expression) &&
+    node.expression.text === 'String' &&
+    node.arguments.length === 1
+  ) {
+    const value = evaluateNumber(node.arguments[0], constants);
+    return value === null ? null : String(value);
+  }
+  const value = evaluateNumber(node, constants);
+  return value === null ? null : String(value);
+}
+
+/** Read the flags and default value from an option registration call. */
+function optionFromCall(node, constants) {
   if (!ts.isCallExpression(node)) return null;
   const flags = node.arguments[0];
   if (!flags || !ts.isStringLiteralLike(flags)) return null;
   const signature = parseOptionFlags(flags.text);
   if (!signature) return null;
-  const defaultArgument = node.arguments[2];
-  const defaultValue =
-    defaultArgument &&
-    (ts.isStringLiteralLike(defaultArgument) || ts.isNumericLiteral(defaultArgument))
-      ? defaultArgument.text
-      : null;
+  const defaultValue = defaultText(node.arguments[2], constants);
   return { ...signature, defaultValue };
 }
 
@@ -436,6 +466,38 @@ function collectNode(node, visit) {
   ts.forEachChild(node, (child) => collectNode(child, visit));
 }
 
+/** Read numeric fields of named object constants from a TypeScript source file. */
+export function readNumericConstants(source, names) {
+  const sourceFile = ts.createSourceFile(
+    'constants.ts',
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TS,
+  );
+  const wanted = new Set(names);
+  const constants = {};
+  collectNode(sourceFile, (node) => {
+    if (
+      !ts.isVariableDeclaration(node) ||
+      !ts.isIdentifier(node.name) ||
+      !wanted.has(node.name.text) ||
+      !node.initializer ||
+      !ts.isObjectLiteralExpression(node.initializer)
+    ) {
+      return;
+    }
+    const values = {};
+    for (const property of node.initializer.properties) {
+      if (!ts.isPropertyAssignment(property) || !ts.isIdentifier(property.name)) continue;
+      const value = evaluateNumber(property.initializer, {});
+      if (value !== null) values[property.name.text] = value;
+    }
+    constants[node.name.text] = values;
+  });
+  return constants;
+}
+
 function collectHelperOptions(name, helpers, options, seen, attributed) {
   if (seen.has(name)) return;
   const helper = helpers.get(name);
@@ -451,7 +513,7 @@ function collectHelperOptions(name, helpers, options, seen, attributed) {
 }
 
 /** Options registered on a command chain, including options from wrapper helpers. */
-function optionCallsForCommand(commandCall, helpers, attributed) {
+function optionCallsForCommand(commandCall, helpers, attributed, constants) {
   const options = new Map();
   const wrappers = [];
   let current = commandCall;
@@ -466,7 +528,7 @@ function optionCallsForCommand(commandCall, helpers, attributed) {
       const method = parent.name.text;
       if (method === 'action') break;
       if (method === 'option' || method === 'requiredOption') {
-        const parsed = optionFromCall(parent.parent);
+        const parsed = optionFromCall(parent.parent, constants);
         if (parsed) {
           options.set(parsed.name, parsed);
           attributed.add(parent.parent);
@@ -499,7 +561,7 @@ function tableCells(line) {
 }
 
 /** Read option rows from one reference section and attribute them to its commands. */
-function collectSectionOptions(body, keys, keyOf, reportMissingSubheading) {
+function collectSectionOptions(body, keys, keyOf, report) {
   const result = new Map(keys.map((key) => [key, new Map()]));
   let currentKey = keys.length === 1 ? keys[0] : null;
   let defaultColumn = null;
@@ -535,16 +597,27 @@ function collectSectionOptions(body, keys, keyOf, reportMissingSubheading) {
       missingSubheading = true;
       continue;
     }
+    const target = result.get(currentKey);
+    if (target.has(signature.name)) {
+      report(
+        `CLI reference: \`${currentKey}\` section documents option \`${signature.name}\` more than once`,
+      );
+      continue;
+    }
     const defaultCell = defaultColumn === null ? null : (cells[defaultColumn] ?? '');
     const defaultValue = defaultCell ? (/^`([^`]+)`$/.exec(defaultCell)?.[1] ?? defaultCell) : null;
-    result.get(currentKey).set(signature.name, { signature, defaultValue });
+    target.set(signature.name, { signature, defaultValue });
   }
-  if (missingSubheading) reportMissingSubheading(keys);
+  if (missingSubheading) {
+    report(
+      `CLI reference: option rows in the section for ${keys.map((key) => `\`${key}\``).join(' / ')} need a command subheading`,
+    );
+  }
   return result;
 }
 
 /** Validate that CLI reference commands, headings, options and CI result rows cover the CLI source. */
-export function cliDocumentationProblems(commandsSource, reference) {
+export function cliDocumentationProblems(commandsSource, reference, constants = {}) {
   const problems = [];
   const sourceFile = ts.createSourceFile(
     'commands.ts',
@@ -592,7 +665,7 @@ export function cliDocumentationProblems(commandsSource, reference) {
     collectNode(node, (child) => {
       const method = optionMethod(child);
       if (method === 'option' || method === 'requiredOption') {
-        const parsed = optionFromCall(child);
+        const parsed = optionFromCall(child, constants);
         if (parsed) {
           options.set(parsed.name, parsed);
           nodes.push(child);
@@ -619,7 +692,7 @@ export function cliDocumentationProblems(commandsSource, reference) {
     all.push(name);
     if (isNested) nested.add(name);
     const key = isNested ? `session ${name}` : name;
-    const options = optionCallsForCommand(command.node, helpers, attributed);
+    const options = optionCallsForCommand(command.node, helpers, attributed, constants);
     const existing = commandOptions.get(key) ?? new Map();
     for (const [option, signature] of options) existing.set(option, signature);
     commandOptions.set(key, existing);
@@ -706,10 +779,8 @@ export function cliDocumentationProblems(commandsSource, reference) {
   for (const { heading, body } of sections) {
     const keys = [...new Set(headingCommands(heading).filter((key) => registered.has(key)))];
     if (keys.length === 0) continue;
-    const sectionOptions = collectSectionOptions(body, keys, keyOf, (missingKeys) => {
-      problems.push(
-        `CLI reference: option rows in the section for ${missingKeys.map((key) => `\`${key}\``).join(' / ')} need a command subheading`,
-      );
+    const sectionOptions = collectSectionOptions(body, keys, keyOf, (message) => {
+      problems.push(message);
     });
     for (const [key, options] of sectionOptions) {
       const existing = documentedOptions.get(key) ?? new Map();
