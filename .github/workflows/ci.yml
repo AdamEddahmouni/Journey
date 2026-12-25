@@ -96,11 +96,11 @@ jobs:
           if-no-files-found: ignore
 
   # Full recording and media qualification (real Chromium capture + FFmpeg export,
-  # compare-runs end-to-end and capture benchmark).
-  # Pull requests do not run it: they already exercise the pipeline's logic and
-  # should stay fast. It qualifies pushes to main, and can be dispatched
-  # manually against any branch on purpose (for example to qualify a release
-  # branch before merging).
+  # compare-runs end-to-end and capture benchmark). It qualifies pushes to main,
+  # and can be dispatched manually against any branch on purpose (for example to
+  # qualify a release branch before merging). Media pull requests run the
+  # projection test, recording qualification and capture benchmark in the Media
+  # qualification workflow (.github/workflows/media-qualification.yml).
   recording:
     if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
     needs: [verify, windows-helper]
@@ -132,8 +132,8 @@ jobs:
           JOURNEY_REQUIRE_COMPARE_E2E: '1'
       - run: pnpm record:e2e:keep
       # Capture cadence benchmark (scripted scroll, fps/dropped-frame budgets).
-      # Same browser-qualified job as the recording suite: pull requests do not
-      # run it, so the budgets are enforced on main and manual dispatches only.
+      # Main and manual dispatches enforce it here; media pull requests enforce it
+      # in the Media qualification workflow.
       - run: pnpm benchmark:capture
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

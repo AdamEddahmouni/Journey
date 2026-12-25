@@ -39,7 +39,7 @@ lockfile are strict requirements. CI uses the runner image's versions.
 | release-please                   | Automated release PRs        | Google-maintained npm package             | Apache-2.0          | Free                  | **Deferred**         | Actively maintained (17.12.x, December 2026), but it automates release PRs and tags that are maintainer-gated. `scripts/release.mjs` covers version and changelog locally; revisit after a publication mechanism is approved. |
 | CodeQL                           | Static security analysis     | GitHub code scanning (default setup)      | GitHub terms        | Free for public repos | **Deferred**         | Best enabled as GitHub default setup on the public repository rather than committed as a workflow. Revisit at the next security review.                                                                                       |
 | Gitleaks                         | Secret scanning              | Local binary / action                     | MIT                 | Free                  | **Deferred**         | GitHub secret scanning and push protection are available on the public repository. A local hook is optional; no secrets are committed today.                                                                                  |
-| actionlint                       | Workflow linting             | Go binary / third-party action            | MIT                 | Free                  | **Deferred**         | Useful once workflows grow; today the two workflows are small and reviewed by hand.                                                                                                                                           |
+| actionlint                       | Workflow linting             | Go binary / third-party action            | MIT                 | Free                  | **Deferred**         | Useful once workflows grow; today the workflows are small and reviewed by hand.                                                                                                                                               |
 | Knip                             | Unused deps/exports          | npm package                               | ISC                 | Free                  | **Deferred**         | Nice for a grown monorepo; current codebase is small and clean. Re-evaluate when packages multiply.                                                                                                                           |
 | markdownlint                     | Markdown style               | npm package                               | MIT                 | Free                  | **Rejected for now** | Prettier already formats Markdown; remaining rules would be style opinions, not defects.                                                                                                                                      |
 | axe-core                         | Accessibility testing        | npm package                               | MPL-2.0             | Free                  | **Deferred**         | Belongs to the Studio UX campaign, where real UI exists to test.                                                                                                                                                              |
@@ -61,13 +61,19 @@ because the embedded PowerShell helper only runs on Windows; the job fails if th
 The recording job runs on pushes to `main` and on demand. It installs FFmpeg and a DejaVu label
 font, then runs the recording qualification (`pnpm record:e2e`), the compare-runs end-to-end test
 (`pnpm exec vitest run scripts/compare-runs.e2e.test.mjs`) and the capture benchmark
-(`pnpm benchmark:capture`). The website check (`pnpm check:site`) runs in its own job on pushes to
-`main`, pull requests and dispatch; it checks layout, keyboard order, accessibility invariants and
-local links at desktop, mobile, zoomed and narrow widths, and keeps the screenshots as a short-lived
-CI artifact. The overlay capture exclusion check
-(`pnpm check:overlay-capture`) starts Electron on a real desktop and is an on-demand Windows check,
-not part of CI. See [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml). Commit messages are
-checked locally by the `commit-msg` hook, since a PR title becomes the squash commit message.
+(`pnpm benchmark:capture`). Media pull requests run the projection test, `pnpm record:e2e:keep`
+and `pnpm benchmark:capture` in `.github/workflows/media-qualification.yml` when a changed path
+matches its `pull_request.paths` filter (media, projection and record/export code, the qualification
+scripts, tests and fixtures, or the workflow itself). It can also be dispatched manually and uploads
+both result artifacts. The website
+check (`pnpm check:site`) runs in its own job on pushes to `main`, pull requests and dispatch; it
+checks layout, keyboard order, accessibility invariants and local links at desktop, mobile, zoomed
+and narrow widths, and keeps the screenshots as a short-lived CI artifact. The overlay capture
+exclusion check (`pnpm check:overlay-capture`) starts Electron on a real desktop and is an on-demand
+Windows check, not part of CI. See [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) and
+[`.github/workflows/media-qualification.yml`](../../.github/workflows/media-qualification.yml).
+Commit messages are checked locally by the `commit-msg` hook, since a PR title becomes the squash
+commit message.
 
 ## 4. Plugin and MCP security
 

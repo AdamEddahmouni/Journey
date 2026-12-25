@@ -67,10 +67,11 @@ Optional: `pnpm hooks:install` runs the formatting and documentation checks befo
 | `pnpm journey ...`           | Run the CLI from the repo root (`doctor`, `plan`, `record`, ...)                                        |
 | `pnpm studio`                | Studio UI with hot reload; needs `pnpm journey studio` for the API                                      |
 
-Run `pnpm verify` before opening a pull request. CI also runs a Windows helper job and, on `main`
-or manual dispatch, recording and capture-benchmark jobs that `pnpm verify` does not include. If
-you changed the capture, motion, compositor or encoder path, also run `pnpm record:e2e` and watch
-the result.
+Run `pnpm verify` before opening a pull request. CI also runs a Windows helper job and a website
+check job. On `main` or manual dispatch, the recording and capture-benchmark jobs also run. Pull
+requests that change media paths also run the projection test, `pnpm record:e2e:keep` and
+`pnpm benchmark:capture` before merge. If you changed the capture, motion, compositor or encoder
+path, also run `pnpm record:e2e` and watch the result.
 
 ## Make a change
 

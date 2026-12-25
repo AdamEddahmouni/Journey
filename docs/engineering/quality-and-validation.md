@@ -76,7 +76,10 @@ and once at 2× for pacing. Compare dark and light themes.
 The opt-in E2E test (`pnpm record:e2e`) proves the pipeline produces a playable 1080p MP4 with a completed
 manifest and asserts the media contract with `ffprobe`. It is a **gate**, not a full quality review: still
 watch the output. `pnpm record:e2e:keep` retains the MP4 and frames under `artifacts/e2e/` (gitignored) for
-inspection, and the CI recording job uploads the same directory as a short-lived artifact.
+inspection, and the CI recording job uploads the same directory as a short-lived artifact. Pull
+requests that change media paths also run the projection test, `pnpm record:e2e:keep` and
+`pnpm benchmark:capture` in the media qualification workflow before merge; see
+[What CI runs](tooling.md#3-what-ci-runs).
 
 ### Replay fidelity
 
