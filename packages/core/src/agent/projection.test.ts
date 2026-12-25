@@ -445,3 +445,7 @@ describe('desktop recording and projection (M3)', () => {
     );
   });
 });
+
+it.skipIf(!hasFfmpeg)('intentionally fails to prove the media gate blocks merge', () => {
+  expect(true).toBe(false);
+});
