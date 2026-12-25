@@ -63,17 +63,23 @@ JSON result (so the artifact explains the failure).
 
 ## In CI
 
-`.github/workflows/ci.yml` runs `pnpm benchmark:capture` in the `recording` job on pushes to `main`
-and manual `workflow_dispatch`, after the end-to-end recording suite, and uploads
-`artifacts/capture-benchmark` as the `capture-benchmark` artifact (7 days).
+Both CI paths use the shared workflow
+[`.github/workflows/reusable-media-qualification.yml`](../../.github/workflows/reusable-media-qualification.yml),
+which runs the projection test, `pnpm record:e2e:keep` and `pnpm benchmark:capture` after setup and a
+build:
 
-`.github/workflows/media-qualification.yml` runs the projection test, `pnpm record:e2e:keep` and
-`pnpm benchmark:capture` on pull requests whose changed paths affect media code, qualification
-inputs or the workflow itself, and on manual dispatch. It uploads `artifacts/e2e` and
-`artifacts/capture-benchmark` as the `media-recording-qualification` and `media-capture-benchmark`
-artifacts (7 days). The workflow always reports a `Media qualification` check, which is required on
-`main`, so these budgets run before merge for a media pull request. See
-[What CI runs](tooling.md#3-what-ci-runs) for the trigger summary.
+- `.github/workflows/ci.yml`'s `recording` job calls it on pushes to `main` and manual
+  `workflow_dispatch` with `compare_runs: true` (also running the compare-runs end-to-end test and
+  installing its DejaVu label font), and uploads `artifacts/capture-benchmark` as the
+  `capture-benchmark` artifact (7 days).
+- `.github/workflows/media-qualification.yml` calls it on pull requests whose changed paths affect
+  media code, qualification inputs or the media workflows, and on manual dispatch, with
+  `compare_runs: false`. It uploads `artifacts/e2e` and `artifacts/capture-benchmark` as the
+  `media-recording-qualification` and `media-capture-benchmark` artifacts (7 days). The workflow
+  always reports a `Media qualification` check, which is required on `main`, so these budgets run
+  before merge for a media pull request.
+
+See [What CI runs](tooling.md#3-what-ci-runs) for the trigger summary.
 
 ## Variance
 

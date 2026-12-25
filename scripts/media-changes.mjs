@@ -12,6 +12,7 @@ import { pathToFileURL } from 'node:url';
 
 const EXACT_PATHS = new Set([
   '.github/workflows/media-qualification.yml',
+  '.github/workflows/reusable-media-qualification.yml',
   'apps/cli/src/commands.ts',
   'packages/core/src/actor/index.ts',
   'packages/core/src/agent/projection.test.ts',

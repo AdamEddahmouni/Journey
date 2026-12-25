@@ -58,24 +58,30 @@ The final adoption test: does it remove a real class of mistake, or would it jus
 pull requests. The Windows helper tests (`packages/core/src/desktop/windows.test.ts`, including the live
 GDI capture check) run on `windows-latest` on every pull request, on pushes to `main` and on dispatch,
 because the embedded PowerShell helper only runs on Windows; the job fails if the live check cannot run.
-The recording job runs on pushes to `main` and on demand. It installs FFmpeg and a DejaVu label
-font, then runs the recording qualification (`pnpm record:e2e`), the compare-runs end-to-end test
-(`pnpm exec vitest run scripts/compare-runs.e2e.test.mjs`) and the capture benchmark
-(`pnpm benchmark:capture`). Media pull requests run the projection test, `pnpm record:e2e:keep`
-and `pnpm benchmark:capture` in `.github/workflows/media-qualification.yml` when changed paths
-affect media, projection or record/export code, the qualification scripts, tests or fixtures, or
-that workflow itself (`scripts/media-changes.mjs`). The workflow starts on every pull request and a
-`Media qualification` gate job reports success when no media path changed, so that required check is
-never left pending. It can also be dispatched manually and uploads both result artifacts. The
-required checks on `main` are `Media qualification`, `verify (22.13)`, `verify (24)`, `verify (26)`,
-`site` and `windows-helper`; the `recording` job runs only on pushes to `main` and manual dispatch,
-so it is not a pull-request required check. The website
-check (`pnpm check:site`) runs in its own job on pushes to `main`, pull requests and dispatch; it
-checks layout, keyboard order, accessibility invariants and local links at desktop, mobile, zoomed
-and narrow widths, and keeps the screenshots as a short-lived CI artifact. The overlay capture
-exclusion check (`pnpm check:overlay-capture`) starts Electron on a real desktop and is an on-demand
-Windows check, not part of CI. See [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) and
-[`.github/workflows/media-qualification.yml`](../../.github/workflows/media-qualification.yml).
+Media qualification setup and commands live in one reusable workflow,
+`.github/workflows/reusable-media-qualification.yml`: Chromium and FFmpeg setup, workspace build,
+the projection test, `pnpm record:e2e:keep`, the capture benchmark and both artifact uploads. The
+`recording` job in `.github/workflows/ci.yml` calls it on pushes to `main` and on demand with
+`compare_runs: true`, which also installs the DejaVu label font and runs the compare-runs
+end-to-end test (`pnpm exec vitest run scripts/compare-runs.e2e.test.mjs`); it uploads the
+`recording-qualification` and `capture-benchmark` artifacts.
+
+Media pull requests call the same reusable workflow from `.github/workflows/media-qualification.yml`
+with `compare_runs: false` when changed paths affect media, projection or record/export code, the
+qualification scripts, tests or fixtures, or the media workflows (`scripts/media-changes.mjs`). That
+workflow starts on every pull request and a `Media qualification` gate job reports success when no
+media path changed, so the required check is never left pending. It can also be dispatched manually
+and uploads `media-recording-qualification` and `media-capture-benchmark`. The required checks on
+`main` are `Media qualification`, `verify (22.13)`, `verify (24)`, `verify (26)`, `site` and
+`windows-helper`; the `recording` job runs only on pushes to `main` and manual dispatch, so it is
+not a pull-request required check. The website check (`pnpm check:site`) runs in its own job on
+pushes to `main`, pull requests and dispatch; it checks layout, keyboard order, accessibility
+invariants and local links at desktop, mobile, zoomed and narrow widths, and keeps the screenshots
+as a short-lived CI artifact. The overlay capture exclusion check (`pnpm check:overlay-capture`)
+starts Electron on a real desktop and is an on-demand Windows check, not part of CI. See
+[`.github/workflows/ci.yml`](../../.github/workflows/ci.yml),
+[`.github/workflows/media-qualification.yml`](../../.github/workflows/media-qualification.yml) and
+[`.github/workflows/reusable-media-qualification.yml`](../../.github/workflows/reusable-media-qualification.yml).
 Commit messages are checked locally by the `commit-msg` hook, since a PR title becomes the squash
 commit message.
 
