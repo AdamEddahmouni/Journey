@@ -14,6 +14,17 @@ command supports `-h, --help`.
 `--ci` is a global option that makes an invocation safe to run unattended and machine-readable:
 `journey --ci <command>` (it is also accepted after the command). See [CI mode](#ci-mode---ci).
 
+## Global options
+
+These flags work on the root command and after a subcommand. In option tables, `off` and `on`
+show whether a flag is active by default.
+
+| Option          | Default | Meaning                                                            |
+| --------------- | ------- | ------------------------------------------------------------------ |
+| `--ci`          | off     | CI mode: never prompt, emit one JSON document, classify exit codes |
+| `-h, --help`    | off     | Print help for the CLI or a command                                |
+| `-V, --version` | off     | Print the Journey version                                          |
+
 ## Commands at a glance
 
 | Command                     | Purpose                                                    |
@@ -237,13 +248,15 @@ journey preview [options] <file>
 
 Executes the project in a browser without capturing anything.
 
-| Option                          | Meaning                                              |
-| ------------------------------- | ---------------------------------------------------- |
-| `--headless`                    | Run without a visible browser                        |
-| `--allow-consequential-actions` | Permit clicks the safety policy blocks by default    |
-| `--storage-state <file>`        | Authorized session state for a signed-in application |
-| `--no-side-effects`             | Block state-changing requests and stop fail-closed   |
-| `--allow-request <entry>`       | Allow one state-changing request (repeatable)        |
+| Option                          | Meaning |
+| ------------------------------- | ------- |
+| Option                          | Default | Meaning                                              |
+| ------------------------------- | ------- | ---------------------------------------------------- |
+| `--headless`                    | off     | Run without a visible browser                        |
+| `--allow-consequential-actions` | off     | Permit clicks the safety policy blocks by default    |
+| `--storage-state <file>`        | none    | Authorized session state for a signed-in application |
+| `--no-side-effects`             | off     | Block state-changing requests and stop fail-closed   |
+| `--allow-request <entry>`       | none    | Allow one state-changing request (repeatable)        |
 
 An invalid project is refused before a browser starts. With `--no-side-effects`, a blocked
 request exits with code 3 (`error.kind: "safety"`); a successful preview's JSON `result` includes
@@ -257,17 +270,17 @@ journey record [options] <file>
 
 Executes the project, captures frames and the interaction timeline, and composes a video.
 
-| Option                          | Default          | Meaning                                            |
-| ------------------------------- | ---------------- | -------------------------------------------------- |
-| `-o, --out <dir>`               | `artifacts/runs` | Runs directory                                     |
-| `--no-export`                   | export enabled   | Capture only; do not compose a video               |
-| `--theme <theme>`               | project theme    | `light` or `dark`                                  |
-| `--pace <pace>`                 | `normal`         | `fast`, `normal` or `slow`                         |
-| `--headed`                      | headless         | Show the browser while recording                   |
-| `--allow-consequential-actions` | blocked          | Permit clicks the safety policy blocks by default  |
-| `--storage-state <file>`        | none             | Authorized session state for a signed-in app       |
-| `--no-side-effects`             | off              | Block state-changing requests and stop fail-closed |
-| `--allow-request <entry>`       | none             | Allow one state-changing request (repeatable)      |
+| Option                          | Default          | Meaning                                               |
+| ------------------------------- | ---------------- | ----------------------------------------------------- |
+| `-o, --out <dir>`               | `artifacts/runs` | Runs directory                                        |
+| `--no-export`                   | off              | Capture only; export stays on by default              |
+| `--theme <theme>`               | project theme    | `light` or `dark`                                     |
+| `--pace <pace>`                 | `normal`         | `fast`, `normal` or `slow`                            |
+| `--headed`                      | off              | Show the browser while recording (otherwise headless) |
+| `--allow-consequential-actions` | off              | Permit clicks the safety policy blocks by default     |
+| `--storage-state <file>`        | none             | Authorized session state for a signed-in app          |
+| `--no-side-effects`             | off              | Block state-changing requests and stop fail-closed    |
+| `--allow-request <entry>`       | none             | Allow one state-changing request (repeatable)         |
 
 The command prints the run directory and video path, plus every target recovery it made. A blocked
 request ends the run fail-closed: the manifest records `status: "failed"`, `failureStage:
@@ -349,7 +362,7 @@ interactions.
 | `--fps <fps>`          | stored fps   | Output frame rate override (integer >= 1)               |
 | `--quality <quality>`  | `balanced`   | `draft`, `balanced` or `high`                           |
 | `--gif-palette <mode>` | `auto`       | GIF palette: `auto`, `single-pass` or `two-pass`        |
-| `--no-cache`           | cache on     | Re-encode instead of reusing an identical cached export |
+| `--no-cache`           | off          | Re-encode instead of reusing an identical cached export |
 | `-o, --out <file>`     | auto-named   | Output video file                                       |
 
 Without `-o`, the export is written inside the run directory as `export-<timestamp>.<format>`. An
@@ -412,8 +425,8 @@ Plans a demonstration, prints it, asks for confirmation, then records it.
 | `--storage-state <file>`        | none                      | Authorized session state for a signed-in application         |
 | `--theme <theme>`               | project theme             | `light` or `dark`                                            |
 | `--pace <pace>`                 | `normal`                  | `fast`, `normal` or `slow`                                   |
-| `--headed`                      | headless                  | Show the browser while recording                             |
-| `--allow-consequential-actions` | blocked                   | Permit clicks the safety policy blocks by default            |
+| `--headed`                      | off                       | Show the browser while recording (otherwise headless)        |
+| `--allow-consequential-actions` | off                       | Permit clicks the safety policy blocks by default            |
 | `--name <name>`                 | `Generated demonstration` | Project name                                                 |
 | `-o, --out <dir>`               | `artifacts/runs`          | Runs directory                                               |
 | `--yes`                         | off                       | Record without asking for confirmation                       |
@@ -430,13 +443,15 @@ journey present [options] <file>
 Presents a project step by step in a real browser, using the same Actor and safety policy as a
 recording. Each step runs only when the viewer asks, and a step is never paused mid-action.
 
-| Option                          | Meaning                                            |
-| ------------------------------- | -------------------------------------------------- |
-| `--headless`                    | Run without a visible browser                      |
-| `--allow-consequential-actions` | Permit clicks the safety policy blocks by default  |
-| `--storage-state <file>`        | Authorized session state for a signed-in app       |
-| `--no-side-effects`             | Block state-changing requests and stop fail-closed |
-| `--allow-request <entry>`       | Allow one state-changing request (repeatable)      |
+| Option                          | Meaning |
+| ------------------------------- | ------- |
+| Option                          | Default | Meaning                                            |
+| ------------------------------- | ------- | -------------------------------------------------- |
+| `--headless`                    | off     | Run without a visible browser                      |
+| `--allow-consequential-actions` | off     | Permit clicks the safety policy blocks by default  |
+| `--storage-state <file>`        | none    | Authorized session state for a signed-in app       |
+| `--no-side-effects`             | off     | Block state-changing requests and stop fail-closed |
+| `--allow-request <entry>`       | none    | Allow one state-changing request (repeatable)      |
 
 On an interactive terminal the prompt is `Enter = next · p = pause · q = stop`. When stdin is not
 a TTY (for example in a pipe), steps advance automatically with a short delay; under `--ci` they
@@ -465,7 +480,7 @@ Starts Studio, the local web UI and API.
 | Option          | Default | Meaning                 |
 | --------------- | ------- | ----------------------- |
 | `--port <port>` | `4317`  | Local Studio port       |
-| `--no-open`     | open    | Do not open the browser |
+| `--no-open`     | off     | Do not open the browser |
 
 The server binds to loopback. Ctrl+C stops it. It is long-running, so `studio --ci` is refused
 with exit code 2. See [Studio guide](studio.md).
@@ -482,15 +497,15 @@ anything happens; consequential actions ask for confirmation, and an unattended 
 `--ci` always runs unattended: it never confirms, so consequential actions are refused. Under
 `--ci`, `--json`'s document is folded into the CI envelope instead of printed separately.
 
-| Option              | Default   | Meaning                                               |
-| ------------------- | --------- | ----------------------------------------------------- |
-| `--max-actions <n>` | `10`      | Hard bound on dispatched actions                      |
-| `--script <file>`   | -         | JSON array of proposed actions instead of a model     |
-| `--fake`            | -         | Run against the in-memory fake desktop                |
-| `--no-frames`       | frames on | Do not capture or send screen frames to the model     |
-| `--record <dir>`    | off       | Save opt-in frames and timeline into a runs directory |
-| `--out <file>`      | -         | Write the `agent.session` journal                     |
-| `--json`            | -         | Print the session document instead of a summary       |
+| Option              | Default | Meaning                                               |
+| ------------------- | ------- | ----------------------------------------------------- |
+| `--max-actions <n>` | `10`    | Hard bound on dispatched actions                      |
+| `--script <file>`   | -       | JSON array of proposed actions instead of a model     |
+| `--fake`            | off     | Run against the in-memory fake desktop                |
+| `--no-frames`       | off     | Do not capture or send screen frames to the model     |
+| `--record <dir>`    | off     | Save opt-in frames and timeline into a runs directory |
+| `--out <file>`      | -       | Write the `agent.session` journal                     |
+| `--json`            | off     | Print the session document instead of a summary       |
 
 Without `--script`, the session needs a model: the same `JOURNEY_AI_*` OpenAI-compatible endpoint
 the planner uses. Unless `--no-frames` is passed, each proposal sends a screenshot of the desktop.

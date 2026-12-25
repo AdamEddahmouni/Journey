@@ -17,12 +17,11 @@ import { dirname, join, relative, resolve, sep } from 'node:path';
 
 import prettier from 'prettier';
 
+import { cliDocumentationProblems, readNumericConstants } from './lib/cli-docs.mjs';
 import {
   checkLinks,
-  cliDocumentationProblems,
   extractLinkTargets,
   markdownFiles,
-  readNumericConstants,
   validateAdrFiles,
   validateManifest,
   validateReleases,
@@ -432,6 +431,7 @@ async function check() {
     read('apps/cli/src/commands.ts'),
     read('docs/usage/cli-reference.md'),
     readNumericConstants(read('packages/core/src/explorer/index.ts'), ['DEFAULT_EXPLORER_OPTIONS']),
+    read('apps/cli/src/index.ts'),
   )) {
     problem(message);
   }

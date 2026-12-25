@@ -1,17 +1,13 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import {
-  checkLinks,
-  cliDocumentationProblems,
-  readNumericConstants,
-  validateAdrFiles,
-  validateManifest,
-  validateReleases,
-} from './lib/docs.mjs';
+import { cliDocumentationProblems, readNumericConstants } from './lib/cli-docs.mjs';
+import { checkLinks, validateAdrFiles, validateManifest, validateReleases } from './lib/docs.mjs';
 
 const roots = [];
 
@@ -359,10 +355,10 @@ describe('CLI reference coverage', () => {
     '',
     '## `compose <file>`',
     '',
-    '| Option | Meaning |',
-    '| --- | --- |',
-    '| `--verbose` | Verbose output |',
-    '| `--token <token>` | Token |',
+    '| Option | Default | Meaning |',
+    '| --- | --- | --- |',
+    '| `--verbose` | off | Verbose output |',
+    '| `--token <token>` | none | Token |',
     '',
     '## `session save <url>` / `session clear <file>`',
     '',
@@ -376,9 +372,9 @@ describe('CLI reference coverage', () => {
     '',
     '### `session clear <file>`',
     '',
-    '| Option | Meaning |',
-    '| --- | --- |',
-    '| `--force` | Force removal |',
+    '| Option | Default | Meaning |',
+    '| --- | --- | --- |',
+    '| `--force` | off | Force removal |',
     '',
     '## `session project <session>`',
     '',
@@ -431,7 +427,7 @@ describe('CLI reference coverage', () => {
     expect(sharedProblems).not.toContain(
       'CLI reference: `session clear` section is missing option `--shared`',
     );
-    const withoutVerbose = reference.replace('| `--verbose` | Verbose output |\n', '');
+    const withoutVerbose = reference.replace('| `--verbose` | off | Verbose output |\n', '');
     expect(cliDocumentationProblems(source, withoutVerbose)).toContain(
       'CLI reference: `compose` section is missing option `--verbose`',
     );
@@ -474,6 +470,138 @@ describe('CLI reference coverage', () => {
     );
     expect(cliDocumentationProblems(source, duplicated)).toContain(
       'CLI reference: `init` section documents option `--url` more than once',
+    );
+  });
+
+  it('reports positional argument drift in glance rows and headings', () => {
+    const badGlance = reference.replace(
+      '| `compose <file>` | Compose |',
+      '| `compose` | Compose |',
+    );
+    expect(cliDocumentationProblems(source, badGlance)).toContain(
+      'CLI reference: Commands at a glance has wrong signature for `compose`: expected `compose <file>`, found `compose`',
+    );
+    const badHeading = reference.replace('## `session project <session>`', '## `session project`');
+    expect(cliDocumentationProblems(source, badHeading)).toContain(
+      'CLI reference: heading for `session project` has wrong signature: expected `session project <session>`, found `session project`',
+    );
+  });
+
+  it('fails on an unknown default and checks boolean and negated defaults', () => {
+    const unknownDefault = source.replace("    'http://localhost:3000'", '    makeDefault()');
+    expect(
+      cliDocumentationProblems(unknownDefault, reference).some((message) =>
+        message.startsWith('CLI source: cannot evaluate default for option `--url` on line '),
+      ),
+    ).toBe(true);
+
+    const wrongVerbose = reference.replace(
+      '| `--verbose` | off | Verbose output |',
+      '| `--verbose` | on | Verbose output |',
+    );
+    expect(cliDocumentationProblems(source, wrongVerbose)).toContain(
+      'CLI reference: `compose` option `--verbose` default must be `off`',
+    );
+
+    const withNegated = source.replace(
+      "  .option(\n    '--url <url>',",
+      "  .option('--no-cache', 'no cache')\n  .option(\n    '--url <url>',",
+    );
+    const withNegatedReference = reference.replace(
+      '| `--url <url>` | `http://localhost:3000` | Target URL |',
+      '| `--no-cache` | off | No cache |\n| `--url <url>` | `http://localhost:3000` | Target URL |',
+    );
+    expect(cliDocumentationProblems(withNegated, withNegatedReference)).toEqual([]);
+    expect(
+      cliDocumentationProblems(
+        withNegated,
+        withNegatedReference.replace('| `--no-cache` | off |', '| `--no-cache` | on |'),
+      ),
+    ).toContain('CLI reference: `init` option `--no-cache` default must be `off`');
+
+    const explicitTrue = source.replace(
+      ".option('--force', 'force removal')",
+      ".option('--force', 'force removal', true)",
+    );
+    const trueReference = reference.replace(
+      '| `--force` | off | Force removal |',
+      '| `--force` | on | Force removal |',
+    );
+    expect(cliDocumentationProblems(explicitTrue, trueReference)).toEqual([]);
+  });
+
+  it('reports duplicate source options in a command or helper', () => {
+    const duplicateCommand = source.replace(
+      "  .option('-o, --out <file>', 'output file', 'demo.journey.json')",
+      "  .option('-o, --out <file>', 'output file', 'demo.journey.json')\n  .option('-o, --out <file>', 'output file', 'demo.journey.json')",
+    );
+    expect(cliDocumentationProblems(duplicateCommand, reference)).toContain(
+      'CLI source: `init` registers option `--out` more than once',
+    );
+    const duplicateHelper = source.replace(
+      "  return command.option('--storage-state <file>', 'session state');",
+      "  return command.option('--storage-state <file>', 'session state').option('--storage-state <file>', 'again');",
+    );
+    expect(cliDocumentationProblems(duplicateHelper, reference)).toContain(
+      'CLI source: helper `addSessionOption` registers option `--storage-state` more than once',
+    );
+  });
+
+  it('validates global options and built-in help and version options', () => {
+    const globalSource = [
+      'program',
+      '  .version(CORE_VERSION)',
+      "  .option('--ci', 'CI mode');",
+    ].join('\n');
+    const globalReference = reference.replace(
+      '## Commands at a glance',
+      [
+        '## Global options',
+        '',
+        '| Option | Default | Meaning |',
+        '| --- | --- | --- |',
+        '| `--ci` | off | CI mode |',
+        '| `-h, --help` | off | Help |',
+        '| `-V, --version` | off | Version |',
+        '',
+        '## Commands at a glance',
+      ].join('\n'),
+    );
+    expect(cliDocumentationProblems(source, globalReference, {}, globalSource)).toEqual([]);
+
+    const missingCi = globalReference.replace('| `--ci` | off | CI mode |\n', '');
+    expect(cliDocumentationProblems(source, missingCi, {}, globalSource)).toContain(
+      'CLI reference: Global options section is missing option `--ci`',
+    );
+    const noSection = globalReference.replace(
+      /## Global options[\s\S]*?(?=## Commands at a glance)/,
+      '',
+    );
+    expect(cliDocumentationProblems(source, noSection, {}, globalSource)).toContain(
+      'CLI reference: missing Global options section',
+    );
+    const renamed = globalSource.replace('--ci', '--automation');
+    const renamedProblems = cliDocumentationProblems(source, globalReference, {}, renamed);
+    expect(renamedProblems).toContain(
+      'CLI reference: Global options section is missing option `--automation`',
+    );
+    expect(renamedProblems).toContain(
+      'CLI reference: Global options section documents unknown option `--ci`',
+    );
+    const customVersion = globalSource.replace(
+      '.version(CORE_VERSION)',
+      ".version(CORE_VERSION, '-v, --version')",
+    );
+    expect(cliDocumentationProblems(source, globalReference, {}, customVersion)).toContain(
+      'CLI reference: Global option `--version` must include short alias `-v`',
+    );
+    const wrongDefault = globalReference.replace('| `--ci` | off |', '| `--ci` | on |');
+    expect(cliDocumentationProblems(source, wrongDefault, {}, globalSource)).toContain(
+      'CLI reference: Global option `--ci` default must be `off`',
+    );
+    const duplicateGlobal = `${globalSource}\nprogram.option('--ci', 'again');`;
+    expect(cliDocumentationProblems(source, globalReference, {}, duplicateGlobal)).toContain(
+      'CLI source: global option `--ci` is registered more than once',
     );
   });
 
@@ -525,26 +653,27 @@ describe('CLI reference coverage', () => {
     expect(cliDocumentationProblems(delegating, reference)).toEqual([]);
   });
 
-  it('reports option calls outside command chains', () => {
+  it('reports option calls outside command chains as not attached', () => {
+    const isNotAttached = (message) =>
+      message.startsWith('CLI source: option call .option() on line ') &&
+      message.endsWith('is not attached to a command');
     const late = source.replace(
       "    .requiredOption('--token <token>', 'token')\n).action(() => {});",
       "    .requiredOption('--token <token>', 'token')\n).action(() => {}).option('--late', 'late');",
     );
-    expect(
-      cliDocumentationProblems(late, reference).some((message) =>
-        message.startsWith('CLI source: cannot read option call .option() on line '),
-      ),
-    ).toBe(true);
+    expect(cliDocumentationProblems(late, reference).some(isNotAttached)).toBe(true);
 
     const inAction = source.replace(
       "    .requiredOption('--token <token>', 'token')\n).action(() => {});",
       "    .requiredOption('--token <token>', 'token')\n).action(() => { program.option('--hidden', 'hidden'); });",
     );
-    expect(
-      cliDocumentationProblems(inAction, reference).some((message) =>
-        message.startsWith('CLI source: cannot read option call .option() on line '),
-      ),
-    ).toBe(true);
+    expect(cliDocumentationProblems(inAction, reference).some(isNotAttached)).toBe(true);
+
+    const unused = source.replace(
+      'function addSessionOption(command: Command): Command {',
+      "function unused(command: Command): Command {\n  return command.option('--unused', 'unused');\n}\nfunction addSessionOption(command: Command): Command {",
+    );
+    expect(cliDocumentationProblems(unused, reference).some(isNotAttached)).toBe(true);
   });
 
   it('fails loudly on an unreadable option registration call', () => {
@@ -565,6 +694,118 @@ describe('CLI reference coverage', () => {
     const problems = cliDocumentationProblems(source, drifted);
     expect(problems.some((message) => message.includes('need a command subheading'))).toBe(true);
   });
+});
+
+describe('built CLI help coverage', () => {
+  const repository = fileURLToPath(new URL('..', import.meta.url));
+  const bin = join(repository, 'apps/cli/dist/bin.js');
+  const reference = readFileSync(join(repository, 'docs/usage/cli-reference.md'), 'utf8');
+  const hasBuiltCli = existsSync(bin);
+
+  function shape(flags) {
+    const tokens = flags.trim().split(/\s+/);
+    const names = tokens
+      .filter((token) => /^--?[A-Za-z]/.test(token))
+      .map((token) => token.replace(/,$/, ''))
+      .sort();
+    const arity = tokens.some((token) => token.startsWith('<'))
+      ? 'required'
+      : tokens.some((token) => token.startsWith('['))
+        ? 'optional'
+        : 'none';
+    return `${names.join(' ')} (${arity})`;
+  }
+
+  function longName(flags) {
+    return /--[A-Za-z0-9-]+/.exec(flags)?.[0] ?? flags.split(/\s+/)[0];
+  }
+
+  function sectionOptions(lines, start, level) {
+    const options = new Map();
+    for (let index = start + 1; index < lines.length; index += 1) {
+      const line = lines[index];
+      const heading = /^(#{2,3}) /.exec(line);
+      if (heading && heading[1].length <= level) break;
+      const row = /^\|\s*`([^`]+)`\s*\|/.exec(line);
+      if (row) options.set(longName(row[1]), shape(row[1]));
+    }
+    return options;
+  }
+
+  function documentedOptions(signature) {
+    const lines = reference.split(/\r?\n/);
+    let start = -1;
+    for (let index = 0; index < lines.length; index += 1) {
+      const line = lines[index];
+      if (
+        /^(#{2,3}) /.test(line) &&
+        [...line.matchAll(/`([^`]+)`/g)].some((match) => match[1].trim() === signature)
+      ) {
+        start = index;
+      }
+    }
+    if (start < 0) return new Map();
+    return sectionOptions(lines, start, /^(#{2,3})/.exec(lines[start])[1].length);
+  }
+
+  function documentedGlobalOptions() {
+    const lines = reference.split(/\r?\n/);
+    const start = lines.findIndex((line) => line === '## Global options');
+    if (start < 0) return new Map();
+    return sectionOptions(lines, start, 2);
+  }
+
+  function helpOptions(output, includeHelp = false) {
+    const options = new Map();
+    let inOptions = false;
+    for (const line of output.split(/\r?\n/)) {
+      if (/^Options:$/.test(line)) {
+        inOptions = true;
+        continue;
+      }
+      if (!inOptions) continue;
+      if (/^\S/.test(line)) {
+        inOptions = false;
+        continue;
+      }
+      const match = /^\s{2}(.*?)\s{2,}\S/.exec(line);
+      if (!match || !/^-\S/.test(match[1])) continue;
+      const flags = match[1].trim();
+      const name = longName(flags);
+      if (!includeHelp && name === '--help') continue;
+      options.set(name, shape(flags));
+    }
+    return options;
+  }
+
+  function commandSignatures() {
+    const lines = reference.split(/\r?\n/);
+    const start = lines.findIndex((line) => line === '## Commands at a glance');
+    if (start < 0) return [];
+    const signatures = [];
+    for (let index = start + 1; index < lines.length; index += 1) {
+      if (/^## /.test(lines[index])) break;
+      const row = /^\|\s*`([^`]+)`\s*\|/.exec(lines[index]);
+      if (row) signatures.push(row[1].trim());
+    }
+    return signatures;
+  }
+
+  it.skipIf(!hasBuiltCli)(
+    'matches the built CLI help option list for global options and every command',
+    () => {
+      const globalHelp = execFileSync(process.execPath, [bin, '--help'], { encoding: 'utf8' });
+      expect(helpOptions(globalHelp, true)).toEqual(documentedGlobalOptions());
+      for (const signature of commandSignatures()) {
+        const args = signature.split(/\s+/).filter((token) => !/^[<[]/.test(token));
+        const output = execFileSync(process.execPath, [bin, ...args, '--help'], {
+          encoding: 'utf8',
+        });
+        expect(helpOptions(output), signature).toEqual(documentedOptions(signature));
+      }
+    },
+    120_000,
+  );
 });
 
 describe('decision records', () => {
