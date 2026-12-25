@@ -16,6 +16,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { parsePsnrLog, samplePsnr } from './lib/compare-runs.mjs';
 
 const args = process.argv.slice(2);
 const option = (name, fallback) => {
@@ -29,25 +30,25 @@ if (!runA || !runB) {
   );
   process.exit(2);
 }
-const rawSamples = Number(option('--samples', '8'));
-if (!Number.isInteger(rawSamples) || rawSamples < 2) {
+const samples = Number(option('--samples', '8'));
+if (!Number.isInteger(samples) || samples < 2) {
   console.error('--samples must be an integer of at least 2.');
   process.exit(2);
 }
-const samples = rawSamples;
 const out = resolve(option('--out', 'artifacts/comparison.mp4'));
 const jsonFile = option('--json', null);
 const requestedFont = option('--font', null);
-const font =
-  requestedFont ??
-  [
-    'C:/Windows/Fonts/arial.ttf',
-    '/System/Library/Fonts/Supplemental/Arial.ttf',
-    '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
-    '/usr/share/fonts/TTF/DejaVuSans.ttf',
-    '/usr/share/fonts/dejavu/DejaVuSans.ttf',
-  ].find((path) => existsSync(path));
-if (!font || !existsSync(font)) {
+const fontCandidates = requestedFont
+  ? [requestedFont]
+  : [
+      'C:/Windows/Fonts/arial.ttf',
+      '/System/Library/Fonts/Supplemental/Arial.ttf',
+      '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
+      '/usr/share/fonts/TTF/DejaVuSans.ttf',
+      '/usr/share/fonts/dejavu/DejaVuSans.ttf',
+    ];
+const font = fontCandidates.find((path) => existsSync(path));
+if (!font) {
   console.error(
     requestedFont
       ? `Font file not found: ${requestedFont}`
@@ -121,35 +122,17 @@ try {
     { encoding: 'utf8', cwd: scratch },
   );
   if (compared.status !== 0) throw new Error(`PSNR comparison failed: ${compared.stderr}`);
-  const perFrame = readFileSync(statsFile, 'utf8')
-    .split(/\r?\n/)
-    .filter(Boolean)
-    .map((line) => {
-      const fields = Object.fromEntries(
-        line
-          .split(/\s+/)
-          .filter((part) => part.includes(':'))
-          .map((part) => part.split(':')),
-      );
-      return { n: Number(fields.n), psnr: Number(fields.psnr_avg) };
-    });
-
-  const step = perFrame.length / samples;
-  const results = Array.from({ length: samples }, (_, index) => {
-    const frame = perFrame[Math.min(perFrame.length - 1, Math.floor((index + 0.5) * step))];
-    return { tMs: Math.round(((frame.n - 1) / fps) * 1000), psnr: Number(frame.psnr.toFixed(2)) };
-  });
-  const finite = results.map((entry) => entry.psnr).filter(Number.isFinite);
-  const mean = finite.reduce((sum, value) => sum + value, 0) / Math.max(1, finite.length);
+  const perFrame = parsePsnrLog(readFileSync(statsFile, 'utf8'));
+  const comparison = samplePsnr(perFrame, { samples, duration, fps });
   const report = {
     runA: resolve(runA),
     runB: resolve(runB),
     videoA,
     videoB,
     sampledDurationMs: Math.round(duration * 1000),
-    samples: results,
-    meanPsnr: Number(mean.toFixed(2)),
-    minPsnr: Math.min(...finite),
+    samples: comparison.samples,
+    meanPsnr: comparison.meanPsnr,
+    minPsnr: comparison.minPsnr,
     alignment: 'time-based; scene-boundary alignment not implemented',
   };
 
@@ -193,7 +176,7 @@ try {
     writeFileSync(resolve(jsonFile), `${JSON.stringify(report, null, 2)}\n`);
   }
   console.log(
-    `Compared ${samples} samples over ${(duration * 1000).toFixed(0)} ms: PSNR mean ${report.meanPsnr} dB, min ${report.minPsnr} dB`,
+    `Compared ${report.samples.length} samples over ${(duration * 1000).toFixed(0)} ms: PSNR mean ${report.meanPsnr} dB, min ${report.minPsnr} dB`,
   );
   console.log(`Comparison video: ${out}`);
 } finally {

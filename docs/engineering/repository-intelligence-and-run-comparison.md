@@ -54,5 +54,8 @@ minimum 5.93 dB during creative overlays, and a 1.44 MB comparison video. Alignm
 Scene-boundary alignment and a judgement of whether a change was shown are not implemented. The
 script measures difference, not proof that a change was demonstrated.
 
-It is not covered by automated tests and is not part of `pnpm verify`. It requires FFmpeg with the
-`psnr` and `drawtext` filters, `ffprobe`, and two exported runs.
+Samples stay inside the shorter run. Identical frames have infinite PSNR and appear as `"inf"` in
+the JSON report and console output, because JSON cannot represent infinity; mean and minimum use
+the finite samples. The pure parsing and sampling helpers in `scripts/lib/compare-runs.mjs` are
+covered by `scripts/lib/compare-runs.test.mjs`. The full script needs FFmpeg with the `psnr` and
+`drawtext` filters, `ffprobe`, and two exported runs, so it is not part of `pnpm verify`.
