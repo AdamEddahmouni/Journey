@@ -69,6 +69,12 @@ export default function App() {
   const [notes, setNotes] = useState<string[]>([]);
   /** Edits since the last plan/open/import/save: replaced only on confirmation. */
   const [dirty, setDirty] = useState(false);
+  /** Changes when a different project replaces the open one. */
+  const projectEpoch = useRef(0);
+  /** Changes on every content edit, including edits made during a save. */
+  const editVersion = useRef(0);
+  /** Identifies the latest save request so an older one cannot clear busy state. */
+  const saveToken = useRef(0);
   /** A run whose video is being shown, independent of the last job. */
   const [viewedRunId, setViewedRunId] = useState<string | null>(null);
 
@@ -157,6 +163,8 @@ export default function App() {
       // its job panel (with the error) so the reason stays visible.
       const planResult = event.result?.plan;
       if (planResult) {
+        projectEpoch.current += 1;
+        editVersion.current = 0;
         setProject(planResult.project);
         setDesktopProject(null);
         setSavedId(null);
@@ -231,7 +239,7 @@ export default function App() {
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {
-      setBusy(null);
+      setBusy((current) => (current === 'plan' ? null : current));
     }
   };
 
@@ -275,6 +283,8 @@ export default function App() {
   };
 
   const loadProject = (next: AnyJourneyProject, id: string | null, runId: string | null = null) => {
+    projectEpoch.current += 1;
+    editVersion.current = 0;
     if (next.schemaVersion === 2) {
       setDesktopProject(next);
       setProject(null);
@@ -297,7 +307,11 @@ export default function App() {
   const activeProject: AnyJourneyProject | null = desktopProject ?? project;
 
   const saveProject = async () => {
-    if (!activeProject) return;
+    if (!activeProject || busy === 'save') return;
+    const startingEpoch = projectEpoch.current;
+    const startingEdit = editVersion.current;
+    const token = saveToken.current + 1;
+    saveToken.current = token;
     setBusy('save');
     setError(null);
     try {
@@ -309,26 +323,35 @@ export default function App() {
             body: JSON.stringify(payload),
           })
         : await postJson<StoredProjectSummary>('/api/projects', payload);
-      setSavedId(saved.id);
-      setSourceRunId(saved.runId ?? runId ?? null);
-      setDirty(false);
+      // Ignore the response if another project replaced this one during the save.
+      if (projectEpoch.current === startingEpoch) {
+        setSavedId(saved.id);
+        setSourceRunId(saved.runId ?? runId ?? null);
+        // Edits made while the request was in flight are still unsaved.
+        if (editVersion.current === startingEdit) setDirty(false);
+      }
       setProjectRefresh((value) => value + 1);
       void refreshRuns();
     } catch (cause) {
-      setError(errorMessage(cause));
+      if (projectEpoch.current === startingEpoch) setError(errorMessage(cause));
     } finally {
-      setBusy(null);
+      if (saveToken.current === token) {
+        setBusy((current) => (current === 'save' ? null : current));
+      }
     }
   };
 
   const updateDesktopProject = (patch: Partial<DesktopProject>) => {
     if (!desktopProject) return;
+    editVersion.current += 1;
     setDesktopProject({ ...desktopProject, ...patch });
     setDirty(true);
   };
 
   const openSession = (result: OpenSessionResponse) => {
     if (!confirmReplace()) return;
+    projectEpoch.current += 1;
+    editVersion.current = 0;
     if (result.project.schemaVersion === 2) {
       setDesktopProject(result.project);
       setProject(null);
@@ -382,6 +405,7 @@ export default function App() {
     if (!continues) setUndoStack((stack) => [...stack.slice(-99), project]);
     lastEdit.current = coalesce ? { key: coalesce, at: now } : null;
     setRedoStack([]);
+    editVersion.current += 1;
     setProject({ ...project, ...patch });
     setDirty(true);
   };
@@ -433,18 +457,22 @@ export default function App() {
     const previous = undoStack[undoStack.length - 1];
     if (!previous || !project) return;
     lastEdit.current = null;
+    editVersion.current += 1;
     setUndoStack(undoStack.slice(0, -1));
     setRedoStack([...redoStack, project]);
     setProject(previous);
+    setDirty(true);
   };
 
   const redo = () => {
     const next = redoStack[redoStack.length - 1];
     if (!next || !project) return;
     lastEdit.current = null;
+    editVersion.current += 1;
     setRedoStack(redoStack.slice(0, -1));
     setUndoStack([...undoStack, project]);
     setProject(next);
+    setDirty(true);
   };
 
   // Editor shortcuts stay out of text fields, where native undo is correct.
@@ -760,7 +788,11 @@ export default function App() {
             <ProjectsPanel
               refreshKey={projectRefresh}
               onOpen={(id) => void openProject(id)}
-              onDeleted={(id) => setSavedId((current) => (current === id ? null : current))}
+              onDeleted={(id) => {
+                if (savedId !== id) return;
+                projectEpoch.current += 1;
+                setSavedId(null);
+              }}
             />
           </section>
         </div>
