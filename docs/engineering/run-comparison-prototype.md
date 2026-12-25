@@ -1,9 +1,9 @@
-# Repository intelligence and run comparison prototypes
+# Before/after run comparison prototype
 
 <!-- docs-status:historical -->
 
 > **Historical record.** Reconciled on 2026-12-25 from the unmerged
-> `v0.3.0/future-multiclip` branch (`06195a8`). It records experimental prototypes, not current
+> `v0.3.0/future-multiclip` branch (`06195a8`). It records an experimental script, not current
 > product status or policy.
 
 ## Scope
@@ -17,28 +17,9 @@ The `v0.3.0/future-multiclip` branch held several prototypes. Most of that work 
 - Multi-clip composition and the CLI `compose` command: delivered by PR #93.
 - The v0.3.0 release line: delivered by PR #73.
 
-Two isolated prototypes were not part of those changes: repository intelligence and a before/after
-run comparison script.
-
-## Repository intelligence
-
-Read-only, deterministic prototype in `packages/core/src/repository`:
-
-- `inspectRepository` reads the `package.json` name, detects the framework, records declared
-  development commands as data, and lists entrypoints and route files for Next.js app/pages,
-  `src/routes`, `src/pages`, `src/views`, and SvelteKit.
-- `changedFiles` reads `git diff --name-only base...head`. Revisions are validated as single
-  arguments so they cannot pass Git options.
-- `analyzeChanges` maps changed route files and one static import level of affected components to
-  routes, finds existing `.journey.json` demonstrations, and builds a structured objective string.
-- The directory walk is limited to 20,000 entries and depth 24. It skips `node_modules`, `.git`,
-  `dist`, `build`, `artifacts`, and `.next`.
-- No discovered command is executed: a script in a manifest is data, not authorization.
-
-Covered by `packages/core/src/repository/index.test.ts` on a temporary Git repository. Not done:
-executable route verification, feature-to-route graphs beyond one static import level, and
-authorization-gated command execution. The module is not exported from `@journey/core` and is not
-wired into a CLI command.
+Repository intelligence from the same branch is not merged. It has no consumer in `main`, and the
+engineering standard forbids dead or speculative code. It remains on the
+`v0.3.0/future-multiclip` branch for a future change that needs it.
 
 ## Run comparison
 
