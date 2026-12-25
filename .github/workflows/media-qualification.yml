@@ -1,30 +1,9 @@
 name: Media qualification
 
+# Run on every pull request so the required `Media qualification` check always
+# reports. The workflow decides inside whether media paths changed.
 on:
   pull_request:
-    paths:
-      # Capture, motion, replay and composition code.
-      - 'packages/core/src/capture/**'
-      - 'packages/core/src/motion/**'
-      - 'packages/core/src/replay/**'
-      - 'packages/core/src/compose/**'
-      - 'packages/core/src/actor/index.ts'
-      # Projection and desktop recording code used by the projection test.
-      - 'packages/core/src/agent/projection.ts'
-      - 'packages/core/src/agent/projection.test.ts'
-      - 'packages/core/src/agent/run-project.ts'
-      - 'packages/core/src/desktop/recording.ts'
-      # Record/export options and qualification scripts, tests and fixtures.
-      - 'apps/cli/src/commands.ts'
-      - 'scripts/run-e2e.mjs'
-      - 'scripts/benchmark-capture.mjs'
-      - 'scripts/benchmark-encoders.mjs'
-      - 'scripts/serve-fixtures.mjs'
-      - 'tests/e2e/**'
-      - 'tests/helpers/fixture-server.ts'
-      - 'tests/fixtures/landing/**'
-      # This workflow itself.
-      - '.github/workflows/media-qualification.yml'
   workflow_dispatch:
 
 # Least privilege: the workflow only reads the repository. No secrets are used.
@@ -32,7 +11,32 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      media: ${{ steps.filter.outputs.media }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Detect media changes
+        id: filter
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            media=true
+          else
+            media=$(git diff --name-only -z --no-renames "$BASE_SHA...HEAD" | node scripts/media-changes.mjs)
+          fi
+          echo "media=$media" >> "$GITHUB_OUTPUT"
+          echo "Media changes: $media"
+
   media:
+    needs: changes
+    if: needs.changes.outputs.media == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     concurrency:
@@ -74,3 +78,32 @@ jobs:
           path: artifacts/capture-benchmark
           retention-days: 7
           if-no-files-found: ignore
+
+  # Always runs and is the required branch-protection check. A skipped media
+  # job passes, but any failure, cancellation or change-detection error fails
+  # this gate so it cannot silently pass.
+  gate:
+    name: Media qualification
+    needs: [changes, media]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check media qualification result
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          MEDIA_RESULT: ${{ needs.media.result }}
+        run: |
+          printf 'change detection: %s\nmedia qualification: %s\n' "$CHANGES_RESULT" "$MEDIA_RESULT"
+          if [ "$CHANGES_RESULT" != "success" ]; then
+            echo "Media change detection did not succeed."
+            exit 1
+          fi
+          case "$MEDIA_RESULT" in
+            success) echo "Media qualification passed." ;;
+            skipped) echo "No media changes; media qualification skipped." ;;
+            *)
+              echo "Media qualification did not pass: $MEDIA_RESULT"
+              exit 1
+              ;;
+          esac

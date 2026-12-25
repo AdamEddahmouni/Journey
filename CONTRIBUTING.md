@@ -70,7 +70,8 @@ Optional: `pnpm hooks:install` runs the formatting and documentation checks befo
 Run `pnpm verify` before opening a pull request. CI also runs a Windows helper job and a website
 check job. On `main` or manual dispatch, the recording and capture-benchmark jobs also run. Pull
 requests that change media paths also run the projection test, `pnpm record:e2e:keep` and
-`pnpm benchmark:capture` before merge. If you changed the capture, motion, compositor or encoder
+`pnpm benchmark:capture`; the `Media qualification` check is required on `main` before merge, with
+the `verify`, `site` and `windows-helper` checks. If you changed the capture, motion, compositor or encoder
 path, also run `pnpm record:e2e` and watch the result.
 
 ## Make a change

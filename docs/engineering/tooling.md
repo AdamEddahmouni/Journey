@@ -62,10 +62,14 @@ The recording job runs on pushes to `main` and on demand. It installs FFmpeg and
 font, then runs the recording qualification (`pnpm record:e2e`), the compare-runs end-to-end test
 (`pnpm exec vitest run scripts/compare-runs.e2e.test.mjs`) and the capture benchmark
 (`pnpm benchmark:capture`). Media pull requests run the projection test, `pnpm record:e2e:keep`
-and `pnpm benchmark:capture` in `.github/workflows/media-qualification.yml` when a changed path
-matches its `pull_request.paths` filter (media, projection and record/export code, the qualification
-scripts, tests and fixtures, or the workflow itself). It can also be dispatched manually and uploads
-both result artifacts. The website
+and `pnpm benchmark:capture` in `.github/workflows/media-qualification.yml` when changed paths
+affect media, projection or record/export code, the qualification scripts, tests or fixtures, or
+that workflow itself (`scripts/media-changes.mjs`). The workflow starts on every pull request and a
+`Media qualification` gate job reports success when no media path changed, so that required check is
+never left pending. It can also be dispatched manually and uploads both result artifacts. The
+required checks on `main` are `Media qualification`, the three `verify` matrix jobs, `site` and
+`windows-helper`; the `recording` job runs only on pushes to `main` and manual dispatch, so it is
+not a pull-request required check. The website
 check (`pnpm check:site`) runs in its own job on pushes to `main`, pull requests and dispatch; it
 checks layout, keyboard order, accessibility invariants and local links at desktop, mobile, zoomed
 and narrow widths, and keeps the screenshots as a short-lived CI artifact. The overlay capture
