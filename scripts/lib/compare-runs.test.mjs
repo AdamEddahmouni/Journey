@@ -1,11 +1,48 @@
 import { describe, expect, it } from 'vitest';
-import { parsePsnrLog, samplePsnr } from './compare-runs.mjs';
+import { parseCompareArgs, parsePsnrLog, samplePsnr } from './compare-runs.mjs';
 
 const frames = (count, psnr = 30) =>
   Array.from({ length: count }, (_, index) => ({
     n: index + 1,
     psnr: typeof psnr === 'function' ? psnr(index + 1) : psnr,
   }));
+
+describe('parseCompareArgs', () => {
+  it('parses runs and options with defaults', () => {
+    expect(parseCompareArgs(['run-a', 'run-b', '--samples', '4', '--json', 'out.json'])).toEqual({
+      runA: 'run-a',
+      runB: 'run-b',
+      samples: 4,
+      out: 'artifacts/comparison.mp4',
+      jsonFile: 'out.json',
+      requestedFont: null,
+    });
+  });
+
+  it('reports a missing value instead of accepting undefined or the next option', () => {
+    for (const option of ['--out', '--font', '--json', '--samples']) {
+      expect(parseCompareArgs(['run-a', 'run-b', option])).toEqual({
+        error: `${option} requires a value.`,
+      });
+      expect(parseCompareArgs(['run-a', 'run-b', option, '--json'])).toEqual({
+        error: `${option} requires a value.`,
+      });
+    }
+  });
+
+  it('rejects unknown options, duplicate options, bad sample counts and wrong arity', () => {
+    expect(parseCompareArgs(['run-a', 'run-b', '--fast'])).toEqual({
+      error: 'Unknown option: --fast',
+    });
+    expect(parseCompareArgs(['run-a', 'run-b', '--out', 'a', '--out', 'b'])).toEqual({
+      error: '--out was provided more than once.',
+    });
+    expect(parseCompareArgs(['run-a', 'run-b', '--samples', '1'])).toEqual({
+      error: '--samples must be an integer of at least 2.',
+    });
+    expect(parseCompareArgs(['run-a'])).toEqual({ error: 'Expected two runs: <runA> <runB>.' });
+  });
+});
 
 describe('parsePsnrLog', () => {
   it('parses numeric and infinite PSNR values', () => {

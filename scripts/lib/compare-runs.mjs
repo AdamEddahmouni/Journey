@@ -1,7 +1,40 @@
 /**
- * Pure helpers for compare-runs.mjs: parse FFmpeg PSNR logs and sample frames
- * inside the shorter run.
+ * Pure helpers for compare-runs.mjs: parse arguments, parse FFmpeg PSNR logs
+ * and sample frames inside the shorter run.
  */
+
+/** Parse CLI arguments for compare-runs.mjs; return `{ error }` on invalid input. */
+export function parseCompareArgs(argv) {
+  const allowed = new Set(['--out', '--samples', '--json', '--font']);
+  const options = new Map();
+  const positional = [];
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index];
+    if (!arg.startsWith('--')) {
+      positional.push(arg);
+      continue;
+    }
+    if (!allowed.has(arg)) return { error: `Unknown option: ${arg}` };
+    if (options.has(arg)) return { error: `${arg} was provided more than once.` };
+    const value = argv[index + 1];
+    if (value === undefined || value.startsWith('--')) return { error: `${arg} requires a value.` };
+    options.set(arg, value);
+    index += 1;
+  }
+  if (positional.length !== 2) return { error: 'Expected two runs: <runA> <runB>.' };
+  const samples = Number(options.get('--samples') ?? '8');
+  if (!Number.isInteger(samples) || samples < 2) {
+    return { error: '--samples must be an integer of at least 2.' };
+  }
+  return {
+    runA: positional[0],
+    runB: positional[1],
+    samples,
+    out: options.get('--out') ?? 'artifacts/comparison.mp4',
+    jsonFile: options.get('--json') ?? null,
+    requestedFont: options.get('--font') ?? null,
+  };
+}
 
 const metric = (value) => (Number.isFinite(value) ? Number(value.toFixed(2)) : 'inf');
 

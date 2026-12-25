@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Before/after demonstration comparison (v0.4.0 foundation, prototype).
+ * Before/after demonstration comparison (prototype).
  *
  * Usage:
  *   node scripts/compare-runs.mjs <runA> <runB> [--out comparison.mp4]
@@ -16,28 +16,18 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { parsePsnrLog, samplePsnr } from './lib/compare-runs.mjs';
+import { parseCompareArgs, parsePsnrLog, samplePsnr } from './lib/compare-runs.mjs';
 
-const args = process.argv.slice(2);
-const option = (name, fallback) => {
-  const index = args.indexOf(name);
-  return index === -1 ? fallback : args[index + 1];
-};
-const [runA, runB] = args.slice(0, 2);
-if (!runA || !runB) {
+const parsed = parseCompareArgs(process.argv.slice(2));
+if ('error' in parsed) {
   console.error(
     'Usage: node scripts/compare-runs.mjs <runA> <runB> [--out file] [--samples n] [--json report.json] [--font fontfile]',
   );
+  console.error(parsed.error);
   process.exit(2);
 }
-const samples = Number(option('--samples', '8'));
-if (!Number.isInteger(samples) || samples < 2) {
-  console.error('--samples must be an integer of at least 2.');
-  process.exit(2);
-}
-const out = resolve(option('--out', 'artifacts/comparison.mp4'));
-const jsonFile = option('--json', null);
-const requestedFont = option('--font', null);
+const { runA, runB, samples, jsonFile, requestedFont } = parsed;
+const out = resolve(parsed.out);
 const fontCandidates = requestedFont
   ? [requestedFont]
   : [
