@@ -46,6 +46,9 @@ Notes:
 - `journey_plan` accepts only `http`/`https` URLs, caps `goal` at 500 characters and `maxSteps` at
   1-100. It opens a local browser; no data leaves the machine. It always uses the deterministic
   planner.
+- `journey_inspect_project` and `journey_validate_project` accept browser `schemaVersion` 1
+  projects only. A schema version 2 desktop project is rejected by schema validation; edit and
+  export it in Studio.
 - `journey_export_run` requires an existing run directory. Without `format`, the run's stored
   presentation is reused and MP4 is produced.
 - Tool results are JSON text content. Tool errors are returned as `isError` results with the

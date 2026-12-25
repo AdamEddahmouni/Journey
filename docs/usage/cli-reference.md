@@ -36,6 +36,11 @@ command supports `-h, --help`.
 | `session clear <file>`      | Delete a saved session file (does not sign out the app)    |
 | `session project <session>` | Project a recorded desktop session into a v2 project/run   |
 
+The project commands `init`, `plan`, `generate`, `validate`, `preview`, `record`, `present` and
+`doctor [project]` read or write browser schema version 1 only. `session project` writes desktop
+schema version 2. Studio accepts both versions. See
+[Project format](project-format.md#reader-support).
+
 ## CI mode (`--ci`)
 
 `--ci` switches one invocation to an unattended contract:
@@ -100,20 +105,22 @@ it under `result`:
 
 Result payloads:
 
-| Command         | `result`                                                                                          |
-| --------------- | ------------------------------------------------------------------------------------------------- |
-| `init`          | `out`, `name`, `steps`                                                                            |
-| `discover`      | The discovery result (`startUrl`, `pages`)                                                        |
-| `plan`          | `out`, `planner`, `steps`, `notes`                                                                |
-| `validate`      | `valid`, `issues`, `project` summary                                                              |
-| `preview`       | `events` (count), `recoveries`, `guard` (when enabled)                                            |
-| `record`        | `runDir`, `videoPath`, `durationMs`, `frameCount`, `output`, `recoveries`, `guard` (when enabled) |
-| `export`        | `output`                                                                                          |
-| `generate`      | `plan`, `run` (`null` when nothing was recorded)                                                  |
-| `present`       | `completed`, `executed`, `total`, `stopped`, `failure`                                            |
-| `agent`         | `session` (the `agent.session` document), `out`                                                   |
-| `doctor`        | `ok`, `checks`                                                                                    |
-| `session clear` | `removed`                                                                                         |
+| Command           | `result`                                                                                          |
+| ----------------- | ------------------------------------------------------------------------------------------------- |
+| `init`            | `out`, `name`, `steps`                                                                            |
+| `discover`        | The discovery result (`startUrl`, `pages`)                                                        |
+| `plan`            | `out`, `planner`, `steps`, `notes`                                                                |
+| `validate`        | `valid`, `issues`, `project` summary                                                              |
+| `preview`         | `events` (count), `recoveries`, `guard` (when enabled)                                            |
+| `record`          | `runDir`, `videoPath`, `durationMs`, `frameCount`, `output`, `recoveries`, `guard` (when enabled) |
+| `export`          | `output`                                                                                          |
+| `compose`         | `outputPath`, `frames`, `durationMs`                                                              |
+| `generate`        | `plan`, `run` (`null` when nothing was recorded)                                                  |
+| `present`         | `completed`, `executed`, `total`, `stopped`, `failure`                                            |
+| `agent`           | `session` (the `agent.session` document), `out`                                                   |
+| `doctor`          | `ok`, `checks`                                                                                    |
+| `session clear`   | `removed`                                                                                         |
+| `session project` | `runDir`, `project`, `steps`, `frames`, `redaction`, `warnings`                                   |
 
 Artifact paths (`out`, `runDir`, `videoPath`, `output`, the agent's `out` and `removed`) are
 absolute paths on the machine that ran the command, so an upload step can consume them without
@@ -200,8 +207,9 @@ Planning modes:
 - **ai** (experimental) - one bounded request to an OpenAI-compatible provider, validated through
   the same plan boundary, with at most one repair request and a deterministic fallback. The CLI
   prints what leaves the machine before planning. Requires `JOURNEY_AI_*` (see below). The
-  integration, validation and fallback are qualified; producing a successful plan with a real
-  model is not yet qualified.
+  integration, validation, repair and fallback are qualified. Plan quality with a real model is
+  qualified only for Qwen2.5 7B on one fixture app; see
+  [AI qualification](../engineering/ai-qualification.md).
 - **manual** - uses the steps you supply, validates them, and needs no browser or model.
 
 `--max-steps` only applies to generated plans. `--steps` accepts a full project (only its steps are
@@ -214,8 +222,10 @@ still written; the JSON document goes to stdout and the file note to stderr.
 journey validate <file>
 ```
 
-Parses the project, then runs semantic validation: initial navigation, approved origins, unique
-ids, ARIA roles, consequential or sensitive targets, declared duration and redundant actions.
+Reads browser schema version 1 projects only; a schema version 2 desktop project is rejected here
+and is opened in Studio instead. Parses the project, then runs semantic validation: initial
+navigation, approved origins, unique ids, ARIA roles, consequential or sensitive targets, declared
+duration and redundant actions.
 Errors print as `FAIL`, warnings as `WARN`. The command exits with code 2 when an error exists, or
 3 when the only errors are safety refusals (see [Exit codes](#exit-codes)).
 
@@ -344,8 +354,8 @@ interactions.
 
 Without `-o`, the export is written inside the run directory as `export-<timestamp>.<format>`. An
 output extension that conflicts with `--format` is refused. MP4 (H.264) is the primary qualified
-format; WebM is VP9; GIF is bounded to 1280x720 at 20 fps and its 10 ms frame delay quantizes
-timing. See [Export formats](#export-formats).
+format; WebM is VP9; GIF is bounded to 1280x720, 20 fps and 30 seconds, and its 10 ms frame delay
+quantizes timing. See [Export formats](#export-formats).
 
 `--quality` trades time for detail without changing the presentation: `draft` uses the fastest
 x264 preset (crf 26) for iteration, `balanced` is the previous default (medium, crf 18) and
@@ -481,7 +491,7 @@ journey doctor [project]
 
 Checks the environment and prints `PASS` or `FAIL` for each item, with a fix hint on failure:
 
-- Node.js 22.13 or newer (26 LTS recommended).
+- Node.js LTS lines only: 22.13+, 24, or 26 (26 recommended).
 - FFmpeg on `PATH`.
 - `ffprobe` on `PATH`.
 - Chromium for Playwright.
@@ -605,11 +615,11 @@ an earlier valid video.
 
 ## Export formats
 
-| Format | Codec | Notes                                                              |
-| ------ | ----- | ------------------------------------------------------------------ |
-| `mp4`  | H.264 | Primary qualified format; 1920x1080 at 30 fps by default           |
-| `webm` | VP9   | Local playback and editing; verified with ffprobe and full decodes |
-| `gif`  | GIF   | Limited to 1280x720 and 20 fps; 10 ms frame delay quantizes timing |
+| Format | Codec | Notes                                                                          |
+| ------ | ----- | ------------------------------------------------------------------------------ |
+| `mp4`  | H.264 | Primary qualified format; 1920x1080 at 30 fps by default                       |
+| `webm` | VP9   | Local playback and editing; verified with ffprobe and full decodes             |
+| `gif`  | GIF   | Limited to 1280x720, 20 fps and 30 seconds; 10 ms frame delay quantizes timing |
 
 All exports are silent (no audio). The stage footer carries a small "Made with Journey"
 attribution; no other watermark is added. The stage is the project's

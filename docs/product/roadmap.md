@@ -1,98 +1,132 @@
 # Roadmap
 
-Journey is pre-1.0. This page states direction without dates or promises: what is qualified today,
-what is known to be limited, and which directions are actively tracked in the issue tracker.
+Journey is pre-1.0. This page separates the current state on `main`, release history and next work.
+It states direction without dates or promises.
 
-## Implemented and platform-qualified (v0.2.0)
+The latest [repository status](../engineering/status.md) is generated from the workspace manifests
+and [`docs/releases.json`](../releases.json). The [release and maintenance policy](../engineering/release-and-maintenance.md)
+defines when a milestone becomes a tagged release.
 
-- Bounded, stateful discovery of running web applications, with sections, views, transitions and
-  control prerequisites.
-- Goal-focused deterministic planning with no model, optional AI-assisted planning over an
-  OpenAI-compatible endpoint, and fully manual step authoring.
-- Real-browser execution of the closed action protocol with origin containment and consequential
-  action blocking.
-- Cinematic camera direction, cursor easing, scroll shaping, click emphasis, and dark or light stage.
-- MP4 (H.264) output at the project's presentation size, plus WebM (VP9) and GIF re-export.
-- Replay recovery for delayed or renamed targets, reported in every run manifest.
-- Authorized sessions for signed-in apps: local, revocable, never embedded in projects.
-- Studio: plan, edit, scene grouping, presentation presets, undo/redo, preview, record, playback,
-  re-export and project import/export.
-- Live presentation (`journey present`), an optional MCP adapter, and a diagnostic `journey doctor`.
+## Current state on `main`
 
-## Known limitations
+- **Source version:** `0.3.0`, a qualified milestone. It is not tagged, published as a GitHub
+  Release or distributed as a package.
+- **Only tagged release:** `v0.1.0`.
+- **Unreleased work:** the experimental desktop agent program, after the v0.3.0 cut.
 
-- macOS is not qualified; Linux media export depends on a system FFmpeg.
-- Chromium only.
-- Compatibility with third-party applications is established case by case - Grafana OSS and
-  TodoMVC are two independent examples, not a compatibility matrix.
-- Replay is not pixel-identical to the original recording.
-- Discovery is deliberately bounded (10 pages, depth 2, 60 seconds by default).
-- Consequential action blocking is a heuristic, not a sandbox guarantee.
-- The desktop agent is experimental: the scripted Windows input path is qualified on one
-  Windows 11 desktop; local model grounding and model-driven tasks are not qualified, and the
-  policy is a mitigation, not a sandbox. The CLI desktop recording/projection/export path and the
-  Electron shell's live recording with embedded Studio Open in Studio, edit, save into the source
-  run and re-export passed fixture runs (the shell run used a scripted local endpoint; saving
-  rebuilds the run's stored timeline and frame timing, so re-export renders the saved edits from
-  the stored frames).
+### Browser demonstrations (v0.3.0)
 
-## v0.2.1 - patch release
+- Bounded, read-only discovery of running web applications, with sections, views, feature groups,
+  transitions and control prerequisites. State probing is opt-in (`discover --probe-states`).
+- Deterministic, goal-focused planning with multi-part objective clauses, page value scoring,
+  prerequisite ordering, multi-page narrative, duration targeting and explanations.
+- Optional AI-assisted planning over an OpenAI-compatible endpoint, and fully manual step authoring.
+  Provider integration, validation, repair and deterministic fallback are qualified. Plan quality
+  with a real model is qualified only for Qwen2.5 7B on one fixture app.
+- Real-browser execution of the closed browser action set with approved-origin navigation
+  containment, consequential-action blocking, local authorized sessions and bounded target recovery.
+- Studio: planning, application map and exclusions, grounded step insertion, step and group editing,
+  scenes, undo/redo, scrubbable timeline, motion keyframes, structured presentation elements
+  (title/end cards, chapters, manual captions, lower thirds, callouts, highlights and numbered
+  steps), brand settings, templates, preview, record with progress and cancel, playback, re-export,
+  and project import/export.
+- Motion and output: camera direction, eased cursor travel, click feedback, dark/light stages,
+  presentation presets, MP4 (H.264), WebM (VP9) and GIF export. GIF is bounded to 1280x720, 20 fps
+  and 30 seconds. Export supports quality profiles, two-pass GIF palettes and a verified per-run
+  cache.
+- Live presentation (`journey present`), optional MCP adapter (`journey mcp`), diagnostics
+  (`journey doctor`) and browser-level Studio interaction and accessibility qualification.
 
-Confirmed defects and accepted review follow-ups only; no new features ride along:
+Work merged after the v0.3.0 cut on `main` adds:
 
-- Capture visual artifacts accepted in the media review (initial blank frame, pre-wait click
-  coordinates, cursor opacity between moves).
-- Studio planning cancellation and aborting running jobs on shutdown.
-- The shared identity/naming helper cleanup recorded as the first post-release refactor.
-- Defects confirmed by users after the public source transition.
+- Unattended `--ci` mode with one JSON document on stdout and classified exit codes.
+- Opt-in `--no-side-effects` request blocking and `--allow-request` entries on browser commands.
+- Experimental `journey compose` for a separate multi-clip composition document (ADR 0006 is still
+  proposed; there is no Studio composition surface).
+- Follow-up fixes including hidden controls activated through their visible label (#62) and
+  state-dependent plan targets (#63).
 
-The patch procedure is in the launch package; a v0.2.1 milestone tracks the confirmed items.
+### Desktop agent (experimental, Unreleased)
 
-## v0.3.0 - instrumented demonstrations (released 2026-12-18)
+- A separate desktop path uses a typed action set (`pointer`, `keys`, `window`, `waitFor`) under a
+  policy engine with confirmation for consequential actions. It does not drive the browser.
+- The CLI constructs the Windows adapter. macOS and Linux adapters exist in the engine but are not
+  wired in the CLI. The Electron shell in `apps/desktop` adds an overlay, control window, tray,
+  global shortcut, record toggle, an Agent sessions panel and an embedded Studio window.
+- The scripted Windows input path is qualified on one Windows 11 desktop (five tasks, policy
+  allow/deny, stop controls). Real-model grounding and model-driven tasks are **not qualified**:
+  both local models tested on 2026-12-24 failed the production grounding prompt and the five-task
+  gate.
+- M3 has live fixture evidence: `journey agent --record`, `journey session project`, MP4/WebM/GIF
+  projection export, and the Electron control window's record toggle, embedded Studio Open in
+  Studio, edit, save into the source run and re-export passed. The shell run used a scripted local
+  endpoint, not a real model. Other Studio paths have fake-desktop and synthetic-frame evidence.
+- Playback and export of a projected schemaVersion 2 desktop project use stored frames and timeline
+  only; they never re-execute pointer, keyboard or window actions.
+- Known limits: one screen capture path is qualified on one Windows 11 configuration; dual-display
+  mixed-DPI capture and overlay monitor-follow are unqualified; Windows Graphics Capture is
+  deferred. The policy is a mitigation, not a sandbox.
 
-See the [v0.3.0 release notes](../release/v0.3.0.md).
+### Application evidence
 
-- Multi-page narrative planning with value scoring, clause order, prerequisites, duration
-  targeting and explanations.
-- Application map, exclusions, discovery budgets and grounded step insertion in Studio.
-- Timeline with draggable/snapped/keyboard-operated keyframes and a motion inspector.
-- Structured presentation elements, brand configuration and templates.
-- Export quality profiles, two-pass GIF palette, export cache and qualified hardware encoding.
-- Browser-level Studio interaction and accessibility qualification.
-- Independent application evidence for documentation, admin, project-management and
-  e-commerce shapes, with the failures recorded.
+Compatibility with third-party applications is established case by case. The
+[compatibility page](compatibility.md) records the exact limits; these results are dated evidence,
+not a support guarantee.
 
-Follow-up fixes and evidence merged after the release: capture visual artifacts (#55), Studio
-planning cancellation and job shutdown (#56), shared naming helpers (#57), hidden-control label
-activation (#62), state-dependent plan targets (#63), CI mode (#12), capture budgets (#30),
-replay fidelity (#48), and the opt-in no-side-effects mode (#64). Vikunja and Django Oscar were
-requalified on 2026-12-24; see [compatibility.md](../product/compatibility.md).
+- **Grafana OSS 13.4.0:** manually authored 10-step dashboard walkthrough, synthetic data, no
+  account.
+- **TodoMVC (jQuery example):** discovery, planning, recording and WebM/GIF re-export; adding a todo
+  needs Enter, which the browser action set does not expose.
+- **MkDocs Material 9.7.7:** multi-page discovery and two recorded plans; the planner stayed on the
+  opening page and typed into search instead of following goal-relevant links.
+- **PocketBase 0.40.6:** deterministic plan and recording against a disposable admin instance; the
+  stated goal was not reached and several controls shared one accessible name.
+- **Vikunja 2.8.0:** requalified on 2026-12-24 after #62; a 3-page discovery, 4-step plan and 5.5 s
+  recording, including a visually hidden checkbox activated through its visible label.
+- **Django Oscar 4.2.1:** requalified on 2026-12-24 after #63; a 6-step public-catalogue plan and
+  9.1 s recording, with destructive dashboard actions refused. The hard benchmark passed 8/8
+  executions; the signed-in catalogue plan was not used because automatic planning chose the
+  account profile page.
 
-## v0.3.1 and later - hardening and depth
+### Known limits
 
-Dependency-ordered, tracked in the issue tracker (no duplicate backlog here):
+- macOS, Windows arm64, Linux arm64 and 32-bit x86 are not qualified. Linux x64 WSL2 Ubuntu is
+  qualified when FFmpeg is available; native Linux is not qualified.
+- Browser automation is Chromium only.
+- Replay of a live site is not pixel-identical to the original recording.
+- Discovery is bounded (10 pages, depth 2 and 60 seconds by default).
+- Consequential-action blocking is a heuristic, not a sandbox guarantee.
+- Hidden controls need a usable visible label; Journey does not force-click a control the user
+  cannot see.
+- Application coverage is evidence from a small set of applications, not broad compatibility.
+- Real-model AI quality is limited: Qwen2.5 7B qualified on one browser fixture, and desktop model
+  grounding is unqualified.
 
-1. Cross-run export caching and incremental compositing.
-2. Multi-clip composition (#9): experimental `journey compose` exists, ADR 0006 is proposed and
-   Studio has no composition surface.
-3. More application categories as disposable environments allow (#49), and the remaining
-   safety probes (#50).
-4. Advanced timeline controls (#6, #7) and reusable presentation components.
-5. Longer-duration optimization and further cinematic quality (#7).
+## Release history
 
-The application-compatibility fixes (`sr-only` activation, state-dependent plan targets) and
-CI/capture/replay/safety follow-ups (#12, #30, #48, #55, #56, #57, #62, #63, #64) are delivered
-or recorded on the current branch; the remaining items above stay tracked in the issue tracker.
+The generated [release table](../README.md#releases) and [repository status](../engineering/status.md) are
+the single source for version dates, tag state and publication state. `v0.1.0` is the only tagged
+release; no GitHub Release or package has been published. Changes since the v0.3.0 cut are in
+[CHANGELOG.md](../../CHANGELOG.md) under `[Unreleased]`.
 
-## v0.4.0 and later - the desktop agent program (main line)
+## Next work
 
-Since December 2026 the main development line is the desktop agent program: Journey gains a
-cross-platform desktop agent (voice or text, any application) while keeping the demonstration
-pipeline as its differentiator. The program is planned in
-[agent-master-plan.md](../engineering/agent-master-plan.md) and sequenced task by task in
-[agent-implementation-roadmap.md](../engineering/agent-implementation-roadmap.md).
+Tracked in the issue tracker; nothing below is scheduled or promised.
 
-Proposed release mapping (the milestones are named in the plan):
+- Cross-run export caching and incremental compositing.
+- Multi-clip composition (#9): experimental `journey compose` exists; ADR 0006 is proposed and
+  Studio has no composition surface.
+- More independent application categories (#49) and continued browser hardening.
+- Desktop agent program: broader OS qualification, display configurations, voice, skill packs and
+  reliable model grounding. The proposed release mapping is below; implementation has progressed
+  ahead of it, and no release is committed.
+- Broader real-model AI qualification beyond Qwen2.5 7B on the landing fixture and the unqualified
+  desktop grounding baseline.
+
+### Proposed desktop program mapping
+
+These version labels are proposals from the
+[desktop agent master plan](../engineering/agent-master-plan.md), not commitments.
 
 | Release | Milestone | Outcome                                                            |
 | ------- | --------- | ------------------------------------------------------------------ |
@@ -103,38 +137,16 @@ Proposed release mapping (the milestones are named in the plan):
 | v0.8.0  | M5        | Automations, skill packs, agent-native integrations                |
 | v0.9.0+ | M6        | Multi-session sharing and an optional hosted tier                  |
 
-The v0.3 line (including its patch releases) stays its own release train. Directions already
-tracked as issues move into the program instead of being duplicated: repository awareness for
-routes and features (#20) and changelog-aware demonstrations (#21) feed planning and discovery;
-SDK (#11), CI mode (#12), MCP expansion (#10) and the GitHub Action (#13) are A13; semantic change
-detection remains a director/explorer direction.
-
-Agent program status (2026-12-25): M1 reached its gate on one Windows 11 desktop (five scripted
-tasks, policy table, kill switch). M3 is implemented: a live Windows fixture session was
-recorded, projected to a schemaVersion 2 project, exported to MP4/WebM/GIF and cache-hit
-re-exported; a live Electron shell run recorded the fixture from the control window's record
-toggle, loaded the projected project through the embedded Studio window's Open in Studio, edited
-it and saved it into the source run, and re-exported the projected run to a 1280x720 H.264 MP4 of
-the saved edits (scripted local endpoint); other Studio paths have fake-desktop and
-synthetic-frame evidence.
-Real-model grounding is not qualified: both local models tested failed the production prompt and
-five-task gate. Dual-display mixed-DPI capture and overlay monitor-follow are unqualified (one
-display only), and WGC is deferred. See [Agent M1 progress](../engineering/agent-m1-progress.md).
-
 ## Possible future directions
 
-These are ideas tracked in the issue tracker, not commitments. Nothing below is scheduled, and
-items may change or disappear.
+These are ideas tracked in the issue tracker, not commitments:
 
-- Platform breadth beyond the agent program's tiers (native Linux capture details, arm64,
-  32-bit).
-- Richer discovery for forms, dialogs, tabs and page hierarchy; multi-page planning.
-- Additional export targets (interactive HTML walkthrough) and audio (music, narration, captions).
-- Editor depth: timeline keyframes, per-step motion editing, and a discovered site map in Studio.
-- Real-model AI planning qualification (optional post-launch): constrain structured output, use a
-  capable local model, and qualify successful planning, grounding and execution. The provider
-  integration, validation, repair, fallback and privacy are already qualified; plan quality with
-  the small CPU models tried so far is not.
+- Audio narration, music and automatic captions. Manual caption overlays already exist as
+  structured presentation elements.
+- Additional export targets, such as an interactive HTML walkthrough.
+- Platform breadth beyond the desktop program's qualified tiers (arm64, 32-bit, native Linux
+  capture details).
+- Richer discovery and planning for more application shapes, as qualification evidence allows.
 
-The v0.1.0 MVP scope with the full post-release list is in the
-[MVP specification](mvp-spec.md). Current work is discussed in the issue tracker.
+The v0.1.0 MVP scope and its original post-release list are in the
+[MVP specification](mvp-spec.md), kept as a historical contract.

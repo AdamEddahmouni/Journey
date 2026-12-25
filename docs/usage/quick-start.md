@@ -2,7 +2,7 @@
 
 ## Requirements
 
-- Node.js 22.13 or newer (26 LTS recommended)
+- Node.js LTS lines only: 22.13+, 24, or 26 (26 recommended)
 - pnpm 11 or newer
 - FFmpeg with `ffprobe` on `PATH` (needed for video export; `journey doctor` checks both)
 - Chromium for Playwright: `pnpm --filter @journey/core exec playwright install chromium`
@@ -76,8 +76,8 @@ pnpm journey export artifacts/runs/<run-id> --format gif --size 960x540 --fps 15
 ```
 
 MP4 (H.264) is the primary qualified format. WebM is VP9. GIF is a limited presentation format:
-it is bounded to 1280x720 at 20 fps, and its 10 ms frame delay quantizes timing. All exports are
-silent. The stage footer carries a small "Made with Journey" attribution; no other watermark is
+it is bounded to 1280x720, 20 fps and 30 seconds, and its 10 ms frame delay quantizes timing. All
+exports are silent. The stage footer carries a small "Made with Journey" attribution; no other watermark is
 added.
 
 ## Demonstrating a signed-in application
@@ -148,7 +148,9 @@ projects. See the [Studio guide](studio.md).
 
 Set an OpenAI-compatible provider before planning with `--planner ai` or the AI planner in Studio.
 The provider integration, plan validation, one repair attempt and deterministic fallback are
-qualified; successful planning with a real model is not yet qualified.
+qualified. Plan quality with a real model is qualified only for Qwen2.5 7B on one fixture app;
+other models and applications are not qualified. See
+[AI qualification](../engineering/ai-qualification.md).
 
 ```sh
 # POSIX shell (bash/zsh, including WSL2)

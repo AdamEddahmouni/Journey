@@ -1,8 +1,8 @@
 # Architecture overview
 
-Journey is one shared engine with two interfaces (CLI and Studio) and one versioned action
-protocol. It runs as a local application with modular internal boundaries - no microservices,
-database or cloud infrastructure.
+Journey is one shared engine with two primary interfaces (CLI and Studio), an MCP adapter and an
+experimental Electron shell. It uses versioned browser and desktop protocols. It runs as a local
+application with modular internal boundaries - no microservices, database or cloud infrastructure.
 
 ## Data flow
 
@@ -34,15 +34,19 @@ Frames and motion metadata are stored separately (`frames/`, `frames.json`, `tim
 `demo.journey.json`, `run.json`) so a run can be re-composed with another theme, pace, size or
 format without repeating browser interactions (`journey export`).
 
-Three other paths reuse the same engine:
+Other paths reuse the same engine:
 
 - `journey present` runs a validated project step by step under viewer control. It uses the same
   Actor, navigation guard and safety policy, but no capture or compositor: a step runs completely
   or not at all, and the pause boundary is always between steps.
 - `journey studio` drives the engine through a loopback Fastify API: planning, preview, recording,
-  cancellation, re-export and project persistence.
+  cancellation, re-export, project persistence, and opening/editing schemaVersion 2 desktop projects
+  from recorded agent sessions. Playback and export of a desktop project use stored frames only.
 - `journey mcp` exposes four bounded operations (inspect, validate, plan, export) over MCP stdio.
-  It has no raw browser control, arbitrary shell or filesystem access, or credentials.
+  Its project tools read browser schemaVersion 1 only; it has no raw browser control, arbitrary
+  shell or filesystem access, or credentials.
+- `journey compose` renders an experimental, separate multi-clip composition document (ADR 0006).
+  It is not a Journey project format and is not part of the release surface.
 
 A desktop agent path reuses the same engine around a second surface:
 
@@ -59,15 +63,20 @@ A desktop agent path reuses the same engine around a second surface:
    session journal ──► Journey project (editable demo) · agent.task (automation) · audit
 ```
 
-It is experimental; see the [desktop agent master plan](../engineering/agent-master-plan.md).
+The desktop agent is experimental and sits on `main` as Unreleased work after the v0.3.0 cut. See
+the [desktop agent master plan](../engineering/agent-master-plan.md) and
+[desktop agent guide](../usage/agent.md).
 
 ## Packages
 
-- `packages/protocol` - Zod schema for `demo.journey.json`: project metadata, presentation
-  settings, optional scene names and per-step motion, and the closed action set (`navigate`,
-  `click`, `hover`, `scroll`, `type`, `select`, `wait`, `focus`, `assert`). Every interface
-  consumes it; it is the compatibility boundary. Its `agent` module holds the desktop action set
-  and the separate `agent.session` and `agent.task` documents, versioned on their own.
+- `packages/protocol` - Zod schemas for Journey projects. Browser schemaVersion 1 carries project
+  metadata, presentation settings, optional scene names and per-step motion, and the closed browser
+  action set (`navigate`, `click`, `hover`, `scroll`, `type`, `select`, `wait`, `focus`, `assert`).
+  Desktop schemaVersion 2 (`kind: "desktop"`) carries recorded desktop actions anchored to captured
+  frames and is read through `anyProjectSchema`; browser-only readers keep using `parseProject`.
+  Its `agent` module holds the separate `pointer`, `keys`, `window` and `waitFor` actions plus the
+  `agent.session` and `agent.task` documents, versioned on their own. This package is the
+  compatibility boundary.
 - `packages/core` - the engine:
   - `explorer` - bounded same-origin discovery from DOM and accessibility data; never clicks or
     submits. It models sections, views (tab panels, dialogs, regions), declared transitions and
@@ -88,36 +97,56 @@ It is experimental; see the [desktop agent master plan](../engineering/agent-mas
     manifest when a later export produces a valid video.
   - `presentation` - live, step-by-step presentation.
   - `session` - validated, local, revocable browser storage state.
-  - `safety` - action policy, origin allow-list, blocked consequential actions.
+  - `safety` - action policy, origin allow-list, blocked consequential actions, and the opt-in
+    no-side-effects request guard with its allowlist and redacted guard report.
   - `validation` - shared semantic checks for plans and projects.
+  - `browser` - shared browser context creation; blocks service workers and installs the single
+    route chain for navigation containment and the optional no-side-effects guard.
+  - `compose` - the isolated experimental multi-clip composition prototype (ADR 0006); not part of
+    the release surface.
   - `desktop` - the desktop surface contract, the safety policy and the bounded agent loop, with
     Windows, macOS and Linux adapters.
-  - `agent` - the model gateway, computer-use adapter, voice sessions, tasks, sharing, session
-    manager and skill packs.
+  - `agent` - the model gateway, computer-use adapter, grounding and projection, voice sessions,
+    tasks, sharing, session manager and skill packs.
 
 ## Apps
 
 - `apps/cli` - Commander-based `journey` command: `init`, `discover`, `plan`, `validate`,
-  `preview`, `record`, `export`, `generate`, `present`, `mcp`, `studio`, `doctor` and `session`.
+  `preview`, `record`, `export`, `compose`, `generate`, `present`, `mcp`, `studio`, `agent`,
+  `doctor` and `session` (`save`, `clear`, `project`). Global `--ci` switches a command to an
+  unattended run with one JSON document on stdout and classified exit codes.
 - `apps/studio` - Studio: React/Vite UI plus a loopback-bound Fastify API (jobs with SSE
-  progress, cancellation, project persistence, video range streaming). The API requires a
-  per-process session token for mutations and validates Host/Origin headers.
-- `apps/desktop` - the Electron shell for the desktop agent: overlay, confirmation cards, status
-  and session control.
+  progress, cancellation, project persistence, session listing/projection, desktop v2 editing,
+  video range streaming). The API requires a per-process session token for mutations and validates
+  Host/Origin headers. Saved projects and import/open accept browser v1 and desktop v2; new browser
+  run jobs accept browser v1 only.
+- `apps/desktop` - the experimental Electron shell for the desktop agent: overlay, control window,
+  confirmation cards, tray, global shortcut, record toggle, Agent sessions and an embedded Studio
+  window. Windows is the qualified surface; macOS and Linux adapters exist in the engine but are
+  not wired in the CLI.
 
 ## Key invariants
 
-1. The protocol is closed: no arbitrary code execution, uploads or shell. OS automation exists
-   only as the typed, validated agent action set (ADR 0007).
+1. The protocols are closed: browser projects cannot express arbitrary code, uploads, shell or OS
+   actions. Desktop actions exist only as the typed, validated agent action set (ADR 0007).
+   SchemaVersion 2 desktop projects are playback data; Studio never re-executes their actions.
 2. Navigation is limited to approved origins; private addresses require explicit target
-   authorization.
-3. Destructive and purchase actions are blocked by default.
-4. Raw footage and motion metadata are stored separately so exports can be re-composed.
-5. One production capture method for demonstrations: Playwright's screencast API (see ADR 0002).
+   authorization. The opt-in no-side-effects guard is a request heuristic in the same route chain,
+   not a network sandbox.
+3. Destructive and purchase actions are blocked by default for browser actions; desktop
+   consequential actions need confirmation or are denied when unattended.
+4. Raw footage and motion metadata are stored separately so exports can be re-composed. For a
+   projected desktop run, saving edits in Studio rebuilds the stored timeline and frame timing
+   without re-recording or re-running desktop actions.
+5. One production capture method for demonstrated web pages: Playwright's screencast API (ADR 0002).
    Desktop agent perception uses its own platform capture path (ADR 0008).
 6. Session state is a local secret: never written into a project, logged or sent to an AI
-   provider, and revocable by deleting the file.
-7. Interfaces are thin: the CLI, Studio and MCP adapter call the same validated engine operations.
+   provider, and revocable by deleting the file. Desktop screenshots are sent to the configured
+   model unless `--no-frames` is passed.
+7. Interfaces are thin: the CLI, Studio and MCP adapter call the same validated engine operations,
+   with browser-only readers enforcing the v1 project boundary.
+8. The CLI's unattended contract is consistent: under `--ci`, stdin is never read, stdout carries
+   one JSON document, and exit codes distinguish validation (2) and safety (3) from runtime (1).
 
 ## Further reading
 
@@ -126,4 +155,5 @@ It is experimental; see the [desktop agent master plan](../engineering/agent-mas
 - [Compatibility and migration](../product/compatibility.md)
 - [Desktop agent master plan](../engineering/agent-master-plan.md)
 - [Decision records](../decisions)
-- [v0.2.0-rc release notes](../release/v0.2.0-rc.md)
+- [v0.3.0 release notes](../release/v0.3.0.md)
+- [Repository status](../engineering/status.md)

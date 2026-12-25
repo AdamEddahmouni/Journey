@@ -11,7 +11,7 @@ Start with `journey doctor` (add a project path to validate it too). It checks N
 | `Executable doesn't exist ... chromium` | `pnpm --filter @journey/core exec playwright install chromium`                                                                                     |
 | `FFmpeg available on PATH` fails        | Install FFmpeg, add its `bin` directory to `PATH`, then reopen the terminal.                                                                       |
 | `ffprobe available on PATH` fails       | `ffprobe` ships with FFmpeg; add the same directory to `PATH`.                                                                                     |
-| Node version check fails                | Install Node.js 22.13 or newer (26 LTS recommended).                                                                                               |
+| Node version check fails                | Install Node.js LTS lines only: 22.13+, 24, or 26 (26 recommended).                                                                                |
 | Studio shows no UI                      | The UI assets are not built: run `pnpm build`, then restart `journey studio`. If the server build is missing, the CLI fails on the import instead. |
 | Port 4317 is in use                     | `journey studio --port 4318`                                                                                                                       |
 
@@ -52,14 +52,15 @@ Start with `journey doctor` (add a project path to validate it too). It checks N
 
 ## Export
 
-| Symptom                                                  | Fix                                                                          |
-| -------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| FFmpeg error about `libx264`                             | Your FFmpeg build lacks the encoder; install a build with `libx264` for MP4. |
-| `GIF export is limited to 1280x720`                      | Pass a smaller `--size` (for example `960x540`) or export MP4/WebM.          |
-| `GIF export is limited to 20 fps`                        | Pass `--fps 20` or lower.                                                    |
-| Output extension conflicts with `--format`               | Match them (`--format webm -o out.webm`) or drop one.                        |
-| Export fails with `missing timeline.json or frames.json` | The directory is not a Journey run; point at `artifacts/runs/<id>`.          |
-| Capture stops on low disk                                | Free space: capture stops below 512 MB free instead of filling the volume.   |
+| Symptom                                                  | Fix                                                                           |
+| -------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| FFmpeg error about `libx264`                             | Your FFmpeg build lacks the encoder; install a build with `libx264` for MP4.  |
+| `GIF export is limited to 1280x720`                      | Pass a smaller `--size` (for example `960x540`) or export MP4/WebM.           |
+| `GIF export is limited to 20 fps`                        | Pass `--fps 20` or lower.                                                     |
+| `GIF export is limited to 30s`                           | Trim the recording or presentation to 30 seconds or less, or export MP4/WebM. |
+| Output extension conflicts with `--format`               | Match them (`--format webm -o out.webm`) or drop one.                         |
+| Export fails with `missing timeline.json or frames.json` | The directory is not a Journey run; point at `artifacts/runs/<id>`.           |
+| Capture stops on low disk                                | Free space: capture stops below 512 MB free instead of filling the volume.    |
 
 ## Presentation
 

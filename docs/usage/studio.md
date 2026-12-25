@@ -38,7 +38,8 @@ Host and Origin checks are precise:
 1. **Source.** Enter the application URL and an optional objective, choose the planner
    (`Automatic` or `AI-assisted`, which is experimental), theme and pace, then plan. The
    AI-assisted mode discloses the configured endpoint before anything is sent; its validation and
-   fallback are qualified, but successful real-model planning is not yet qualified. Discovery
+   fallback are qualified. Real-model plan quality is qualified only for Qwen2.5 7B on one fixture
+   app; see [AI qualification](../engineering/ai-qualification.md). Discovery
    limits (maximum pages, link depth, timeout in seconds) are under **Discovery limits** and default
    to 10 pages, depth 2 and 60 seconds. Planning runs as a background job like preview and record,
    so it can be cancelled.
@@ -69,8 +70,8 @@ Host and Origin checks are precise:
   Every field is validated by the protocol and covered by undo/redo.
 - Undo and redo: buttons plus `Ctrl+Z` / `Ctrl+Shift+Z` (or `Ctrl+Y`). Shortcuts stay out of text
   fields, where the browser's native undo applies.
-- Import and export project JSON. Import validates the file and reports the error instead of
-  replacing the current project.
+- Import and export project JSON (browser schema v1 or desktop schema v2). Import validates the
+  file and reports the error instead of replacing the current project.
 
 ## Timeline
 
@@ -154,9 +155,36 @@ rename a scene across every step that uses it, clear it, or auto-segment the pro
   rebuilds the run's `timeline.json` and `frames.json` timing from the edited steps, so Export re-renders the saved
   edits from the stored frames. The saved project remembers the run link (`runId`). Saving never re-runs desktop actions.
 
+## Agent sessions and desktop projects
+
+Studio lists recorded desktop sessions under **Agent sessions**:
+
+- Record a session with `pnpm journey agent "<instruction>" --record <dir>`, then press **Refresh**.
+  Each entry shows the instruction, platform, outcome, recorded frame count and whether it is a
+  raw recording or a projected desktop project; redacted journal entries are shown when present.
+- **Open in Studio** opens an existing projected run directly. For a raw recording, Studio projects
+  it on first open with the same projection as `journey session project`: copied frames, a trimmed
+  timeline and a schema version 2 desktop project (`kind: "desktop"`). It never re-records or
+  re-runs desktop actions.
+- Desktop projects use the dedicated editor for the project name, steps, scenes, holds,
+  presentation elements and the redaction report, and show recorded focus regions. Playback and
+  export use the stored captured frames and timeline only.
+- When the project is linked to its source run, saving writes the edited project into that run and
+  rebuilds `timeline.json` and the frame timing in `frames.json`. Re-exporting the run then renders
+  the saved edits from the stored frames. Saving never dispatches pointer, keyboard or window
+  actions.
+
+See [Project format](project-format.md#desktop-projects-schemaversion-2) for the v2 document and
+[Desktop agent](agent.md) for recording, policy and privacy limits.
+
 ## API surface
 
-The Studio API is documented by its routes: `/api/health`, `/api/session`, `/api/plan`,
-`/api/discover`, `/api/runs`, `/api/runs/:id`, `/api/runs/:id/video`, `/api/runs/:id/export`,
-`/api/jobs`, `/api/jobs/:id`, `/api/jobs/:id/cancel`, `/api/jobs/:id/events`, and `/api/projects`.
-It is an internal interface for the bundled UI, not a stable public API.
+The Studio HTTP API is an internal interface for the bundled UI, not a stable public API. Its routes
+at this revision are: `GET /api/health`; `GET /api/session`; `POST /api/plan`, `POST /api/discover`,
+`GET /api/runs`, `POST /api/runs`, `GET /api/runs/:id`, `GET /api/runs/:id/video`,
+`POST /api/runs/:id/export`; `GET /api/jobs`, `GET /api/jobs/:id`,
+`POST /api/jobs/:id/cancel`, `GET /api/jobs/:id/events`; `GET /api/sessions`,
+`POST /api/sessions/:id/open`; and `GET /api/projects`, `POST /api/projects`,
+`GET /api/projects/:id`, `PUT /api/projects/:id`, `DELETE /api/projects/:id`. New browser run jobs
+created through `POST /api/runs` accept browser schema v1; project storage and open/import accept
+both schema versions.
