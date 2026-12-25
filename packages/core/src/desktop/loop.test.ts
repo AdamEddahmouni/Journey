@@ -319,6 +319,26 @@ describe('runAgentSession', () => {
     expect(session.entries).toHaveLength(1);
     expect(session.outcome).toBe('stopped');
   });
+
+  it('journals a cancelled action when input stops it mid-action', async () => {
+    const controller = new AbortController();
+    const surface = new FakeDesktop();
+    surface.perform = async () => {
+      controller.abort();
+      return { ok: false, detail: 'Cancelled while typing' };
+    };
+    const session = await run(new ScriptedPlanner([text, text]), {
+      surface,
+      signal: controller.signal,
+    });
+    expect(session.entries).toHaveLength(1);
+    expect(session.entries[0]).toMatchObject({
+      result: 'cancelled',
+      action: { kind: 'keys' },
+    });
+    expect(session.outcome).toBe('stopped');
+    expect(session.outcomeDetail).toBe('Stopped while performing the action.');
+  });
 });
 
 describe('runAgentSession with accessibility grounding', () => {

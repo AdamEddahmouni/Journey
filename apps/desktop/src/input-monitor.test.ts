@@ -27,17 +27,37 @@ describe('parseInputMonitorLine', () => {
 });
 
 describe('SyntheticInputGate', () => {
-  it('suppresses all input while acting and only injected input in the trailing window', () => {
+  const key = (injected: boolean) =>
+    ({ source: 'keyboard', key: 'Escape', vk: 0x1b, injected }) as const;
+  const mouse = (action: string, injected: boolean) =>
+    ({ source: 'mouse', action, injected }) as const;
+
+  it('suppresses helper input while acting but lets real input stop the action', () => {
     const gate = new SyntheticInputGate({ trailingMs: 300 });
-    expect(gate.isSuppressed(false, 1_000)).toBe(false);
+    expect(gate.isSuppressed(key(false), 1_000)).toBe(false);
     gate.enter();
-    expect(gate.isSuppressed(false, 1_000)).toBe(true);
-    expect(gate.isSuppressed(true, 1_000)).toBe(true);
+    expect(gate.isSuppressed(key(true), 1_000)).toBe(true);
+    expect(gate.isSuppressed(mouse('move', false), 1_000)).toBe(true);
+    expect(gate.isSuppressed(mouse('move', true), 1_000)).toBe(true);
+    expect(gate.isSuppressed(mouse('down', true), 1_000)).toBe(true);
+    expect(gate.isSuppressed(key(false), 1_000)).toBe(false);
+    expect(gate.isSuppressed(mouse('down', false), 1_000)).toBe(false);
+    expect(gate.isSuppressed(mouse('wheel', false), 1_000)).toBe(false);
     gate.leave(1_000);
-    expect(gate.isSuppressed(true, 1_100)).toBe(true);
-    expect(gate.isSuppressed(true, 1_300)).toBe(true);
-    expect(gate.isSuppressed(true, 1_301)).toBe(false);
-    expect(gate.isSuppressed(false, 1_050)).toBe(false);
+    expect(gate.isSuppressed(key(true), 1_100)).toBe(true);
+    expect(gate.isSuppressed(key(true), 1_300)).toBe(true);
+    expect(gate.isSuppressed(key(true), 1_301)).toBe(false);
+    expect(gate.isSuppressed(key(false), 1_050)).toBe(false);
+  });
+
+  it('lets real Escape presses through while active so double Escape can stop', () => {
+    const gate = new SyntheticInputGate({ trailingMs: 300 });
+    const detector = new DoubleEscapeDetector(800);
+    gate.enter();
+    expect(gate.isSuppressed(key(false), 1_000)).toBe(false);
+    expect(detector.press(1_000)).toBe(false);
+    expect(gate.isSuppressed(key(false), 1_100)).toBe(false);
+    expect(detector.press(1_100)).toBe(true);
   });
 
   it('stays suppressed while nested actions overlap', () => {
@@ -45,10 +65,10 @@ describe('SyntheticInputGate', () => {
     gate.enter();
     gate.enter();
     gate.leave(500);
-    expect(gate.isSuppressed(true, 600)).toBe(true);
+    expect(gate.isSuppressed(key(true), 600)).toBe(true);
     gate.leave(600);
-    expect(gate.isSuppressed(true, 650)).toBe(true);
-    expect(gate.isSuppressed(true, 701)).toBe(false);
+    expect(gate.isSuppressed(key(true), 650)).toBe(true);
+    expect(gate.isSuppressed(key(true), 701)).toBe(false);
   });
 });
 

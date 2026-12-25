@@ -332,9 +332,10 @@ function isModifierKey(vk: number): boolean {
 }
 
 function handleInput(event: InputMonitorEvent): void {
-  // Input during our own pointer/key action belongs to that action, not the
-  // person. Outside an action, external input (injected or physical) counts.
-  if (syntheticGate.isSuppressed(event.injected)) return;
+  // Suppress only input from our own helper: injected events, plus synthetic
+  // mouse moves while an action is active. Real keys, Escape and mouse buttons
+  // pass through so they can stop an active pointer or keys action.
+  if (syntheticGate.isSuppressed(event)) return;
   // The live qualification harness uses injected mouse input to open the tray
   // context menu. Ignore that injected mouse only in qualification mode so
   // the tray menu item itself is exercised; physical input and keyboard
@@ -385,9 +386,10 @@ function wrapSurface(shell: ShellSurface): DesktopSurface {
     capture: () => base.capture(),
     ...(captureFrame === undefined ? {} : { captureFrame: () => captureFrame.call(base) }),
     perform: async (action, options) => {
-      // Suppress only the input events our own pointer/key helper injects.
-      // Waiting actions never hold the gate, so a person or a synthetic probe
-      // can still stop a long wait.
+      // Suppress only the helper's own input events while it acts. Real keys,
+      // Escape and mouse buttons pass through and stop the run; double Escape
+      // also stops an active pointer or keys action. Waiting actions never hold
+      // the gate, so a person or a synthetic probe can still stop a long wait.
       const injects = action.kind === 'pointer' || action.kind === 'keys';
       if (injects) syntheticGate.enter();
       try {

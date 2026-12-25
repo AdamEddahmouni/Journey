@@ -25,7 +25,7 @@ export interface PerformResult {
 
 /** Per-action controls supplied by the agent loop. */
 export interface PerformOptions {
-  /** Cooperative cancellation, checked before dispatch and while waiting. */
+  /** Cooperative cancellation, checked before dispatch, while waiting, and between text chunks or repeated clicks. */
   signal?: AbortSignal | undefined;
   /**
    * The window the action was proposed against. Keyboard input depends on

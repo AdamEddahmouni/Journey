@@ -224,10 +224,13 @@ export interface SyntheticInputGateOptions {
 }
 
 /**
- * Tracks whether current input belongs to our own surface action. Injected
- * events (which include our SendInput actions and harness automation) are
- * suppressed only while an action is active or during the short trailing
- * window; external injected input at any other time counts as real input.
+ * Tracks whether current input belongs to our own surface action. While an
+ * action is active, injected events and mouse moves are suppressed: Windows
+ * marks SendInput events as injected, but SetCursorPos moves are not marked.
+ * Real keys (including Escape) and mouse buttons or the wheel pass through so
+ * they can stop an active pointer or keys action. After an action ends, only
+ * injected events in the short trailing window are suppressed; external
+ * injected input at any other time counts as real input.
  */
 export class SyntheticInputGate {
   private active = 0;
@@ -247,15 +250,16 @@ export class SyntheticInputGate {
     if (this.active === 0) this.suppressUntil = now + this.trailingMs;
   }
 
-  /**
-   * While one of our actions is dispatching, all input belongs to that action,
-   * including cursor moves that Windows does not mark as injected. After it
-   * ends, only injected events in the trailing window are ours; a person's
-   * non-injected input stops the run immediately.
-   */
-  isSuppressed(injected: boolean, now = Date.now()): boolean {
-    if (this.active > 0) return true;
-    return injected && now <= this.suppressUntil;
+  /** Return true only for input that our own helper produced. */
+  isSuppressed(
+    event: Pick<InputMonitorEvent, 'source' | 'action' | 'injected'>,
+    now = Date.now(),
+  ): boolean {
+    if (this.active > 0) {
+      const syntheticMove = event.source === 'mouse' && event.action === 'move';
+      return event.injected || syntheticMove;
+    }
+    return event.injected && now <= this.suppressUntil;
   }
 }
 

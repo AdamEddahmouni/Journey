@@ -325,6 +325,7 @@ export function escapeSendKeys(text: string): string {
 }
 
 const MODIFIERS: Record<string, string> = { Ctrl: '^', Shift: '+', Alt: '%' };
+const TYPE_CHUNK_SIZE = 16;
 const NAMED_KEYS: Record<string, string> = {
   Enter: '{ENTER}',
   Escape: '{ESC}',
@@ -490,7 +491,12 @@ export class WindowsDesktop implements DesktopSurface {
         if (gesture.type === 'click' || gesture.type === 'doubleClick') {
           const args = [String(gesture.point.x), String(gesture.point.y), gesture.button];
           await this.runner.run('click', ...args);
-          if (gesture.type === 'doubleClick') await this.runner.run('click', ...args);
+          if (gesture.type === 'doubleClick') {
+            if (signal?.aborted) {
+              return { ok: false, detail: 'Cancelled before the second click' };
+            }
+            await this.runner.run('click', ...args);
+          }
           return { ok: true };
         }
         if (gesture.type === 'drag') {
@@ -517,10 +523,12 @@ export class WindowsDesktop implements DesktopSurface {
           const { stdout } = await this.runner.run('focus', targetHandle);
           const focused = (JSON.parse(stdout) as { focused?: boolean }).focused === true;
           if (!focused) return { ok: false, detail: 'The action target window refused focus' };
+          if (signal?.aborted) {
+            return { ok: false, detail: 'Cancelled after focusing the target window' };
+          }
         }
         if (action.input.type === 'text') {
-          await this.runner.run('type', escapeSendKeys(action.input.text));
-          return { ok: true };
+          return this.typeText(action.input.text, signal);
         }
         const sendKeys = chordToSendKeys(action.input.chord);
         if (sendKeys === undefined) {
@@ -547,6 +555,17 @@ export class WindowsDesktop implements DesktopSurface {
         }
       }
     }
+  }
+
+  /** Send text in short chunks so an abort stops long typing between helper calls. */
+  private async typeText(text: string, signal: AbortSignal | undefined): Promise<PerformResult> {
+    const characters = Array.from(text);
+    for (let offset = 0; offset < characters.length; offset += TYPE_CHUNK_SIZE) {
+      if (signal?.aborted) return { ok: false, detail: 'Cancelled while typing' };
+      const chunk = characters.slice(offset, offset + TYPE_CHUNK_SIZE).join('');
+      await this.runner.run('type', escapeSendKeys(chunk));
+    }
+    return { ok: true };
   }
 
   /** Sleep, but return false as soon as the signal aborts instead of outliving it. */
