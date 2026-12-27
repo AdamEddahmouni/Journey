@@ -8,6 +8,7 @@
  * - journey-<version>-source.tar.gz tracked source only (git archive)
  * - sbom.cdx.json                  CycloneDX SBOM of the actual deployment graph
  * - package-contents.json          inspected file list for every tarball
+ * - provenance.json                git commit, version and build environment
  * - SHA256SUMS                     checksums for every produced artifact
  * - inventory.json                 name, size and hash of every artifact
  *
@@ -425,7 +426,25 @@ for (const file of readdirSync(join(root, '.github', 'assets'))) {
   }
 }
 
-// 7. SBOM of the actual deployed graph (not of a stale root install).
+// 7a. Revision record for reviewers (included in SHA256SUMS below).
+const gitCommit = capture('git', ['rev-parse', 'HEAD']).trim();
+writeFileSync(
+  join(out, 'provenance.json'),
+  `${JSON.stringify(
+    {
+      version,
+      gitCommit,
+      builtAt: new Date().toISOString(),
+      nodeVersion: process.version,
+      platform: `${process.platform}-${process.arch}`,
+      packagingScript: 'scripts/package-local.mjs',
+    },
+    null,
+    2,
+  )}\n`,
+);
+
+// 7b. SBOM of the actual deployed graph (not of a stale root install).
 function licenseOf(manifest) {
   const value = manifest.license;
   if (typeof value === 'string') return value;
@@ -507,7 +526,8 @@ const artifacts = walk(out).filter(
       path.endsWith('.zip') ||
       path.endsWith('.mp4') ||
       path.endsWith('.png') ||
-      path.endsWith('sbom.cdx.json')),
+      path.endsWith('sbom.cdx.json') ||
+      path.endsWith('provenance.json')),
 );
 const inventory = artifacts.sort().map((path) => ({
   file: relative(out, path).split('\\').join('/'),

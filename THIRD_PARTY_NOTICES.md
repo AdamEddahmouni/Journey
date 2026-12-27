@@ -14,8 +14,10 @@ under which license family, and what must be audited before any redistribution.
   before any binary is redistributed.
 - `scripts/package-local.mjs` builds local packaging candidates. It writes a
   CycloneDX SBOM for the CLI deployment graph to `artifacts/packaging/sbom.cdx.json`
-  and copies it to `artifacts/sbom.cdx.json`. Both paths are gitignored and are
-  not committed; regenerate the SBOM from the release revision.
+  and copies it to `artifacts/sbom.cdx.json`, plus `SHA256SUMS`, `inventory.json`,
+  and `provenance.json` (git commit and build environment). Both paths are
+  gitignored and are not committed; regenerate packaging from the release revision
+  and run `pnpm package:verify` before attaching artifacts to a release record.
 
 ## License inventory (production tree, 2026-12-25)
 

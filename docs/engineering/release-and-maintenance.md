@@ -37,27 +37,58 @@ preparation on a clean branch, starting from a clean working tree.
 6. **Verify and commit** - run `pnpm install --frozen-lockfile` if the lockfile changed, then
    `pnpm release:check` and `pnpm verify`. Read the whole release diff for secrets, artifacts and
    accidental files. Commit the release preparation and run `pnpm verify` again on that exact commit.
-7. **Tag and publish** - create the annotated `v<version>` tag on the verified release commit and
+7. **Local packaging integrity** (when distribution candidates are prepared) - on the exact release
+   commit with a clean working tree, run `pnpm package:local`. The script writes candidates under
+   `artifacts/packaging/` (gitignored): CLI deployment archive, per-package tarballs, a
+   `git archive` source tarball, CycloneDX SBOM (`sbom.cdx.json`), `provenance.json` (version and git
+   commit), `SHA256SUMS`, and `inventory.json`. Confirm `pnpm package:verify` passes; optionally pass
+   `--commit <sha>` to require a specific revision. Attach the checksum file, SBOM and provenance
+   record to the release evidence alongside the binaries. The manual
+   [Release candidate (local)](../../.github/workflows/release-candidate.yml) workflow builds the same
+   tree on Windows after `pnpm verify`; it does not publish anything.
+8. **Tag and publish** - create the annotated `v<version>` tag on the verified release commit and
    push it. Create the GitHub Release when the maintainer authorizes it. Publishing packages or
    binaries happens only when a distribution mechanism has been approved. Then record the tag and
    publication state in `docs/releases.json`, run `pnpm docs:sync`, confirm `pnpm check:docs` passes,
    and commit the post-release record on `main`.
-8. **Post-release verification** - install from the documented instructions in a clean directory and
+9. **Post-release verification** - install from the documented instructions in a clean directory and
    run `journey doctor` plus one example. Confirm the GitHub Release and docs links.
-9. **Close out** - milestone closure, confirm the empty `[Unreleased]` section is ready for new work,
-   and announce where appropriate.
+10. **Close out** - milestone closure, confirm the empty `[Unreleased]` section is ready for new work,
+    and announce where appropriate.
+
+## Local packaging artifacts
+
+`scripts/package-local.mjs` (`pnpm package:local`) is the authoritative local packager. It refuses a
+dirty tree, builds from the frozen lockfile, checks the deployed CLI graph against `pnpm list`, collects
+third-party license material, and emits:
+
+| Artifact                                 | Purpose                                                                                 |
+| ---------------------------------------- | --------------------------------------------------------------------------------------- |
+| `journey-cli-<version>.tar.gz` or `.zip` | Self-contained CLI deployment with licenses and `deployment-manifest.json`              |
+| `journey-<version>-source.tar.gz`        | Tracked source at `HEAD` via `git archive`                                              |
+| `tarballs/*.tgz`                         | Per-workspace packages (inspected; forbidden paths rejected)                            |
+| `sbom.cdx.json`                          | CycloneDX 1.5 SBOM of the deployed CLI graph (also copied to `artifacts/sbom.cdx.json`) |
+| `provenance.json`                        | Product version, full git commit, build timestamp, Node and OS                          |
+| `SHA256SUMS` / `inventory.json`          | SHA-256 of every distributable file (archives, brand PNGs, SBOM, provenance)            |
+| `package-contents.json`                  | Tarball entry lists for reviewer spot checks                                            |
+
+`pnpm package:verify` (`scripts/verify-package-local.mjs`) checks that `SHA256SUMS` and
+`inventory.json` agree, re-hashes every listed file, validates the SBOM metadata version, and confirms
+the source archive matches `git archive` at the commit recorded in `provenance.json`. Nothing in this
+step publishes or uploads artifacts.
 
 ## Release gates at a glance
 
-| Gate                    | Required for every release | Notes                                               |
-| ----------------------- | -------------------------- | --------------------------------------------------- |
-| `pnpm verify` green     | Yes                        | On the exact release commit                         |
-| Recording qualification | Yes                        | `pnpm record:e2e`; re-run if the pipeline changed   |
-| Media inspection        | Yes                        | `ffprobe` + watch the output                        |
-| Docs current            | Yes                        | README, release notes, changelog, release record    |
-| Site check              | When site claims change    | `pnpm check:site` (desktop, mobile, zoomed, narrow) |
-| Maintainer sign-off     | Yes                        | Explicit; no automatic release                      |
-| Public distribution     | Only when approved         | License and packaging are founder decisions         |
+| Gate                    | Required for every release | Notes                                                                 |
+| ----------------------- | -------------------------- | --------------------------------------------------------------------- |
+| `pnpm verify` green     | Yes                        | On the exact release commit                                           |
+| Recording qualification | Yes                        | `pnpm record:e2e`; re-run if the pipeline changed                     |
+| Media inspection        | Yes                        | `ffprobe` + watch the output                                          |
+| Docs current            | Yes                        | README, release notes, changelog, release record                      |
+| Site check              | When site claims change    | `pnpm check:site` (desktop, mobile, zoomed, narrow)                   |
+| Maintainer sign-off     | Yes                        | Explicit; no automatic release                                        |
+| Packaging integrity     | When candidates are built  | `pnpm package:local` then `pnpm package:verify` on the release commit |
+| Public distribution     | Only when approved         | License and packaging are founder decisions                           |
 
 ## Incident response and rollback
 
