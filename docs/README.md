@@ -242,6 +242,7 @@ the usage guides.
 | ---------------------------------------------------------------------------------- | ---------- |
 | [Journey Desktop](../apps/desktop/README.md)                                       | current    |
 | [Journey brand](../brand/brand.md)                                                 | current    |
+| [Journey × Blood campaign collection](../brand/journey-blood/README.md)            | current    |
 | [Journey motion identity](../brand/motion-identity.md)                             | current    |
 | [Brand review package (v0.2.0)](../brand/review.md)                                | historical |
 | [Journey examples](../examples/README.md)                                          | current    |
@@ -249,5 +250,5 @@ the usage guides.
 | [Example demonstration videos](../examples/videos/README.md)                       | current    |
 | [Tests](../tests/README.md)                                                        | current    |
 
-_105 documents listed, generated from [manifest.json](manifest.json). See that file for the 5 explicit exemptions._
+_106 documents listed, generated from [manifest.json](manifest.json). See that file for the 5 explicit exemptions._
 <!-- docs-catalog:end -->

@@ -398,6 +398,7 @@
 
     { "path": "apps/desktop/README.md", "section": "specialized", "status": "current" },
     { "path": "brand/brand.md", "section": "specialized", "status": "current" },
+    { "path": "brand/journey-blood/README.md", "section": "specialized", "status": "current" },
     { "path": "brand/motion-identity.md", "section": "specialized", "status": "current" },
     { "path": "brand/review.md", "section": "specialized", "status": "historical" },
     { "path": "examples/README.md", "section": "specialized", "status": "current" },

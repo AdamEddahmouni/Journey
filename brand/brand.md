@@ -22,6 +22,7 @@ the product literally takes a pointer on a journey through an application and tu
 - `motion-identity.md` - how the brand moves (and what it must not do).
 - `review.md` - historical v0.2.0 brand review package.
 - `brand.md` - this guide.
+- [Journey x Blood campaign collection](journey-blood/README.md) - separate draft crossover artwork intake.
 
 `node scripts/render-brand.mjs` renders the identity assets into `.github/assets/`:
 `social-preview.png`, `mark.png`, `favicon-128.png`, `readme-hero.png`, `docs-header.png` and
