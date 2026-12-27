@@ -18,6 +18,7 @@ Start with [CONTRIBUTING.md](../../CONTRIBUTING.md) for setup. Agents start with
 | Document                                                               | Status  |
 | ---------------------------------------------------------------------- | ------- |
 | [Capture cadence benchmark](capture-benchmark.md)                      | current |
+| [Deprecation policy](deprecation-policy.md)                            | current |
 | [Development workflow](development-workflow.md)                        | current |
 | [Journey Engineering Standard](engineering-standard.md)                | current |
 | [Development procedures](procedures.md)                                | current |
