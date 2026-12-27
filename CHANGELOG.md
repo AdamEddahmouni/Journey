@@ -41,6 +41,10 @@ Desktop agent program work from main; not part of the v0.3.0 release candidate.
 
 ### Added
 
+- Director outcome planning: hidden options discovered behind a safe prerequisite are opened,
+  asserted visible and selected; plan results now report `disposition` (`success` / `failure` /
+  `review` / `not-requested`) and keep `verified` as a plan-time match with
+  `executionObserved: false`. Fixture evaluation scores achieved application state, not clicks.
 - Studio preview scheduling (Sprint 3): draft preview requests use a bounded queue with one
   active render, up to eight waiting and superseding of older queued/active previews for the same
   run (obsolete jobs are aborted and partial outputs cleaned up). Prepared previews are reused by

@@ -288,9 +288,24 @@ export interface OutcomeRequirement {
   evidence: string;
 }
 
+/** Explicit plan-time disposition; success is never inferred from clicks alone. */
+export type OutcomeDisposition = 'not-requested' | 'success' | 'failure' | 'review';
+
 /** Bounded outcome check for a plan; never treats actions alone as success. */
 export interface PlanOutcome {
   status: 'not-requested' | 'verified' | 'unverified' | 'blocked';
+  /**
+   * Human-facing result of the same check: success (plan-time match), failure
+   * (unavailable or unplanned), review (ambiguous), or not-requested.
+   */
+  disposition: OutcomeDisposition;
+  /**
+   * `plan-time` means a planned control match. Execution is never observed
+   * here; completed clicks are not proof that the application state changed.
+   */
+  proof: 'none' | 'plan-time';
+  /** Always false in planning: the Actor has not run. */
+  executionObserved: false;
   requirements: OutcomeRequirement[];
   explanation: string;
 }
@@ -410,7 +425,7 @@ export function extractOutcomeRequirements(goal: string | undefined): ExtractedO
   };
   for (const clause of goalClauses(goal)) {
     const changeTo = clause.match(
-      /\b(?:switch|change|set|select|choose|move)\b\s+(?:the\s+|a\s+|an\s+)?(.+?)\s+\bto\b\s+(.+)$/i,
+      /\b(?:switch|change|set|select|choose|move|filter)\b\s+(?:the\s+|a\s+|an\s+)?(.+?)\s+\bto\b\s+(.+)$/i,
     );
     if (changeTo) {
       add(clause, changeTo[1]!.trim(), changeTo[2]!);
@@ -419,6 +434,13 @@ export function extractOutcomeRequirements(goal: string | undefined): ExtractedO
     // "Open the ...", "Show ..." and "Go to ..." are navigation intents, not observed
     // change/selection outcomes: extracting them would gate the tour as blocked
     // whenever the page title or link text differs from the discovered control set.
+    const toggle = clause.match(
+      /\b(?:enable|disable|turn\s+on|turn\s+off)\b\s+(?:the\s+|a\s+|an\s+)?(.+)$/i,
+    );
+    if (toggle) {
+      add(clause, null, toggle[1]!);
+      continue;
+    }
     const direct = clause.match(
       /\b(?:select|choose|pick|click|tap|apply)\b\s+(?:the\s+|a\s+|an\s+)?(.+)$/i,
     );
@@ -438,6 +460,33 @@ function elementOffersOutcome(
     return element.options.some((option) => namesContainAll(option, desiredTerms));
   }
   return false;
+}
+
+function prerequisiteIsPlannable(
+  page: DiscoveredPage,
+  control: { role: string; name: string },
+): boolean {
+  const mapped = page.elements.find(
+    (element) => element.role === control.role && element.name === control.name,
+  );
+  if (!mapped || mapped.sensitive || mapped.disabled) return false;
+  if (isPotentiallyDestructive(mapped.name)) return false;
+  return mapped.targetable || uniqueNameCount(page, mapped.name) === 1;
+}
+
+function uniqueNameCount(page: DiscoveredPage, name: string): number {
+  const needle = name.toLowerCase();
+  return page.elements.filter((element) => element.name.toLowerCase() === needle).length;
+}
+
+function optionIsUnlockable(page: DiscoveredPage, element: DiscoveredElement): boolean {
+  if (element.sensitive || element.disabled) return false;
+  if (isPotentiallyDestructive(element.name)) return false;
+  if (CURRENT_VALUE_LABEL.test(element.name)) return false;
+  const chain = element.requiresChain ?? [];
+  if (chain.length === 0) return false;
+  if (!(element.hidden || !element.targetable)) return false;
+  return chain.every((control) => prerequisiteIsPlannable(page, control));
 }
 
 function evaluateOutcomeRequirements(
@@ -468,18 +517,12 @@ function evaluateOutcomeRequirements(
       };
     }
     const candidates: string[] = [];
+    const unlockable: string[] = [];
     const currentLabels: string[] = [];
     const blocked: string[] = [];
-    for (const { element } of nodes) {
+    for (const { page, element } of nodes) {
       if (!elementOffersOutcome(element, requirement.desiredTerms)) continue;
       const label = `${element.role} "${element.name}"`;
-      if (!element.targetable || element.hidden || element.disabled) {
-        const requires = (element.requiresChain ?? [])
-          .map((control) => `${control.role} "${control.name}"`)
-          .join(' -> ');
-        blocked.push(`${label}${requires ? ` (requires ${requires})` : ''}`);
-        continue;
-      }
       if (element.sensitive) continue;
       // A control that names the current selection is state evidence, never a
       // selectable option that proves the desired value can be chosen.
@@ -487,13 +530,44 @@ function evaluateOutcomeRequirements(
         currentLabels.push(label);
         continue;
       }
-      candidates.push(label);
+      if (element.targetable && !element.hidden && !element.disabled) {
+        candidates.push(label);
+        continue;
+      }
+      if (optionIsUnlockable(page, element)) {
+        const requires = (element.requiresChain ?? [])
+          .map((control) => `${control.role} "${control.name}"`)
+          .join(' -> ');
+        unlockable.push(`${label} (requires ${requires})`);
+        continue;
+      }
+      if (!element.targetable || element.hidden || element.disabled) {
+        const requires = (element.requiresChain ?? [])
+          .map((control) => `${control.role} "${control.name}"`)
+          .join(' -> ');
+        blocked.push(`${label}${requires ? ` (requires ${requires})` : ''}`);
+      }
+    }
+    const distinct = [...new Set([...candidates, ...unlockable])];
+    if (distinct.length > 1) {
+      return {
+        ...base,
+        status: 'ambiguous' as const,
+        evidence: `Several discovered controls offer "${requirement.desiredValue}": ${distinct.slice(0, 3).join(', ')}; review is required.`,
+      };
     }
     if (candidates.length > 0) {
       return {
         ...base,
         status: 'pending' as const,
         evidence: `Discovered selectable option(s) for "${requirement.desiredValue}": ${candidates.slice(0, 3).join(', ')}.`,
+      };
+    }
+    if (unlockable.length > 0) {
+      return {
+        ...base,
+        status: 'pending' as const,
+        evidence: `Discovered hidden option(s) for "${requirement.desiredValue}" behind a plannable prerequisite: ${unlockable.slice(0, 3).join(', ')}.`,
       };
     }
     if (currentLabels.length > 0) {
@@ -575,12 +649,12 @@ function verifyPlanOutcomeRequirements(
     };
   });
   if (verified.length === 0) {
-    return {
+    return withOutcomeDisposition({
       status: 'not-requested',
       requirements: [],
       explanation:
         'The objective does not state an explicit change or selection outcome; browser actions alone are not treated as completion evidence.',
-    };
+    });
   }
   const describe = (list: OutcomeRequirement[]): string =>
     list.map((entry) => `"${entry.clause}": ${entry.evidence}`).join(' | ');
@@ -588,24 +662,44 @@ function verifyPlanOutcomeRequirements(
     (entry) => entry.status === 'unavailable' || entry.status === 'ambiguous',
   );
   if (blocked.length > 0) {
-    return {
+    return withOutcomeDisposition({
       status: 'blocked',
       requirements: verified,
       explanation: `Cannot verify the objective from the automatic plan: ${describe(blocked)}`,
-    };
+    });
   }
   const unplanned = verified.filter((entry) => entry.status === 'unplanned');
   if (unplanned.length > 0) {
-    return {
+    return withOutcomeDisposition({
       status: 'unverified',
       requirements: verified,
       explanation: `The plan does not demonstrate every explicit outcome: ${describe(unplanned)}`,
-    };
+    });
   }
-  return {
+  return withOutcomeDisposition({
     status: 'verified',
     requirements: verified,
     explanation: `Matched ${verified.length} explicit outcome requirement(s) against planned controls (plan-time check; execution was not observed): ${describe(verified)}`,
+  });
+}
+
+function withOutcomeDisposition(
+  outcome: Omit<PlanOutcome, 'disposition' | 'proof' | 'executionObserved'>,
+): PlanOutcome {
+  const review = outcome.requirements.some((entry) => entry.status === 'ambiguous');
+  const disposition: OutcomeDisposition =
+    outcome.status === 'not-requested'
+      ? 'not-requested'
+      : outcome.status === 'verified'
+        ? 'success'
+        : review
+          ? 'review'
+          : 'failure';
+  return {
+    ...outcome,
+    disposition,
+    proof: outcome.status === 'verified' ? 'plan-time' : 'none',
+    executionObserved: false,
   };
 }
 
@@ -1249,6 +1343,11 @@ export function planNarrativeDeterministic(
     push({ action: 'wait', durationMs: Math.min(3_000, Math.round(opening.settleMs + 200)) });
   }
 
+  // Plan explicit outcomes before the tour: open a discovered prerequisite,
+  // assert the revealed option, then select it. Completed opener clicks alone
+  // never satisfy the requirement.
+  planPendingOutcomes(context, opening, push, outcomeRequirements);
+
   // A requested duration scales how much of each page is toured; the step
   // budget still binds, so a long target cannot run away.
   const durationScale =
@@ -1654,6 +1753,11 @@ function tourPage(
               !(
                 CURRENT_VALUE_LABEL.test(element.name) &&
                 namesContainAll(element.name, desiredTerms)
+              ) &&
+              // Ambiguous or unavailable outcomes must not pick one matching
+              // option and look as if the requirement had been satisfied.
+              !(
+                namesContainAll(element.name, desiredTerms) && element.state.expanded === undefined
               ),
           )
           .sort(
@@ -2233,6 +2337,113 @@ function targetFor(element: DiscoveredElement): ElementTarget {
     return { strategy: 'text', text: element.name };
   }
   return { strategy: 'role', role: element.role, name: element.name };
+}
+
+/**
+ * Hidden menu items are often mapped as non-targetable `generic` controls.
+ * After the prerequisite opens, the Actor can still resolve a unique name
+ * through a text locator. Role targeting is kept whenever discovery marked
+ * the control targetable.
+ */
+function outcomeTargetFor(page: DiscoveredPage, element: DiscoveredElement): ElementTarget | null {
+  if (element.targetable) return targetFor(element);
+  if (uniqueNameCount(page, element.name) === 1 && element.name.length > 0) {
+    return { strategy: 'text', text: element.name };
+  }
+  return null;
+}
+
+function findOutcomeOption(
+  requirement: ExtractedOutcome,
+  discovery: DiscoveryResult,
+  preferredUrl: string,
+): { page: DiscoveredPage; element: DiscoveredElement } | null {
+  const matches: Array<{ page: DiscoveredPage; element: DiscoveredElement }> = [];
+  for (const page of discovery.pages) {
+    for (const element of page.elements) {
+      if (!elementOffersOutcome(element, requirement.desiredTerms)) continue;
+      if (element.sensitive || element.disabled) continue;
+      if (CURRENT_VALUE_LABEL.test(element.name)) continue;
+      if (isPotentiallyDestructive(element.name)) continue;
+      const visible = element.targetable && !element.hidden;
+      if (visible || optionIsUnlockable(page, element)) matches.push({ page, element });
+    }
+  }
+  const onPreferred = matches.filter((match) => match.page.url === preferredUrl);
+  if (onPreferred.length === 1) return onPreferred[0] ?? null;
+  if (matches.length === 1) return matches[0] ?? null;
+  return null;
+}
+
+function matchingSelectValue(
+  element: DiscoveredElement,
+  desiredTerms: readonly string[],
+): string | null {
+  const options = element.options ?? [];
+  return options.find((option) => namesContainAll(option, desiredTerms)) ?? null;
+}
+
+/**
+ * Bounded plan for pending outcome requirements on the opening page: activate
+ * each missing prerequisite, assert a previously hidden option is visible,
+ * then select the discovered control. Stops when the step budget cannot hold
+ * the remaining chain.
+ */
+function planPendingOutcomes(
+  context: PlanContext,
+  opening: DiscoveredPage,
+  push: PushStep,
+  requirements: readonly ExtractedOutcome[],
+): void {
+  const pending = evaluateOutcomeRequirements(requirements, context.discovery).filter(
+    (entry) => entry.status === 'pending',
+  );
+  for (const requirement of pending) {
+    const match = findOutcomeOption(requirement, context.discovery, opening.url);
+    if (!match || match.page.url !== opening.url) continue;
+    const { page, element } = match;
+    const chain = element.requiresChain ?? [];
+    const remaining = (): number => context.maxSteps - context.steps.length;
+    const needed = chain.length + 1 + (element.hidden || !element.targetable ? 1 : 0);
+    if (remaining() < needed) continue;
+    let opened = true;
+    for (const control of chain) {
+      const mapped = page.elements.find(
+        (candidate) => candidate.role === control.role && candidate.name === control.name,
+      );
+      if (!mapped) {
+        opened = false;
+        break;
+      }
+      const target = outcomeTargetFor(page, mapped);
+      if (!target || !push({ action: 'click', target })) {
+        opened = false;
+        break;
+      }
+      context.shown.add(elementKey(mapped));
+    }
+    if (!opened) continue;
+    const optionTarget = outcomeTargetFor(page, element);
+    if (!optionTarget) continue;
+    if (element.hidden || !element.targetable) {
+      if (
+        !push({
+          action: 'assert',
+          target: optionTarget,
+          state: 'visible',
+        })
+      ) {
+        continue;
+      }
+    }
+    const selectValue = matchingSelectValue(element, requirement.desiredTerms);
+    if (selectValue && (element.role === 'combobox' || element.tag === 'select')) {
+      push({ action: 'select', target: optionTarget, value: selectValue });
+    } else {
+      push({ action: 'click', target: optionTarget });
+    }
+    context.shown.add(elementKey(element));
+  }
 }
 
 /** Stable identity of a planned target, independent of its locator strategy. */

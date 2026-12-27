@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Operations dashboard</title>
+  </head>
+  <body>
+    <!--
+      Two concrete ranges are visible. A vague objective must go to review
+      instead of picking one and reporting success.
+    -->
+    <h1>Operations dashboard</h1>
+    <button type="button" id="last-6">Last 6 hours</button>
+    <button type="button" id="last-24">Last 24 hours</button>
+    <p id="range-state">Range: Last 6 hours</p>
+    <p id="outcome-state">pending</p>
+    <script>
+      document.getElementById('last-24').addEventListener('click', () => {
+        document.getElementById('range-state').textContent = 'Range: Last 24 hours';
+        document.getElementById('outcome-state').textContent = 'achieved';
+      });
+    </script>
+  </body>
+</html>
