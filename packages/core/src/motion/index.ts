@@ -282,6 +282,47 @@ function unionBox(a: Box, b: Box): Box {
   };
 }
 
+function mergedShotContext(current: Shot, event: PointerActionEvent): Box | undefined {
+  if (current.contextBox && event.contextBox) return unionBox(current.contextBox, event.contextBox);
+  return event.contextBox ?? current.contextBox;
+}
+
+/**
+ * Nearby interactions may share a shot only when the combined frame still
+ * emphasizes the work. Unioning a page context with a dialog context used to
+ * flatten a readable zoom into the overview, so a later region that cannot
+ * keep that emphasis starts its own shot.
+ */
+function mergeKeepsEmphasis(
+  current: Shot,
+  event: PointerActionEvent,
+  mergedBox: Box,
+  viewport: ViewportSize,
+  profile: MotionProfile,
+): boolean {
+  if (!current.contextBox || !event.contextBox) return true;
+  const currentZoom = cameraForBox(
+    current.box,
+    viewport,
+    profile,
+    current.zoomOverride,
+    current.kind,
+    current.contextBox,
+  ).zoom;
+  const mergedKind: ShotKind =
+    current.kind === 'focus' || shotKindFor(event) === 'focus' ? 'focus' : current.kind;
+  const mergedZoom = cameraForBox(
+    mergedBox,
+    viewport,
+    profile,
+    current.zoomOverride,
+    mergedKind,
+    mergedShotContext(current, event),
+  ).zoom;
+  if (currentZoom < 1.12) return true;
+  return mergedZoom + 0.001 >= Math.min(currentZoom - profile.zoomHysteresis, 1.12);
+}
+
 function boxCenter(box: Box): Point {
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
@@ -335,7 +376,11 @@ function labelWordCount(label: string | null | undefined): number {
  * pair whose combined frame fits within 70% of the width and 50% of the height
  * still shares one multiple-target shot even across regions.
  */
-function planShots(events: TimelineEvent[], viewport: ViewportSize): Shot[] {
+function planShots(
+  events: TimelineEvent[],
+  viewport: ViewportSize,
+  profile: MotionProfile = DEFAULT_MOTION_PROFILE,
+): Shot[] {
   const shots: Shot[] = [];
   let current: Shot | null = null;
   let contextChanged = true;
@@ -374,13 +419,14 @@ function planShots(events: TimelineEvent[], viewport: ViewportSize): Shot[] {
         gapMs <= MULTI_TARGET_MAX_GAP_MS &&
         merged.width <= viewport.width * MULTI_TARGET_MAX_WIDTH &&
         merged.height <= viewport.height * MULTI_TARGET_MAX_HEIGHT;
-      if ((sameRegion || multiTargetFit) && fits) {
+      if (
+        (sameRegion || multiTargetFit) &&
+        fits &&
+        mergeKeepsEmphasis(current, event, merged, viewport, profile)
+      ) {
         current.box = merged;
-        if (event.contextBox) {
-          current.contextBox = current.contextBox
-            ? unionBox(current.contextBox, event.contextBox)
-            : event.contextBox;
-        }
+        const mergedContext = mergedShotContext(current, event);
+        if (mergedContext) current.contextBox = mergedContext;
         current.lastAtMs = event.tMs;
         current.labelWords = Math.max(current.labelWords, labelWordCount(event.label));
         // A field in the group makes the whole frame a reading frame.
@@ -406,9 +452,13 @@ function planShots(events: TimelineEvent[], viewport: ViewportSize): Shot[] {
   return shots;
 }
 
-function cameraCues(events: TimelineEvent[], viewport: ViewportSize): CameraCue[] {
+function cameraCues(
+  events: TimelineEvent[],
+  viewport: ViewportSize,
+  profile: MotionProfile = DEFAULT_MOTION_PROFILE,
+): CameraCue[] {
   const cues: CameraCue[] = [];
-  const shots = planShots(events, viewport);
+  const shots = planShots(events, viewport, profile);
   let shotIndex = 0;
 
   for (const event of events) {
@@ -516,8 +566,15 @@ export function planCamera(
   const scrollMoments = events
     .filter((event) => event.type === 'scroll' && event.toY !== event.fromY)
     .map((event) => event.tMs);
+  const resetMoments = events
+    .filter(
+      (event) =>
+        event.type === 'navigate' ||
+        (event.type === 'scroll' && Math.abs(event.toY - event.fromY) >= viewport.height * 0.5),
+    )
+    .map((event) => event.tMs);
 
-  for (const cue of cameraCues(events, viewport)) {
+  for (const cue of cameraCues(events, viewport, profile)) {
     if (cue.kind === 'reset') {
       if (current.zoom > 1.001 || current.cx !== overview.cx || current.cy !== overview.cy) {
         // Never drop a reset: leaving the camera zoomed across a page change
@@ -578,6 +635,18 @@ export function planCamera(
       currentAt = shot.lastAtMs;
       continue;
     }
+    // A zoom that cannot settle and hold before a page change or long scroll
+    // only produces a whip: stay at the current framing instead.
+    const nextResetAt = resetMoments.find((at) => at > shot.firstAtMs);
+    if (
+      nextResetAt !== undefined &&
+      current.zoom <= 1.05 &&
+      target.zoom > 1.08 &&
+      nextResetAt < shot.firstAtMs + readableHoldMs(shot, profile)
+    ) {
+      currentAt = shot.lastAtMs;
+      continue;
+    }
 
     // Predictive movement: a longer pan gets more time to travel, so far
     // jumps ease over more of the idle gap instead of whipping at a fixed
@@ -628,11 +697,15 @@ export function planCamera(
 
   // Outro: if the demonstration ends zoomed in, settle back to the overview
   // during the tail so the final application state is readable in context.
-  // The last frame is held long enough to read before it is released.
-  const lastEventAt = events.reduce((latest, event) => Math.max(latest, event.tMs), 0);
+  // Trailing wait events keep the result on screen, but they should not hold
+  // a dialog crop after the overlay has closed.
+  const lastInteractionAt = events.reduce((latest, event) => {
+    if (event.type === 'wait') return latest;
+    return Math.max(latest, event.tMs);
+  }, 0);
   if (current.zoom > 1.05) {
     const start = Math.max(
-      lastEventAt + 350,
+      lastInteractionAt + 350,
       lastFramedAt + readableHoldMs(lastFramedShot, profile),
     );
     push(start, current);

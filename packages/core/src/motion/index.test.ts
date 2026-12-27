@@ -188,6 +188,88 @@ describe('motion math', () => {
     expect(target.y + target.height).toBeLessThanOrEqual(framed.cy + halfHeight);
   });
 
+  it('does not flatten a dialog shot by unioning it with the page context', () => {
+    const viewport = { width: 1_920, height: 1_080 };
+    const invite = {
+      ...pointer('click', 1_000, box(593, 328, 118, 33)),
+      contextBox: box(550, 0, 820, 497),
+    } as TimelineEvent;
+    const close = {
+      ...pointer('click', 2_297, box(860, 597, 109, 35)),
+      contextBox: box(730, 371, 460, 339),
+    } as TimelineEvent;
+    const camera = planCamera(
+      [{ type: 'navigate', tMs: 301, url: 'http://localhost:3000' }, invite, close],
+      viewport,
+    );
+    const atInvite = cameraAt(camera, 1_000);
+    const atClose = cameraAt(camera, 2_297);
+    expect(atInvite.zoom).toBeGreaterThan(1.2);
+    expect(atClose.zoom).toBeGreaterThan(1.3);
+    const dialog = box(730, 371, 460, 339);
+    const halfWidth = viewport.width / (2 * atClose.zoom);
+    const halfHeight = viewport.height / (2 * atClose.zoom);
+    expect(dialog.x).toBeGreaterThanOrEqual(atClose.cx - halfWidth - 0.5);
+    expect(dialog.y).toBeGreaterThanOrEqual(atClose.cy - halfHeight - 0.5);
+    expect(dialog.x + dialog.width).toBeLessThanOrEqual(atClose.cx + halfWidth + 0.5);
+    expect(dialog.y + dialog.height).toBeLessThanOrEqual(atClose.cy + halfHeight + 0.5);
+  });
+
+  it('keeps one shot when nearby fields share the same form context', () => {
+    const viewport = { width: 1_920, height: 1_080 };
+    const context = box(600, 0, 720, 654);
+    const typed = {
+      ...pointer('type', 1_000, box(643, 338, 634, 44)),
+      contextBox: context,
+    } as TimelineEvent;
+    const continued = {
+      ...pointer('click', 2_100, box(643, 556, 90, 35)),
+      contextBox: context,
+    } as TimelineEvent;
+    const camera = planCamera(
+      [{ type: 'navigate', tMs: 300, url: 'http://localhost:3000' }, typed, continued],
+      viewport,
+    );
+    expect(cameraAt(camera, 1_000).zoom).toBeCloseTo(cameraAt(camera, 2_100).zoom, 5);
+    expect(cameraAt(camera, 1_000).zoom).toBeGreaterThan(1.1);
+  });
+
+  it('releases a dialog crop after the last interaction instead of a trailing wait', () => {
+    const viewport = { width: 1_920, height: 1_080 };
+    const camera = planCamera(
+      [
+        { type: 'navigate', tMs: 301, url: 'http://localhost:3000' },
+        {
+          ...pointer('click', 1_000, box(593, 328, 118, 33)),
+          contextBox: box(550, 0, 820, 497),
+        } as TimelineEvent,
+        {
+          ...pointer('click', 2_297, box(860, 597, 109, 35)),
+          contextBox: box(730, 371, 460, 339),
+        } as TimelineEvent,
+        { type: 'wait', tMs: 3_565, durationMs: 400 },
+      ],
+      viewport,
+    );
+    expect(cameraAt(camera, 2_297).zoom).toBeGreaterThan(1.3);
+    expect(cameraAt(camera, 3_400).zoom).toBe(1);
+  });
+
+  it('does not zoom in when a navigation would whip the camera back out', () => {
+    const viewport = { width: 1_920, height: 1_080 };
+    const events: TimelineEvent[] = [
+      { type: 'navigate', tMs: 300, url: 'http://localhost:3000' },
+      {
+        ...pointer('click', 1_000, box(1_222, 20, 86, 40)),
+        contextBox: box(490, 0, 940, 81),
+      } as TimelineEvent,
+      { type: 'navigate', tMs: 1_190, url: 'http://localhost:3000/reports' },
+    ];
+    const camera = planCamera(events, viewport);
+    expect(cameraAt(camera, 1_000).zoom).toBe(1);
+    expect(cameraAt(camera, 1_190).zoom).toBe(1);
+  });
+
   it('uses a captured context box from timeline events in the planned camera', () => {
     const viewport = { width: 1_920, height: 1_080 };
     const event = {
