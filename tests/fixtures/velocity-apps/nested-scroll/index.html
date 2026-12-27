@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Release notes - Nested scrolling</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0c1118;
+        --panel: #141c26;
+        --line: #263342;
+        --text: #e8eef5;
+        --muted: #9fb0c3;
+        --accent: #fbbf24;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font-family:
+          system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        line-height: 1.5;
+      }
+      header {
+        position: sticky;
+        top: 0;
+        z-index: 2;
+        background: rgba(12, 17, 24, 0.94);
+        border-bottom: 1px solid var(--line);
+      }
+      header,
+      main {
+        max-width: 940px;
+        margin: 0 auto;
+        padding: 18px 24px;
+      }
+      header {
+        display: flex;
+        gap: 14px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      h1 {
+        font-size: 2rem;
+        margin: 0;
+        flex: 1;
+      }
+      h2 {
+        margin-top: 0;
+      }
+      button {
+        background: var(--accent);
+        color: #2b1d00;
+        border: 0;
+        border-radius: 8px;
+        padding: 9px 14px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      button.secondary {
+        background: transparent;
+        color: var(--text);
+        border: 1px solid var(--line);
+      }
+      .status {
+        color: var(--accent);
+        min-height: 1.5em;
+        margin: 0;
+      }
+      .panel-row {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 14px;
+        margin: 18px 0;
+      }
+      @media (max-width: 720px) {
+        .panel-row {
+          grid-template-columns: 1fr;
+        }
+      }
+      .scroll-panel {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 14px;
+        height: 210px;
+        overflow-y: auto;
+      }
+      .scroll-panel h3 {
+        margin: 0 0 8px;
+      }
+      .scroll-panel ul {
+        margin: 0;
+        padding-left: 18px;
+      }
+      .scroll-panel li {
+        margin: 8px 0;
+        color: var(--muted);
+      }
+      .scroll-panel li strong {
+        color: var(--text);
+      }
+      .spacer {
+        min-height: 420px;
+        border-left: 2px solid var(--line);
+        padding-left: 16px;
+        margin: 24px 0;
+      }
+      .spacer p {
+        color: var(--muted);
+        max-width: 62ch;
+      }
+      .entry {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 14px;
+        margin: 12px 0;
+      }
+      a {
+        color: var(--accent);
+      }
+      footer {
+        border-top: 1px solid var(--line);
+        margin-top: 30px;
+        padding-top: 16px;
+        color: var(--muted);
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Release notes</h1>
+      <button type="button" id="jump">Jump to changelog</button>
+      <p id="status" class="status" role="status">Ready.</p>
+    </header>
+    <main>
+      <section aria-labelledby="highlights">
+        <h2 id="highlights">Highlights</h2>
+        <p>
+          This page has its own vertical scroll plus two independent scroll containers. Use the
+          buttons inside each container to review nested content.
+        </p>
+        <div class="panel-row">
+          <section class="scroll-panel" tabindex="0" aria-labelledby="feed-title">
+            <h3 id="feed-title">Nested activity feed</h3>
+            <ul>
+              <li><strong>08:10</strong> Deployment pipeline started for build 482.</li>
+              <li><strong>08:12</strong> Smoke checks passed in staging.</li>
+              <li><strong>08:15</strong> Cache warmed for preview environments.</li>
+              <li><strong>08:19</strong> Search index rebuilt with new synonyms.</li>
+              <li><strong>08:24</strong> Audit export finished for the week.</li>
+              <li><strong>08:31</strong> Alert route updated for the platform team.</li>
+              <li><strong>08:36</strong> Retention policy verified for workspace logs.</li>
+              <li><strong>08:42</strong> Nightly backup completed with checksum match.</li>
+              <li><strong>08:47</strong> Preview links refreshed for reviewers.</li>
+              <li><strong>08:52</strong> Release notes draft saved.</li>
+            </ul>
+          </section>
+          <section class="scroll-panel" tabindex="0" aria-labelledby="audit-title">
+            <h3 id="audit-title">Nested audit trail</h3>
+            <ul>
+              <li><strong>Owner</strong> changed for the billing queue.</li>
+              <li><strong>Schedule</strong> updated for weekly reports.</li>
+              <li><strong>Token</strong> rotated for the staging integration.</li>
+              <li><strong>Policy</strong> reviewed for export permissions.</li>
+              <li><strong>Region</strong> confirmed for the backup bucket.</li>
+              <li><strong>Alert</strong> threshold adjusted for error rate.</li>
+              <li><strong>Dashboard</strong> shared with the support group.</li>
+              <li><strong>Webhook</strong> retry limit raised to five attempts.</li>
+              <li><strong>Archive</strong> retention extended by thirty days.</li>
+              <li><strong>Report</strong> delivered to the operations inbox.</li>
+            </ul>
+          </section>
+        </div>
+        <button type="button" id="ack" class="secondary">Acknowledge highlights</button>
+        <p id="ack-status" style="color: var(--muted)">No highlights acknowledged yet.</p>
+      </section>
+      <div class="spacer" aria-hidden="true">
+        <p>Scroll down for archive sections and the full changelog.</p>
+      </div>
+      <section aria-labelledby="archive-title">
+        <h2 id="archive-title">Archive</h2>
+        <p>Older release notes remain available for teams on long support windows.</p>
+      </section>
+      <div class="spacer" aria-hidden="true">
+        <p>Continue to the changelog archive below.</p>
+      </div>
+      <section id="changelog" aria-labelledby="changelog-title">
+        <h2 id="changelog-title">Changelog archive</h2>
+        <article class="entry">
+          <h3>Version 2.4</h3>
+          <p>Added nested scroll restoration and clearer empty states.</p>
+        </article>
+        <article class="entry">
+          <h3>Version 2.3</h3>
+          <p>Improved keyboard navigation in lists and panels.</p>
+        </article>
+        <article class="entry">
+          <h3>Version 2.2</h3>
+          <p>Introduced faster preview builds and audit export summaries.</p>
+        </article>
+      </section>
+      <div class="spacer" aria-hidden="true">
+        <p>End of release notes.</p>
+      </div>
+      <footer>
+        <p><a href="#highlights">Back to highlights</a></p>
+      </footer>
+    </main>
+    <script>
+      const status = document.getElementById('status');
+      document.getElementById('jump').addEventListener('click', () => {
+        document
+          .getElementById('changelog')
+          .scrollIntoView({ behavior: 'instant', block: 'start' });
+        document.getElementById('changelog-title').setAttribute('tabindex', '-1');
+        document.getElementById('changelog-title').focus();
+        status.textContent = 'Jumped to changelog.';
+      });
+      document.getElementById('ack').addEventListener('click', () => {
+        document.getElementById('ack-status').textContent = 'Highlights acknowledged.';
+      });
+    </script>
+  </body>
+</html>

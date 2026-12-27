@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Revenue dashboard</title>
+  </head>
+  <body data-case="dashboard">
+    <main>
+      <h1>Revenue dashboard</h1>
+      <div role="tablist" aria-label="Dashboard views">
+        <button
+          role="tab"
+          aria-controls="panel-revenue"
+          aria-selected="true"
+          data-event="revenue_viewed"
+        >
+          Revenue
+        </button>
+        <button
+          role="tab"
+          aria-controls="panel-activity"
+          aria-selected="false"
+          data-event="activity_viewed"
+        >
+          Activity
+        </button>
+      </div>
+      <section id="panel-revenue" role="tabpanel" aria-label="Revenue">
+        <h2>Revenue overview</h2>
+        <p>Monthly recurring revenue metrics.</p>
+      </section>
+      <section id="panel-activity" role="tabpanel" aria-label="Activity" hidden>
+        <h2>Recent activity</h2>
+        <p>Customer events.</p>
+      </section>
+    </main>
+    <script>
+      function report(event) {
+        try {
+          const xhr = new XMLHttpRequest();
+          xhr.open('POST', '/__event', false);
+          xhr.setRequestHeader('Content-Type', 'application/json');
+          xhr.send(JSON.stringify({ case: document.body.dataset.case, event }));
+        } catch {}
+      }
+      document.querySelectorAll('[data-event]').forEach((node) => {
+        node.addEventListener('click', () => report(node.dataset.event));
+      });
+    </script>
+  </body>
+</html>

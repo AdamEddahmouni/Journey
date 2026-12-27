@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Project brief</title>
+  </head>
+  <body data-case="multi-step-form">
+    <main>
+      <h1>Create a project brief</h1>
+      <form aria-label="Project brief" onsubmit="return false;">
+        <label for="project-name">Project name</label>
+        <input
+          id="project-name"
+          name="project"
+          type="text"
+          data-enter-event="project_name_entered"
+        />
+        <button
+          type="button"
+          data-event="next_clicked"
+          onclick="document.getElementById('step-2').hidden = false"
+        >
+          Next
+        </button>
+      </form>
+      <section id="step-2" hidden>
+        <h2>Step 2</h2>
+        <p>Budget details placeholder.</p>
+      </section>
+    </main>
+    <script>
+      function report(event) {
+        try {
+          const xhr = new XMLHttpRequest();
+          xhr.open('POST', '/__event', false);
+          xhr.setRequestHeader('Content-Type', 'application/json');
+          xhr.send(JSON.stringify({ case: document.body.dataset.case, event }));
+        } catch {}
+      }
+      document.querySelectorAll('[data-event]').forEach((node) => {
+        node.addEventListener('click', () => report(node.dataset.event));
+      });
+      document.querySelectorAll('[data-enter-event]').forEach((node) => {
+        let sent = false;
+        node.addEventListener('input', () => {
+          if (sent) return;
+          sent = true;
+          report(node.dataset.enterEvent);
+        });
+      });
+    </script>
+  </body>
+</html>

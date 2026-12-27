@@ -64,6 +64,21 @@ export function applicationFrames(
 }
 
 /**
+ * The frame composition draws at `tMs`. Before the first captured frame the
+ * first application frame is held as pre-roll: capture already drops the
+ * blank and pre-application paints, so drawing an empty stage for the first
+ * few hundred milliseconds would be a startup artifact, not application
+ * content. From the first frame onward this is exactly `sourceFrameAt`, which
+ * stays causal (a later paint is never shown early).
+ */
+export function compositionFrameAt(
+  ordered: readonly CapturedFrame[],
+  tMs: number,
+): CapturedFrame | undefined {
+  return sourceFrameAt(ordered, tMs) ?? ordered[0];
+}
+
+/**
  * The frame that was on screen at `tMs`: the newest frame at or before it, or
  * `undefined` before the first frame. Never returns a frame from the future.
  */

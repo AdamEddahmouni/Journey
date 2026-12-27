@@ -86,7 +86,7 @@ export function PresentationControls({
   return (
     <div className="grid min-w-0 gap-3 rounded-md border border-neutral-800 bg-neutral-900/40 p-3">
       <div className="flex flex-wrap items-start gap-4">
-        <div className="grid min-w-0 flex-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid min-w-0 flex-1 gap-3 sm:grid-cols-2">
           <label className="grid min-w-0 gap-1 text-xs text-neutral-400 sm:col-span-2">
             Preset
             <select

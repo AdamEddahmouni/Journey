@@ -6,6 +6,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -13,6 +14,7 @@ import { join } from 'node:path';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { afterAll, describe, expect, it } from 'vitest';
 import { exportRun } from '../replay/index.js';
+import type { ComposeStats } from './compositor.js';
 
 /**
  * Media integration: a real FFmpeg encode of a synthetic run, checked with
@@ -429,6 +431,82 @@ describe.skipIf(!hasFfmpeg)('media export', () => {
     expect(updated.status).toBe('failed');
     expect(updated.error).toBe('The browser crashed');
     expect(updated.video).toBe('demo.mp4');
+  }, 60_000);
+});
+
+describe.skipIf(!hasFfmpeg)('composition reuse', () => {
+  it('reuses unchanged frames and reports composition statistics', async () => {
+    const runDir = await makeRun({ frameTimes: [0, 200, 400], endedAtMs: 600 });
+    let stats: ComposeStats | undefined;
+    const outputPath = join(runDir, 'stats.mp4');
+    await exportRun(runDir, {
+      outputPath,
+      cache: false,
+      workers: 1,
+      onStats: (value) => {
+        stats = value;
+      },
+    });
+    expect(stats).toBeDefined();
+    expect(stats!.workers).toBe(1);
+    expect(stats!.encoder).toBe('libx264');
+    expect(stats!.passes).toBe(1);
+    expect(stats!.outputFrames).toBe(54);
+    // Three source frames change; every later output frame is identical.
+    expect(stats!.framesRendered).toBe(3);
+    expect(stats!.framesReused).toBe(51);
+    expect(stats!.framesRendered + stats!.framesReused).toBe(stats!.outputFrames);
+    expect(stats!.decodeMs).toBeGreaterThanOrEqual(0);
+    expect(stats!.renderMs).toBeGreaterThan(0);
+    expect(stats!.writeMs).toBeGreaterThan(0);
+    expect(statSync(outputPath).size).toBeGreaterThan(0);
+  }, 120_000);
+});
+
+describe.skipIf(!hasFfmpeg)('encoder selection integration', () => {
+  it('auto falls back to software with a recorded reason when hardware is unavailable', async () => {
+    const runDir = await makeRun({ frameTimes: [0, 200], endedAtMs: 300 });
+    const outputPath = join(runDir, 'auto-fallback.mp4');
+    let stats: ComposeStats | undefined;
+    await exportRun(runDir, {
+      cache: false,
+      outputPath,
+      encoder: 'auto',
+      encoderProbe: (encoder) => ({ available: false, reason: `test ${encoder} missing` }),
+      onStats: (value) => {
+        stats = value;
+      },
+    });
+    expect(stats?.encoder).toBe('libx264');
+    expect(stats?.encoderFallback).toContain('test qsv missing');
+    expect(stats?.encoderFallback).toContain('test nvenc missing');
+    const video = probe(outputPath).streams?.find((stream) => stream.codec_type === 'video');
+    expect(video?.codec_name).toBe('h264');
+    expect(video?.width).toBe(1_280);
+  }, 120_000);
+
+  it('fails an explicit hardware encoder clearly and leaves no output', async () => {
+    const runDir = await makeRun({ frameTimes: [0, 200], endedAtMs: 300 });
+    const outputPath = join(runDir, 'qsv-missing.mp4');
+    await expect(
+      exportRun(runDir, {
+        cache: false,
+        outputPath,
+        encoder: 'qsv',
+        encoderProbe: () => ({ available: false, reason: 'no device in test' }),
+      }),
+    ).rejects.toThrow(/Intel Quick Sync.*no device in test/);
+    expect(existsSync(outputPath)).toBe(false);
+    expect(existsSync(`${outputPath}.part.mp4`)).toBe(false);
+  }, 60_000);
+
+  it('refuses hardware encoders for WebM and keeps software as the default', async () => {
+    const runDir = await makeRun({ frameTimes: [0, 200], endedAtMs: 300 });
+    await expect(
+      exportRun(runDir, { cache: false, format: 'webm', encoder: 'qsv' }),
+    ).rejects.toThrow(/only available for MP4/);
+    // A valid explicit hardware encoder on this host is exercised by
+    // scripts/qualify-encoders.mjs, which skips unsupported hosts.
   }, 60_000);
 });
 

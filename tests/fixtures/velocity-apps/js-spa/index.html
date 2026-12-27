@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Northstar Console - JavaScript SPA</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0c1118;
+        --panel: #141c27;
+        --line: #263445;
+        --text: #e8eef5;
+        --muted: #9fb0c3;
+        --accent: #7dd3fc;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font-family:
+          system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        line-height: 1.5;
+      }
+      header,
+      main {
+        max-width: 940px;
+        margin: 0 auto;
+        padding: 20px 24px;
+      }
+      header {
+        display: flex;
+        gap: 20px;
+        align-items: center;
+        flex-wrap: wrap;
+        border-bottom: 1px solid var(--line);
+      }
+      .brand {
+        font-weight: 800;
+        color: var(--accent);
+        margin-right: auto;
+      }
+      nav {
+        display: flex;
+        gap: 8px;
+      }
+      nav a {
+        color: var(--text);
+        text-decoration: none;
+        padding: 8px 12px;
+        border-radius: 8px;
+        font-weight: 600;
+      }
+      nav a[aria-current='page'] {
+        background: #1d2c3d;
+        color: var(--accent);
+      }
+      h1 {
+        font-size: 2rem;
+        margin: 20px 0 6px;
+      }
+      h2 {
+        font-size: 1.5rem;
+      }
+      .panel {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 18px;
+        margin-top: 16px;
+      }
+      .bars {
+        display: flex;
+        gap: 10px;
+        align-items: flex-end;
+        height: 160px;
+        padding-top: 12px;
+      }
+      .bar {
+        width: 46px;
+        background: linear-gradient(#7dd3fc, #2563eb);
+        border-radius: 6px 6px 0 0;
+        display: flex;
+        align-items: flex-end;
+        justify-content: center;
+        color: #06121d;
+        font-size: 0.75rem;
+        font-weight: 700;
+        padding-bottom: 4px;
+      }
+      .status {
+        color: var(--accent);
+        min-height: 1.5em;
+      }
+      button {
+        background: var(--accent);
+        color: #06121d;
+        border: 0;
+        border-radius: 8px;
+        padding: 9px 14px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      button[aria-pressed='true'] {
+        background: #fbbf24;
+      }
+      .muted {
+        color: var(--muted);
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <span class="brand">Northstar Console</span>
+      <nav aria-label="Primary">
+        <a href="/js-spa/overview" data-route="overview" aria-current="page">Overview</a>
+        <a href="/js-spa/reports" data-route="reports">Reports</a>
+        <a href="/js-spa/settings" data-route="settings">Settings</a>
+      </nav>
+    </header>
+    <main>
+      <h1>Northstar Console</h1>
+      <p class="muted">A client-rendered single page application with pushState navigation.</p>
+      <section id="view" class="panel" aria-live="polite"></section>
+    </main>
+    <script>
+      const view = document.getElementById('view');
+      const links = [...document.querySelectorAll('nav a[data-route]')];
+      const routes = {
+        overview: {
+          title: 'Overview',
+          render: () => `
+            <h2>Overview</h2>
+            <p>Monitor releases, incidents and on-call handoffs from one client-rendered view.</p>
+            <button type="button" id="sync">Sync workspace</button>
+            <p class="status" id="view-status" role="status">Overview ready.</p>
+          `,
+          bind: () => {
+            document.getElementById('sync').addEventListener('click', () => {
+              document.getElementById('view-status').textContent = 'Workspace synced.';
+            });
+          },
+        },
+        reports: {
+          title: 'Reports',
+          render: () => `
+            <h2>Reports</h2>
+            <p>Weekly deployment frequency by team, rendered in the browser.</p>
+            <div class="bars" role="img" aria-label="Deployments per week">
+              <div class="bar" style="height: 45%">12</div>
+              <div class="bar" style="height: 70%">19</div>
+              <div class="bar" style="height: 55%">15</div>
+              <div class="bar" style="height: 90%">24</div>
+              <div class="bar" style="height: 65%">17</div>
+            </div>
+            <button type="button" id="generate">Generate report</button>
+            <p class="status" id="view-status" role="status">Report queue ready.</p>
+          `,
+          bind: () => {
+            document.getElementById('generate').addEventListener('click', () => {
+              document.getElementById('view-status').textContent = 'Report queued for export.';
+            });
+          },
+        },
+        settings: {
+          title: 'Settings',
+          render: () => `
+            <h2>Settings</h2>
+            <p>Choose how dense the console layout should be.</p>
+            <button type="button" id="density" aria-pressed="false">Compact density</button>
+            <p class="status" id="view-status" role="status">Comfortable density active.</p>
+          `,
+          bind: () => {
+            const density = document.getElementById('density');
+            density.addEventListener('click', () => {
+              const pressed = density.getAttribute('aria-pressed') === 'true';
+              density.setAttribute('aria-pressed', String(!pressed));
+              document.getElementById('view-status').textContent = !pressed
+                ? 'Compact density active.'
+                : 'Comfortable density active.';
+            });
+          },
+        },
+      };
+
+      function routeFromLocation() {
+        const name = location.pathname.split('/').filter(Boolean)[1] || 'overview';
+        return name in routes ? name : 'overview';
+      }
+
+      function show(route, push) {
+        const entry = routes[route] || routes.overview;
+        view.innerHTML = entry.render();
+        document.title = `${entry.title} - Northstar Console`;
+        for (const link of links) {
+          if (link.dataset.route === route) link.setAttribute('aria-current', 'page');
+          else link.removeAttribute('aria-current');
+        }
+        entry.bind();
+        if (push) history.pushState({ route }, '', `/js-spa/${route}`);
+      }
+
+      for (const link of links) {
+        link.addEventListener('click', (event) => {
+          event.preventDefault();
+          show(link.dataset.route, true);
+        });
+      }
+      window.addEventListener('popstate', () => show(routeFromLocation(), false));
+      show(routeFromLocation(), false);
+    </script>
+  </body>
+</html>

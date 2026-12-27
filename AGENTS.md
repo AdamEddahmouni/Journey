@@ -19,7 +19,7 @@ a 1080p MP4 plus a reusable project file.
 - `docs/engineering/` - the engineering standard, workflow, procedures, quality, tooling and release docs.
 - `brand/` and `site/` - identity and the GitHub Pages site.
 
-Read [docs/architecture/overview.md](docs/architecture/overview.md) before changing engine behavior.
+Read [docs/architecture/overview.md](docs/architecture/overview.md) (pointer: [ARCHITECTURE.md](ARCHITECTURE.md)) before changing engine behavior.
 
 ## Ground rules
 

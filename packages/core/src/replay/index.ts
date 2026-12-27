@@ -8,7 +8,7 @@
 
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import {
   desktopProjectSchema,
   projectSchema,
@@ -17,7 +17,6 @@ import {
   type Presentation,
   type RedactionReport,
 } from '@journey/protocol';
-import { chromium } from 'playwright';
 import { z } from 'zod';
 import { Actor, ActorAbortError, type RecoveryDecision } from '../actor/index.js';
 import type { RequestGuardHandle } from '../actor/containment.js';
@@ -30,9 +29,17 @@ import {
 import { MAX_FRAME_TIME_MS } from '../capture/frames.js';
 import {
   composeVideo,
+  encoderCodecName,
+  selectExportEncoder,
+  validateComposeWorkers,
+  validateExportEncoder,
   THEMES,
   videoFormatFromPath,
   type ComposeResult,
+  type ComposeStats,
+  type ComposeWorkers,
+  type EncoderProbe,
+  type ExportEncoder,
   type ExportQuality,
   type ThemeName,
   type VideoFormat,
@@ -46,9 +53,24 @@ import {
   type SideEffectGuardReport,
 } from '../safety/index.js';
 import { newJourneyContext, requestGuardFor } from '../browser.js';
-import { APPLICATION_VIEWPORT, type Timeline, type TimelineEvent } from '../timeline.js';
+import {
+  assertBloodAllowed,
+  launchJourneyBrowser,
+  launchResolvedBrowser,
+  resolveBrowserEngine,
+  type BrowserEngineName,
+  type BrowserEngineSelection,
+} from '../browser-engine.js';
+import { probeEngineForRun, type EngineCapabilityReport } from '../engine-capabilities.js';
+import {
+  APPLICATION_VIEWPORT,
+  type Timeline,
+  type TimelineEvent,
+  type ViewportSize,
+} from '../timeline.js';
 import { assertValidProject } from '../validation/index.js';
 import { ExportCache, exportCacheKey, type ExportCacheOptions } from './cache.js';
+import { buildSceneProvenance, PROVENANCE_FILE } from '../regeneration/index.js';
 
 export interface RecordOptions {
   /** Directory that receives one subdirectory per run. */
@@ -68,7 +90,33 @@ export interface RecordOptions {
   onProgress?: ((message: string, fraction?: number) => void) | undefined;
   /** Capture only; skip composition and encoding. */
   skipExport?: boolean | undefined;
+  /** Browser engine (ADR 0011); Blood recording is explicit-only. */
+  browserEngine?: BrowserEngineSelection | undefined;
+  /** Blood CDP discovery URL when the Blood engine is selected. */
+  bloodCdpUrl?: string | undefined;
+  /** Optional application version recorded in additive scene provenance. */
+  applicationVersion?: string | undefined;
+  /**
+   * Browser capture geometry. Omitting it keeps the 1920x1080 Chromium
+   * viewport at device scale 2 (the qualified default). A smaller portrait
+   * viewport such as 450x800 records the application's responsive layout so
+   * the same workflow stays readable in a 9:16 presentation.
+   */
+  capture?: CaptureGeometryInput | undefined;
 }
+
+export interface CaptureGeometryInput {
+  viewport?: ViewportSize | undefined;
+  deviceScaleFactor?: number | undefined;
+}
+
+export interface CaptureGeometry {
+  viewport: ViewportSize;
+  deviceScaleFactor: number;
+}
+
+/** Browser device scale factor used when the caller does not override it. */
+export const DEFAULT_CAPTURE_DEVICE_SCALE_FACTOR = 2;
 
 export interface RecordResult {
   runDir: string;
@@ -81,6 +129,16 @@ export interface RecordResult {
   recoveries: RecoveryDecision[];
   /** The guard report, present when no-side-effects mode was enabled. */
   guard?: SideEffectGuardReport | undefined;
+  /** Engine that produced this run, when launched through the engine seam. */
+  browserEngine?: BrowserEngineName | undefined;
+  /** Engine requested by the caller (chromium, blood or auto). */
+  browserEngineRequested?: string | undefined;
+  /** Why that engine was selected, including any auto fallback. */
+  browserEngineReason?: string | undefined;
+  /** Cached live capability probe for the selected engine at run time. */
+  browserEngineProbe?: EngineCapabilityReport | undefined;
+  /** Why the capability probe produced no report, when it failed. */
+  browserEngineProbeError?: string | undefined;
 }
 
 export interface RunManifest {
@@ -113,6 +171,8 @@ export interface RunManifest {
   /** Bytes of JPEG frame storage for this run, when measured. */
   framesBytes?: number | undefined;
   viewport: { width: number; height: number };
+  /** Browser device scale factor used for the capture; absent on legacy runs. */
+  deviceScaleFactor?: number | undefined;
   /** Encoded output properties, present once a video exists. */
   output?: { width: number; height: number; fps: number; frames: number } | undefined;
   /** Where a failed run stopped, so a later successful export is unambiguous. */
@@ -126,6 +186,16 @@ export interface RunManifest {
    */
   source?: 'browser' | 'desktop' | undefined;
   sessionId?: string | undefined;
+  /** Browser engine that captured the run (ADR 0011); absent on legacy runs. */
+  browserEngine?: string | undefined;
+  /** Engine requested by the caller (chromium, blood or auto); absent on legacy runs. */
+  browserEngineRequested?: string | undefined;
+  /** Why that engine was selected, including any auto fallback (ADR 0011). */
+  browserEngineReason?: string | undefined;
+  /** Live capability probe result for the engine, recorded at run time (ADR 0011). */
+  browserEngineProbe?: EngineCapabilityReport | undefined;
+  /** Why the capability probe produced no report, when it failed (ADR 0011). */
+  browserEngineProbeError?: string | undefined;
   desktop?:
     | {
         platform: 'windows' | 'macos' | 'linux';
@@ -153,6 +223,39 @@ export interface RunManifest {
 
 export const CAPTURE_VIEWPORT = APPLICATION_VIEWPORT;
 
+/**
+ * Resolve and validate the browser capture geometry. The viewport is in CSS
+ * pixels; the presentation stage is separate (project.presentation), so a
+ * small responsive capture can be exported at a larger portrait resolution.
+ * Chromium's screencast captures the CSS viewport size, so the viewport also
+ * sets the stored frame resolution.
+ */
+export function resolveCaptureGeometry(
+  capture?: CaptureGeometryInput | undefined,
+): CaptureGeometry {
+  const viewport = capture?.viewport ?? CAPTURE_VIEWPORT;
+  const { width, height } = viewport;
+  if (
+    !Number.isInteger(width) ||
+    !Number.isInteger(height) ||
+    width < 320 ||
+    height < 320 ||
+    width > 3_840 ||
+    height > 3_840
+  ) {
+    throw new Error(
+      `Unsupported capture viewport ${width}x${height}: width and height must be whole numbers between 320 and 3840.`,
+    );
+  }
+  const deviceScaleFactor = capture?.deviceScaleFactor ?? DEFAULT_CAPTURE_DEVICE_SCALE_FACTOR;
+  if (!Number.isFinite(deviceScaleFactor) || deviceScaleFactor < 1 || deviceScaleFactor > 4) {
+    throw new Error(
+      `Unsupported capture device scale factor ${deviceScaleFactor}: it must be between 1 and 4.`,
+    );
+  }
+  return { viewport: { width, height }, deviceScaleFactor };
+}
+
 export async function recordProject(
   projectInput: JourneyProject,
   options: RecordOptions,
@@ -163,8 +266,21 @@ export async function recordProject(
   });
   // Validate the allowlist before a browser or run directory starts.
   parseRequestAllowlist(options.allowRequests ?? []);
+  // Refuse unqualified Blood combinations before a run directory exists.
+  if (options.browserEngine === 'blood') {
+    assertBloodAllowed({
+      engine: 'blood',
+      operation: 'record',
+      headed: options.headed,
+      storageState: options.storageState,
+      noSideEffects: options.noSideEffects,
+      allowRequests: options.allowRequests,
+    });
+  }
   // Fail before a browser starts if the requested output cannot be produced.
   assertSupportedStage({ width: project.presentation.width, height: project.presentation.height });
+  const captureGeometry = resolveCaptureGeometry(options.capture);
+  const captureViewport = captureGeometry.viewport;
 
   // One run directory per run, never shared: a same-millisecond pair of runs
   // gets a numeric suffix instead of overwriting frames and manifests.
@@ -188,7 +304,8 @@ export async function recordProject(
     video: null,
     durationMs: null,
     frames: 0,
-    viewport: CAPTURE_VIEWPORT,
+    viewport: captureViewport,
+    deviceScaleFactor: captureGeometry.deviceScaleFactor,
   };
   let manifestWritten = false;
   let guard: RequestGuardHandle | undefined;
@@ -200,21 +317,41 @@ export async function recordProject(
   };
 
   options.onProgress?.('Launching browser');
-  const browser = await chromium.launch({ headless: !options.headed }).catch((error: unknown) => {
+  const launched = await launchJourneyBrowser({
+    headless: !options.headed,
+    request: {
+      engine: options.browserEngine,
+      bloodCdpUrl: options.bloodCdpUrl,
+      operation: 'record',
+      headed: options.headed,
+      storageState: options.storageState,
+      noSideEffects: options.noSideEffects,
+      allowRequests: options.allowRequests,
+    },
+  }).catch((error: unknown) => {
     // The run directory already exists: record why nothing will be in it.
     manifest.status = 'failed';
     manifest.error = error instanceof Error ? error.message : String(error);
     writeManifest();
     throw error;
   });
+  const browser = launched.browser;
+  manifest.browserEngine = launched.engine.engine;
+  manifest.browserEngineRequested = launched.engine.requested;
+  manifest.browserEngineReason = launched.engine.reason;
+  // Probe before capture starts so the evidence travels with the run and does
+  // not touch the recording clock. A probe failure is recorded, not thrown.
+  const probe = await probeEngineForRun(launched.engine);
+  if (probe.report !== undefined) manifest.browserEngineProbe = probe.report;
+  if (probe.error !== undefined) manifest.browserEngineProbeError = probe.error;
 
   try {
     const policy = createSafetyPolicy(project.target.url, {
       allowConsequentialActions: options.allowConsequentialActions,
     });
     const context = await newJourneyContext(browser, {
-      viewport: CAPTURE_VIEWPORT,
-      deviceScaleFactor: 2,
+      viewport: captureViewport,
+      deviceScaleFactor: captureGeometry.deviceScaleFactor,
       storageState: options.storageState,
       guard: {
         approvedOrigins: policy.approvedOrigins,
@@ -278,11 +415,12 @@ export async function recordProject(
       onProgress: (message) => options.onProgress?.(`Executing: ${message}`),
       onStepComplete: (step) => {
         if (step.action !== 'navigate') return;
-        // Only the opening navigation sets the floor: later navigations are
-        // real content changes, and frames from the page before them are
-        // legitimate. Everything presented before the application first
-        // finished loading is the blank or pre-application stage.
-        if (captureReady) return;
+        // The first navigation in the project sets the floor even when earlier
+        // steps were waits/asserts (captureReady already true): loading paints
+        // between navigation start and completion are not application state.
+        // Later navigations are real content changes; frames from the page
+        // before them are legitimate.
+        if (captureFloorMs !== null) return;
         captureReady = true;
         captureFloorMs = Math.round(now());
       },
@@ -330,12 +468,38 @@ export async function recordProject(
     const endedAtMs = Math.round(now());
     if (actor.recoveries.length > 0) manifest.recoveries = [...actor.recoveries];
     const timeline: Timeline = {
-      viewport: CAPTURE_VIEWPORT,
+      viewport: captureViewport,
       endedAtMs,
       events: [...actor.recordedEvents],
     };
-    writeFileSync(join(runDir, 'timeline.json'), `${JSON.stringify(timeline, null, 2)}\n`);
-    writeFileSync(join(runDir, 'frames.json'), `${JSON.stringify(capture.frames, null, 2)}\n`);
+    const timelineRaw = `${JSON.stringify(timeline, null, 2)}\n`;
+    const framesRaw = `${JSON.stringify(capture.frames, null, 2)}\n`;
+    writeFileSync(join(runDir, 'timeline.json'), timelineRaw);
+    writeFileSync(join(runDir, 'frames.json'), framesRaw);
+    const writeRunProvenance = (): void => {
+      const provenance = buildSceneProvenance(
+        project,
+        {
+          runId,
+          projectFile: manifest.project,
+          videoFile: manifest.video,
+          timeline,
+          frames: capture.frames,
+          browserEngine: manifest.browserEngine ?? null,
+          browserEngineRequested: manifest.browserEngineRequested ?? null,
+          viewport: manifest.viewport,
+          timelineDigest: sha256(timelineRaw),
+          framesManifestDigest: sha256(framesRaw),
+        },
+        {
+          createdAt: manifest.createdAt,
+          ...(options.applicationVersion !== undefined
+            ? { applicationVersion: options.applicationVersion }
+            : {}),
+        },
+      );
+      writeFileSync(join(runDir, PROVENANCE_FILE), `${JSON.stringify(provenance, null, 2)}\n`);
+    };
     manifest.frames = capture.frames.length;
     manifest.framesBytes = capture.bytes();
     manifest.captureDurationMs = endedAtMs;
@@ -401,6 +565,7 @@ export async function recordProject(
         manifest.failureStage = 'export';
         manifest.error = error instanceof Error ? error.message : String(error);
         writeManifest();
+        writeRunProvenance();
         throw error;
       }
     }
@@ -409,6 +574,7 @@ export async function recordProject(
     // meant to produce a video; `completed` always means the video exists.
     manifest.status = options.skipExport ? 'captured' : 'completed';
     writeManifest();
+    writeRunProvenance();
     options.onProgress?.('Run complete', 1);
 
     return {
@@ -418,6 +584,15 @@ export async function recordProject(
       frameCount: capture.frames.length,
       output: manifest.output ?? null,
       recoveries: [...actor.recoveries],
+      browserEngine: launched.engine.engine,
+      browserEngineRequested: launched.engine.requested,
+      browserEngineReason: launched.engine.reason,
+      ...(manifest.browserEngineProbe === undefined
+        ? {}
+        : { browserEngineProbe: manifest.browserEngineProbe }),
+      ...(manifest.browserEngineProbeError === undefined
+        ? {}
+        : { browserEngineProbeError: manifest.browserEngineProbeError }),
       ...(manifest.guard === undefined ? {} : { guard: manifest.guard }),
     };
   } catch (error) {
@@ -469,6 +644,10 @@ export interface PreviewOptions {
   onProgress?: ((message: string) => void) | undefined;
   /** How long a missing target may be retried before recovery gives up. */
   recoveryBudgetMs?: number | undefined;
+  /** Browser engine (ADR 0011); headed previews stay on Chromium. */
+  browserEngine?: BrowserEngineSelection | undefined;
+  /** Blood CDP discovery URL when the Blood engine is selected. */
+  bloodCdpUrl?: string | undefined;
 }
 
 /** Execute a project visibly without capturing, for a quick review. */
@@ -480,17 +659,34 @@ export async function previewProject(
   recoveries: RecoveryDecision[];
   endedAtMs: number;
   guard?: SideEffectGuardReport | undefined;
+  browserEngine?: BrowserEngineName | undefined;
+  browserEngineRequested?: string | undefined;
+  browserEngineReason?: string | undefined;
+  browserEngineProbe?: EngineCapabilityReport | undefined;
+  browserEngineProbeError?: string | undefined;
 }> {
   const project = projectSchema.parse(projectInput);
   assertValidProject(project, {
     allowConsequentialActions: options.allowConsequentialActions,
   });
   parseRequestAllowlist(options.allowRequests ?? []);
-  const clock = createRunClock();
   const policy = createSafetyPolicy(project.target.url, {
     allowConsequentialActions: options.allowConsequentialActions,
   });
-  const browser = await chromium.launch({ headless: options.headed !== true });
+  const launchedEngine = await resolveBrowserEngine({
+    engine: options.browserEngine,
+    bloodCdpUrl: options.bloodCdpUrl,
+    operation: 'preview',
+    headed: options.headed === true,
+    storageState: options.storageState,
+    noSideEffects: options.noSideEffects,
+    allowRequests: options.allowRequests,
+  });
+  // Probe before the run clock starts so engine diagnostics are not part of
+  // the recorded interaction span; a probe failure is recorded, not thrown.
+  const probe = await probeEngineForRun(launchedEngine);
+  const clock = createRunClock();
+  const browser = await launchResolvedBrowser(launchedEngine, options.headed !== true);
 
   try {
     const context = await newJourneyContext(browser, {
@@ -533,6 +729,11 @@ export async function previewProject(
       // The recorded span, including the final action and its hold: the last
       // event's timestamp alone would end before the run did.
       endedAtMs: Math.round(clock.now()),
+      browserEngine: launchedEngine.engine,
+      browserEngineRequested: launchedEngine.requested,
+      browserEngineReason: launchedEngine.reason,
+      ...(probe.report === undefined ? {} : { browserEngineProbe: probe.report }),
+      ...(probe.error === undefined ? {} : { browserEngineProbeError: probe.error }),
       ...(guardReport === undefined ? {} : { guard: guardReport }),
     };
   } finally {
@@ -547,6 +748,18 @@ export interface ExportOptions {
   format?: VideoFormat | undefined;
   /** Encoding effort: draft, balanced (default) or high. */
   quality?: ExportQuality | undefined;
+  /** Video encoder: software (default), qsv, nvenc or opt-in auto with fallback. */
+  encoder?: ExportEncoder | undefined;
+  /** Test and qualification seam: override the hardware encoder probe. */
+  encoderProbe?: EncoderProbe | undefined;
+  /**
+   * Produce a preview artifact for the stored run without changing the
+   * canonical run manifest (`video`, `durationMs`, `output`) or status. The
+   * default preview path is `<runDir>/previews/preview-<time>.<format>`.
+   */
+  preview?: boolean | undefined;
+  /** Report the resolved output metadata, including on cache hits and previews. */
+  onResult?: ((info: ExportResultInfo) => void) | undefined;
   /** GIF palette strategy; `auto` (default) bounds memory by clip length. */
   gifPalette?: 'auto' | 'single-pass' | 'two-pass' | undefined;
   theme?: ThemeName | undefined;
@@ -564,8 +777,29 @@ export interface ExportOptions {
   cache?: boolean | ExportCacheOptions | undefined;
   /** Reports whether this export came from the cache, for CLI/Studio display. */
   onCache?: ((hit: boolean) => void) | undefined;
+  /**
+   * Worker threads for composition. Omitted or `auto` follows the engine's
+   * bounded policy; `1`..`8` requests an exact count. Output is unchanged.
+   */
+  workers?: ComposeWorkers | undefined;
+  /**
+   * Composition timing and frame-reuse counts. Not called on a cache hit,
+   * because no frames are composed then.
+   */
+  onStats?: ((stats: ComposeStats) => void) | undefined;
   onProgress?: ((fraction: number) => void) | undefined;
   signal?: AbortSignal | undefined;
+}
+
+export interface ExportResultInfo {
+  outputPath: string;
+  durationMs: number;
+  width: number;
+  height: number;
+  fps: number;
+  frames: number;
+  /** True when this file is a preview artifact and run.json was not changed. */
+  preview: boolean;
 }
 
 /** Re-compose an existing run from its stored frames and timeline. */
@@ -573,6 +807,9 @@ export async function exportRun(runDirInput: string, options: ExportOptions = {}
   // A cancelled export is cancelled even when a cached artifact exists: the
   // caller asked to stop, not to be handed a result.
   if (options.signal?.aborted) throw new Error('Export cancelled.');
+  // Validate worker settings before any cache lookup: an invalid request must
+  // fail the same way on a cache hit as on a cache miss.
+  validateComposeWorkers(options.workers);
   const runDir = resolve(runDirInput);
   const timelinePath = join(runDir, 'timeline.json');
   const framesPath = join(runDir, 'frames.json');
@@ -607,10 +844,25 @@ export async function exportRun(runDirInput: string, options: ExportOptions = {}
     );
   }
   const format = options.format ?? fromPath ?? 'mp4';
-  const outputPath = options.outputPath ?? join(runDir, `export-${timestampId()}.${format}`);
+  const preview = options.preview === true;
+  const outputPath =
+    options.outputPath ??
+    (preview
+      ? join(runDir, 'previews', `preview-${timestampId()}.${format}`)
+      : join(runDir, `export-${timestampId()}.${format}`));
+  // Preview artifacts are separate from final exports; make their directory
+  // before a cache hit can copy directly into it.
+  if (preview) mkdirSync(dirname(outputPath), { recursive: true });
   // Fail before hashing frames or starting an encoder if the requested output
   // cannot be produced at all.
   assertSupportedStage(stage);
+  validateExportEncoder(options.encoder, format);
+  // Resolve the encoder before the cache lookup: `auto` may pick hardware, and
+  // different encoders produce different bytes, so the resolved codec is part
+  // of the cache key. A cache hit still probes once for `auto` to know it.
+  const encoderSelection = selectExportEncoder(options.encoder, format, {
+    ...(options.encoderProbe ? { probe: options.encoderProbe } : {}),
+  });
   const appearance = {
     ...(stored?.stage?.background ? { background: stored.stage.background } : {}),
     ...(stored?.stage?.radius !== undefined ? { radius: stored.stage.radius } : {}),
@@ -641,6 +893,7 @@ export async function exportRun(runDirInput: string, options: ExportOptions = {}
     ? exportCacheKey({
         format,
         quality: options.quality ?? 'balanced',
+        encoder: encoderCodecName(format, encoderSelection.encoder),
         gifPalette: options.gifPalette ?? 'auto',
         theme,
         fps,
@@ -669,6 +922,9 @@ export async function exportRun(runDirInput: string, options: ExportOptions = {}
       outputPath,
       format,
       ...(options.quality ? { quality: options.quality } : {}),
+      ...(options.encoder ? { encoder: options.encoder } : {}),
+      // The selection was resolved above; composing again must not re-probe.
+      resolvedEncoder: encoderSelection,
       ...(options.gifPalette ? { gifPalette: options.gifPalette } : {}),
       theme,
       fps,
@@ -677,6 +933,8 @@ export async function exportRun(runDirInput: string, options: ExportOptions = {}
       ...(stored?.elements ? { elements: stored.elements } : {}),
       ...(stored?.brand ? { brand: stored.brand } : {}),
       profile: motionProfileForMode(pace, motion),
+      ...(options.workers === undefined ? {} : { workers: options.workers }),
+      ...(options.onStats === undefined ? {} : { onStats: options.onStats }),
       signal: options.signal,
       onProgress: options.onProgress,
     });
@@ -686,7 +944,7 @@ export async function exportRun(runDirInput: string, options: ExportOptions = {}
     }
   }
 
-  if (manifest) {
+  if (manifest && !preview) {
     // Record only videos that live inside the run directory: the Studio serves
     // them from there, and a manifest must never point at arbitrary files.
     const relativeVideo = relative(runDir, resolve(outputPath));
@@ -717,6 +975,15 @@ export async function exportRun(runDirInput: string, options: ExportOptions = {}
     }
   }
 
+  options.onResult?.({
+    outputPath,
+    durationMs: composed.durationMs,
+    width: composed.width,
+    height: composed.height,
+    fps: composed.fps,
+    frames: composed.renderedFrames,
+    preview,
+  });
   return outputPath;
 }
 
@@ -765,6 +1032,50 @@ const runManifestSchema = z.object({
   error: z.string().optional(),
   source: z.enum(['browser', 'desktop']).optional(),
   sessionId: z.string().optional(),
+  browserEngine: z.string().optional(),
+  browserEngineRequested: z.string().optional(),
+  browserEngineReason: z.string().optional(),
+  // Probe metadata is diagnostic only: a malformed probe must not hide a run.
+  browserEngineProbe: z
+    .object({
+      engine: z.enum(['chromium', 'blood']),
+      version: z.string().nullable(),
+      userAgent: z.string().nullable(),
+      cdpUrl: z.string().nullable(),
+      probeVersion: z.number().int().positive(),
+      // Reject an unparseable timestamp so diagnostics never render `Invalid
+      // Date`; the whole probe object is treated as absent by `.catch` below.
+      probedAt: z
+        .string()
+        .refine((value) => Number.isFinite(Date.parse(value)), 'expected an ISO timestamp'),
+      source: z.enum(['live', 'cache']),
+      checks: z.array(
+        z.object({
+          name: z.string(),
+          ok: z.boolean(),
+          status: z
+            .enum([
+              'passed',
+              'unsupported',
+              'timeout',
+              'initialization',
+              'disconnected',
+              'transient',
+              'skipped',
+              'unknown',
+            ])
+            .optional(),
+          detail: z.string().optional(),
+          attempts: z.number().int().positive().optional(),
+        }),
+      ),
+      supported: z.boolean(),
+      outcome: z.enum(['supported', 'unsupported', 'inconclusive']).optional(),
+      cacheable: z.boolean().optional(),
+    })
+    .optional()
+    .catch(undefined),
+  browserEngineProbeError: z.string().optional().catch(undefined),
   desktop: z
     .object({
       platform: z.enum(['windows', 'macos', 'linux']),

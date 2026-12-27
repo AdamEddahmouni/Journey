@@ -79,6 +79,7 @@ the usage guides.
 | Document                                                      | Status  |
 | ------------------------------------------------------------- | ------- |
 | [AGENTS.md](../AGENTS.md)                                     | current |
+| [Architecture](../ARCHITECTURE.md)                            | current |
 | [Changelog](../CHANGELOG.md)                                  | current |
 | [CLAUDE.md](../CLAUDE.md)                                     | current |
 | [Contributor Covenant Code of Conduct](../CODE_OF_CONDUCT.md) | current |
@@ -93,16 +94,17 @@ the usage guides.
 
 #### Using Journey
 
-| Document                                            | Status  |
-| --------------------------------------------------- | ------- |
-| [Desktop agent (`journey agent`)](usage/agent.md)   | current |
-| [Public API and package entry points](usage/api.md) | current |
-| [CLI reference](usage/cli-reference.md)             | current |
-| [MCP adapter](usage/mcp.md)                         | current |
-| [Project format](usage/project-format.md)           | current |
-| [Quick start](usage/quick-start.md)                 | current |
-| [Studio guide](usage/studio.md)                     | current |
-| [Troubleshooting](usage/troubleshooting.md)         | current |
+| Document                                                                       | Status  |
+| ------------------------------------------------------------------------------ | ------- |
+| [Desktop agent (`journey agent`)](usage/agent.md)                              | current |
+| [Public API and package entry points](usage/api.md)                            | current |
+| [Browser engines: Chromium and Blood (experimental)](usage/browser-engines.md) | current |
+| [CLI reference](usage/cli-reference.md)                                        | current |
+| [MCP adapter](usage/mcp.md)                                                    | current |
+| [Project format](usage/project-format.md)                                      | current |
+| [Quick start](usage/quick-start.md)                                            | current |
+| [Studio guide](usage/studio.md)                                                | current |
+| [Troubleshooting](usage/troubleshooting.md)                                    | current |
 
 #### Product and support
 
@@ -124,45 +126,56 @@ the usage guides.
 
 #### Decision records (ADRs)
 
-| Document                                                                                                  | Status   |
-| --------------------------------------------------------------------------------------------------------- | -------- |
-| [0001 - Monorepo workspaces and the initial stack](decisions/0001-initial-stack.md)                       | current  |
-| [0002 - Capture method for the MVP](decisions/0002-capture-method.md)                                     | current  |
-| [0003 - Presentation stage and run manifest semantics](decisions/0003-presentation-stage-and-manifest.md) | current  |
-| [0004 - Motion keyframes as an additive, bounded protocol field](decisions/0004-motion-keyframes.md)      | current  |
-| [0005 - Semantic keyboard actions for common application workflows](decisions/0005-keyboard-actions.md)   | proposed |
-| [0006 - Multi-clip presentation composition](decisions/0006-multi-clip-composition.md)                    | proposed |
-| [0007 - Desktop agent OS automation](decisions/0007-desktop-agent-os-automation.md)                       | current  |
-| [0008 - Second capture method for desktop perception](decisions/0008-desktop-capture-method.md)           | current  |
-| [0009 - Desktop project schema version 2](decisions/0009-desktop-project-schema.md)                       | current  |
-| [0010 - Electron desktop shell](decisions/0010-electron-desktop-shell.md)                                 | current  |
-| [Decision records](decisions/README.md)                                                                   | current  |
-| [NNNN - Short decision title](decisions/template.md)                                                      | template |
+| Document                                                                                                                                   | Status   |
+| ------------------------------------------------------------------------------------------------------------------------------------------ | -------- |
+| [0001 - Monorepo workspaces and the initial stack](decisions/0001-initial-stack.md)                                                        | current  |
+| [0002 - Capture method for the MVP](decisions/0002-capture-method.md)                                                                      | current  |
+| [0003 - Presentation stage and run manifest semantics](decisions/0003-presentation-stage-and-manifest.md)                                  | current  |
+| [0004 - Motion keyframes as an additive, bounded protocol field](decisions/0004-motion-keyframes.md)                                       | current  |
+| [0005 - Semantic keyboard actions for common application workflows](decisions/0005-keyboard-actions.md)                                    | proposed |
+| [0006 - Multi-clip presentation composition](decisions/0006-multi-clip-composition.md)                                                     | proposed |
+| [0007 - Desktop agent OS automation](decisions/0007-desktop-agent-os-automation.md)                                                        | current  |
+| [0008 - Second capture method for desktop perception](decisions/0008-desktop-capture-method.md)                                            | current  |
+| [0009 - Desktop project schema version 2](decisions/0009-desktop-project-schema.md)                                                        | current  |
+| [0010 - Electron desktop shell](decisions/0010-electron-desktop-shell.md)                                                                  | current  |
+| [0011 - Blood browser engine (experimental, discovery and preview)](decisions/0011-blood-next-engine.md)                                   | current  |
+| [0012 - Composition caching, frame reuse and bounded workers](decisions/0012-composition-performance.md)                                   | current  |
+| [0013 - Discovery cache integrity, preview isolation and bounded batch exports](decisions/0013-discovery-batch-and-preview-integrity.md)   | current  |
+| [0014 - Objective profiles, presentation variants and presentation diagnostics](decisions/0014-objective-profiles-variants-diagnostics.md) | current  |
+| [Decision records](decisions/README.md)                                                                                                    | current  |
+| [NNNN - Short decision title](decisions/template.md)                                                                                       | template |
 
 ### Engineering
 
 #### Engineering policy
 
-| Document                                                                           | Status  |
-| ---------------------------------------------------------------------------------- | ------- |
-| [Capture cadence benchmark](engineering/capture-benchmark.md)                      | current |
-| [Development workflow](engineering/development-workflow.md)                        | current |
-| [Journey Engineering Standard](engineering/engineering-standard.md)                | current |
-| [Development procedures](engineering/procedures.md)                                | current |
-| [Quality and validation](engineering/quality-and-validation.md)                    | current |
-| [Engineering](engineering/README.md)                                               | current |
-| [Release and maintenance](engineering/release-and-maintenance.md)                  | current |
-| [Development and verification resource profiles](engineering/resource-profiles.md) | current |
-| [Repository status](engineering/status.md)                                         | current |
-| [Tooling](engineering/tooling.md)                                                  | current |
+| Document                                                                                                | Status  |
+| ------------------------------------------------------------------------------------------------------- | ------- |
+| [Blood Next Engine - benchmarks and findings (Phases 2-4)](engineering/blood-next-engine-benchmarks.md) | current |
+| [Blood Next Engine - qualification report](engineering/blood-next-engine.md)                            | current |
+| [Capture cadence benchmark](engineering/capture-benchmark.md)                                           | current |
+| [Development workflow](engineering/development-workflow.md)                                             | current |
+| [Journey Engineering Standard](engineering/engineering-standard.md)                                     | current |
+| [Development procedures](engineering/procedures.md)                                                     | current |
+| [Project Velocity - composition benchmarks and findings](engineering/project-velocity-benchmarks.md)    | current |
+| [Qualification status model](engineering/qualification-status.md)                                       | current |
+| [Quality and validation](engineering/quality-and-validation.md)                                         | current |
+| [Engineering](engineering/README.md)                                                                    | current |
+| [Release and maintenance](engineering/release-and-maintenance.md)                                       | current |
+| [Development and verification resource profiles](engineering/resource-profiles.md)                      | current |
+| [Repository status](engineering/status.md)                                                              | current |
+| [Tooling](engineering/tooling.md)                                                                       | current |
 
 #### Active engineering work
 
-| Document                                                                            | Status  |
-| ----------------------------------------------------------------------------------- | ------- |
-| [Journey agent implementation roadmap](engineering/agent-implementation-roadmap.md) | current |
-| [Agent M1 progress](engineering/agent-m1-progress.md)                               | current |
-| [Journey desktop agent master plan](engineering/agent-master-plan.md)               | current |
+| Document                                                                                       | Status  |
+| ---------------------------------------------------------------------------------------------- | ------- |
+| [Journey agent implementation roadmap](engineering/agent-implementation-roadmap.md)            | current |
+| [Agent M1 progress](engineering/agent-m1-progress.md)                                          | current |
+| [Journey desktop agent master plan](engineering/agent-master-plan.md)                          | current |
+| [Blood Next Engine - delivery plan (Phases 2-6)](engineering/blood-next-engine-plan.md)        | current |
+| [Objective profiles, presentation variants and diagnostics](engineering/objective-profiles.md) | current |
+| [Journey Project Velocity - sprint plan and ledger](engineering/project-velocity-plan.md)      | current |
 
 #### Engineering records
 
@@ -181,6 +194,7 @@ the usage guides.
 | [J016 qualification - cinematic motion and presentation](engineering/j016-qualification.md)                                         | historical |
 | [J017 qualification - media integrity](engineering/j017-qualification.md)                                                           | historical |
 | [Linux x64 CLI archive qualification (U07)](engineering/linux-cli-qualification.md)                                                 | historical |
+| [Marketing claims manifest](engineering/marketing-claims.md)                                                                        | current    |
 | [Before/after run comparison prototype](engineering/run-comparison-prototype.md)                                                    | historical |
 | [Flagship demonstrations (v0.2.0)](engineering/showcases.md)                                                                        | historical |
 | [v0.2.0 independent final review (R23)](engineering/v0.2.0-final-review.md)                                                         | historical |
@@ -249,5 +263,5 @@ the usage guides.
 | [Example demonstration videos](../examples/videos/README.md)                       | current    |
 | [Tests](../tests/README.md)                                                        | current    |
 
-_105 documents listed, generated from [manifest.json](manifest.json). See that file for the 5 explicit exemptions._
+_119 documents listed, generated from [manifest.json](manifest.json). See that file for the 6 explicit exemptions._
 <!-- docs-catalog:end -->

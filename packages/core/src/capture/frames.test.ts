@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { CapturedFrame } from './index.js';
 import {
   applicationFrames,
+  compositionFrameAt,
   framePresentationMs,
   orderFramesForComposition,
   sourceFrameAt,
@@ -112,5 +113,27 @@ describe('source frame selection', () => {
       const selected = sourceFrameAt(ordered, t);
       if (selected) expect(framePresentationMs(selected)).toBeLessThanOrEqual(t);
     }
+  });
+});
+
+describe('composition frame selection', () => {
+  const ordered = orderFramesForComposition([
+    frame('first.jpg', 362, 362),
+    frame('second.jpg', 1079, 1079),
+  ]);
+
+  it('holds the first application frame during pre-roll instead of an empty stage', () => {
+    expect(compositionFrameAt(ordered, 0)?.file).toBe('first.jpg');
+    expect(compositionFrameAt(ordered, 200)?.file).toBe('first.jpg');
+  });
+
+  it('stays causal from the first frame onward', () => {
+    expect(compositionFrameAt(ordered, 362)?.file).toBe('first.jpg');
+    expect(compositionFrameAt(ordered, 1078)?.file).toBe('first.jpg');
+    expect(compositionFrameAt(ordered, 1079)?.file).toBe('second.jpg');
+  });
+
+  it('has no frame when nothing was captured', () => {
+    expect(compositionFrameAt([], 0)).toBeUndefined();
   });
 });

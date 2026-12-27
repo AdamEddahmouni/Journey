@@ -27,6 +27,22 @@ import {
   type DiscoveredPage,
   type DiscoveryResult,
 } from '../explorer/index.js';
+import type { BrowserEngineSelection, ResolvedBrowserEngine } from '../browser-engine.js';
+import type { DiscoveryCacheOptions } from '../explorer/cache.js';
+import {
+  buildWorkflowGraph,
+  formAdvanceControls,
+  planWorkflow,
+  summarizeWorkflowPlan,
+  type WorkflowGraph,
+  type WorkflowPlan,
+  type WorkflowPlanSummary,
+} from '../workflow/index.js';
+import {
+  buildObjectivePlanningDirectives,
+  type ObjectivePlanningDirectives,
+  type ObjectiveProfileInput,
+} from '../objectives/index.js';
 import { elementKey, normalizeName } from '../identity.js';
 import { stripFragment } from '../url.js';
 import {
@@ -37,7 +53,7 @@ import {
   redactTextForAi,
   type AiUrlRedaction,
 } from '../privacy.js';
-import { isSensitiveField } from '../safety/index.js';
+import { isPotentiallyDestructive, isSensitiveField } from '../safety/index.js';
 import { assertValidPlan, validateSteps } from '../validation/index.js';
 
 export type PlannerMode = 'automatic' | 'ai' | 'manual';
@@ -253,6 +269,346 @@ export function interpretGoal(goal: string | undefined, discovery: DiscoveryResu
   };
 }
 
+export type OutcomeRequirementStatus =
+  'pending' | 'satisfied' | 'unplanned' | 'unavailable' | 'ambiguous';
+
+/** One explicit outcome requirement extracted from the objective. */
+export interface OutcomeRequirement {
+  /** The objective clause this requirement came from. */
+  clause: string;
+  /** The object being changed or selected, when the clause names one. */
+  subject: string | null;
+  /** The desired observable value, e.g. "last 24 hours". */
+  desiredValue: string;
+  subjectTerms: string[];
+  desiredTerms: string[];
+  status: OutcomeRequirementStatus;
+  stepIds: string[];
+  /** What was observed in discovery or the plan for this requirement. */
+  evidence: string;
+}
+
+/** Bounded outcome check for a plan; never treats actions alone as success. */
+export interface PlanOutcome {
+  status: 'not-requested' | 'verified' | 'unverified' | 'blocked';
+  requirements: OutcomeRequirement[];
+  explanation: string;
+}
+
+const OUTCOME_FILLER = new Set([
+  'the',
+  'and',
+  'for',
+  'with',
+  'from',
+  'into',
+  'onto',
+  'your',
+  'this',
+  'that',
+  'then',
+  'please',
+  'switch',
+  'change',
+  'select',
+  'choose',
+  'apply',
+  'click',
+  'pick',
+  'open',
+  'move',
+  'set',
+  'tap',
+  'page',
+  'view',
+  'screen',
+]);
+
+const GENERIC_OUTCOME_VALUES = new Set([
+  'best',
+  'better',
+  'appropriate',
+  'suitable',
+  'recent',
+  'custom',
+  'another',
+  'different',
+  'some',
+  'any',
+  'option',
+  'value',
+  'one',
+  'thing',
+]);
+
+const CURRENT_VALUE_LABEL = /\b(?:selected|current)\b/i;
+
+function stripLeadingArticle(value: string): string {
+  return value
+    .trim()
+    .replace(/^(?:the|a|an)\s+/i, '')
+    .trim();
+}
+
+function outcomeToken(raw: string): string {
+  return raw.length > 3 && raw.endsWith('s') && !raw.endsWith('ss') ? raw.slice(0, -1) : raw;
+}
+
+function outcomeTokens(text: string | undefined): string[] {
+  if (!text) return [];
+  const seen = new Set<string>();
+  for (const raw of normalizeName(text).split(' ')) {
+    if (!raw || OUTCOME_FILLER.has(raw)) continue;
+    if (raw.length < 2 && !/^\d+$/.test(raw)) continue;
+    seen.add(outcomeToken(raw));
+  }
+  return [...seen];
+}
+
+function tokensContainAll(tokens: readonly string[], required: readonly string[]): boolean {
+  if (required.length === 0 || tokens.length === 0) return false;
+  const set = new Set(tokens);
+  return required.every((term) => set.has(term));
+}
+
+function namesContainAll(name: string | undefined, required: readonly string[]): boolean {
+  return tokensContainAll(outcomeTokens(name), required);
+}
+
+interface ExtractedOutcome {
+  clause: string;
+  subject: string | null;
+  desiredValue: string;
+  subjectTerms: string[];
+  desiredTerms: string[];
+}
+
+/**
+ * Extract explicit completion requirements from natural-language clauses, e.g.
+ * "switch the time range to the last 24 hours" or "select Export". Only
+ * bounded verb patterns are recognized; advisory goals such as "review the
+ * dashboard" produce no requirement and are reported as not-requested.
+ */
+export function extractOutcomeRequirements(goal: string | undefined): ExtractedOutcome[] {
+  const requirements: ExtractedOutcome[] = [];
+  const seen = new Set<string>();
+  const add = (clause: string, subject: string | null, desiredRaw: string): void => {
+    const desiredValue = stripLeadingArticle(desiredRaw.replace(/[.!?]+$/g, ''));
+    if (!desiredValue) return;
+    const key = `${clause.toLowerCase()}\u0000${desiredValue.toLowerCase()}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    const desiredTerms = outcomeTokens(desiredValue);
+    const subjectTerms = subject !== null ? outcomeTokens(subject) : [...desiredTerms];
+    requirements.push({
+      clause,
+      subject,
+      desiredValue,
+      subjectTerms,
+      desiredTerms,
+    });
+  };
+  for (const clause of goalClauses(goal)) {
+    const changeTo = clause.match(
+      /\b(?:switch|change|set|select|choose|move)\b\s+(?:the\s+|a\s+|an\s+)?(.+?)\s+\bto\b\s+(.+)$/i,
+    );
+    if (changeTo) {
+      add(clause, changeTo[1]!.trim(), changeTo[2]!);
+      continue;
+    }
+    // "Open the ...", "Show ..." and "Go to ..." are navigation intents, not observed
+    // change/selection outcomes: extracting them would gate the tour as blocked
+    // whenever the page title or link text differs from the discovered control set.
+    const direct = clause.match(
+      /\b(?:select|choose|pick|click|tap|apply)\b\s+(?:the\s+|a\s+|an\s+)?(.+)$/i,
+    );
+    if (direct) {
+      add(clause, null, direct[1]!);
+    }
+  }
+  return requirements;
+}
+
+function elementOffersOutcome(
+  element: DiscoveredElement,
+  desiredTerms: readonly string[],
+): boolean {
+  if (namesContainAll(element.name, desiredTerms)) return true;
+  if (Array.isArray(element.options)) {
+    return element.options.some((option) => namesContainAll(option, desiredTerms));
+  }
+  return false;
+}
+
+function evaluateOutcomeRequirements(
+  requirements: readonly ExtractedOutcome[],
+  discovery: DiscoveryResult,
+): OutcomeRequirement[] {
+  const nodes = discovery.pages.flatMap((page) =>
+    page.elements.map((element) => ({ page, element })),
+  );
+  return requirements.map((requirement) => {
+    const base = {
+      ...requirement,
+      stepIds: [] as string[],
+    };
+    if (requirement.desiredTerms.length === 0) {
+      return {
+        ...base,
+        status: 'ambiguous' as const,
+        evidence: `The objective does not name an observable value for "${requirement.desiredValue}".`,
+      };
+    }
+    const generic = requirement.desiredTerms.find((term) => GENERIC_OUTCOME_VALUES.has(term));
+    if (generic !== undefined) {
+      return {
+        ...base,
+        status: 'ambiguous' as const,
+        evidence: `"${requirement.desiredValue}" is not a concrete observable value ("${generic}"); review is required.`,
+      };
+    }
+    const candidates: string[] = [];
+    const currentLabels: string[] = [];
+    const blocked: string[] = [];
+    for (const { element } of nodes) {
+      if (!elementOffersOutcome(element, requirement.desiredTerms)) continue;
+      const label = `${element.role} "${element.name}"`;
+      if (!element.targetable || element.hidden || element.disabled) {
+        const requires = (element.requiresChain ?? [])
+          .map((control) => `${control.role} "${control.name}"`)
+          .join(' -> ');
+        blocked.push(`${label}${requires ? ` (requires ${requires})` : ''}`);
+        continue;
+      }
+      if (element.sensitive) continue;
+      // A control that names the current selection is state evidence, never a
+      // selectable option that proves the desired value can be chosen.
+      if (CURRENT_VALUE_LABEL.test(element.name)) {
+        currentLabels.push(label);
+        continue;
+      }
+      candidates.push(label);
+    }
+    if (candidates.length > 0) {
+      return {
+        ...base,
+        status: 'pending' as const,
+        evidence: `Discovered selectable option(s) for "${requirement.desiredValue}": ${candidates.slice(0, 3).join(', ')}.`,
+      };
+    }
+    if (currentLabels.length > 0) {
+      return {
+        ...base,
+        status: 'ambiguous' as const,
+        evidence: `Only current-value control(s) mention "${requirement.desiredValue}" (${currentLabels.slice(0, 2).join(', ')}); no selectable option offering it was observed.`,
+      };
+    }
+    if (blocked.length > 0) {
+      return {
+        ...base,
+        status: 'unavailable' as const,
+        evidence: `Control(s) offering "${requirement.desiredValue}" are hidden or not targetable: ${blocked.slice(0, 3).join(', ')}.`,
+      };
+    }
+    const collapsed = nodes
+      .filter(
+        ({ element }) =>
+          element.state?.expanded === false &&
+          outcomeTokens(element.name).some((term) => requirement.subjectTerms.includes(term)),
+      )
+      .slice(0, 2)
+      .map(({ element }) => `${element.role} "${element.name}"`);
+    const collapsedNote =
+      collapsed.length > 0
+        ? ` Related control(s) ${collapsed.join(', ')} are collapsed, so their options were not observed; bounded discovery does not open menus.`
+        : '';
+    return {
+      ...base,
+      status: 'unavailable' as const,
+      evidence: `No discovered control offers "${requirement.desiredValue}".${collapsedNote}`,
+    };
+  });
+}
+
+function stepOutcomeTargetName(step: JourneyStep): string | null {
+  if (!('target' in step)) return null;
+  const target = step.target;
+  if (target.strategy === 'text') return target.text;
+  if (target.strategy === 'role' || target.strategy === 'label' || target.strategy === 'heading') {
+    return target.name;
+  }
+  return null;
+}
+
+function verifyPlanOutcomeRequirements(
+  requirements: readonly ExtractedOutcome[],
+  steps: readonly JourneyStep[],
+  discovery: DiscoveryResult,
+): PlanOutcome {
+  const evaluated = evaluateOutcomeRequirements(requirements, discovery);
+  const verified = evaluated.map((requirement): OutcomeRequirement => {
+    if (requirement.status !== 'pending') return requirement;
+    const matches = steps.filter((step) => {
+      if (step.action === 'select') {
+        if (namesContainAll(step.value, requirement.desiredTerms)) return true;
+        const name = stepOutcomeTargetName(step) ?? '';
+        return namesContainAll(name, requirement.desiredTerms) && !CURRENT_VALUE_LABEL.test(name);
+      }
+      if (step.action !== 'click' && step.action !== 'type') return false;
+      const name = stepOutcomeTargetName(step) ?? '';
+      return namesContainAll(name, requirement.desiredTerms) && !CURRENT_VALUE_LABEL.test(name);
+    });
+    if (matches.length > 0) {
+      return {
+        ...requirement,
+        status: 'satisfied',
+        stepIds: matches.map((step) => step.id),
+        evidence: `The plan selects "${requirement.desiredValue}" with ${matches
+          .map((step) => `${step.id} (${stepOutcomeTargetName(step) ?? step.action})`)
+          .join(', ')}.`,
+      };
+    }
+    return {
+      ...requirement,
+      status: 'unplanned',
+      evidence: `${requirement.evidence} The generated plan does not include a step that selects "${requirement.desiredValue}".`,
+    };
+  });
+  if (verified.length === 0) {
+    return {
+      status: 'not-requested',
+      requirements: [],
+      explanation:
+        'The objective does not state an explicit change or selection outcome; browser actions alone are not treated as completion evidence.',
+    };
+  }
+  const describe = (list: OutcomeRequirement[]): string =>
+    list.map((entry) => `"${entry.clause}": ${entry.evidence}`).join(' | ');
+  const blocked = verified.filter(
+    (entry) => entry.status === 'unavailable' || entry.status === 'ambiguous',
+  );
+  if (blocked.length > 0) {
+    return {
+      status: 'blocked',
+      requirements: verified,
+      explanation: `Cannot verify the objective from the automatic plan: ${describe(blocked)}`,
+    };
+  }
+  const unplanned = verified.filter((entry) => entry.status === 'unplanned');
+  if (unplanned.length > 0) {
+    return {
+      status: 'unverified',
+      requirements: verified,
+      explanation: `The plan does not demonstrate every explicit outcome: ${describe(unplanned)}`,
+    };
+  }
+  return {
+    status: 'verified',
+    requirements: verified,
+    explanation: `Matched ${verified.length} explicit outcome requirement(s) against planned controls (plan-time check; execution was not observed): ${describe(verified)}`,
+  };
+}
+
 export interface AiProviderConfig {
   /** OpenAI-compatible base URL, e.g. https://api.openai.com/v1 */
   baseUrl: string;
@@ -374,6 +730,28 @@ export interface PlanRequest {
   allowRequests?: readonly string[] | undefined;
   /** Cancels discovery and the AI request; an aborted plan rejects. */
   signal?: AbortSignal | undefined;
+  /** Browser engine for discovery inside planning (ADR 0011). */
+  browserEngine?: BrowserEngineSelection | undefined;
+  /** Blood CDP discovery URL when the Blood engine is selected. */
+  bloodCdpUrl?: string | undefined;
+  /** Persistent local page cache for discovery inside planning (Phase 4). */
+  discoveryCache?: DiscoveryCacheOptions | undefined;
+  /** Bypass cached pages for this plan; freshly read pages are still stored. */
+  refreshDiscovery?: boolean | undefined;
+  /**
+   * Use the workflow graph to guide deterministic planning (default true).
+   * Set false only for comparison with the pre-graph heuristic; inference
+   * never adds permission for sensitive or non-targetable controls.
+   */
+  workflowGraph?: boolean | undefined;
+  /**
+   * Optional versioned objective profile (lane B1). When set, its focus terms
+   * join discovery priority and workflow relevance, its duration budget and
+   * max-step preference apply when the caller did not set an explicit value,
+   * and the resolved directives are returned in the plan result. Omitted keeps
+   * the previous planning behavior exactly.
+   */
+  objectiveProfile?: string | ObjectiveProfileInput | undefined;
 }
 
 export interface PlanResult {
@@ -381,12 +759,20 @@ export interface PlanResult {
   planner: PlannerMode;
   /** Human-readable notes: fallbacks, dropped AI proposals, and so on. */
   notes: string[];
+  /** Compact workflow graph plan outcome when deterministic planning ran. */
+  workflow?: WorkflowPlanSummary | undefined;
   /**
    * The deterministic narrative behind the returned steps. Present when the
    * steps are the deterministic plan (automatic mode or an AI fallback);
    * absent when an AI plan was accepted, since scenes are its own.
    */
   narrative?: NarrativePlan;
+  /** Engine selected for discovery inside planning (ADR 0011); absent for manual plans. */
+  engine?: ResolvedBrowserEngine | undefined;
+  /** Resolved objective profile directives when an objectiveProfile was requested. */
+  objectiveProfile?: ObjectivePlanningDirectives | undefined;
+  /** Bounded outcome check for explicit completion requirements. */
+  outcome?: PlanOutcome | undefined;
 }
 
 const DEFAULT_MAX_STEPS = 16;
@@ -398,9 +784,62 @@ const DEFAULT_MAX_STEPS = 16;
  */
 const MULTI_PAGE_LIMIT = 3;
 
+/**
+ * Keep the narrative consistent with the steps that survived validation.
+ * A pruned step must not remain in narrative.steps, scenes or the outcome
+ * check; the outcome is a plan-time match against planned controls, never a
+ * claim that execution was observed.
+ */
+function reconcileNarrativeSteps(
+  narrative: NarrativePlan,
+  keptSteps: readonly JourneyStep[],
+  effectiveGoal: string | undefined,
+  discovery: DiscoveryResult,
+): NarrativePlan {
+  const keptIds = new Set(keptSteps.map((step) => step.id));
+  const steps = narrative.steps.filter((step) => keptIds.has(step.id));
+  const scenes = narrative.scenes
+    .map((scene) => ({ ...scene, stepIds: scene.stepIds.filter((id) => keptIds.has(id)) }))
+    .filter((scene) => scene.stepIds.length > 0);
+  const outcome = verifyPlanOutcomeRequirements(
+    extractOutcomeRequirements(effectiveGoal),
+    keptSteps,
+    discovery,
+  );
+  const notes = narrative.notes.filter(
+    (note) =>
+      !note.startsWith('Outcome verified:') &&
+      !note.startsWith('Outcome not verified:') &&
+      !note.startsWith('Outcome matched planned controls'),
+  );
+  if (outcome.status === 'verified') {
+    notes.push(`Outcome matched planned controls (not execution-observed): ${outcome.explanation}`);
+  } else if (outcome.status !== 'not-requested') {
+    notes.push(`Outcome not verified: ${outcome.explanation}`);
+  }
+  return {
+    ...narrative,
+    steps,
+    scenes,
+    notes,
+    outcome,
+    diagnostics: { ...narrative.diagnostics, outcome },
+  };
+}
+
 export async function plan(request: PlanRequest): Promise<PlanResult> {
   const maxSteps = request.maxSteps ?? DEFAULT_MAX_STEPS;
   request.signal?.throwIfAborted();
+  const directives =
+    request.objectiveProfile === undefined
+      ? undefined
+      : buildObjectivePlanningDirectives(request.objectiveProfile, request.goal);
+  const discoveryObjective =
+    directives === undefined
+      ? request.goal
+      : [request.goal, ...directives.terms]
+          .filter((part): part is string => Boolean(part?.trim()))
+          .join(' ');
 
   if (request.mode === 'manual') {
     const steps = request.manualSteps ?? [];
@@ -419,36 +858,47 @@ export async function plan(request: PlanRequest): Promise<PlanResult> {
       noSideEffects: request.noSideEffects,
       allowRequests: request.allowRequests,
       signal: request.signal,
+      browserEngine: request.browserEngine,
+      bloodCdpUrl: request.bloodCdpUrl,
+      discoveryCache: request.discoveryCache,
+      refreshDiscovery: request.refreshDiscovery,
+      // The objective also orders the safe discovery frontier toward the
+      // pages that can demonstrate it; absent keeps the plain crawl order.
+      ...(discoveryObjective?.trim() ? { objective: discoveryObjective } : {}),
     }));
   request.signal?.throwIfAborted();
+  const engine = discovery.engine;
 
   const narrative = planNarrativeDeterministic(discovery, maxSteps, request.goal, {
     targetDurationMs: request.targetDurationMs,
     ...(request.exclude ? { exclude: request.exclude } : {}),
+    ...(request.workflowGraph === false ? { workflowGraph: false } : {}),
+    ...(request.objectiveProfile === undefined
+      ? {}
+      : { objectiveProfile: request.objectiveProfile }),
   });
   const deterministic = narrative.steps;
   // Every mode, including every fallback, returns this same validated plan.
   const checkedDeterministic = keepValidSteps(deterministic, request.url);
   const safeDeterministic =
     checkedDeterministic.steps.length > 0 ? checkedDeterministic.steps : deterministic.slice(0, 1);
-  // The returned steps may have been pruned; the narrative must not name a
-  // step that is no longer in the plan.
-  const keptIds = new Set(checkedDeterministic.steps.map((step) => step.id));
-  const narrativeForResult: NarrativePlan =
-    keptIds.size === deterministic.length
-      ? narrative
-      : {
-          ...narrative,
-          scenes: narrative.scenes
-            .map((scene) => ({
-              ...scene,
-              stepIds: scene.stepIds.filter((id) => keptIds.has(id)),
-            }))
-            .filter((scene) => scene.stepIds.length > 0),
-        };
+  // The returned steps may have been pruned by validation; the narrative,
+  // scenes and outcome must reflect the steps that actually remain.
+  const effectiveGoal =
+    directives === undefined
+      ? request.goal
+      : [request.goal, ...directives.terms]
+          .filter((part): part is string => Boolean(part?.trim()))
+          .join(' ');
+  const narrativeForResult = reconcileNarrativeSteps(
+    narrative,
+    safeDeterministic,
+    effectiveGoal,
+    discovery,
+  );
   const intent = interpretGoal(request.goal, discovery);
   const goalNotes = request.goal ? [`Goal: ${intent.explanation}`] : [];
-  const fallbackNotes = [...goalNotes, ...narrative.notes, ...checkedDeterministic.notes];
+  const fallbackNotes = [...goalNotes, ...narrativeForResult.notes, ...checkedDeterministic.notes];
 
   if (request.mode === 'automatic') {
     return {
@@ -456,6 +906,10 @@ export async function plan(request: PlanRequest): Promise<PlanResult> {
       planner: 'automatic',
       notes: fallbackNotes,
       narrative: narrativeForResult,
+      ...(narrativeForResult.workflow ? { workflow: narrativeForResult.workflow } : {}),
+      ...(engine ? { engine } : {}),
+      ...(directives ? { objectiveProfile: directives } : {}),
+      ...(narrativeForResult.outcome ? { outcome: narrativeForResult.outcome } : {}),
     };
   }
 
@@ -468,6 +922,10 @@ export async function plan(request: PlanRequest): Promise<PlanResult> {
         ...fallbackNotes,
       ],
       narrative: narrativeForResult,
+      ...(narrativeForResult.workflow ? { workflow: narrativeForResult.workflow } : {}),
+      ...(engine ? { engine } : {}),
+      ...(directives ? { objectiveProfile: directives } : {}),
+      ...(narrativeForResult.outcome ? { outcome: narrativeForResult.outcome } : {}),
     };
   }
 
@@ -503,12 +961,22 @@ export async function plan(request: PlanRequest): Promise<PlanResult> {
           ...accepted.notes,
         ],
         narrative: narrativeForResult,
+        ...(narrativeForResult.workflow ? { workflow: narrativeForResult.workflow } : {}),
+        ...(engine ? { engine } : {}),
+        ...(narrativeForResult.outcome ? { outcome: narrativeForResult.outcome } : {}),
       };
     }
     return {
       steps: accepted.steps,
       planner: 'ai',
       notes: [...outcome.notes, ...accepted.notes],
+      ...(engine ? { engine } : {}),
+      ...(directives ? { objectiveProfile: directives } : {}),
+      outcome: verifyPlanOutcomeRequirements(
+        extractOutcomeRequirements(request.goal),
+        accepted.steps,
+        discovery,
+      ),
     };
   } catch (error) {
     // A cancelled plan must not be disguised as a successful deterministic one.
@@ -521,6 +989,9 @@ export async function plan(request: PlanRequest): Promise<PlanResult> {
         ...fallbackNotes,
       ],
       narrative: narrativeForResult,
+      ...(narrativeForResult.workflow ? { workflow: narrativeForResult.workflow } : {}),
+      ...(engine ? { engine } : {}),
+      ...(narrativeForResult.outcome ? { outcome: narrativeForResult.outcome } : {}),
     };
   }
 }
@@ -546,6 +1017,15 @@ interface PlanContext {
   sceneMarks: SceneMark[];
   /** Why each page transition was chosen, with the alternatives it beat. */
   decisions: NarrativeDecision[];
+  /** Workflow graph and plan when graph-guided planning is enabled. */
+  workflowGraph: WorkflowGraph | undefined;
+  workflowPlan: WorkflowPlan | undefined;
+  /**
+   * Set when an explicit outcome requirement is unavailable or ambiguous in
+   * discovery: the tour then opens only the single most relevant control
+   * instead of clicking unrelated controls as if the outcome were reachable.
+   */
+  outcomeGate?: { subjectTerms: string[]; desiredTerms: string[] } | undefined;
 }
 
 /** Where one page's part of the demonstration begins and why it was chosen. */
@@ -575,6 +1055,10 @@ export interface NarrativePlan {
   notes: string[];
   /** Machine-readable explanation of the same decisions. */
   diagnostics: NarrativeDiagnostics;
+  /** Compact workflow graph plan outcome when graph-guided planning ran. */
+  workflow?: WorkflowPlanSummary | undefined;
+  /** Bounded outcome check for explicit completion requirements. */
+  outcome?: PlanOutcome | undefined;
 }
 
 /** A scored page-transition decision and the alternatives that lost. */
@@ -594,6 +1078,10 @@ export interface NarrativeDiagnostics {
   stoppedBecause: 'budget' | 'page-limit' | 'no-more-pages' | 'complete';
   /** How much the planner trusts its own narrative, and why. */
   confidence: { level: 'low' | 'medium' | 'high'; score: number; reasons: string[] };
+  /** Workflow graph plan outcome, present when graph-guided planning ran. */
+  workflow?: WorkflowPlanSummary | undefined;
+  /** Bounded outcome check for explicit completion requirements. */
+  outcome?: PlanOutcome | undefined;
 }
 
 /**
@@ -622,6 +1110,10 @@ export interface NarrativePlanOptions {
   targetDurationMs?: number | undefined;
   /** Serialized targets (`JSON.stringify`) the planner must not demonstrate. */
   exclude?: readonly string[] | undefined;
+  /** Use the workflow graph to guide planning (default true); false is the legacy baseline. */
+  workflowGraph?: boolean | undefined;
+  /** Optional versioned objective profile; omitted keeps previous behavior. */
+  objectiveProfile?: string | ObjectiveProfileInput | undefined;
 }
 
 /**
@@ -635,11 +1127,39 @@ export function planNarrativeDeterministic(
   goal?: string,
   options: NarrativePlanOptions = {},
 ): NarrativePlan {
+  const directives =
+    options.objectiveProfile === undefined
+      ? undefined
+      : buildObjectivePlanningDirectives(options.objectiveProfile, goal);
+  // Existing behavior is the default: profile terms, step cap and duration
+  // budget only apply when a profile was explicitly requested.
+  const effectiveMaxSteps =
+    directives === undefined ? maxSteps : Math.min(maxSteps, directives.actionSelection.maxSteps);
+  const effectiveGoal =
+    directives === undefined
+      ? goal
+      : [goal, ...directives.terms]
+          .filter((part): part is string => Boolean(part?.trim()))
+          .join(' ');
+  const effectiveTargetDurationMs = options.targetDurationMs ?? directives?.duration.targetMs;
+  const workflowGraph = options.workflowGraph === false ? undefined : buildWorkflowGraph(discovery);
+  const workflowPlan = workflowGraph
+    ? planWorkflow(workflowGraph, effectiveGoal ?? '', {
+        maxActions: Math.min(8, effectiveMaxSteps),
+      })
+    : undefined;
+  const workflowSummary =
+    workflowGraph && workflowPlan ? summarizeWorkflowPlan(workflowGraph, workflowPlan) : undefined;
+  const outcomeRequirements = extractOutcomeRequirements(effectiveGoal);
+  const preOutcome = evaluateOutcomeRequirements(outcomeRequirements, discovery);
+  const blockedPreOutcome = preOutcome.filter(
+    (entry) => entry.status === 'unavailable' || entry.status === 'ambiguous',
+  );
   const context: PlanContext = {
     steps: [],
-    maxSteps,
-    goal,
-    intent: interpretGoal(goal, discovery),
+    maxSteps: effectiveMaxSteps,
+    goal: effectiveGoal,
+    intent: interpretGoal(effectiveGoal, discovery),
     discovery,
     visited: new Set(),
     shown: new Set(),
@@ -647,6 +1167,16 @@ export function planNarrativeDeterministic(
     estimatedMs: 0,
     sceneMarks: [],
     decisions: [],
+    workflowGraph,
+    workflowPlan,
+    ...(blockedPreOutcome.length > 0
+      ? {
+          outcomeGate: {
+            subjectTerms: [...new Set(blockedPreOutcome.flatMap((entry) => entry.subjectTerms))],
+            desiredTerms: [...new Set(blockedPreOutcome.flatMap((entry) => entry.desiredTerms))],
+          },
+        }
+      : {}),
   };
   let counter = 0;
   const push = (step: Record<string, unknown>): boolean => {
@@ -669,16 +1199,27 @@ export function planNarrativeDeterministic(
   const first = discovery.pages[0];
   if (!first) {
     push({ action: 'navigate', url: discovery.startUrl });
+    const emptyOutcome = verifyPlanOutcomeRequirements(
+      outcomeRequirements,
+      context.steps,
+      discovery,
+    );
     return {
       steps: context.steps,
       scenes: [],
       notes: ['Nothing was discovered: the plan only opens the start URL.'],
+      outcome: emptyOutcome,
       diagnostics: {
+        outcome: emptyOutcome,
         intent: context.intent,
-        budget: { maxSteps, used: context.steps.length, pageLimit: MULTI_PAGE_LIMIT },
+        budget: {
+          maxSteps: effectiveMaxSteps,
+          used: context.steps.length,
+          pageLimit: MULTI_PAGE_LIMIT,
+        },
         duration: {
           estimatedMs: context.steps.reduce((sum, step) => sum + estimateStepDurationMs(step), 0),
-          targetMs: options.targetDurationMs ?? null,
+          targetMs: effectiveTargetDurationMs ?? null,
         },
         pagesVisited: [],
         decisions: [],
@@ -711,23 +1252,31 @@ export function planNarrativeDeterministic(
   // A requested duration scales how much of each page is toured; the step
   // budget still binds, so a long target cannot run away.
   const durationScale =
-    options.targetDurationMs === undefined
+    effectiveTargetDurationMs === undefined
       ? 1
-      : Math.min(2, Math.max(0.5, options.targetDurationMs / 12_000));
+      : Math.min(2, Math.max(0.5, effectiveTargetDurationMs / 12_000));
   tourPage(context, opening, push, {
     allowNavigation: true,
     sectionBudget: Math.max(1, Math.round(4 * durationScale)),
     fieldBudget: Math.max(1, Math.round(6 * durationScale)),
-    targetDurationMs: options.targetDurationMs,
+    targetDurationMs: effectiveTargetDurationMs,
   });
+
+  // Content-aware pacing is part of the plan, not padding: a step whose
+  // label is longer than three visible words gets a deterministic reading
+  // hold proportional to the words on screen. Short labels keep the pace
+  // profile's default hold, so existing plans keep their rhythm.
+  applyReadingPacing(context);
 
   // Bounded narrative optimization: content the application does not have
   // cannot be invented, but the viewer can be given time to read what is
   // there. Holds are only extended, never added as new actions, and only up
   // to the requested duration.
-  if (options.targetDurationMs !== undefined) {
-    extendReadingHolds(context, options.targetDurationMs);
+  if (effectiveTargetDurationMs !== undefined) {
+    extendReadingHolds(context, effectiveTargetDurationMs);
   }
+
+  const outcome = verifyPlanOutcomeRequirements(outcomeRequirements, context.steps, discovery);
 
   // Turn the page marks into scenes: a scene owns the steps from its own start
   // to the start of the next page, so the click that changes page stays with
@@ -748,6 +1297,11 @@ export function planNarrativeDeterministic(
   if (scenes.length > 1) scenes[scenes.length - 1]!.role = 'conclusion';
 
   const notes: string[] = [];
+  if (outcome.status === 'verified') {
+    notes.push(`Outcome matched planned controls (not execution-observed): ${outcome.explanation}`);
+  } else if (outcome.status !== 'not-requested') {
+    notes.push(`Outcome not verified: ${outcome.explanation}`);
+  }
   if (scenes.length > 1) {
     notes.push(
       `Narrative: ${scenes
@@ -811,6 +1365,7 @@ export function planNarrativeDeterministic(
     steps: context.steps,
     scenes,
     notes,
+    outcome,
     diagnostics: {
       intent: context.intent,
       budget: {
@@ -820,7 +1375,7 @@ export function planNarrativeDeterministic(
       },
       duration: {
         estimatedMs: context.steps.reduce((sum, step) => sum + estimateStepDurationMs(step), 0),
-        targetMs: options.targetDurationMs ?? null,
+        targetMs: effectiveTargetDurationMs ?? null,
       },
       pagesVisited: [...context.visited],
       decisions: context.decisions,
@@ -830,7 +1385,10 @@ export function planNarrativeDeterministic(
         score: confidenceScore,
         reasons: confidenceReasons,
       },
+      ...(workflowSummary ? { workflow: workflowSummary } : {}),
+      outcome,
     },
+    ...(workflowSummary ? { workflow: workflowSummary } : {}),
   };
 }
 
@@ -850,6 +1408,45 @@ function stepReadingWords(step: JourneyStep): number {
           : '';
   const typed = step.action === 'type' ? step.text : '';
   return `${name} ${typed}`.trim().split(/\s+/).filter(Boolean).length;
+}
+
+/** Words the default pace already gives enough time to read. */
+const READING_BASE_WORDS = 3;
+/** Extra holding time per visible word beyond the base reading window. */
+const READING_EXTRA_MS_PER_WORD = 110;
+/** Upper bound for one step's content reading hold. */
+const READING_MAX_EXTRA_MS = 770;
+
+/** Content-aware reading hold for one step: 110 ms per word past three, capped. */
+export function contentReadingHoldMs(words: number): number {
+  if (words <= READING_BASE_WORDS) return 0;
+  return Math.min(READING_MAX_EXTRA_MS, (words - READING_BASE_WORDS) * READING_EXTRA_MS_PER_WORD);
+}
+
+/**
+ * Give steps with text-heavy labels a deterministic reading hold. Only steps
+ * whose default hold is too short for the visible words change; a step that
+ * already carries an explicit `motion.durationMs` keeps it. No action, target
+ * or text is added.
+ */
+function applyReadingPacing(context: PlanContext): void {
+  for (const step of context.steps) {
+    if (
+      step.action === 'navigate' ||
+      step.action === 'wait' ||
+      step.action === 'assert' ||
+      step.motion?.durationMs !== undefined
+    ) {
+      continue;
+    }
+    const extra = contentReadingHoldMs(stepReadingWords(step));
+    if (extra < 40) continue;
+    step.motion = {
+      ...step.motion,
+      durationMs: interactionHoldMs(step.action) + extra,
+    };
+    context.estimatedMs += extra;
+  }
 }
 
 /**
@@ -1014,6 +1611,66 @@ function tourPage(
     openViewIds.delete(view.id);
     if (activeDialogId === view.id) activeDialogId = null;
   };
+  // Honest bounded stop: an explicit outcome requirement is unavailable or
+  // ambiguous in discovery. Open at most the one control most related to its
+  // subject (e.g. a collapsed time-range opener), then stop instead of
+  // clicking unrelated controls as if the outcome had been reached.
+  if (context.outcomeGate) {
+    if (options.allowNavigation && remaining() > 0) {
+      const subjectTerms = context.outcomeGate.subjectTerms;
+      const desiredTerms = context.outcomeGate.desiredTerms;
+      const eligible = (element: (typeof targets)[number], overlap: number): boolean =>
+        overlap > 0 &&
+        element.targetable &&
+        !element.sensitive &&
+        !isPotentiallyDestructive(element.name) &&
+        !element.disabled &&
+        isReachable(element) &&
+        (isDemonstrableField(element) ||
+          isToggle(element) ||
+          ['button', 'link', 'tab', 'combobox'].includes(element.role));
+      const scored = targets.map((element, index) => {
+        const tokens = outcomeTokens(element.name);
+        const overlap = subjectTerms.filter((term) => tokens.includes(term)).length;
+        return { element, index, overlap };
+      });
+      // A visible control that already names the desired value as its current
+      // state means there is nothing safe to open; stop without clicking
+      // unrelated controls such as zoom or refresh menus.
+      const alreadyShown = scored.some(
+        ({ element, overlap }) =>
+          eligible(element, overlap) &&
+          CURRENT_VALUE_LABEL.test(element.name) &&
+          namesContainAll(element.name, desiredTerms),
+      );
+      if (!alreadyShown) {
+        const candidate = scored
+          .filter(
+            ({ element, overlap }) =>
+              eligible(element, overlap) &&
+              // A current-value control with a different value can still be the
+              // related opener ("Time range selected: Last 6 hours"), but one
+              // offering the desired value itself is state evidence only.
+              !(
+                CURRENT_VALUE_LABEL.test(element.name) &&
+                namesContainAll(element.name, desiredTerms)
+              ),
+          )
+          .sort(
+            (a, b) =>
+              b.overlap - a.overlap ||
+              (b.element.state.expanded !== undefined ? 1 : 0) -
+                (a.element.state.expanded !== undefined ? 1 : 0) ||
+              a.element.top - b.element.top ||
+              a.index - b.index,
+          )[0];
+        if (candidate) {
+          push({ action: 'click', target: targetFor(candidate.element) });
+        }
+      }
+    }
+    return;
+  }
   // Bounded: a short demonstration opens at most two views, a long one three.
   const maxViewOpens =
     options.targetDurationMs !== undefined && options.targetDurationMs > 15_000 ? 3 : 2;
@@ -1022,6 +1679,8 @@ function tourPage(
 
   let fieldsUsed = 0;
   let sectionsUsed = 0;
+  /** Normalized labels already demonstrated, for novelty ranking. */
+  const seenNames = (): Set<string> => shownActionNames(context.shown);
 
   /** Show a view's own best controls while it is the visible one. */
   const tourRevealed = (view: { elements: string[] }): void => {
@@ -1037,6 +1696,8 @@ function tourPage(
         element,
         score: scoreCandidate(element, {
           goalControls: context.intent.controls,
+          ...(context.goal === undefined ? {} : { goal: context.goal }),
+          shownNames: seenNames(),
           index,
           total: eligible.length,
         }).score,
@@ -1096,7 +1757,11 @@ function tourPage(
           element,
           rank: clauseRank(element.name),
           score:
-            scoreCandidate(element, { goalControls: context.intent.controls }).score +
+            scoreCandidate(element, {
+              goalControls: context.intent.controls,
+              ...(context.goal === undefined ? {} : { goal: context.goal }),
+              shownNames: seenNames(),
+            }).score +
             2 * goalInside,
         };
       })
@@ -1145,9 +1810,16 @@ function tourPage(
   targets = targets.filter(isReachable);
 
   // When the goal names specific controls, show those instead of every field.
+  // Graph-selected workflow actions on this page join the goal set so a
+  // form workflow can show its fields before the inferred forward control.
+  const graphSelectedKeys =
+    context.workflowPlan?.selected?.pageUrl === page.url
+      ? context.workflowPlan.selected.actions.map((action) => action.controlKey)
+      : [];
+  const goalControlKeys = new Set<string>([...context.intent.controls, ...graphSelectedKeys]);
   const goalControls =
-    context.intent.controls.length > 0
-      ? targets.filter((element) => context.intent.controls.includes(elementKey(element)))
+    goalControlKeys.size > 0
+      ? targets.filter((element) => goalControlKeys.has(elementKey(element)))
       : [];
   const fieldTargets = goalControls.length > 0 ? goalControls : targets;
 
@@ -1173,6 +1845,8 @@ function tourPage(
         element,
         score: scoreCandidate(element, {
           goalControls: context.intent.controls,
+          ...(context.goal === undefined ? {} : { goal: context.goal }),
+          shownNames: seenNames(),
           index,
           total: eligible.length,
         }).score,
@@ -1200,8 +1874,37 @@ function tourPage(
     ...moments.filter(closesScene),
   ];
 
+  // A multi-part objective is demonstrated in the order the viewer asked
+  // for, but only within one run of adjacent field moments: section stops
+  // stay in document order so the tour still moves down the page.
+  let tourOrder = ordered;
+  if (clauses.length > 1 && goalControls.length > 0) {
+    const arranged: Moment[] = [];
+    let run: Moment[] = [];
+    const flush = (): void => {
+      if (run.length > 1) {
+        run.sort(
+          (a, b) =>
+            clauseRank(a.element?.name ?? '') - clauseRank(b.element?.name ?? '') || a.top - b.top,
+        );
+      }
+      arranged.push(...run);
+      run = [];
+    };
+    for (const moment of ordered) {
+      if (moment.kind === 'field' && moment.element && !closesScene(moment)) {
+        run.push(moment);
+      } else {
+        flush();
+        arranged.push(moment);
+      }
+    }
+    flush();
+    tourOrder = arranged;
+  }
+
   let sceneClosed = false;
-  for (const moment of ordered) {
+  for (const moment of tourOrder) {
     if (remaining() <= 0 || reachedTarget()) return;
     if (moment.kind === 'section') {
       const heading = moment.heading;
@@ -1226,6 +1929,33 @@ function tourPage(
   // A modal dialog ends the page: everything behind it is unreachable.
   if (modalOpened) return;
 
+  // 2b. Workflow-graph form progression: after showing safe form fields, take
+  //     one graph-inferred forward control (Continue/Next/...). Inferred edges
+  //     only guide a safe, targetable, reachable, non-sensitive, unexcluded
+  //     control inside a discovered form; they never grant permission for a
+  //     consequential action, and the scene closes afterwards.
+  if (!sceneClosed && fieldsUsed > 0 && remaining() > 0 && context.workflowGraph) {
+    for (const advance of formAdvanceControls(context.workflowGraph, page.url)) {
+      const element = page.elements.find(
+        (candidate) => elementKey(candidate) === advance.controlKey,
+      );
+      if (!element || !element.targetable || element.sensitive) continue;
+      if (isExcluded(context, element)) continue;
+      if (usedTargetKeys.has(elementKey(element)) || context.shown.has(elementKey(element)))
+        continue;
+      if (!isReachable(element)) continue;
+      const inForm = (page.sections ?? []).some(
+        (section) => section.role === 'form' && section.elements.includes(advance.controlKey),
+      );
+      if (!inForm) continue;
+      if (push({ action: 'click', target: targetFor(element) })) {
+        usedTargetKeys.add(elementKey(element));
+        sceneClosed = true;
+      }
+      break;
+    }
+  }
+
   // 3. A state change ends the scene: the snapshot this tour was planned from
   //    no longer describes the page, so nothing else on it is a trustworthy
   //    target. Continue on the next page by navigating to it directly - even
@@ -1244,6 +1974,42 @@ function tourPage(
     return;
   }
 
+  // 3b. Graph-selected page workflow: execute the safe click targets the
+  //     workflow planner selected for this page and objective. Only observed
+  //     (or declared-prerequisite) targetable, non-sensitive controls are
+  //     eligible; view switches update reachability, and an opened dialog ends
+  //     the page so nothing behind it is planned.
+  if (
+    context.workflowPlan?.selected?.kind === 'page' &&
+    context.workflowPlan.selected.pageUrl === page.url
+  ) {
+    for (const action of context.workflowPlan.selected.actions) {
+      if (action.action !== 'click' || action.pageUrl !== page.url) continue;
+      if (remaining() <= 0 || reachedTarget()) break;
+      const element = page.elements.find(
+        (candidate) => elementKey(candidate) === action.controlKey,
+      );
+      if (!element || !element.targetable || element.sensitive) continue;
+      if (isPotentiallyDestructive(element.name)) continue;
+      if (isExcluded(context, element)) continue;
+      if (usedTargetKeys.has(elementKey(element)) || context.shown.has(elementKey(element)))
+        continue;
+      if (element.role === 'tab' && element.state.selected === true) continue;
+      if (!isReachable(element)) continue;
+      if (!push({ action: 'click', target: targetFor(element) })) continue;
+      usedTargetKeys.add(elementKey(element));
+      const view = viewOf(element);
+      if (view && revealsView(element)) {
+        openView(view);
+        if (view.kind === 'dialog') {
+          modalOpened = true;
+          break;
+        }
+      }
+    }
+    if (modalOpened) return;
+  }
+
   // 4. Unlock one target behind a chain of collapsed prerequisites: activate
   //    each missing control in order, then demonstrate what it hid. Bounded by
   //    the remaining budget and only for safe, targetable controls.
@@ -1259,7 +2025,9 @@ function tourPage(
       (isDemonstrableField(element) || isToggle(element))
     );
   });
-  const unlocked = reachedTarget() ? undefined : bestByScore(blocked, context.intent.controls);
+  const unlocked = reachedTarget()
+    ? undefined
+    : bestByScore(blocked, context.intent.controls, context.goal, seenNames());
   if (unlocked && unlocked.requiresChain) {
     const missing = unlocked.requiresChain.filter((control) => !activated.has(elementKey(control)));
     if (missing.length > 0 && remaining() > missing.length + 1) {
@@ -1309,6 +2077,8 @@ function tourPage(
         element.state.expanded !== true,
     ),
     context.intent.controls,
+    context.goal,
+    seenNames(),
   );
   if (toggle && remaining() > 1 && fieldsUsed === 0 && sectionsUsed === 0 && !reachedTarget()) {
     usedTargetKeys.add(elementKey(toggle));
@@ -1596,16 +2366,37 @@ export interface CandidateScore {
   reasons: string[];
 }
 
+/** Optional context for ranking one candidate. All fields are additive. */
+export interface CandidateScoreContext {
+  /** Element keys the objective matched exactly. */
+  goalControls?: readonly string[];
+  /** Raw objective text, for partial word relevance. */
+  goal?: string | undefined;
+  /** Normalized labels already demonstrated; repeating one is less valuable. */
+  shownNames?: ReadonlySet<string> | readonly string[] | undefined;
+  index?: number;
+  total?: number;
+}
+
+/** Normalize labels once; accepts a Set or an array for caller convenience. */
+function toShownSet(shown: CandidateScoreContext['shownNames']): ReadonlySet<string> {
+  if (shown === undefined) return new Set();
+  if (shown instanceof Set) return shown as ReadonlySet<string>;
+  return new Set((shown as readonly string[]).map((name) => normalizeName(name)));
+}
+
 /**
  * Explicit demonstration value of one discovered control. The features are
  * deliberately few and documented so a reviewer can justify every step:
- * the kind of state it changes, whether the objective named it, how
- * descriptive and unambiguous its label is, whether it is already in view,
- * and its place on the page.
+ * the kind of state it changes (information gain), exact and partial objective
+ * relevance, whether the label is new (novelty), how descriptive, unambiguous
+ * and visually significant it is (landmark, in view), label confidence
+ * (truncated names rank lower), safety (consequential actions rank lower)
+ * and its place on the page. Every score carries human-readable reasons.
  */
 export function scoreCandidate(
   element: DiscoveredElement,
-  context: { goalControls?: readonly string[]; index?: number; total?: number } = {},
+  context: CandidateScoreContext = {},
 ): CandidateScore {
   const reasons: string[] = [];
   let score = 0;
@@ -1631,9 +2422,24 @@ export function scoreCandidate(
     score += 1;
     reasons.push('navigation');
   }
-  if (context.goalControls?.includes(elementKey(element))) {
+  const matchesObjective = context.goalControls?.includes(elementKey(element)) === true;
+  if (matchesObjective) {
     score += 4;
     reasons.push('matches the objective');
+  } else if (context.goal !== undefined) {
+    // Partial relevance: a control that shares words with the objective is
+    // more likely to be what the viewer needs than an unrelated one with the
+    // same role, without ever outranking an exact match.
+    const overlap = wordOverlap(context.goal, element.name);
+    if (overlap > 0) {
+      score += Math.min(2, overlap * 1.5);
+      reasons.push('related to the objective');
+    }
+  }
+  const normalized = normalizeName(element.name);
+  if (toShownSet(context.shownNames).has(normalized)) {
+    score -= 3;
+    reasons.push('repeated label');
   }
   if (element.name.length >= 12) {
     score += 1;
@@ -1641,6 +2447,22 @@ export function scoreCandidate(
   } else if (element.name.length <= 3) {
     score -= 1;
     reasons.push('vague label');
+  }
+  if (element.nameTruncated) {
+    score -= 1.5;
+    reasons.push('truncated label');
+  }
+  if (element.sensitive || isPotentiallyDestructive(element.name)) {
+    score -= 6;
+    reasons.push('consequential action');
+  }
+  const section = (element.section ?? '').toLowerCase();
+  if (/^(main|article|section)/.test(section)) {
+    score += 1;
+    reasons.push('main content');
+  } else if (/^footer/.test(section)) {
+    score -= 2;
+    reasons.push('footer');
   }
   if (element.inViewport) {
     score += 1;
@@ -1661,15 +2483,33 @@ export function scoreCandidate(
   return { score, reasons };
 }
 
+/** Normalized labels of controls already demonstrated in the narrative. */
+function shownActionNames(shown: ReadonlySet<string>): Set<string> {
+  const names = new Set<string>();
+  for (const key of shown) {
+    const separator = key.indexOf('\u0000');
+    if (separator >= 0) names.add(normalizeName(key.slice(separator + 1)));
+  }
+  return names;
+}
+
 /** Highest demonstration value; document order breaks ties deterministically. */
 function bestByScore(
   elements: readonly DiscoveredElement[],
   goalControls: readonly string[],
+  goal?: string,
+  shownNames?: ReadonlySet<string>,
 ): DiscoveredElement | undefined {
   return elements
     .map((element, index) => ({
       element,
-      ...scoreCandidate(element, { goalControls, index, total: elements.length }),
+      ...scoreCandidate(element, {
+        goalControls,
+        ...(goal === undefined ? {} : { goal }),
+        ...(shownNames === undefined ? {} : { shownNames }),
+        index,
+        total: elements.length,
+      }),
     }))
     .sort(
       (a, b) =>
@@ -1771,6 +2611,7 @@ function chooseNextPage(
   // Every page that was eligible, with the best link found to it, so a
   // reviewer can see what the chosen transition beat.
   const considered = new Map<string, { pageUrl: string; score: number; reason: string }>();
+  const shownLabels = shownActionNames(context.shown);
 
   for (const element of page.elements) {
     if (!element.targetable || element.sensitive || !element.href) continue;
@@ -1801,6 +2642,10 @@ function chooseNextPage(
     if (goalRank >= 0) {
       score += Math.max(5, 30 - goalRank * 5);
       reasons.push('matches the objective');
+    }
+    if (shownLabels.has(normalizeName(element.name))) {
+      score -= 4;
+      reasons.push('repeated label');
     }
     score += wordOverlap(element.name, targetPage.title) * 4;
     const fresh = targetPage.elements.filter(

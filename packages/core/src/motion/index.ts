@@ -211,13 +211,18 @@ export function cameraForBox(
   profile: MotionProfile = DEFAULT_MOTION_PROFILE,
   zoomOverride?: number,
   kind: ShotKind = 'follow',
+  contextBox?: Box | null,
 ): CameraState {
+  // With a captured context region, frame the target together with the
+  // information needed to understand it (heading, form, header, dialog).
+  // Without one (legacy timelines) the previous target-only behavior is kept.
+  const framing = contextBox ? unionBox(contextBox, box) : box;
   const base = kind === 'focus' ? 40 : 56;
   const padding = kind === 'focus' ? 0.12 : kind === 'establish' ? 0.26 : 0.18;
-  const padX = clamp(base + box.width * padding, base, 180);
-  const padY = clamp(base + box.height * padding, base, 180);
-  const neededWidth = Math.max(1, box.width + padX * 2);
-  const neededHeight = Math.max(1, box.height + padY * 2);
+  const padX = clamp(base + framing.width * padding, base, 180);
+  const padY = clamp(base + framing.height * padding, base, 180);
+  const neededWidth = Math.max(1, framing.width + padX * 2);
+  const neededHeight = Math.max(1, framing.height + padY * 2);
   let zoom = Math.min(
     viewport.width / neededWidth,
     viewport.height / neededHeight,
@@ -231,19 +236,33 @@ export function cameraForBox(
 
   const halfWidth = viewport.width / (2 * zoom);
   const halfHeight = viewport.height / (2 * zoom);
-  return {
-    zoom,
-    cx: clamp(box.x + box.width / 2, halfWidth, viewport.width - halfWidth),
-    cy: clamp(box.y + box.height / 2, halfHeight, viewport.height - halfHeight),
-  };
+  let cx = clamp(framing.x + framing.width / 2, halfWidth, viewport.width - halfWidth);
+  let cy = clamp(framing.y + framing.height / 2, halfHeight, viewport.height - halfHeight);
+  if (contextBox) {
+    // Even when the context is larger than the maximum zoom allows, the
+    // interactive target itself stays fully inside the frame.
+    if (box.width <= halfWidth * 2) {
+      cx = clamp(cx, box.x + box.width - halfWidth, box.x + halfWidth);
+      cx = clamp(cx, halfWidth, viewport.width - halfWidth);
+    }
+    if (box.height <= halfHeight * 2) {
+      cy = clamp(cy, box.y + box.height - halfHeight, box.y + halfHeight);
+      cy = clamp(cy, halfHeight, viewport.height - halfHeight);
+    }
+  }
+  return { zoom, cx, cy };
 }
 
 interface Shot {
   firstAtMs: number;
   lastAtMs: number;
   box: Box;
+  /** Context region captured with the interaction, when the timeline has one. */
+  contextBox?: Box | undefined;
   zoomOverride: number | undefined;
   kind: ShotKind;
+  /** Longest label the viewer must read in this shot (0 when unknown). */
+  labelWords: number;
 }
 
 interface CameraCue {
@@ -295,10 +314,26 @@ function hasPoint(event: TimelineEvent): event is PointerActionEvent {
 }
 
 const GROUP_MAX_GAP_MS = 2_800;
+/** A quick pair whose combined frame is compact shares one multiple-target shot. */
+const MULTI_TARGET_MAX_GAP_MS = 1_500;
+const MULTI_TARGET_MAX_WIDTH = 0.7;
+const MULTI_TARGET_MAX_HEIGHT = 0.5;
+
+/** Visible words on an interaction label, used for reading-time pacing. */
+function labelWordCount(label: string | null | undefined): number {
+  if (!label) return 0;
+  return label.trim().split(/\s+/).filter(Boolean).length;
+}
 
 /**
  * Segment events into camera shots. Nearby interactions share one stable
  * framing; a page change, a scroll or an unrelated region starts a new one.
+ *
+ * Region membership compares the new target with the shot's current box, not
+ * with the merged union: a union's centre drifts between two distant targets
+ * and used to pull unrelated interactions into one unfocused overview. A quick
+ * pair whose combined frame fits within 70% of the width and 50% of the height
+ * still shares one multiple-target shot even across regions.
  */
 function planShots(events: TimelineEvent[], viewport: ViewportSize): Shot[] {
   const shots: Shot[] = [];
@@ -328,15 +363,26 @@ function planShots(events: TimelineEvent[], viewport: ViewportSize): Shot[] {
       Math.abs((zoomOverride ?? current.zoomOverride ?? 0) - (current.zoomOverride ?? 0)) < 0.001
     ) {
       const merged = unionBox(current.box, event.box);
-      const center = boxCenter(merged);
-      const previousCenter = boxCenter(current.box);
+      const targetCenter = boxCenter(event.box);
+      const currentCenter = boxCenter(current.box);
       const sameRegion =
-        Math.hypot(center.x - previousCenter.x, center.y - previousCenter.y) <
+        Math.hypot(targetCenter.x - currentCenter.x, targetCenter.y - currentCenter.y) <
         viewport.width * 0.45;
+      const gapMs = event.tMs - current.lastAtMs;
       const fits = merged.width <= viewport.width * 0.82 && merged.height <= viewport.height * 0.62;
-      if (sameRegion && fits) {
+      const multiTargetFit =
+        gapMs <= MULTI_TARGET_MAX_GAP_MS &&
+        merged.width <= viewport.width * MULTI_TARGET_MAX_WIDTH &&
+        merged.height <= viewport.height * MULTI_TARGET_MAX_HEIGHT;
+      if ((sameRegion || multiTargetFit) && fits) {
         current.box = merged;
+        if (event.contextBox) {
+          current.contextBox = current.contextBox
+            ? unionBox(current.contextBox, event.contextBox)
+            : event.contextBox;
+        }
         current.lastAtMs = event.tMs;
+        current.labelWords = Math.max(current.labelWords, labelWordCount(event.label));
         // A field in the group makes the whole frame a reading frame.
         if (shotKindFor(event) === 'focus') current.kind = 'focus';
         contextChanged = false;
@@ -348,8 +394,10 @@ function planShots(events: TimelineEvent[], viewport: ViewportSize): Shot[] {
       firstAtMs: event.tMs,
       lastAtMs: event.tMs,
       box: event.box,
+      ...(event.contextBox ? { contextBox: event.contextBox } : {}),
       zoomOverride,
       kind: shotKindFor(event),
+      labelWords: labelWordCount(event.label),
     };
     shots.push(current);
     contextChanged = false;
@@ -388,16 +436,31 @@ function cameraCues(events: TimelineEvent[], viewport: ViewportSize): CameraCue[
   return cues;
 }
 
+/** Words the default hold already covers; longer labels add reading time. */
+const READING_BASE_WORDS = 3;
+const READING_EXTRA_PER_WORD_MS = 110;
+const READING_MAX_EXTRA_MS = 770;
+
+/** Extra hold for a text-heavy label, scaled by the pace profile. */
+function readingExtraMs(words: number, profile: MotionProfile): number {
+  if (words <= READING_BASE_WORDS) return 0;
+  return (
+    Math.min(READING_MAX_EXTRA_MS, (words - READING_BASE_WORDS) * READING_EXTRA_PER_WORD_MS) *
+    profile.durationScale
+  );
+}
+
 /**
  * The minimum time a framing stays readable before the camera may move on.
- * A form field is read more carefully than a button, and the pace profile
- * already encodes how quickly this demonstration should feel.
+ * A form field is read more carefully than a button, text-heavy labels get a
+ * content-aware reading hold, and the pace profile encodes how quickly this
+ * demonstration should feel.
  */
 function readableHoldMs(shot: Shot | null, profile: MotionProfile): number {
   if (!shot) return 0;
-  return shot.kind === 'focus'
-    ? profile.postInteractionHoldMs
-    : profile.postInteractionHoldMs * 0.6;
+  const base =
+    shot.kind === 'focus' ? profile.postInteractionHoldMs : profile.postInteractionHoldMs * 0.6;
+  return base + readingExtraMs(shot.labelWords, profile);
 }
 
 /** Whether a box is fully inside what the camera currently shows. */
@@ -475,7 +538,14 @@ export function planCamera(
     }
 
     const shot = cue.shot!;
-    const target = cameraForBox(shot.box, viewport, profile, shot.zoomOverride, shot.kind);
+    const target = cameraForBox(
+      shot.box,
+      viewport,
+      profile,
+      shot.zoomOverride,
+      shot.kind,
+      shot.contextBox,
+    );
     // Hysteresis: a small scale difference is not worth a zoom change. An
     // explicit per-step zoom is a request and is never silently dropped.
     if (
@@ -509,20 +579,26 @@ export function planCamera(
       continue;
     }
 
-    let startAt = readyAt - transition;
+    // Predictive movement: a longer pan gets more time to travel, so far
+    // jumps ease over more of the idle gap instead of whipping at a fixed
+    // speed. Near moves keep the profile's base transition.
+    const panDistance = Math.hypot(target.cx - current.cx, target.cy - current.cy);
+    const distanceScale = clamp((panDistance / Math.max(1, viewport.width) - 0.08) * 1.8, 0, 0.9);
+    const panDuration = Math.min(1_400, Math.round(transition * (1 + distanceScale)));
+    let startAt = readyAt - panDuration;
     if (startAt < currentAt + 60) startAt = currentAt + 60;
-    // Readability: the previous frame stays readable for a minimum hold, but
-    // the hold never eats more than half the transition - a 250 ms whip is
-    // worse than a slightly shorter read.
+    // Readability: a text-heavy frame gets its reading hold, but reading
+    // time comes out of the idle slack, never out of the base pan: a hold may
+    // delay departure only up to `readyAt - transition`, so a longer read
+    // cannot turn the next move into a faster whip.
     const wantedHold = scrolledSinceFraming ? 0 : readableHoldMs(lastFramedShot, profile);
     if (startAt < lastFramedAt + wantedHold) {
-      startAt = Math.min(lastFramedAt + wantedHold, Math.max(startAt, readyAt - transition / 2));
+      startAt = Math.max(startAt, Math.min(lastFramedAt + wantedHold, readyAt - transition));
       startAt = Math.max(startAt, currentAt + 60);
     }
 
-    const farJump =
-      Math.hypot(target.cx - current.cx, target.cy - current.cy) > viewport.width * 0.35;
-    if (current.zoom > 1.08 && farJump && startAt - (currentAt + 60) > transition * 1.4) {
+    const farJump = panDistance > viewport.width * 0.35;
+    if (current.zoom > 1.08 && farJump && startAt - (currentAt + 60) > panDuration * 1.4) {
       // Zoom out, show the whole page, then dive into the next region.
       // The release still respects the previous frame's reading time, and it
       // only happens when there is room for both legs: otherwise the dive is
@@ -534,7 +610,7 @@ export function planCamera(
         push(outEnd, overview);
         current = overview;
         currentAt = outEnd;
-        startAt = Math.max(currentAt + 60, readyAt - transition);
+        startAt = Math.max(currentAt + 60, readyAt - panDuration);
       }
     }
 

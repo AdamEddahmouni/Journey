@@ -102,6 +102,9 @@ the [desktop agent master plan](../engineering/agent-master-plan.md) and
   - `validation` - shared semantic checks for plans and projects.
   - `browser` - shared browser context creation; blocks service workers and installs the single
     route chain for navigation containment and the optional no-side-effects guard.
+  - `browser-engine` - experimental engine selection (ADR 0011): qualified Chromium by default,
+    opt-in Blood Browser over CDP for discovery/preview and explicit recording, fail-closed
+    for headed/session/guarded runs.
   - `compose` - the isolated experimental multi-clip composition prototype (ADR 0006); not part of
     the release surface.
   - `desktop` - the desktop surface contract, the safety policy and the bounded agent loop, with
@@ -124,6 +127,69 @@ the [desktop agent master plan](../engineering/agent-master-plan.md) and
   confirmation cards, tray, global shortcut, record toggle, Agent sessions and an embedded Studio
   window. Windows is the qualified surface; macOS and Linux adapters exist in the engine but are
   not wired in the CLI.
+
+## Workflow graph intelligence (Sprint 3 B2)
+
+`packages/core/src/workflow` builds a bounded, versioned (`WORKFLOW_GRAPH_VERSION = 1`)
+semantic graph from one discovery result and is exported from `@journey/core`. Nodes cover pages,
+routes, views, forms and controls; edges cover location, containment, navigation, reveal,
+prerequisite, form advancement, submission and alternative paths. Every node, edge and milestone
+carries provenance (`observed` 1.0, `declared` 0.9, `inferred` 0.5, `unknown` 0.2; fixed labels,
+not probabilities) and evidence. Unknown links, inactive views without controls and untargetable
+controls remain explicit `unknownRelations` entries rather than guesses. The graph is capped
+(60 unknown relations, 120 milestones), deterministic and requires no graph database.
+
+`workflowStateFingerprint` hashes a stable structural subset: normalized route, title, headings,
+landmarks, sorted targetable control identities/roles/states, views and active dialog flags. It
+excludes raw DOM ids, full-document hashes, timestamps, numbers, volatile text and order, so
+volatile values do not churn the fingerprint; an unchanged fingerprint is still not proof of
+visual equivalence. Duplicate routes (same pathname, different URL) and navigation cycles are
+diagnostics, not merged pages.
+
+`planWorkflow` derives bounded candidates for an objective: form candidates (safe fields in DOM
+order, then at most one safe inferred forward control such as Continue/Next/Apply/Save and
+continue, never sensitive controls), and page candidates (safe controls matching objective terms,
+prerequisites first, links excluded). Sensitive controls, hidden controls with no demonstrated
+prerequisite and chains with non-targetable prerequisites are skipped with reasons. The Director
+consumes the graph only when `workflowGraph !== false`: selected form fields join the page tour,
+one inferred forward control can close the form scene, and selected page actions execute safe
+observed controls (view switches update reachability; an opened dialog ends the page). Inferred
+edges never grant permission for a consequential action: sensitive, non-targetable, excluded or
+unreachable controls are re-checked against the live discovery snapshot before every click.
+`journey plan --json` and `PlanResult.workflow` expose a compact summary.
+
+## Scene provenance and selective regeneration (Sprint 3 B3)
+
+Recorded runs carry an additive `provenance.json` sidecar (version 1) written by `recordProject`
+after capture. It connects each contiguous scene (grouped by the optional project `scene` label;
+unlabelled steps form an implicit scene) to the application identity/origin and optional version,
+discovered route(s), target identities, executed actions and step ids, source frame and time
+ranges, per-step camera motion digest, presentation settings digest, capture identity (run id,
+project/video file names, timeline digest, frames manifest digest, browser engine and viewport) and
+toolchain versions. Canonical recordings (`run.json`, `timeline.json`, `frames.json`, frames,
+video) and the project schema are unchanged; runs without the sidecar remain valid and assess as
+unknown. Recording does not run a second discovery pass, so content fingerprints are optional
+snapshot evidence; without them, live-matching scenes are conservatively `potentially_stale`
+rather than claimed current. `snapshotsFromDiscovery` supplies structural fingerprints, headings
+and a quantized layout signature for a capture source that has them.
+
+`assessProject` (CLI: `journey assess <project> [--run <dir>] [--no-live]`) is read-only. It checks
+capture dependency hashes against provenance, compares the current project's steps/targets and
+presentation/camera settings with the recorded scene, and compares a bounded fresh discovery with
+recorded routes, target identities, structural fingerprints and layout evidence. Scene states:
+`current` (route, targets and recorded structural evidence matched; capture reusable, with
+`requiresRender` for presentation/camera/video-output-only changes), `potentially_stale`
+(content/layout fingerprint changed, missing fingerprint or unverified content), `invalidated`
+(capture dependency mismatch, target origin change or unusable capture), `requires_recapture`
+(confirmed missing control/route or changed project scene steps), `requires_review` (possible
+rename, moved route, new prerequisite, unverifiable target strategy, application version mismatch)
+and `unknown` (missing/unsupported provenance, no live observation, origin mismatch or bounded
+discovery that did not observe the route). Presentation overlays, camera/step motion, theme,
+stage, cursor, brand, fps or dimensions are presentation-only: they never invalidate a capture,
+only request a re-render; removing the recorded video does the same. Sensitivity, targetability,
+prerequisites and route availability are re-checked against fresh discovery. The initial engine is
+assessment and invalidation only; selective recapture/output assembly is not implemented and the
+report says so.
 
 ## Key invariants
 
@@ -157,3 +223,21 @@ the [desktop agent master plan](../engineering/agent-master-plan.md) and
 - [Decision records](../decisions)
 - [v0.3.0 release notes](../release/v0.3.0.md)
 - [Repository status](../engineering/status.md)
+
+### Selective regeneration execution
+
+`packages/core/src/regeneration/regenerate.ts` builds on the B3 assessment:
+
+- `buildRegenerationPlan(project, assessment, provenance)` is read-only. It emits a versioned,
+  validated plan with source project/provenance/timeline/frame-manifest digests and per-scene
+  actions (`reuse`, `recapture`, `review`, `blocked`), reasons and capture ranges. Only scenes that
+  start with their own same-origin navigation are independently recapturable; all others are
+  blocked as state-dependent. Review or blocked scenes make the plan non-executable.
+- `executeRegeneration(plan, { project, runDir, outputDir, approve: true, ... })` requires
+  explicit approval, refuses changed or tampered sources, destinations inside the source run or
+  already existing, and non-executable plans. It validates each recaptured scene as a standalone
+  Chromium project in a fresh browser context, records only those scenes, splices reused source
+  frames and recaptured frames/timeline events into a new staging run, re-verifies source digests,
+  exports the new run, and commits it to the new destination with `regeneration.json`. Original
+  recordings are never modified. The CLI exposes `journey assess --plan-out <file>` and
+  `journey regenerate <plan> --project <file> --run <dir> --out <dir> --approve`.

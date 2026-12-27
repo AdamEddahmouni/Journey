@@ -57,7 +57,8 @@ frames.json         frame timestamps
 timeline.json       interactions, cursor targets, scrolls
 demo.mp4            composed export at the project's presentation size
 run.json            manifest: status (completed | captured | failed | cancelled),
-                    capture and media duration, output size/fps/frame count
+                    capture and media duration, output size/fps/frame count,
+                    engine selection and capability probe
 ```
 
 A run recorded with `--no-export` ends as `captured` (frames and timeline, no video); `completed`
@@ -73,7 +74,12 @@ pnpm journey export artifacts/runs/<run-id> --theme light --pace fast
 pnpm journey export artifacts/runs/<run-id> --size 1280x720
 pnpm journey export artifacts/runs/<run-id> --format webm
 pnpm journey export artifacts/runs/<run-id> --format gif --size 960x540 --fps 15
+pnpm journey export artifacts/runs/<run-id> --workers 1
 ```
+
+Exports render the static stage once and reuse unchanged frames. `--workers 1` composes in one
+thread for lower memory; the default `--workers auto` uses up to two worker threads for longer
+exports, and `2`-`8` force a count. See the [CLI reference](cli-reference.md) for the tradeoff.
 
 MP4 (H.264) is the primary qualified format. WebM is VP9. GIF is a limited presentation format:
 it is bounded to 1280x720, 20 fps and 30 seconds, and its 10 ms frame delay quantizes timing. All

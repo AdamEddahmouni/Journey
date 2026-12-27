@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Heavy fixture - canvas, WebGL and video</title>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        margin: 1.5rem;
+        background: #101418;
+        color: #e8eef5;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 1rem;
+      }
+      .panel {
+        background: #1a222b;
+        border-radius: 8px;
+        padding: 0.75rem;
+      }
+      canvas,
+      video {
+        width: 100%;
+        height: auto;
+        background: #000;
+        border-radius: 4px;
+      }
+      @keyframes slide {
+        from {
+          transform: translateX(0);
+        }
+        to {
+          transform: translateX(220px);
+        }
+      }
+      .ticker {
+        display: inline-block;
+        padding: 0.25rem 0.75rem;
+        background: #2b6cb0;
+        border-radius: 4px;
+        animation: slide 1.2s linear infinite alternate;
+      }
+      .rows {
+        max-height: 220px;
+        overflow: auto;
+        font-size: 0.85rem;
+      }
+    </style>
+  </head>
+  <body>
+    <!--
+      Heavy compatibility fixture: continuously animating 2D canvas, a WebGL
+      canvas, a <video> element fed by canvas.captureStream(), a CSS-animated
+      element and a scrollable DOM list. Used to compare engine behavior on
+      paint-heavy pages; nothing here uses audio or external media.
+    -->
+    <header><h1>Heavy page compatibility fixture</h1></header>
+    <p>
+      <button type="button" id="heavy-button">Inspect canvas</button>
+      <span id="heavy-button-state">idle</span>
+    </p>
+    <p>Status: <span id="status">starting</span>. Animation frames: <span id="frames">0</span>.</p>
+    <div class="ticker">CSS animation ticker</div>
+    <div class="grid">
+      <section class="panel">
+        <h2>Canvas 2D</h2>
+        <canvas id="canvas2d" width="640" height="360"></canvas>
+      </section>
+      <section class="panel">
+        <h2>WebGL</h2>
+        <canvas id="webgl" width="640" height="360"></canvas>
+        <p id="webgl-status">checking</p>
+      </section>
+      <section class="panel">
+        <h2>Video (canvas stream)</h2>
+        <video id="video" autoplay muted loop playsinline></video>
+        <p id="video-status">checking</p>
+      </section>
+    </div>
+    <section class="panel">
+      <h2>Scrollable rows</h2>
+      <div class="rows" id="rows" tabindex="0"></div>
+    </section>
+    <script>
+      (function () {
+        const status = document.getElementById('status');
+        const frameCounter = document.getElementById('frames');
+        const inspectButton = document.getElementById('heavy-button');
+        const inspectState = document.getElementById('heavy-button-state');
+        inspectButton.addEventListener('click', () => {
+          inspectState.textContent = 'inspected';
+        });
+        const canvas2d = document.getElementById('canvas2d');
+        const ctx = canvas2d.getContext('2d');
+        const hidden = document.createElement('canvas');
+        hidden.width = 320;
+        hidden.height = 180;
+        const hiddenCtx = hidden.getContext('2d');
+
+        const rows = document.getElementById('rows');
+        for (let i = 0; i < 120; i += 1) {
+          const row = document.createElement('div');
+          row.textContent =
+            'Row ' +
+            String(i + 1).padStart(3, '0') +
+            ': synthetic content for layout and scroll cost.';
+          rows.appendChild(row);
+        }
+
+        // --- 2D canvas animation -------------------------------------------
+        let frame = 0;
+        window.__heavy = { frames: 0, startedAt: performance.now() };
+        function draw2d(t) {
+          if (ctx) {
+            const gradient = ctx.createLinearGradient(0, 0, 640, 360);
+            gradient.addColorStop(0, 'hsl(' + ((t / 8) % 360) + ' 70% 35%)');
+            gradient.addColorStop(1, '#0b1220');
+            ctx.fillStyle = gradient;
+            ctx.fillRect(0, 0, 640, 360);
+            for (let i = 0; i < 12; i += 1) {
+              const x = 320 + Math.cos(t / 500 + i) * (90 + i * 8);
+              const y = 180 + Math.sin(t / 400 + i * 1.3) * 90;
+              ctx.beginPath();
+              ctx.arc(x, y, 10 + (i % 4) * 3, 0, Math.PI * 2);
+              ctx.fillStyle = 'hsl(' + ((i * 30 + t / 10) % 360) + ' 85% 60%)';
+              ctx.fill();
+            }
+            if (hiddenCtx) {
+              hiddenCtx.fillStyle = '#123';
+              hiddenCtx.fillRect(0, 0, 320, 180);
+              hiddenCtx.fillStyle = '#4fd1c5';
+              hiddenCtx.fillRect((t / 10) % 260, 60, 60, 60);
+            }
+          }
+          frame += 1;
+          window.__heavy.frames = frame;
+          frameCounter.textContent = String(frame);
+          requestAnimationFrame(draw2d);
+        }
+        requestAnimationFrame(draw2d);
+
+        // --- WebGL animation -----------------------------------------------
+        const glCanvas = document.getElementById('webgl');
+        const glStatus = document.getElementById('webgl-status');
+        let gl = null;
+        try {
+          gl = glCanvas.getContext('webgl') || glCanvas.getContext('experimental-webgl');
+        } catch (error) {
+          gl = null;
+        }
+        if (gl) {
+          const version = gl.getParameter(gl.VERSION);
+          glStatus.textContent = 'available: ' + version;
+          window.__heavy.webgl = { available: true, version: String(version) };
+          function drawGl(t) {
+            gl.viewport(0, 0, glCanvas.width, glCanvas.height);
+            gl.clearColor((Math.sin(t / 700) + 1) / 2, 0.25, 0.4, 1);
+            gl.clear(gl.COLOR_BUFFER_BIT);
+            requestAnimationFrame(drawGl);
+          }
+          requestAnimationFrame(drawGl);
+        } else {
+          glStatus.textContent = 'unavailable';
+          window.__heavy.webgl = { available: false, version: null };
+        }
+
+        // --- Video element fed by captureStream -----------------------------
+        const video = document.getElementById('video');
+        const videoStatus = document.getElementById('video-status');
+        window.__heavy.video = { captureStream: false, playing: false };
+        try {
+          if (typeof hidden.captureStream === 'function') {
+            video.srcObject = hidden.captureStream(30);
+            window.__heavy.video.captureStream = true;
+            videoStatus.textContent = 'captureStream assigned';
+            video
+              .play()
+              .then(() => {
+                window.__heavy.video.playing = true;
+                videoStatus.textContent = 'playing';
+              })
+              .catch((error) => {
+                videoStatus.textContent = 'play failed: ' + error.message;
+              });
+          } else {
+            videoStatus.textContent = 'captureStream unavailable';
+          }
+        } catch (error) {
+          videoStatus.textContent = 'captureStream error: ' + error.message;
+        }
+
+        setTimeout(() => {
+          status.textContent = 'ready';
+        }, 600);
+      })();
+    </script>
+  </body>
+</html>

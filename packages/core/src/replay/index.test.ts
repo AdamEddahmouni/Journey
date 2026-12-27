@@ -62,6 +62,22 @@ describe('export containment', () => {
     ]);
     await expect(exportRun(runDir)).rejects.toThrow(/frames\.json is invalid/);
   });
+
+  it('refuses hostile frames.json shapes, paths and timestamps', async () => {
+    const cases: Array<[string, unknown]> = [
+      ['absolute-posix-path', [{ file: '/etc/passwd', tMs: 0 }]],
+      ['absolute-windows-path', [{ file: 'C:\\secret.jpg', tMs: 0 }]],
+      ['backslash-traversal', [{ file: '..\\secret.jpg', tMs: 0 }]],
+      ['not-a-list', { frames: [] }],
+      ['negative-presentation-time', [{ file: '00001.jpg', tMs: 0, presentedAtMs: -60_001 }]],
+      ['huge-capture-time', [{ file: '00001.jpg', tMs: 1e15 }]],
+      ['missing-file-name', [{ tMs: 0 }]],
+    ];
+    for (const [name, frames] of cases) {
+      const runDir = makeRun(`hostile-${name}`, validTimeline, frames);
+      await expect(exportRun(runDir), name).rejects.toThrow(/frames\.json is invalid/);
+    }
+  });
 });
 
 describe('run directories', () => {
@@ -165,5 +181,65 @@ describe('run directories', () => {
 
   it('returns an empty list for a missing output directory', () => {
     expect(listRuns(join(directory, 'missing'))).toEqual([]);
+  });
+
+  it('keeps engine provenance and probe results and tolerates a malformed probe', () => {
+    const runsDir = join(directory, 'runs-probe');
+    const base = {
+      schemaVersion: 1,
+      createdAt: '2026-01-06T00:00:00.000Z',
+      status: 'captured',
+      project: 'demo.journey.json',
+      video: null,
+      durationMs: null,
+      frames: 3,
+      viewport: { width: 1_920, height: 1_080 },
+    };
+    const probe = {
+      engine: 'chromium',
+      version: '161.0.8219.4',
+      userAgent: null,
+      cdpUrl: null,
+      probeVersion: 1,
+      probedAt: '2026-01-06T00:00:00.000Z',
+      source: 'cache',
+      checks: [{ name: 'navigation', ok: true, detail: 'title "Journey capability probe"' }],
+      supported: true,
+    };
+    const write = (id: string, manifest: unknown): void => {
+      mkdirSync(join(runsDir, id), { recursive: true });
+      writeFileSync(
+        join(runsDir, id, 'run.json'),
+        JSON.stringify({ ...base, id, ...(manifest as object) }),
+      );
+    };
+    write('probed', {
+      browserEngine: 'chromium',
+      browserEngineRequested: 'auto',
+      browserEngineReason: 'auto keeps record on Chromium',
+      browserEngineProbe: probe,
+    });
+    write('probe-failed', {
+      browserEngine: 'blood',
+      browserEngineProbeError: 'Blood Browser is not reachable',
+    });
+    // Diagnostic metadata must not hide a run whose probe entry is corrupt.
+    write('bad-probe', {
+      browserEngine: 'chromium',
+      browserEngineProbe: { engine: 'webkit', supported: 'yes' },
+    });
+
+    const runs = listRuns(runsDir);
+    expect(runs.map((run) => run.id).sort()).toEqual(['bad-probe', 'probe-failed', 'probed']);
+    const probed = runs.find((run) => run.id === 'probed');
+    expect(probed?.browserEngine).toBe('chromium');
+    expect(probed?.browserEngineRequested).toBe('auto');
+    expect(probed?.browserEngineProbe?.supported).toBe(true);
+    expect(probed?.browserEngineProbe?.checks[0]?.name).toBe('navigation');
+    const failed = runs.find((run) => run.id === 'probe-failed');
+    expect(failed?.browserEngineProbeError).toMatch(/not reachable/);
+    const bad = runs.find((run) => run.id === 'bad-probe');
+    expect(bad?.browserEngine).toBe('chromium');
+    expect(bad?.browserEngineProbe).toBeUndefined();
   });
 });

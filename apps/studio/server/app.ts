@@ -25,6 +25,7 @@ import {
   recordProject,
   validateProject,
   writeDesktopProjection,
+  type ResolvedPresentationVariant,
   type RunManifest,
 } from '@journey/core';
 import {
@@ -39,18 +40,38 @@ import {
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type {
+  ComposeDiagnostics,
   CreateRunRequest,
   CreateRunResponse,
   ExportRequest,
   ExportResponse,
   JobEvent,
+  JobResult,
   OpenSessionResponse,
   PlanJobResponse,
   PlanRequest,
+  PresentationDiagnosticsResponse,
+  PresentationVariantsResponse,
   RunSummary,
   SessionSummary,
 } from '../shared/types.js';
+import {
+  StudioPresentationError,
+  buildRunDiagnostics,
+  listPresentationVariantInfos,
+  readStoredPresentation,
+  resolveVariantForExport,
+} from './presentation.js';
+import {
+  StudioBatchConflictError,
+  StudioBatchManager,
+  StudioBatchNotFoundError,
+  StudioBatchValidationError,
+  type StudioBatchRequest,
+} from './batches.js';
+import { buildWarnings, toProbeDiagnostics, toRunDetail, toRunSummary } from './diagnostics.js';
 import { JobManager, type Job } from './jobs.js';
+import { PreviewScheduler } from './preview-scheduler.js';
 import { ProjectStore } from './projects.js';
 
 export interface StudioServerOptions {
@@ -84,10 +105,14 @@ const httpUrl = z
     }
   }, 'Must be an http(s) URL');
 
+const browserEngineSchema = z.enum(['chromium', 'auto', 'blood']);
+
 const planRequestSchema = z.object({
   url: httpUrl,
   goal: z.string().max(500).optional(),
   mode: z.enum(['automatic', 'ai']).default('automatic'),
+  /** Browser engine (ADR 0011); Chromium unless explicitly requested. */
+  engine: browserEngineSchema.optional(),
   /** Discovery budgets; omitted means the explorer defaults (10 pages, depth 2, 60 s). */
   maxPages: z.number().int().min(1).max(100).optional(),
   maxDepth: z.number().int().min(0).max(10).optional(),
@@ -98,6 +123,10 @@ const planRequestSchema = z.object({
 
 const discoverRequestSchema = z.object({
   url: httpUrl,
+  /** Optional objective; orders discovery toward relevant pages and reports coverage. */
+  goal: z.string().max(500).optional(),
+  /** Browser engine (ADR 0011); Chromium unless explicitly requested. */
+  engine: browserEngineSchema.optional(),
   maxPages: z.number().int().min(1).max(100).optional(),
   maxDepth: z.number().int().min(0).max(10).optional(),
   timeoutSeconds: z.number().int().min(1).max(600).optional(),
@@ -111,11 +140,40 @@ const createRunSchema = z.object({
   allowConsequentialActions: z.boolean().optional(),
 });
 
+const studioBatchRequestSchema = z.strictObject({
+  jobs: z
+    .array(
+      z.strictObject({
+        runId: z.string().min(1).max(200),
+        outputs: z.array(z.unknown()).min(1).max(12).optional(),
+      }),
+    )
+    .min(1)
+    .max(100),
+  defaults: z.unknown().optional(),
+  concurrency: z.number().int().min(1).max(4).optional(),
+  memoryBudgetMiB: z.number().int().min(1).max(65_536).optional(),
+  resume: z.boolean().optional(),
+});
+
 const exportSchema = z.object({
+  /** Built-in presentation variant id; explicit fields override its defaults. */
+  variant: z.string().trim().min(1).max(80).optional(),
   theme: z.enum(['light', 'dark']).optional(),
   pace: z.enum(['fast', 'normal', 'slow']).optional(),
   format: z.enum(['mp4', 'webm', 'gif']).optional(),
   fps: z.number().int().min(1).max(120).optional(),
+  motion: z.enum(['smooth', 'none']).optional(),
+  // Draft previews re-render stored frames without opening a browser.
+  quality: z.enum(['draft', 'balanced', 'high']).optional(),
+  /** Explicit preview request; draft quality implies preview unless overridden. */
+  preview: z.boolean().optional(),
+  stage: z
+    .object({
+      width: z.number().int().min(320).max(7680),
+      height: z.number().int().min(240).max(4320),
+    })
+    .optional(),
 });
 
 /** A save-directory name: no separators, no traversal, no leading dot. */
@@ -137,11 +195,14 @@ export async function createStudioServer(
 
   const app = Fastify({ logger: options.logger ?? false });
   const jobs = new JobManager();
+  const previews = new PreviewScheduler();
+  const batches = new StudioBatchManager({ runsDir });
   // preClose runs before Fastify drains connections. onClose would run only
   // after the sockets close - and an open SSE stream stays open for exactly as
   // long as its job runs, which is the case shutdown must interrupt.
   app.addHook('preClose', async () => {
     const drained = await jobs.shutdown();
+    await batches.shutdown();
     // A job that ignored its abort signal must not keep the process alive
     // forever: after the bounded drain, drop the remaining connections.
     if (!drained) app.server.closeAllConnections();
@@ -215,6 +276,7 @@ export async function createStudioServer(
             signal: job.controller.signal,
             explorerMaxPages: body.maxPages,
             explorerMaxDepth: body.maxDepth,
+            browserEngine: body.engine,
             ...(body.exclude ? { exclude: body.exclude } : {}),
             ...(body.timeoutSeconds === undefined
               ? {}
@@ -227,7 +289,16 @@ export async function createStudioServer(
             presentation: DEFAULT_PRESENTATION,
             steps: result.steps,
           });
-          jobs.complete(job, { plan: { project, planner: result.planner, notes: result.notes } });
+          jobs.complete(job, {
+            plan: {
+              project,
+              planner: result.planner,
+              notes: result.notes,
+              browserEngine: result.engine?.engine ?? null,
+              browserEngineRequested: result.engine?.requested ?? null,
+              browserEngineReason: result.engine?.reason ?? null,
+            },
+          });
         } catch (error) {
           jobs.fail(job, error);
         }
@@ -244,20 +315,14 @@ export async function createStudioServer(
       ...DEFAULT_EXPLORER_OPTIONS,
       maxPages: body.maxPages ?? DEFAULT_EXPLORER_OPTIONS.maxPages,
       maxDepth: body.maxDepth ?? DEFAULT_EXPLORER_OPTIONS.maxDepth,
+      browserEngine: body.engine,
+      ...(body.goal?.trim() ? { objective: body.goal } : {}),
       ...(body.timeoutSeconds === undefined ? {} : { timeoutMs: body.timeoutSeconds * 1_000 }),
     });
   });
 
   app.get('/api/runs', async () => ({
-    runs: listRuns(runsDir).map((manifest): RunSummary => ({
-      id: manifest.id,
-      status: manifest.status,
-      createdAt: manifest.createdAt,
-      video: manifest.video,
-      durationMs: manifest.durationMs,
-      frames: manifest.frames,
-      ...(manifest.source === undefined ? {} : { source: manifest.source }),
-    })),
+    runs: listRuns(runsDir).map((manifest): RunSummary => toRunSummary(manifest)),
   }));
 
   const findRun = (id: string): RunManifest | undefined =>
@@ -266,8 +331,51 @@ export async function createStudioServer(
   app.get<{ Params: { id: string } }>('/api/runs/:id', async (request, reply) => {
     const manifest = findRun(request.params.id);
     if (!manifest) return reply.code(404).send({ error: 'Run not found.' });
-    return manifest;
+    return toRunDetail(manifest);
   });
+
+  // Presentation variants come from the same core presets the CLI uses.
+  app.get('/api/presentation-variants', async (request, reply) => {
+    const query = request.query as { runId?: unknown };
+    const runId = typeof query.runId === 'string' && query.runId !== '' ? query.runId : undefined;
+    if (runId !== undefined && !RUN_ID_PATTERN.test(runId)) {
+      return reply.code(400).send({ error: 'Invalid run id.' });
+    }
+    let presentation;
+    if (runId !== undefined) {
+      const manifest = findRun(runId);
+      if (!manifest) return reply.code(404).send({ error: 'Run not found.' });
+      presentation = readStoredPresentation(resolve(runsDir, manifest.id)) ?? undefined;
+    }
+    const response: PresentationVariantsResponse = listPresentationVariantInfos(presentation);
+    return response;
+  });
+
+  // Presentation diagnostics with explicit evidence coverage for one run.
+  app.get<{ Params: { id: string }; Querystring: { variant?: string } }>(
+    '/api/runs/:id/diagnostics',
+    async (request, reply) => {
+      const manifest = findRun(request.params.id);
+      if (!manifest) return reply.code(404).send({ error: 'Run not found.' });
+      const rawVariant = request.query.variant;
+      if (rawVariant !== undefined && (typeof rawVariant !== 'string' || rawVariant === '')) {
+        return reply.code(400).send({ error: 'Invalid presentation variant.' });
+      }
+      try {
+        const response: PresentationDiagnosticsResponse = buildRunDiagnostics(
+          manifest.id,
+          resolve(runsDir, manifest.id),
+          rawVariant,
+        );
+        return response;
+      } catch (error) {
+        if (error instanceof StudioPresentationError) {
+          return reply.code(error.statusCode).send({ error: error.message });
+        }
+        throw error;
+      }
+    },
+  );
 
   app.get<{ Params: { id: string } }>('/api/runs/:id/video', (request, reply) => {
     const manifest = findRun(request.params.id);
@@ -277,6 +385,34 @@ export async function createStudioServer(
     return sendVideo(request, reply, videoPath);
   });
 
+  const PREVIEW_FILE_PATTERN = /^preview-[a-f0-9-]+\.(mp4|webm|gif)$/i;
+  app.get<{ Params: { id: string; file: string } }>(
+    '/api/runs/:id/previews/:file',
+    (request, reply) => {
+      const manifest = findRun(request.params.id);
+      if (!manifest) return reply.code(404).send({ error: 'Run not found.' });
+      const file = request.params.file;
+      if (!PREVIEW_FILE_PATTERN.test(file) || basename(file) !== file) {
+        return reply.code(404).send({ error: 'Preview not found.' });
+      }
+      const runDir = resolve(runsDir, manifest.id);
+      const previewDir = resolve(runDir, 'previews');
+      const candidate = resolve(previewDir, file);
+      const rel = relative(previewDir, candidate);
+      if (rel !== file || isAbsolute(rel) || !existsSync(candidate)) {
+        return reply.code(404).send({ error: 'Preview not found.' });
+      }
+      try {
+        if (!statSync(candidate).isFile()) {
+          return reply.code(404).send({ error: 'Preview not found.' });
+        }
+      } catch {
+        return reply.code(404).send({ error: 'Preview not found.' });
+      }
+      return sendVideo(request, reply, candidate);
+    },
+  );
+
   app.post<{ Params: { id: string }; Body: ExportRequest }>(
     '/api/runs/:id/export',
     async (request, reply) => {
@@ -285,39 +421,151 @@ export async function createStudioServer(
       const body = parseBody(exportSchema, request.body ?? {}, reply);
       if (!body) return;
 
+      // Precedence: explicit request fields, then variant defaults, then the
+      // standard export defaults. Unknown variant ids fail before a job starts.
+      let resolvedVariant: ResolvedPresentationVariant | undefined;
+      if (body.variant !== undefined) {
+        try {
+          resolvedVariant = resolveVariantForExport(body.variant, resolve(runsDir, manifest.id));
+        } catch (error) {
+          if (error instanceof StudioPresentationError) {
+            return reply.code(error.statusCode).send({ error: error.message });
+          }
+          throw error;
+        }
+      }
+      const variantOptions = resolvedVariant?.exportOptions;
       const job = jobs.create('export');
-      jobs.track(
-        job,
-        (async () => {
-          try {
-            const videoPath = await exportRun(join(runsDir, manifest.id), {
-              theme: body.theme,
-              pace: body.pace,
-              format: body.format,
-              fps: body.fps,
-              signal: job.controller.signal,
-              onCache: (hit) => {
-                if (hit) {
-                  jobs.emit(job, {
-                    type: 'progress',
-                    message: 'Reused a cached export for identical inputs',
-                    progress: 1,
-                  });
-                }
-              },
-              onProgress: (fraction) =>
+      const quality =
+        body.quality ?? variantOptions?.quality ?? (body.preview === true ? 'draft' : 'balanced');
+      const format = body.format ?? variantOptions?.format ?? 'mp4';
+      const theme = body.theme ?? variantOptions?.theme;
+      const fps = body.fps ?? variantOptions?.fps;
+      const motion = body.motion ?? variantOptions?.motion;
+      const pace = body.pace ?? variantOptions?.pace;
+      const stage = body.stage ?? variantOptions?.stage;
+      // Draft previews never replace canonical run artifacts: they get a
+      // unique file under previews/ and exportRun leaves run.json alone.
+      const preview = body.preview === true || quality === 'draft';
+      const executeExport = async (): Promise<void> => {
+        try {
+          const runDir = join(runsDir, manifest.id);
+          const outputPath = preview
+            ? join(runDir, 'previews', `preview-${job.id}.${format}`)
+            : undefined;
+          let compose: ComposeDiagnostics | undefined;
+          let cacheHit = false;
+          let resultInfo:
+            | {
+                durationMs: number;
+                width: number;
+                height: number;
+                fps: number;
+                frames: number;
+              }
+            | undefined;
+          const videoPath = await exportRun(runDir, {
+            ...(outputPath === undefined ? {} : { outputPath }),
+            ...(preview ? { preview: true } : {}),
+            theme,
+            pace,
+            format,
+            fps,
+            quality,
+            ...(motion === undefined ? {} : { motion }),
+            ...(stage === undefined ? {} : { stage }),
+            signal: job.controller.signal,
+            onCache: (hit) => {
+              cacheHit = hit;
+              if (hit) {
                 jobs.emit(job, {
                   type: 'progress',
-                  message: 'Composing video',
-                  progress: fraction,
-                }),
-            });
-            jobs.complete(job, { runId: manifest.id, videoPath });
-          } catch (error) {
-            jobs.fail(job, error);
-          }
-        })(),
-      );
+                  message: 'Reused a cached export for identical inputs',
+                  progress: 1,
+                });
+              }
+            },
+            onStats: (stats) => {
+              compose = stats;
+            },
+            onResult: (info) => {
+              resultInfo = info;
+            },
+            onProgress: (fraction) =>
+              jobs.emit(job, {
+                type: 'progress',
+                message: 'Composing video',
+                progress: fraction,
+              }),
+          });
+          const refreshed = findRun(manifest.id);
+          const probe = toProbeDiagnostics(refreshed?.browserEngineProbe);
+          const warnings = buildWarnings({
+            status: refreshed?.status,
+            failureStage: refreshed?.failureStage,
+            error: refreshed?.error,
+            probe,
+            probeError: refreshed?.browserEngineProbeError,
+            quality,
+            cacheHit,
+          });
+          const durationMs = resultInfo?.durationMs ?? refreshed?.durationMs;
+          const output = resultInfo
+            ? {
+                width: resultInfo.width,
+                height: resultInfo.height,
+                fps: resultInfo.fps,
+                frames: resultInfo.frames,
+              }
+            : refreshed?.output;
+          const result: JobResult = {
+            runId: manifest.id,
+            videoPath,
+            ...(durationMs == null ? {} : { durationMs }),
+            ...(output === undefined ? {} : { output }),
+            ...(compose === undefined ? {} : { compose }),
+            ...(preview
+              ? {
+                  preview: true,
+                  previewOfRunId: manifest.id,
+                  previewUrl: `/api/runs/${encodeURIComponent(manifest.id)}/previews/${encodeURIComponent(basename(videoPath))}`,
+                  canonicalManifestUnchanged: true,
+                }
+              : {}),
+            cacheHit,
+            quality,
+            format,
+            ...(resolvedVariant === undefined
+              ? {}
+              : { presentationVariant: resolvedVariant.variantId }),
+            ...(warnings.length > 0 ? { warnings } : {}),
+          };
+          jobs.complete(job, result);
+        } catch (error) {
+          jobs.fail(job, error);
+        }
+      };
+      if (preview) {
+        jobs.emit(job, { type: 'progress', message: 'Queued draft preview', progress: 0 });
+        jobs.track(
+          job,
+          previews
+            .schedule(
+              {
+                id: job.id,
+                key: manifest.id,
+                signal: job.controller.signal,
+                abort: () => job.controller.abort(),
+              },
+              executeExport,
+            )
+            .catch((error: unknown) => {
+              if (job.status === 'running') jobs.fail(job, error);
+            }),
+        );
+      } else {
+        jobs.track(job, executeExport());
+      }
       const response: ExportResponse = { jobId: job.id };
       return reply.code(202).send(response);
     },
@@ -340,6 +588,71 @@ export async function createStudioServer(
     const response: CreateRunResponse = { jobId: job.id };
     return reply.code(202).send(response);
   });
+
+  app.get('/api/batches', async () => ({ batches: batches.list() }));
+
+  const sendBatchError = (reply: FastifyReply, error: unknown) => {
+    if (error instanceof StudioBatchValidationError) {
+      return reply.code(400).send({ error: error.message });
+    }
+    if (error instanceof StudioBatchNotFoundError) {
+      return reply.code(404).send({ error: error.message });
+    }
+    if (error instanceof StudioBatchConflictError) {
+      return reply.code(409).send({ error: error.message });
+    }
+    throw error;
+  };
+
+  app.post('/api/batches', async (request, reply) => {
+    const body = parseBody(studioBatchRequestSchema, request.body, reply);
+    if (!body) return;
+    try {
+      return reply.code(202).send(batches.create(body as StudioBatchRequest));
+    } catch (error) {
+      return sendBatchError(reply, error);
+    }
+  });
+
+  app.get<{ Params: { id: string } }>('/api/batches/:id', async (request, reply) => {
+    try {
+      return batches.get(request.params.id);
+    } catch (error) {
+      return sendBatchError(reply, error);
+    }
+  });
+
+  app.post<{ Params: { id: string } }>('/api/batches/:id/cancel', async (request, reply) => {
+    try {
+      return reply.code(202).send(batches.cancel(request.params.id));
+    } catch (error) {
+      return sendBatchError(reply, error);
+    }
+  });
+
+  app.post<{ Params: { id: string } }>('/api/batches/:id/resume', async (request, reply) => {
+    try {
+      return reply.code(202).send(batches.resume(request.params.id));
+    } catch (error) {
+      return sendBatchError(reply, error);
+    }
+  });
+
+  app.get<{ Params: { id: string; jobId: string; outputName: string } }>(
+    '/api/batches/:id/outputs/:jobId/:outputName',
+    (request, reply) => {
+      try {
+        const filePath = batches.outputFile(
+          request.params.id,
+          request.params.jobId,
+          request.params.outputName,
+        );
+        return sendVideo(request, reply, filePath);
+      } catch (error) {
+        return sendBatchError(reply, error);
+      }
+    },
+  );
 
   app.get('/api/jobs', async () => ({ jobs: jobs.list() }));
 
@@ -631,6 +944,14 @@ async function executeRun(
       onProgress: (message, progress) =>
         context.jobs.emit(job, { type: 'progress', message, progress }),
     });
+    const probe = result.browserEngineProbe
+      ? toProbeDiagnostics(result.browserEngineProbe)
+      : undefined;
+    const warnings = buildWarnings({
+      status: 'completed',
+      probe,
+      probeError: result.browserEngineProbeError,
+    });
     context.jobs.complete(job, {
       runId: basename(result.runDir),
       runDir: result.runDir,
@@ -638,6 +959,18 @@ async function executeRun(
       durationMs: result.durationMs,
       frames: result.frameCount,
       output: result.output ?? undefined,
+      ...(result.browserEngine === undefined ? {} : { browserEngine: result.browserEngine }),
+      ...(result.browserEngineRequested === undefined
+        ? {}
+        : { browserEngineRequested: result.browserEngineRequested }),
+      ...(result.browserEngineReason === undefined
+        ? {}
+        : { browserEngineReason: result.browserEngineReason }),
+      ...(probe === undefined ? {} : { browserEngineProbe: probe }),
+      ...(result.browserEngineProbeError === undefined
+        ? {}
+        : { browserEngineProbeError: result.browserEngineProbeError }),
+      ...(warnings.length > 0 ? { warnings } : {}),
     });
   } catch (error) {
     context.jobs.fail(job, error);

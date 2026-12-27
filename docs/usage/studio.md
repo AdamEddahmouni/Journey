@@ -48,6 +48,30 @@ Host and Origin checks are precise:
    and a cancel button. Closing Studio aborts any running job before the process exits.
 4. **Review.** Play the produced video in the runs panel, or export it again in another format.
 
+## Draft previews and diagnostics
+
+- **Draft preview** re-renders stored frames of an existing run at draft quality without opening a
+  browser. It is written under that run's `previews/` directory with a unique name and is shown in
+  a separate, clearly labelled Draft preview block. It never changes the canonical `video`,
+  `durationMs` or `output` fields in `run.json`, and files or exports you already have stay
+  untouched after preview success, failure or cancellation. The preview request can also apply
+  the open project's presentation size so an aspect-ratio change can be previewed against the
+  stored recording. Rapid requests get separate files and do not overwrite each other.
+- **Preview scheduling** keeps at most one draft preview rendering and queues up to eight more.
+  A newer preview request for the same run supersedes older queued or active previews for that
+  run: obsolete queued requests are cancelled and the active one is aborted so its partial file
+  is cleaned up before the newer request starts. Other runs wait in order and the oldest queued
+  request is dropped if the queue is full. A request that waits while another preview is active
+  reports "Queued draft preview". Final exports and recording jobs are not scheduled by this
+  queue and are never superseded or delayed by preview activity. Prepared previews are reused
+  when their cache key matches the source capture and presentation settings.
+- **Diagnostics** appear below the video for the shown run or job: status, browser engine and
+  requested engine, capability-probe result and timestamp when available, capture time, frame
+  count, output format and dimensions, quality, cache-hit state, composition timings, worker
+  count and frame reuse. Missing or malformed fields are omitted rather than failing playback.
+- **Map application** also accepts the current project objective and forwards it to discovery, so
+  the discovered map reports objective coverage and duplicate-content groups.
+
 ## Editing
 
 - Edit a step in place: action fields, target, text or value, `scene`, and the per-step motion,
@@ -177,14 +201,51 @@ Studio lists recorded desktop sessions under **Agent sessions**:
 See [Project format](project-format.md#desktop-projects-schemaversion-2) for the v2 document and
 [Desktop agent](agent.md) for recording, policy and privacy limits.
 
+## Batch exports
+
+The **Batch exports** panel reuses the core batch scheduler to export several existing runs in one
+request. Select recordings, one or more output formats (MP4, WebM, GIF), an aspect ratio (source
+stage, 16:9, 9:16 or 1:1), quality, MP4 encoder and composition workers, and a bounded concurrency
+(1-4) with an optional memory budget in MiB. GIF output is limited to 1280x720; the panel rejects
+portrait GIF before sending the request.
+
+Each batch shows aggregate progress, requested and effective concurrency with the scheduler's
+reason, per-job and per-output state, reused outputs after a resume, elapsed time, failure kind and
+message. Running batches can be cancelled; stopped, failed or interrupted batches can be resumed
+through the same manifest, so matching completed outputs are reused. Completed outputs can be
+played or downloaded from the panel.
+
+Batch outputs live under `artifacts/runs/.batch-exports/<batch-id>/` with the core `manifest.json`,
+the validated batch spec and Studio metadata. The hidden folder is not listed as a run. Studio
+accepts only run ids, never paths: every job must name an existing run inside the Studio runs
+folder, output specs are parsed by the core batch schema, and completed artifacts are served only
+after checking job/output membership in the manifest and real-path containment inside that batch's
+folder. Each batch uses its own output folder and core lock, so concurrent batches do not share
+manifests or output files. Original recordings are never modified by batch exports.
+
+MCP evaluation: the existing `journey batch` CLI and the Studio panel already cover batch export
+for local users. This lane does not add an MCP batch tool: mutating exports from an agent session
+would widen the opt-in MCP surface beyond its current bounded read/plan/single-export operations
+without a demonstrated workflow that the CLI cannot serve. A future MCP tool should accept run ids
+and validated output specs against the same authorized runs directory, not arbitrary paths.
+
 ## API surface
 
 The Studio HTTP API is an internal interface for the bundled UI, not a stable public API. Its routes
 at this revision are: `GET /api/health`; `GET /api/session`; `POST /api/plan`, `POST /api/discover`,
 `GET /api/runs`, `POST /api/runs`, `GET /api/runs/:id`, `GET /api/runs/:id/video`,
-`POST /api/runs/:id/export`; `GET /api/jobs`, `GET /api/jobs/:id`,
-`POST /api/jobs/:id/cancel`, `GET /api/jobs/:id/events`; `GET /api/sessions`,
+`GET /api/runs/:id/previews/:file`, `POST /api/runs/:id/export`; `GET /api/jobs`,
+`GET /api/jobs/:id`, `POST /api/jobs/:id/cancel`, `GET /api/jobs/:id/events`; `GET /api/batches`,
+`POST /api/batches`, `GET /api/batches/:id`, `POST /api/batches/:id/cancel`,
+`POST /api/batches/:id/resume`, `GET /api/batches/:id/outputs/:jobId/:outputName`;
+`GET /api/sessions`,
 `POST /api/sessions/:id/open`; and `GET /api/projects`, `POST /api/projects`,
 `GET /api/projects/:id`, `PUT /api/projects/:id`, `DELETE /api/projects/:id`. New browser run jobs
 created through `POST /api/runs` accept browser schema v1; project storage and open/import accept
-both schema versions.
+both schema versions. Export requests accept `quality`, `stage` and `preview`; a draft quality or
+preview request produces a preview artifact under `previews/` and leaves the run manifest
+unchanged, while a final export updates the canonical run metadata. Draft preview requests pass
+through the bounded single-active preview queue described above; a request superseded by a newer
+preview for the same run is cancelled before or during rendering. The server reads manifests
+through schema validation and serves only preview files matching the generated preview filename
+pattern.

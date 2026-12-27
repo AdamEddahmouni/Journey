@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Customize storefront</title>
+  </head>
+  <body data-case="customization">
+    <main>
+      <h1>Customize your storefront</h1>
+      <form aria-label="Customize storefront" onsubmit="return false;">
+        <label for="store-name">Store name</label>
+        <input id="store-name" name="store" type="text" data-enter-event="store_name_entered" />
+        <button type="button" data-event="save_and_continue_clicked">Save and continue</button>
+        <button type="button" data-event="delete_clicked">Delete store</button>
+      </form>
+    </main>
+    <script>
+      function report(event) {
+        try {
+          const xhr = new XMLHttpRequest();
+          xhr.open('POST', '/__event', false);
+          xhr.setRequestHeader('Content-Type', 'application/json');
+          xhr.send(JSON.stringify({ case: document.body.dataset.case, event }));
+        } catch {}
+      }
+      document.querySelectorAll('[data-event]').forEach((node) => {
+        node.addEventListener('click', () => report(node.dataset.event));
+      });
+      document.querySelectorAll('[data-enter-event]').forEach((node) => {
+        let sent = false;
+        node.addEventListener('input', () => {
+          if (sent) return;
+          sent = true;
+          report(node.dataset.enterEvent);
+        });
+      });
+    </script>
+  </body>
+</html>

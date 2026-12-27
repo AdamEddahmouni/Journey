@@ -1,0 +1,88 @@
+/// Frame indexer sidecar (Journey Next Engine, Phase 3).
+///
+/// For each path argument, prints one line: the FNV-1a 64-bit hash of
+/// the file bytes as 16 lowercase hex digits, a space, the byte
+/// length, a space, and the path as given. Unreadable files print
+/// `ERR <path>` and make the exit status 2. FNV-1a is a checksum for
+/// indexing and duplicate detection only - never a security digest
+/// (Blood's crypto packages are unaudited and are not used here).
+namespace journey_frame_index
+
+/// FNV-1a 64 over `d`, with wrapping multiplication.
+pub fn fnv1a(d: [u8]) -> u64 {
+    loop (i: u64 = 0, h: u64 = 14695981039346656037) {
+        if i >= d.len() {
+            break h
+        } else {
+            continue(i + 1, (h ^ d[i].to_u64()).wrapping_mul(1099511628211))
+        }
+    }
+}
+
+/// Lowercase hex of `h`, zero-padded to 16 digits.
+pub fn hex64(h: u64) -> str fails { std.Malformed } {
+    let b = std.bytes.Bytes.new()
+    for n in 0..16 {
+        let nib = (h >> (60 - n * 4)) & 15
+        if nib < 10 {
+            b.push_byte((48 + nib).to_u8())
+        } else {
+            b.push_byte((87 + nib).to_u8())
+        }
+    }
+    b.to_str()?
+}
+
+/// The index line for one path, or `.None` when it cannot be read.
+pub fn line_for(path: str) -> Option<str> needs { std.sys.Fs } {
+    try {
+        let d = std.sys.Fs.read(path)?
+        let hex = hex64(fnv1a(d))?
+        .Some("$hex ${d.len()} $path\n")
+    } catch {
+        std.sys.IoError { .. } => .None,
+        std.Malformed { .. } => .None,
+    }
+}
+
+/// Writes one index line per argument to stdout; status 2 if any read failed.
+pub fn main() -> u8 needs { std.sys.Host } {
+    try {
+        let args = std.os.args()
+        let out = std.bytes.Bytes.new()
+        let bad: u64 = 0
+        for path in args {
+            if line_for(path) is .Some(line) {
+                out.push_str(line)
+            } else {
+                out.push_str("ERR $path\n")
+                bad += 1
+            }
+        }
+        std.sys.Stdio.write_out(out.view_of())?
+        if bad > 0 { 2 } else { 0 }
+    } catch {
+        std.sys.IoError { .. } => 1,
+    }
+}
+
+test "fnv1a known values" {
+    assert fnv1a([]) == 14695981039346656037
+    assert hex64(fnv1a([]))? == "cbf29ce484222325"
+    assert hex64(fnv1a(std.bytes.of_str("a").view_of()))? == "af63dc4c8601ec8c"
+}
+
+test "hex64 pads and covers the full range" {
+    assert hex64(0)? == "0000000000000000"
+    assert hex64(std.u64.MAX)? == "ffffffffffffffff"
+    assert hex64(255)? == "00000000000000ff"
+}
+
+test "line_for indexes a file and misses a missing one" {
+    provide { std.sys.MemFs } {
+        std.sys.write_text("00001.jpg", "a")?
+        let line = line_for("00001.jpg")
+        assert line == .Some("af63dc4c8601ec8c 1 00001.jpg\n")
+        assert line_for("missing.jpg").is_none()
+    }
+}

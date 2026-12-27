@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   applyKeyframeMotion,
   cameraAt,
+  clickRipples,
   DEFAULT_MOTION_PROFILE,
   planCamera,
   planCursor,
@@ -10,15 +11,23 @@ import {
 } from '../motion/index.js';
 import type { TimelineEvent } from '../timeline.js';
 import {
+  createStageLayers,
   drawStage,
+  encoderArgs,
   encoderSettings,
+  frameStateSignature,
+  probeHardwareEncoder,
+  selectExportEncoder,
+  validateExportEncoder,
   gifPaletteStrategy,
   GIF_TWO_PASS_THRESHOLD_BYTES,
+  resolveComposeWorkers,
   stagePoint,
   stageTransform,
   THEMES,
   wrapText,
   type DrawState,
+  type PreparedCompose,
   type StageAppearance,
 } from './compositor.js';
 import { stageLayout } from './layout.js';
@@ -423,6 +432,58 @@ describe('compositor rendering', () => {
     expect(changedPixels(branded)).toBeGreaterThan(20);
   });
 
+  it('keeps a lower-left callout bubble inside the stage frame', () => {
+    const width = 640;
+    const height = 360;
+    const viewport = { width: 1_920, height: 1_080 };
+    const layout = stageLayout({ width, height }, viewport);
+    const events: TimelineEvent[] = [];
+    const base = {
+      image: null,
+      layout,
+      viewport,
+      tMs: 1_000,
+      theme: THEMES.dark,
+      caption: 'example.test',
+      profile: DEFAULT_MOTION_PROFILE,
+      cameraKeyframes: planCamera(events, viewport),
+      cursorPlan: planCursor(events, viewport),
+      ripples: [],
+    };
+    const render = (elements?: DrawState['elements']): Uint8ClampedArray => {
+      const canvas = createCanvas(width, height);
+      const context = canvas.getContext('2d');
+      drawStage(context, { ...base, ...(elements ? { elements } : {}) });
+      return context.getImageData(0, 0, width, height).data;
+    };
+    const plain = render();
+    const withCallout = render([
+      {
+        id: 'lower-left',
+        kind: 'callout',
+        text: 'Lower-left callout note',
+        region: { x: 60, y: 880, width: 240, height: 100 },
+        x: 0,
+        y: 1,
+        startMs: 0,
+        endMs: 2_000,
+      },
+    ]);
+    let edgeChanges = 0;
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        if (x >= 2 && x < width - 2 && y >= 2 && y < height - 2) continue;
+        const index = (y * width + x) * 4;
+        const delta =
+          Math.abs(withCallout[index]! - plain[index]!) +
+          Math.abs(withCallout[index + 1]! - plain[index + 1]!) +
+          Math.abs(withCallout[index + 2]! - plain[index + 2]!);
+        if (delta > 12) edgeChanges += 1;
+      }
+    }
+    expect(edgeChanges).toBe(0);
+  });
+
   it('maps export quality to documented encoder settings', () => {
     expect(encoderSettings('mp4')).toEqual({ preset: 'medium', crf: 18 });
     expect(encoderSettings('mp4', 'draft')).toEqual({ preset: 'veryfast', crf: 26 });
@@ -501,6 +562,226 @@ describe('compositor rendering', () => {
       if (dot[index] !== theme[index]) cursorChanged += 1;
     }
     expect(cursorChanged).toBeGreaterThan(10);
+  });
+
+  it('matches drawing directly when the static stage chrome is pre-rendered', () => {
+    const layout = stageLayout({ width: 640, height: 360 }, viewport);
+    const events: TimelineEvent[] = [
+      {
+        type: 'click',
+        tMs: 500,
+        x: 900,
+        y: 500,
+        box: { x: 800, y: 450, width: 200, height: 100 },
+        label: null,
+      },
+    ];
+    const appearance: StageAppearance = { background: 'grid', cursor: 'dot' };
+    const layers = createStageLayers(layout, THEMES.light, appearance);
+    const render = (cached: boolean): Uint8ClampedArray => {
+      const canvas = createCanvas(640, 360);
+      const context = canvas.getContext('2d');
+      drawStage(context, {
+        image: null,
+        layout,
+        viewport,
+        tMs: 500,
+        theme: THEMES.light,
+        caption: 'example.test',
+        profile: DEFAULT_MOTION_PROFILE,
+        cameraKeyframes: planCamera(events, viewport),
+        cursorPlan: planCursor(events, viewport),
+        ripples: clickRipples(events),
+        appearance,
+        ...(cached ? { layers } : {}),
+      });
+      return context.getImageData(0, 0, 640, 360).data;
+    };
+    expect(Buffer.from(render(true)).equals(Buffer.from(render(false)))).toBe(true);
+  });
+
+  it('reuses a frame only when every visible input is unchanged', () => {
+    const events: TimelineEvent[] = [
+      { type: 'navigate', tMs: 0, url: 'http://localhost:3000' },
+      {
+        type: 'click',
+        tMs: 1_000,
+        x: 900,
+        y: 500,
+        box: { x: 820, y: 460, width: 160, height: 80 },
+        label: null,
+      },
+    ];
+    const layout = stageLayout({ width: 640, height: 360 }, viewport);
+    const planned = applyKeyframeMotion(
+      events,
+      planCamera(events, viewport),
+      planCursor(events, viewport),
+      viewport,
+      DEFAULT_MOTION_PROFILE,
+    );
+    const prepared: PreparedCompose = {
+      runDir: '.',
+      frames: [{ file: '00001.jpg', tMs: 0, presentedAtMs: 0, width: 1_920, height: 1_080 }],
+      viewport,
+      layout,
+      theme: THEMES.dark,
+      caption: 'example.test',
+      profile: DEFAULT_MOTION_PROFILE,
+      cameraKeyframes: planned.camera,
+      cursorPlan: planned.cursor,
+      ripples: clickRipples(events),
+      elements: [],
+    };
+    // A settled overview is identical from one output frame to the next.
+    expect(frameStateSignature(prepared, 2_600)).toBe(frameStateSignature(prepared, 2_633));
+    // Cursor travel and the camera move change the frame.
+    expect(frameStateSignature(prepared, 700)).not.toBe(frameStateSignature(prepared, 733));
+    // The click ripple changes it while it is visible.
+    expect(frameStateSignature(prepared, 1_010)).not.toBe(frameStateSignature(prepared, 1_043));
+    // A different source frame always changes the frame.
+    const withSecondFrame: PreparedCompose = {
+      ...prepared,
+      frames: [
+        ...prepared.frames,
+        { file: '00002.jpg', tMs: 800, presentedAtMs: 800, width: 1_920, height: 1_080 },
+      ],
+    };
+    expect(frameStateSignature(withSecondFrame, 900)).not.toBe(
+      frameStateSignature(withSecondFrame, 100),
+    );
+    // An overlay changes the frame while it fades, and stops changing it at full opacity.
+    const overlaid: PreparedCompose = {
+      ...prepared,
+      elements: [{ id: 'caption', kind: 'caption', text: 'Overlay', startMs: 2_500, endMs: 3_500 }],
+    };
+    expect(frameStateSignature(overlaid, 2_560)).not.toBe(frameStateSignature(overlaid, 2_593));
+    expect(frameStateSignature(overlaid, 2_900)).toBe(frameStateSignature(overlaid, 2_933));
+  });
+
+  it('resolves composition worker counts from policy, never from guesswork', () => {
+    const environment = {
+      workerAvailable: true,
+      parallelism: 8,
+      totalMemoryBytes: 16 * 1024 * 1024 * 1024,
+      freeMemoryBytes: 8 * 1024 * 1024 * 1024,
+      stage: { width: 1_920, height: 1_080 },
+      format: 'mp4' as const,
+      quality: 'balanced' as const,
+    };
+    expect(resolveComposeWorkers('auto', 500, environment)).toBe(2);
+    expect(resolveComposeWorkers(undefined, 500, environment)).toBe(2);
+    // Conservative default: short exports, low memory, large stages, slow or
+    // non-MP4 encoders and few cores stay on the calling thread.
+    expect(resolveComposeWorkers('auto', 119, environment)).toBe(1);
+    expect(resolveComposeWorkers('auto', 30, environment)).toBe(1);
+    expect(resolveComposeWorkers('auto', 500, { ...environment, parallelism: 2 })).toBe(1);
+    expect(resolveComposeWorkers('auto', 500, { ...environment, workerAvailable: false })).toBe(1);
+    expect(
+      resolveComposeWorkers('auto', 500, { ...environment, freeMemoryBytes: 1_100 * 1024 * 1024 }),
+    ).toBe(1);
+    expect(
+      resolveComposeWorkers('auto', 500, { ...environment, totalMemoryBytes: 4 * 1024 ** 3 }),
+    ).toBe(1);
+    expect(
+      resolveComposeWorkers('auto', 500, {
+        ...environment,
+        stage: { width: 3_840, height: 2_160 },
+      }),
+    ).toBe(1);
+    expect(resolveComposeWorkers('auto', 500, { ...environment, quality: 'high' })).toBe(1);
+    expect(resolveComposeWorkers('auto', 500, { ...environment, quality: 'draft' })).toBe(2);
+    expect(resolveComposeWorkers('auto', 500, { ...environment, format: 'webm' })).toBe(1);
+    expect(resolveComposeWorkers('auto', 500, { ...environment, format: 'gif' })).toBe(1);
+    // Explicit counts are honored; a missing compiled worker fails loudly.
+    expect(resolveComposeWorkers(1, 500, environment)).toBe(1);
+    expect(resolveComposeWorkers(4, 500, environment)).toBe(4);
+    expect(resolveComposeWorkers(4, 2, environment)).toBe(2);
+    expect(resolveComposeWorkers(2, 500, { ...environment, quality: 'high' })).toBe(2);
+    expect(() => resolveComposeWorkers(2, 500, { ...environment, workerAvailable: false })).toThrow(
+      /compose-worker\.js/,
+    );
+    expect(() => resolveComposeWorkers(0, 500, environment)).toThrow(/between 1 and 8/);
+    expect(() => resolveComposeWorkers(9, 500, environment)).toThrow(/between 1 and 8/);
+    expect(() => resolveComposeWorkers(1.5, 500, environment)).toThrow(/whole number/);
+    expect(() => resolveComposeWorkers('many', 500, environment)).toThrow(/Unknown/);
+  });
+
+  it('keeps software as the default encoder and builds hardware arguments', () => {
+    expect(encoderArgs('mp4', 'balanced')).toContain('libx264');
+    expect(encoderArgs('mp4', 'balanced', 'software')).toContain('libx264');
+    expect(encoderArgs('mp4', 'balanced', 'qsv')).toEqual(
+      expect.arrayContaining(['h264_qsv', '-global_quality', '18', '-pix_fmt', 'nv12']),
+    );
+    expect(encoderArgs('mp4', 'draft', 'qsv')).toEqual(
+      expect.arrayContaining(['-global_quality', '26']),
+    );
+    expect(encoderArgs('mp4', 'high', 'qsv')).toEqual(
+      expect.arrayContaining(['-global_quality', '16']),
+    );
+    expect(encoderArgs('mp4', 'balanced', 'nvenc')).toEqual(
+      expect.arrayContaining(['h264_nvenc', '-cq', '21']),
+    );
+    expect(encoderArgs('webm', 'balanced')).toContain('libvpx-vp9');
+    expect(
+      encoderArgs('gif', 'balanced').some((arg) => arg.includes('palettegen=stats_mode=diff')),
+    ).toBe(true);
+  });
+
+  it('selects encoders from probes, falls back only for auto and fails explicit hardware', () => {
+    const probed: string[] = [];
+    const probe = (encoder: 'qsv' | 'nvenc') => {
+      probed.push(encoder);
+      return encoder === 'qsv'
+        ? { available: true }
+        : { available: false, reason: 'no NVIDIA device' };
+    };
+    expect(selectExportEncoder(undefined, 'mp4', { probe })).toEqual({ encoder: 'software' });
+    expect(selectExportEncoder('software', 'mp4', { probe })).toEqual({ encoder: 'software' });
+    expect(probed).toEqual([]);
+    expect(selectExportEncoder('qsv', 'mp4', { probe })).toEqual({ encoder: 'qsv' });
+    expect(() =>
+      selectExportEncoder('nvenc', 'mp4', {
+        probe: () => ({ available: false, reason: 'no device' }),
+      }),
+    ).toThrow(/NVIDIA NVENC.*no device/);
+    expect(selectExportEncoder('auto', 'mp4', { probe })).toEqual({ encoder: 'qsv' });
+  });
+
+  it('auto tries NVENC after QSV and otherwise falls back to software with reasons', () => {
+    const nvencOnly = selectExportEncoder('auto', 'mp4', {
+      probe: (encoder) =>
+        encoder === 'nvenc' ? { available: true } : { available: false, reason: 'no QSV' },
+    });
+    expect(nvencOnly.encoder).toBe('nvenc');
+    const none = selectExportEncoder('auto', 'mp4', {
+      probe: (encoder) => ({ available: false, reason: `missing ${encoder}` }),
+    });
+    expect(none.encoder).toBe('software');
+    expect(none.fallbackReason).toMatch(/Intel Quick Sync.*missing qsv/);
+    expect(none.fallbackReason).toMatch(/NVIDIA NVENC.*missing nvenc/);
+  });
+
+  it('rejects unknown encoders and hardware encoders for non-MP4 formats', () => {
+    expect(() => validateExportEncoder('bogus', 'mp4')).toThrow(/Unknown export encoder/);
+    expect(() => validateExportEncoder('qsv', 'webm')).toThrow(/only available for MP4/);
+    expect(() => selectExportEncoder('qsv', 'gif')).toThrow(/only available for MP4/);
+    expect(selectExportEncoder('auto', 'webm')).toEqual({ encoder: 'software' });
+  });
+
+  it('probes hardware encoders with a tiny encode and reports the failure reason', () => {
+    const failed = probeHardwareEncoder('qsv', {
+      run: () => ({ status: 1, stderr: 'Error initializing an MFX session\n' }),
+    });
+    expect(failed.available).toBe(false);
+    expect(failed.reason).toMatch(/MFX session/);
+    const missing = probeHardwareEncoder('nvenc', {
+      run: () => ({ status: null, error: new Error('ffmpeg not found') }),
+    });
+    expect(missing.available).toBe(false);
+    expect(missing.reason).toMatch(/ffmpeg not found/);
+    const ok = probeHardwareEncoder('qsv', { run: () => ({ status: 0 }) });
+    expect(ok.available).toBe(true);
   });
 
   it('keeps the resting cursor at its last target instead of the next move', async () => {

@@ -12,6 +12,11 @@ under which license family, and what must be audited before any redistribution.
   not bundle them. FFmpeg builds can be LGPL or GPL depending on configuration and
   codecs, and Playwright's Chromium has its own notices; both must be audited
   before any binary is redistributed.
+- Blood Browser and Blood Lang are **external experimental/research tools**. Journey does
+  not bundle, download, install or start them; the experimental engine path only attaches to a
+  user-run Blood CDP server. Both are MIT-licensed (Blood Browser by Context.dev, Blood Lang
+  by Anomaly) and carry third-party notices upstream that must be reproduced if anyone
+  redistributes a Blood binary. The Blood sidecar experiment is not shipped.
 - `scripts/package-local.mjs` builds local packaging candidates. It writes a
   CycloneDX SBOM for the CLI deployment graph to `artifacts/packaging/sbom.cdx.json`
   and copies it to `artifacts/sbom.cdx.json`. Both paths are gitignored and are
@@ -36,18 +41,20 @@ binary) and Electron; these are not part of the CLI production deployment graph.
 
 ## Primary dependencies
 
-| Dependency            | Role                                                                                   | License family (verify the exact package at release) |
-| --------------------- | -------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| Playwright / Chromium | Browser automation                                                                     | Apache-2.0 (Chromium external, own notices)          |
-| Zod                   | Schema validation                                                                      | MIT                                                  |
-| Fastify               | Local Studio API                                                                       | MIT                                                  |
-| React / Vite          | Studio interface and build                                                             | MIT                                                  |
-| Tailwind CSS          | Studio styling (development tooling)                                                   | MIT                                                  |
-| Commander.js          | CLI                                                                                    | MIT                                                  |
-| @napi-rs/canvas       | Frame composition                                                                      | MIT                                                  |
-| Pino                  | Logging (Fastify dependency)                                                           | MIT                                                  |
-| Electron 45.8.2       | Experimental desktop shell runtime (`apps/desktop` devDependency; not in the CLI SBOM) | MIT                                                  |
-| FFmpeg (external)     | Video encoding                                                                         | LGPL/GPL depending on the build                      |
+| Dependency                                   | Role                                                                                         | License family (verify the exact package at release)         |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| Playwright / Chromium                        | Browser automation                                                                           | Apache-2.0 (Chromium external, own notices)                  |
+| Zod                                          | Schema validation                                                                            | MIT                                                          |
+| Fastify                                      | Local Studio API                                                                             | MIT                                                          |
+| React / Vite                                 | Studio interface and build                                                                   | MIT                                                          |
+| Tailwind CSS                                 | Studio styling (development tooling)                                                         | MIT                                                          |
+| Commander.js                                 | CLI                                                                                          | MIT                                                          |
+| @napi-rs/canvas                              | Frame composition                                                                            | MIT                                                          |
+| Pino                                         | Logging (Fastify dependency)                                                                 | MIT                                                          |
+| Electron 45.8.2                              | Experimental desktop shell runtime (`apps/desktop` devDependency; not in the CLI SBOM)       | MIT                                                          |
+| FFmpeg (external)                            | Video encoding                                                                               | LGPL/GPL depending on the build                              |
+| Blood Browser 0.1.1 (external, experimental) | Optional CDP-attached engine for discovery and preview (`--engine blood` or `--engine auto`) | MIT (Context.dev; third-party notices upstream); not bundled |
+| Blood Lang 0.0.23 (external, research only)  | Frame-index sidecar experiment in `experiments/blood/frame-index/`; not shipped              | MIT (Anomaly; third-party notices upstream); not bundled     |
 
 ## Before publishing binary or package releases
 

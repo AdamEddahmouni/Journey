@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Revenue analytics - Dashboard with charts</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0b1017;
+        --panel: #131b26;
+        --line: #253244;
+        --text: #e8eef5;
+        --muted: #9eb0c4;
+        --accent: #60a5fa;
+        --accent-2: #34d399;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font-family:
+          system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        line-height: 1.45;
+      }
+      main {
+        max-width: 1040px;
+        margin: 0 auto;
+        padding: 24px;
+      }
+      header {
+        display: flex;
+        gap: 12px;
+        align-items: flex-end;
+        justify-content: space-between;
+        flex-wrap: wrap;
+      }
+      h1 {
+        font-size: 2rem;
+        margin: 0 0 4px;
+      }
+      h2 {
+        font-size: 1.15rem;
+        margin: 0 0 10px;
+      }
+      .controls {
+        display: flex;
+        gap: 10px;
+        align-items: flex-end;
+        flex-wrap: wrap;
+        margin: 18px 0;
+      }
+      label {
+        display: block;
+        font-size: 0.85rem;
+        color: var(--muted);
+      }
+      select {
+        margin-top: 4px;
+        padding: 8px 10px;
+        border-radius: 8px;
+        border: 1px solid var(--line);
+        background: #0d141d;
+        color: var(--text);
+        font: inherit;
+      }
+      button {
+        background: var(--accent);
+        color: #06142a;
+        border: 0;
+        border-radius: 8px;
+        padding: 9px 14px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      button.secondary {
+        background: transparent;
+        border: 1px solid var(--line);
+        color: var(--text);
+      }
+      .kpis {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+        gap: 12px;
+      }
+      .kpi {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 14px;
+      }
+      .kpi strong {
+        display: block;
+        font-size: 1.6rem;
+        color: var(--accent-2);
+      }
+      .kpi span {
+        color: var(--muted);
+        font-size: 0.9rem;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: 1.5fr 1fr;
+        gap: 14px;
+        margin-top: 16px;
+      }
+      @media (max-width: 760px) {
+        .grid {
+          grid-template-columns: 1fr;
+        }
+      }
+      .panel {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 16px;
+      }
+      svg {
+        width: 100%;
+        height: 220px;
+        display: block;
+      }
+      .bar {
+        fill: url(#bar-gradient);
+      }
+      .axis {
+        stroke: #334155;
+        stroke-width: 1;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-top: 10px;
+      }
+      th,
+      td {
+        text-align: left;
+        border-bottom: 1px solid var(--line);
+        padding: 7px 6px;
+      }
+      th {
+        color: var(--muted);
+        font-size: 0.85rem;
+      }
+      .status {
+        color: var(--accent-2);
+        min-height: 1.5em;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div>
+          <h1>Revenue analytics</h1>
+          <p style="color: var(--muted); margin: 0">
+            Subscription revenue, expansion and churn by week.
+          </p>
+        </div>
+      </header>
+      <div class="controls" role="group" aria-label="Dashboard filters">
+        <div>
+          <label for="range">Date range</label>
+          <select id="range">
+            <option value="7">Last 7 days</option>
+            <option value="30" selected>Last 30 days</option>
+            <option value="90">Last quarter</option>
+          </select>
+        </div>
+        <button type="button" id="refresh">Refresh data</button>
+        <button type="button" id="snapshot" class="secondary">Prepare snapshot</button>
+        <p id="status" class="status" role="status" style="margin: 0 0 8px">Data is current.</p>
+      </div>
+      <section class="kpis" aria-label="Key metrics">
+        <article class="kpi">
+          <span>Monthly recurring revenue</span><strong id="mrr">$184k</strong>
+        </article>
+        <article class="kpi">
+          <span>Net revenue retention</span><strong id="nrr">112%</strong>
+        </article>
+        <article class="kpi">
+          <span>Active accounts</span><strong id="accounts">148</strong>
+        </article>
+        <article class="kpi"><span>Churned this period</span><strong id="churn">2</strong></article>
+      </section>
+      <div class="grid">
+        <section class="panel" aria-labelledby="revenue-heading">
+          <h2 id="revenue-heading">Revenue by week</h2>
+          <svg viewBox="0 0 560 220" role="img" aria-labelledby="revenue-chart-title">
+            <title id="revenue-chart-title">Bar chart of weekly revenue</title>
+            <defs>
+              <linearGradient id="bar-gradient" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#60a5fa" />
+                <stop offset="100%" stop-color="#1d4ed8" />
+              </linearGradient>
+            </defs>
+            <g id="bars"></g>
+            <line class="axis" x1="28" y1="196" x2="544" y2="196" />
+          </svg>
+        </section>
+        <section class="panel" aria-labelledby="channels-heading">
+          <h2 id="channels-heading">Top channels</h2>
+          <table>
+            <thead>
+              <tr>
+                <th>Channel</th>
+                <th>Revenue</th>
+                <th>Share</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Direct</td>
+                <td>$84k</td>
+                <td>46%</td>
+              </tr>
+              <tr>
+                <td>Partner</td>
+                <td>$58k</td>
+                <td>31%</td>
+              </tr>
+              <tr>
+                <td>Organic search</td>
+                <td>$29k</td>
+                <td>16%</td>
+              </tr>
+              <tr>
+                <td>Events</td>
+                <td>$13k</td>
+                <td>7%</td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+      </div>
+    </main>
+    <script>
+      const ranges = {
+        7: [12, 16, 14, 20, 18, 22, 25],
+        30: [14, 19, 17, 24, 22, 28, 31, 27],
+        90: [9, 12, 15, 14, 19, 22, 25, 24, 29, 33, 30, 36],
+      };
+      const range = document.getElementById('range');
+      const status = document.getElementById('status');
+      const metrics = {
+        7: ['$46k', '109%', '146', '1'],
+        30: ['$184k', '112%', '148', '2'],
+        90: ['$512k', '115%', '151', '5'],
+      };
+
+      function draw() {
+        const values = ranges[range.value];
+        const width = 500 / values.length;
+        const max = Math.max(...values);
+        document.getElementById('bars').innerHTML = values
+          .map((value, index) => {
+            const height = Math.round((value / max) * 160);
+            const x = 34 + index * width;
+            const y = 196 - height;
+            return `<rect class="bar" x="${x.toFixed(1)}" y="${y}" width="${(width * 0.62).toFixed(1)}" height="${height}" rx="5"></rect>`;
+          })
+          .join('');
+        const [mrr, nrr, accounts, churn] = metrics[range.value];
+        document.getElementById('mrr').textContent = mrr;
+        document.getElementById('nrr').textContent = nrr;
+        document.getElementById('accounts').textContent = accounts;
+        document.getElementById('churn').textContent = churn;
+      }
+
+      range.addEventListener('change', () => {
+        draw();
+        status.textContent = `Showing ${range.options[range.selectedIndex].text}.`;
+      });
+      document.getElementById('refresh').addEventListener('click', () => {
+        draw();
+        status.textContent = 'Data refreshed just now.';
+      });
+      document.getElementById('snapshot').addEventListener('click', () => {
+        status.textContent = 'Snapshot ready for review.';
+      });
+      draw();
+    </script>
+  </body>
+</html>

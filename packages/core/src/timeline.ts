@@ -48,6 +48,13 @@ export interface PointerActionEvent {
   x: number;
   y: number;
   box: Box | null;
+  /**
+   * Visible context around the target, in viewport pixels: the open dialog
+   * or the content region the target belongs to (header, main, form or the
+   * content column band). Captured at interaction time; absent in legacy
+   * timelines, where the camera frames the target box alone.
+   */
+  contextBox?: Box | null;
   label: string | null;
   motion?: PointerMotion;
 }

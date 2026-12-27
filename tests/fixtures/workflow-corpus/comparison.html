@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Compare plans</title>
+  </head>
+  <body data-case="comparison">
+    <main>
+      <h1>Plans and features</h1>
+      <section>
+        <h2>Starter</h2>
+        <p>Basic features for small teams.</p>
+      </section>
+      <section>
+        <h2>Growth</h2>
+        <p>Advanced features for growing teams.</p>
+      </section>
+      <button
+        type="button"
+        data-event="compare_plans_clicked"
+        onclick="document.getElementById('comparison-table').hidden = false"
+      >
+        Compare plans
+      </button>
+      <section id="comparison-table" hidden>
+        <h2>Feature comparison</h2>
+        <table>
+          <tr>
+            <th>Feature</th>
+            <th>Starter</th>
+            <th>Growth</th>
+          </tr>
+          <tr>
+            <td>Users</td>
+            <td>5</td>
+            <td>50</td>
+          </tr>
+        </table>
+      </section>
+    </main>
+    <script>
+      function report(event) {
+        try {
+          const xhr = new XMLHttpRequest();
+          xhr.open('POST', '/__event', false);
+          xhr.setRequestHeader('Content-Type', 'application/json');
+          xhr.send(JSON.stringify({ case: document.body.dataset.case, event }));
+        } catch {}
+      }
+      document.querySelectorAll('[data-event]').forEach((node) => {
+        node.addEventListener('click', () => report(node.dataset.event));
+      });
+    </script>
+  </body>
+</html>

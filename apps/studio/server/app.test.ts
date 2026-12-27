@@ -283,7 +283,14 @@ describe('Studio planning jobs', () => {
   interface JobBody {
     status: string;
     error?: string;
-    result?: { plan?: { project: { steps: unknown[] } } };
+    result?: {
+      plan?: {
+        project: { steps: unknown[] };
+        browserEngine?: string | null;
+        browserEngineRequested?: string | null;
+        browserEngineReason?: string | null;
+      };
+    };
   }
 
   const waitForJob = async (id: string): Promise<JobBody> => {
@@ -309,6 +316,76 @@ describe('Studio planning jobs', () => {
     const job = await waitForJob(jobId);
     expect(job.status).toBe('completed');
     expect(job.result?.plan?.project.steps.length).toBeGreaterThan(0);
+  }, 120_000);
+
+  it('accepts an explicit browser engine and reports the selection', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/plan',
+      headers: { ...host, 'x-journey-token': token },
+      payload: { url: `${origin}/`, engine: 'chromium' },
+    });
+    expect(response.statusCode).toBe(202);
+    const job = await waitForJob((response.json() as { jobId: string }).jobId);
+    expect(job.status).toBe('completed');
+    expect(job.result?.plan?.browserEngine).toBe('chromium');
+    expect(job.result?.plan?.browserEngineRequested).toBe('chromium');
+    expect(job.result?.plan?.browserEngineReason).toEqual(expect.any(String));
+    expect(job.result?.plan?.browserEngineReason?.length).toBeGreaterThan(0);
+  }, 120_000);
+
+  it('rejects an unknown browser engine', async () => {
+    for (const url of ['/api/plan', '/api/discover']) {
+      const response = await app.inject({
+        method: 'POST',
+        url,
+        headers: { ...host, 'x-journey-token': token },
+        payload: { url: `${origin}/`, engine: 'webkit' },
+      });
+      expect(response.statusCode).toBe(400);
+    }
+  });
+
+  it('auto falls back to Chromium when the Blood endpoint is unreachable', async () => {
+    const original = process.env.JOURNEY_BLOOD_CDP_URL;
+    vi.stubEnv('JOURNEY_BLOOD_CDP_URL', 'http://127.0.0.1:1');
+    try {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/plan',
+        headers: { ...host, 'x-journey-token': token },
+        payload: { url: `${origin}/`, engine: 'auto' },
+      });
+      expect(response.statusCode).toBe(202);
+      const job = await waitForJob((response.json() as { jobId: string }).jobId);
+      expect(job.status).toBe('completed');
+      expect(job.result?.plan?.browserEngine).toBe('chromium');
+      expect(job.result?.plan?.browserEngineRequested).toBe('auto');
+      expect(job.result?.plan?.browserEngineReason).toMatch(/not reachable/);
+    } finally {
+      if (original === undefined) {
+        // Restore the AI stubs installed in beforeAll after clearing the override.
+        vi.unstubAllEnvs();
+        vi.stubEnv('JOURNEY_AI_BASE_URL', '');
+        vi.stubEnv('JOURNEY_AI_API_KEY', '');
+        vi.stubEnv('JOURNEY_AI_MODEL', '');
+      } else {
+        vi.stubEnv('JOURNEY_BLOOD_CDP_URL', original);
+      }
+    }
+  }, 120_000);
+
+  it('forwards the engine to discovery and returns the selected engine', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/discover',
+      headers: { ...host, 'x-journey-token': token },
+      payload: { url: `${origin}/`, engine: 'chromium', maxPages: 1 },
+    });
+    expect(response.statusCode).toBe(200);
+    const body = response.json() as { engine?: { engine?: string; reason?: string } };
+    expect(body.engine?.engine).toBe('chromium');
+    expect(body.engine?.reason).toEqual(expect.any(String));
   }, 120_000);
 
   it('forwards application-map exclusions to the planner', async () => {

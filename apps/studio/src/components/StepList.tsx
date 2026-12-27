@@ -339,7 +339,7 @@ export function StepList({
                 ) : (
                   <button
                     type="button"
-                    className="rounded px-1 hover:text-neutral-300"
+                    className="inline-flex min-h-6 min-w-6 items-center justify-center rounded px-1 hover:text-neutral-300"
                     title="Rename scene"
                     onClick={() => setRenamingScene(step.scene as string)}
                   >
@@ -349,7 +349,7 @@ export function StepList({
                 <button
                   type="button"
                   aria-label={`Select scene ${step.scene}`}
-                  className="rounded px-1 hover:text-neutral-300"
+                  className="inline-flex min-h-6 min-w-6 items-center justify-center rounded px-1 hover:text-neutral-300"
                   title="Select the scene's steps"
                   onClick={() =>
                     setSelection(
@@ -366,7 +366,7 @@ export function StepList({
                 <button
                   type="button"
                   aria-label={`Duplicate scene ${step.scene}`}
-                  className="rounded px-1 hover:text-neutral-300"
+                  className="inline-flex min-h-6 min-w-6 items-center justify-center rounded px-1 hover:text-neutral-300"
                   title="Copy the scene's steps"
                   onClick={() => duplicateScene(step.scene as string)}
                 >
@@ -375,7 +375,7 @@ export function StepList({
                 <button
                   type="button"
                   aria-label={`Clear scene ${step.scene}`}
-                  className="rounded px-1 hover:text-neutral-300"
+                  className="inline-flex min-h-6 min-w-6 items-center justify-center rounded px-1 hover:text-neutral-300"
                   title="Clear scene from its steps"
                   onClick={() => renameScene(step.scene as string, '')}
                 >
@@ -695,7 +695,7 @@ function StepForm({
         {onCancel && (
           <button
             type="button"
-            className="text-xs text-neutral-400 hover:text-neutral-300"
+            className="inline-flex min-h-6 items-center text-xs text-neutral-400 hover:text-neutral-300"
             onClick={onCancel}
           >
             Cancel editing
@@ -894,7 +894,7 @@ export function KeyframeEditor({
       open={expanded}
       onToggle={(event) => setExpanded(event.currentTarget.open)}
     >
-      <summary className="cursor-pointer text-xs font-medium uppercase tracking-wide text-neutral-400">
+      <summary className="cursor-pointer py-1 text-xs font-medium uppercase tracking-wide text-neutral-400">
         Motion keyframes ({keyframes.length})
       </summary>
       <div className="mt-2 grid gap-2">

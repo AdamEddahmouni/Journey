@@ -34,18 +34,20 @@ Relative tool paths resolve against the server's working directory.
 
 ## Tools
 
-| Tool                       | Arguments                   | What it does                                                                   |
-| -------------------------- | --------------------------- | ------------------------------------------------------------------------------ |
-| `journey_inspect_project`  | `path`                      | Read a project and summarize name, target, presentation, step count and scenes |
-| `journey_validate_project` | `path`                      | Validate against the protocol schema and semantic action rules                 |
-| `journey_plan`             | `url`, `goal?`, `maxSteps?` | Discover a local web app and plan deterministically                            |
-| `journey_export_run`       | `runDir`, `format?`         | Re-compose an existing run into `mp4`, `webm` or `gif`                         |
+| Tool                       | Arguments                              | What it does                                                                   |
+| -------------------------- | -------------------------------------- | ------------------------------------------------------------------------------ |
+| `journey_inspect_project`  | `path`                                 | Read a project and summarize name, target, presentation, step count and scenes |
+| `journey_validate_project` | `path`                                 | Validate against the protocol schema and semantic action rules                 |
+| `journey_plan`             | `url`, `goal?`, `maxSteps?`, `engine?` | Discover a local web app and plan deterministically                            |
+| `journey_export_run`       | `runDir`, `format?`                    | Re-compose an existing run into `mp4`, `webm` or `gif`                         |
 
 Notes:
 
 - `journey_plan` accepts only `http`/`https` URLs, caps `goal` at 500 characters and `maxSteps` at
   1-100. It opens a local browser; no data leaves the machine. It always uses the deterministic
-  planner.
+  planner. `engine` defaults to Chromium; `auto` and `blood` are experimental (ADR 0011). Blood
+  attaches only to a loopback CDP endpoint, and an unreachable explicit `blood` request is an
+  error. The tool result reports `browserEngine`, `browserEngineRequested` and `browserEngineReason`.
 - `journey_inspect_project` and `journey_validate_project` accept browser `schemaVersion` 1
   projects only. A schema version 2 desktop project is rejected by schema validation; edit and
   export it in Studio.

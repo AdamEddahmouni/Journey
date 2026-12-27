@@ -8,12 +8,13 @@
  */
 
 import { projectSchema, type JourneyProject, type JourneyStep } from '@journey/protocol';
-import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
+import type { BrowserContext, Page } from 'playwright';
 import { Actor } from '../actor/index.js';
 import type { RequestGuardHandle } from '../actor/containment.js';
 import { createRunClock } from '../capture/clock.js';
 import { createSafetyPolicy, parseRequestAllowlist } from '../safety/index.js';
 import { newJourneyContext, requestGuardFor } from '../browser.js';
+import { launchJourneyBrowser, type BrowserEngineSelection } from '../browser-engine.js';
 import { APPLICATION_VIEWPORT } from '../timeline.js';
 import { assertValidProject } from '../validation/index.js';
 
@@ -38,6 +39,10 @@ export interface PresentationOptions {
   /** Explicit `METHOD origin/path` allowlist entries for the guard. */
   allowRequests?: readonly string[] | undefined;
   storageState?: string | undefined;
+  /** Browser engine (ADR 0011); presentation is Chromium-only today. */
+  browserEngine?: BrowserEngineSelection | undefined;
+  /** Blood CDP discovery URL when the Blood engine is selected. */
+  bloodCdpUrl?: string | undefined;
   /** Hard bound for the whole presentation, shared with the Actor. */
   maxDurationMs?: number | undefined;
   signal?: AbortSignal | undefined;
@@ -81,7 +86,18 @@ export async function presentProject(
     allowConsequentialActions: options.allowConsequentialActions,
   });
 
-  const browser: Browser = await chromium.launch({ headless: options.headed !== true });
+  const { browser } = await launchJourneyBrowser({
+    headless: options.headed !== true,
+    request: {
+      engine: options.browserEngine,
+      bloodCdpUrl: options.bloodCdpUrl,
+      operation: 'present',
+      headed: options.headed,
+      storageState: options.storageState,
+      noSideEffects: options.noSideEffects,
+      allowRequests: options.allowRequests,
+    },
+  });
   let context: BrowserContext | null = null;
   const outcome: PresentationOutcome = {
     completed: false,

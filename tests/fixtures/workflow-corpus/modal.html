@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Team management</title>
+  </head>
+  <body data-case="modal">
+    <main>
+      <h1>Team management</h1>
+      <button
+        type="button"
+        aria-haspopup="dialog"
+        aria-controls="invite-dialog"
+        data-event="invite_opened"
+        onclick="document.getElementById('invite-dialog').hidden = false"
+      >
+        Invite teammate
+      </button>
+      <div id="invite-dialog" role="dialog" aria-label="Invite teammate" hidden>
+        <h2>Invite teammate</h2>
+        <p>Choose a role and send an invitation.</p>
+        <button
+          type="button"
+          data-event="close_invite"
+          onclick="document.getElementById('invite-dialog').hidden = true"
+        >
+          Close
+        </button>
+      </div>
+    </main>
+    <script>
+      function report(event) {
+        try {
+          const xhr = new XMLHttpRequest();
+          xhr.open('POST', '/__event', false);
+          xhr.setRequestHeader('Content-Type', 'application/json');
+          xhr.send(JSON.stringify({ case: document.body.dataset.case, event }));
+        } catch {}
+      }
+      document.querySelectorAll('[data-event]').forEach((node) => {
+        node.addEventListener('click', () => report(node.dataset.event));
+      });
+    </script>
+  </body>
+</html>

@@ -6,8 +6,135 @@ All notable changes to this project are documented here. The format is based on 
 
 Desktop agent program work from main; not part of the v0.3.0 release candidate.
 
+### Fixed
+
+- Discovery cache format v4 (ADR 0013): entries now store complete, normalized, label-bearing
+  same-origin links independently of the crawl's seen set, plus page/view fingerprints. Traversal
+  filtering and objective ranking run after a cache hit, so cold and warm discovery produce the
+  same graph, ordering and accounting. Objective changes reuse cached observations; old versions,
+  stale entries and malformed nested data are rejected as misses.
+- Studio draft previews no longer overwrite canonical run metadata (`video`, `durationMs`,
+  `output`). Previews are unique files under `previews/` with explicit provenance, shown in a
+  separate Draft preview block; success, failure and cancellation leave the canonical export
+  untouched. Malformed capability-probe timestamps no longer crash diagnostics rendering.
+- `journey batch` resume identity now covers batch spec and identity versions, run/capture
+  provenance and digests, effective export settings, resolved engine, encoder and compositor
+  configuration, toolchain versions and host facts. Paths are confined to the approved base and
+  output roots after realpath resolution (including junctions/symlinks), an exclusive lock with
+  stale recovery protects the manifest, manifests are written atomically, incomplete outputs are
+  cleaned up, and unrelated files are never overwritten.
+- Encoder failure handling: a failed hardware encode never overwrites an existing valid export or
+  cached artifact; temporary output is removed and the error is reported with guidance.
+- Capability probe cache no longer stores transient failures as an unsupported browser for seven
+  days (probe version 2): each check records a status (passed, unsupported, timeout,
+  initialization, disconnected, transient, skipped or unknown) and attempts; retryable failures
+  get one bounded retry; only settled `supported` or `unsupported` outcomes are cached (7 days and
+  24 hours respectively), while an `inconclusive` probe is not persisted. Failed checks still fail
+  closed, and the manifest schema keeps the new diagnostic fields.
+- Composition worker hardening: rendered frame buffers are transferred instead of cloned; worker
+  construction, message posting and exit are guarded; a stalled or cancelled frame no longer
+  hangs the export (60 s frame bound and abort race with worker cleanup); an explicit worker
+  count above 1 fails loudly if the compiled worker module is missing; invalid worker settings
+  fail before a cached export can hide them. The `auto` worker policy is now resource-aware
+  (frame count, stage size, format and quality, logical CPUs, total and free memory with a 1 GiB
+  reserve) and conservative; see `docs/usage/cli-reference.md`.
+
 ### Added
 
+- Studio preview scheduling (Sprint 3): draft preview requests use a bounded queue with one
+  active render, up to eight waiting and superseding of older queued/active previews for the same
+  run (obsolete jobs are aborted and partial outputs cleaned up). Prepared previews are reused by
+  cache key, and final exports and recording jobs keep their existing behavior.
+- Resource-aware batch scheduling and batch encoder selection (Sprint 3): batch outputs and
+  `defaults` accept `encoder` (`software`, `qsv`, `nvenc`, `auto`; hardware only for MP4), batch
+  identity includes the encoder, and a conservative memory planner caps concurrent jobs using
+  measured per-export estimates (960 MiB software/non-MP4/auto, 600 MiB explicit QSV/NVENC MP4)
+  plus a 512 MiB reserve. `journey batch --memory-budget <MiB>` overrides the memory budget when
+  a caller knows its limits. The manifest records the effective concurrency and scheduling
+  decision; when more than one job is active, `auto` composition workers are reduced to one.
+  Complete-batch measurements (`scripts/benchmark-batch.mjs`) are documented in
+  `docs/engineering/project-velocity-benchmarks.md`; software remains the default encoder and no
+  automatic hardware policy was enabled.
+- Objective-aware discovery and fingerprints: `journey discover --goal <goal>` ranks safe
+  frontier links by transparent term matches in labels and URL paths, reports objective coverage
+  (matched/missing terms) and duplicate-content groups, and records page and view fingerprints.
+  The fixed local evaluation corpus (`scripts/evaluate-discovery.mjs`) improved mean objective
+  coverage from 0.56 to 1.00 with zero unnecessary pages while keeping cold/warm graphs repeatable
+  and warm-cache runs browser-free.
+- `journey batch <spec>` (ADR 0013): declarative, versioned batch export of stored runs with
+  bounded concurrency (`--jobs 1-4`), serialization of jobs sharing a run, deterministic ordering,
+  atomic manifest, exclusive lock and stale-owner recovery, identity-checked `--resume`, failure
+  classification, cancellation with cleanup and `--json`. Batch uses stored captures only and
+  never replays browser actions.
+- `journey export --encoder software|qsv|nvenc|auto`: opt-in hardware encoding for MP4 with
+  software as the qualified default, cached preflight selection for `auto`, explicit errors for
+  unavailable devices and no silent fallback. Balanced 263-frame qualification measured QSV at
+  lower memory and CPU use (final rerun 453 MB versus 853 MB peak tree memory; earlier run
+  431 MB versus 846 MB) but not faster than software (5,020 ms versus 4,978 ms median; earlier
+  run 5,566 ms versus 5,106 ms).
+- Studio diagnostics and draft previews: run/job diagnostics show status, engine, capability
+  probe, frame/output facts, quality, cache hits, composition timings, workers and reuse. Draft
+  previews can apply the open project's stage size, and Studio discovery accepts the project
+  objective.
+- Cinematic direction and motion improvements: objective-aware candidate ranking, redundant
+  action/navigation suppression, scene pacing and reading-time holds, improved camera framing and
+  shorter transitions, with a fixed cinematic evaluation corpus (`scripts/evaluate-cinematics.mjs`).
+- Project Velocity application qualification corpus (`tests/fixtures/velocity-apps`, ten local
+  synthetic fixtures, `scripts/qualify-applications.mjs`) and encoder qualification harness
+  (`scripts/qualify-encoders.mjs`). The fixtures are synthetic; they do not replace real
+  third-party application qualification, and Blood recording, canvas animation capture and
+  multimedia capture retain their documented limitations.
+- Faster composition and export (ADR 0012): the static stage chrome (background, glow, grid,
+  window shadow and backdrop) is rendered once and cached per renderer, and consecutive frames
+  with identical state (source frame, camera, cursor and trail, ripple progress, element opacity)
+  reuse the previous composed frame. `journey export` gained `--workers <n>` (`auto` or 1-8;
+  `auto` uses at most two worker threads for long exports) and `--ci export` reports composition
+  statistics under `result.compose` (frame counts, reuse, timings, worker count). Outputs are
+  byte-identical to the pre-change export on the measured workloads: single-thread composition
+  was 2.36x faster on the synthetic 1080p workload and about 2.9x faster end to end on the
+  captured run; two workers added 10-22% wall gain at roughly 170-225 MB more Node memory.
+  `scripts/benchmark-composition.mjs` reproduces the measurements; evidence is in
+  `docs/engineering/project-velocity-benchmarks.md` and the sprint ledger is
+  `docs/engineering/project-velocity-plan.md`.
+- Experimental browser engines (ADR 0011, accepted: discovery and preview scope): `--engine`
+  (`chromium`, `blood` or `auto`) and `--blood-cdp-url` on `discover`, `plan`, `preview`, `record`
+  and `generate`; optional `engine` in Studio `/api/discover` and `/api/plan` and in the MCP
+  `journey_plan` tool; `journey doctor --engines` probes Blood over CDP with loopback-only URL
+  validation, reports engine versions and runs a cached live capability probe. Chromium remains
+  the default and reference engine; Blood is headless CDP-attach only (WSL2/Docker on Windows),
+  refused for headed, stored-session, mutation-guarded, presentation and session work. Run
+  manifests, preview/CI results, discovery/plan results and Studio/MCP plan results record
+  `browserEngine`, `browserEngineRequested` and `browserEngineReason`. Run manifests also persist
+  the cached live capability probe for the engine that ran (`browserEngineProbe`: engine,
+  version, probe version, `probedAt`, source, checks, `supported`), or `browserEngineProbeError`
+  when the probe fails without failing the run; record and preview `--ci` results carry the same
+  fields, and `scripts/inspect-run.mjs` prints a probe summary. `scripts/compare-runs.mjs` warns
+  about engine mismatches. `auto` resolves ineligible
+  operations to Chromium without contacting the Blood endpoint. Blood recording stays
+  explicit-only and unqualified: the Phase 2 screencast diagnosis found a ~25 fps cadence ceiling
+  (~40.6 ms median gap) on both slow and fast scrolls, with no repeated frames, and heavy
+  animating pages stalled its screencast. Setup, pins and rollback:
+  `docs/usage/browser-engines.md`.
+- Persistent discovery cache: `--discovery-cache <dir>`, `--refresh-discovery` and
+  `--clear-discovery-cache` on `discover`, `plan` and `generate` (matching core options). Local,
+  bounded, cache version 2 keyed by URL, engine, probe/settle budgets and sorted allowlist,
+  entries validated field by field, cached link diagnostics preserved, and bypassed with
+  `--storage-state`. A fully cached page map starts no browser. On the four-page parity fixture,
+  repeat plan time dropped from 3696.8 ms to 2.3 ms (Chromium) and 3336.3 ms to 1.0 ms (Blood),
+  with identical steps.
+- Engine benchmark, diagnosis and parity tooling: `scripts/benchmark-engines.mjs`,
+  `scripts/diagnose-screencast.mjs`, `scripts/benchmark-kernels.mjs`, `scripts/compare-engines.mjs`
+  (refuses cross-host comparisons), `scripts/probe-capabilities.mjs`,
+  `scripts/check-discovery-parity.mjs`, `scripts/check-heavy-pages.mjs`,
+  `scripts/check-blood-adversarial.mjs`, `scripts/check-cross-engine.mjs`,
+  `scripts/profile-journey.mjs`, and the multi-page
+  `tests/fixtures/parity` and `tests/fixtures/heavy` fixtures. The startup benchmark now splits
+  Chromium cold launch (fresh Node process per sample) from warm launch and runs Blood cold
+  start `--runs` times. The Blood frame-index sidecar was
+  evaluated against optimized TypeScript and native baselines and not adopted (no product
+  consumer; built-in crypto hashing is faster); it stays in `experiments/blood/frame-index/` as
+  research. Evidence: `docs/engineering/blood-next-engine-benchmarks.md` and
+  `docs/engineering/blood-next-engine.md`.
 - Desktop session-to-demo pipeline (M3, ADR 0009): `journey agent --record <dir>` saves opt-in
   frames and a timeline; `journey session project` projects a validated `agent.session` into a
   schemaVersion 2 desktop project and run directory (executed actions only, trimmed idle gaps,
