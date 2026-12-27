@@ -336,6 +336,14 @@ const median = (values) => {
   const middle = Math.floor(sorted.length / 2);
   return sorted.length % 2 === 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
 };
+/** Sample standard deviation; null when fewer than two samples. */
+const stddev = (values) => {
+  if (values.length < 2) return null;
+  const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
+  const variance =
+    values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / (values.length - 1);
+  return Math.sqrt(variance);
+};
 const round = (value, digits = 1) =>
   value === null ? null : Math.round(value * 10 ** digits) / 10 ** digits;
 const roundStats = (value) => {
@@ -428,6 +436,7 @@ for (const workers of workerValues) {
     workers,
     runs,
     medianWallMs: round(median(walls)),
+    stdevWallMs: round(stddev(walls)),
     minWallMs: round(Math.min(...walls)),
     maxWallMs: round(Math.max(...walls)),
     medianPeakRssMB: round(median(runs.map((run) => run.peakRssMB))),
@@ -479,12 +488,15 @@ writeFileSync(outFile, `${JSON.stringify(report, null, 2)}\n`);
 if (flag('--json')) {
   console.log(JSON.stringify(report, null, 2));
 } else {
-  console.log('\nworkers  median ms  min ms  max ms  peak RSS MB  rendered  reused  identical');
+  console.log(
+    '\nworkers  median ms  stdev ms  min ms  max ms  peak RSS MB  rendered  reused  identical',
+  );
   for (const result of results) {
     console.log(
       [
         String(result.workers).padEnd(7),
         String(result.medianWallMs).padStart(9),
+        String(result.stdevWallMs ?? '-').padStart(8),
         String(result.minWallMs).padStart(7),
         String(result.maxWallMs).padStart(6),
         String(result.medianPeakRssMB).padStart(12),
