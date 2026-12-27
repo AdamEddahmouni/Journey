@@ -150,6 +150,28 @@ describe('run directories', () => {
     expect(listRuns(runsDir).find((run) => run.id === 'exported')?.framesBytes).toBe(1_234_567);
   });
 
+  it('keeps the recorded device scale factor on the run manifest', () => {
+    const runsDir = join(directory, 'runs-geometry');
+    mkdirSync(join(runsDir, 'portrait'), { recursive: true });
+    writeFileSync(
+      join(runsDir, 'portrait', 'run.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        id: 'portrait',
+        createdAt: '2026-01-07T00:00:00.000Z',
+        status: 'captured',
+        project: 'demo.journey.json',
+        video: null,
+        durationMs: null,
+        frames: 4,
+        viewport: { width: 450, height: 800 },
+        deviceScaleFactor: 2,
+      }),
+    );
+    expect(listRuns(runsDir)[0]?.viewport).toEqual({ width: 450, height: 800 });
+    expect(listRuns(runsDir)[0]?.deviceScaleFactor).toBe(2);
+  });
+
   it('keeps reported recoveries in the run manifest', () => {
     const runsDir = join(directory, 'runs-recovery');
     mkdirSync(join(runsDir, 'recovered'), { recursive: true });

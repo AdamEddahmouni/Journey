@@ -72,6 +72,19 @@ import { assertValidProject } from '../validation/index.js';
 import { ExportCache, exportCacheKey, type ExportCacheOptions } from './cache.js';
 import { buildSceneProvenance, PROVENANCE_FILE } from '../regeneration/index.js';
 
+export {
+  CAPTURE_FORMAT_IDS,
+  CAPTURE_FORMATS,
+  LANDSCAPE_CAPTURE_FORMAT,
+  aspectsMatch,
+  assertNativeCaptureForStage,
+  captureFormat,
+  captureFormatForPresentation,
+  isCaptureFormatId,
+  type CaptureFormat,
+  type CaptureFormatId,
+} from './capture-formats.js';
+
 export interface RecordOptions {
   /** Directory that receives one subdirectory per run. */
   outputDir: string;
@@ -1020,6 +1033,9 @@ const runManifestSchema = z.object({
   framesBytes: z.number().int().nonnegative().optional(),
   frames: z.number(),
   viewport: z.object({ width: z.number(), height: z.number() }),
+  // Recorded capture geometry must survive list/export rewrites. A missing
+  // value is a legacy run; a corrupt value is dropped rather than hiding the run.
+  deviceScaleFactor: z.number().finite().min(1).max(4).optional().catch(undefined),
   output: z
     .object({
       width: z.number().int().positive(),
