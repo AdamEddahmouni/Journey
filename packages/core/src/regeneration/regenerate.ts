@@ -25,6 +25,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:pat
 import { projectSchema, type JourneyProject } from '@journey/protocol';
 import { z } from 'zod';
 import type { CapturedFrame } from '../capture/index.js';
+import type { Pace } from '../motion/index.js';
 import { exportRun, recordProject, type RecordResult } from '../replay/index.js';
 import type { Timeline, TimelineEvent } from '../timeline.js';
 import { validateProject } from '../validation/index.js';
@@ -396,6 +397,7 @@ export function buildRegenerationPlan(
       'A scene after any earlier click, input or other interaction is not independently recaptured because server, session or storage state may depend on those actions.',
       'Unchanged URLs or semantic fingerprints do not prove visual equivalence; reused scenes rely on the recorded assessment.',
       'Re-encoding the assembled presentation recomputes camera transitions across scene boundaries; it is not a frame-identical copy of the source video.',
+      'When several scenes are independently recapturable, they record in one Chromium session to avoid repeated browser startup; assembly still splices each scene range separately.',
     ],
   };
 }
@@ -499,6 +501,66 @@ function frameTime(frame: CapturedFrame): number {
   return frame.presentedAtMs ?? frame.tMs;
 }
 
+function eventKindForStep(step: JourneyProject['steps'][number]): string | null {
+  if (step.action === 'click') return 'click';
+  if (step.action === 'hover') return 'hover';
+  if (step.action === 'type') return 'type';
+  if (step.action === 'select') return 'select';
+  if (step.action === 'focus') return 'focus';
+  if (step.action === 'navigate') return 'navigate';
+  if (step.action === 'scroll') return 'scroll';
+  if (step.action === 'wait') return 'wait';
+  return null;
+}
+
+/** Map each project step to a timeline time using the first matching event. */
+function stepStartTimes(steps: JourneyProject['steps'], events: TimelineEvent[]): number[] {
+  const stepTimes: number[] = [];
+  let eventCursor = 0;
+  for (const step of steps) {
+    const kind = eventKindForStep(step);
+    let time: number | null = null;
+    if (kind !== null) {
+      for (let index = eventCursor; index < events.length; index += 1) {
+        if (events[index]!.type === kind) {
+          time = events[index]!.tMs;
+          eventCursor = index + 1;
+          break;
+        }
+      }
+    }
+    stepTimes.push(time ?? (eventCursor > 0 ? (events[eventCursor - 1]?.tMs ?? 0) : 0));
+  }
+  return stepTimes;
+}
+
+function sceneCaptureRangeForGroup(
+  group: ReturnType<typeof groupProjectScenes>[number],
+  allGroups: ReturnType<typeof groupProjectScenes>,
+  stepTimes: number[],
+  endedAtMs: number,
+): { startMs: number; endMs: number } {
+  const startMs = Math.max(0, stepTimes[group.startIndex] ?? 0);
+  const nextGroup = allGroups[group.index + 1];
+  const endMs = Math.max(
+    startMs,
+    nextGroup ? (stepTimes[nextGroup.startIndex] ?? endedAtMs) : endedAtMs,
+  );
+  return { startMs, endMs };
+}
+
+function countFramesInRange(
+  frames: CapturedFrame[],
+  startMs: number,
+  endMs: number,
+  includeEnd: boolean,
+): number {
+  return frames.filter((frame) => {
+    const time = frameTime(frame);
+    return time >= startMs && (includeEnd ? time <= endMs : time < endMs);
+  }).length;
+}
+
 function shiftEvent(event: TimelineEvent, offset: number, sceneStart: number): TimelineEvent {
   const shifted = {
     ...event,
@@ -537,6 +599,8 @@ export interface RegenerateOptions {
   quality?: 'draft' | 'balanced' | 'high' | undefined;
   /** Skip composition/encoding for capture-only verification. Default true export. */
   export?: boolean | undefined;
+  /** Demonstration pacing for scene recaptures; defaults to fast like qualification benchmarks. */
+  recapturePace?: Pace | undefined;
   signal?: AbortSignal | undefined;
   onProgress?: ((message: string, fraction?: number) => void) | undefined;
   /** Injectable recorder for tests; defaults to the real recordProject. */
@@ -546,6 +610,7 @@ export interface RegenerateOptions {
         options: {
           outputDir: string;
           skipExport?: boolean;
+          pace?: Pace;
           browserEngine?: 'chromium';
           applicationVersion?: string;
           capture?: { viewport?: { width: number; height: number }; deviceScaleFactor?: number };
@@ -758,37 +823,36 @@ export async function executeRegeneration(
     const recaptureRoot = join(staging, 'recaptured');
     const recapturedData = new Map<
       string,
-      { runDir: string; run: ReadRun; frames: number; durationMs: number }
+      {
+        runDir: string;
+        run: ReadRun;
+        segmentStart: number;
+        segmentEnd: number;
+        frames: number;
+        durationMs: number;
+      }
     >();
     const recapturedRuns: RegenerateResult['recapturedRuns'] = [];
-    for (let index = 0; index < plan.scenes.length; index += 1) {
-      const scene = plan.scenes[index]!;
-      if (scene.action !== 'recapture') continue;
-      options.signal?.throwIfAborted();
-      options.onProgress?.(
-        `Recapturing scene ${scene.name} in Chromium`,
-        index / plan.scenes.length,
-      );
-      const group = groups[index]!;
-      const subproject = projectSchema.parse({
-        schemaVersion: 1,
-        name: `${project.name} - ${scene.name}`.slice(0, 120),
-        target: project.target,
-        presentation: project.presentation,
-        steps: group.steps,
-      });
+    const recaptureIndices = plan.scenes
+      .map((scene, index) => (scene.action === 'recapture' ? index : -1))
+      .filter((index) => index >= 0);
+    const recapturePace = options.recapturePace ?? 'fast';
+    const recordRecapture = async (
+      subproject: JourneyProject,
+      label: string,
+    ): Promise<RecordResult> => {
       const issues = validateProject(subproject).filter((issue) => issue.severity === 'error');
       if (issues.length > 0) {
         throw new RegenerationExecutionError(
-          `Scene ${scene.name} cannot be recaptured safely: ${issues.map((issue) => issue.message).join(' ')}`,
+          `${label} cannot be recaptured safely: ${issues.map((issue) => issue.message).join(' ')}`,
         );
       }
       mkdirSync(recaptureRoot, { recursive: true });
-      let recorded: RecordResult;
       try {
-        recorded = await recorder(subproject, {
+        return await recorder(subproject, {
           outputDir: recaptureRoot,
           skipExport: true,
+          pace: recapturePace,
           browserEngine: 'chromium',
           // Recapture at the source run's viewport so portrait captures keep
           // their mobile layout and frame geometry. Device scale factor is not
@@ -802,11 +866,17 @@ export async function executeRegeneration(
       } catch (error) {
         if (error instanceof RegenerationExecutionError) throw error;
         throw new RegenerationExecutionError(
-          `Recapture of scene ${scene.name} failed: ${error instanceof Error ? error.message : String(error)}`,
+          `Recapture of ${label} failed: ${error instanceof Error ? error.message : String(error)}`,
         );
       }
-      options.signal?.throwIfAborted();
-      const recRun = parseRun(recorded.runDir, `Recaptured scene ${scene.name}`);
+    };
+    const storeRecapturedScene = (
+      scene: RegenerationPlanScene,
+      recorded: RecordResult,
+      recRun: ReadRun,
+      segmentStart: number,
+      segmentEnd: number,
+    ): void => {
       if (recRun.frames.length === 0 || recRun.timeline.endedAtMs <= 0) {
         throw new RegenerationExecutionError(
           `Recapture of scene ${scene.name} produced no usable frames.`,
@@ -820,19 +890,88 @@ export async function executeRegeneration(
           `Recapture of scene ${scene.name} used viewport ${recRun.timeline.viewport.width}x${recRun.timeline.viewport.height} instead of source viewport ${sourceRun.timeline.viewport.width}x${sourceRun.timeline.viewport.height}.`,
         );
       }
+      const durationMs = Math.max(0, segmentEnd - segmentStart);
+      const frames = countFramesInRange(recRun.frames, segmentStart, segmentEnd, true);
+      if (frames === 0) {
+        throw new RegenerationExecutionError(
+          `Recapture of scene ${scene.name} produced no frames in its capture range.`,
+        );
+      }
       recapturedData.set(scene.id, {
         runDir: recorded.runDir,
         run: recRun,
-        frames: recRun.frames.length,
-        durationMs: recRun.timeline.endedAtMs,
+        segmentStart,
+        segmentEnd,
+        frames,
+        durationMs,
       });
       recapturedRuns.push({
         sceneId: scene.id,
         sceneName: scene.name,
         runDir: recorded.runDir,
-        frames: recRun.frames.length,
-        durationMs: recRun.timeline.endedAtMs,
+        frames,
+        durationMs,
       });
+    };
+
+    if (recaptureIndices.length === 1) {
+      const index = recaptureIndices[0]!;
+      const scene = plan.scenes[index]!;
+      options.signal?.throwIfAborted();
+      options.onProgress?.(
+        `Recapturing scene ${scene.name} in Chromium`,
+        index / plan.scenes.length,
+      );
+      const group = groups[index]!;
+      const subproject = projectSchema.parse({
+        schemaVersion: 1,
+        name: `${project.name} - ${scene.name}`.slice(0, 120),
+        target: project.target,
+        presentation: project.presentation,
+        steps: group.steps,
+      });
+      const recorded = await recordRecapture(subproject, `scene ${scene.name}`);
+      options.signal?.throwIfAborted();
+      const recRun = parseRun(recorded.runDir, `Recaptured scene ${scene.name}`);
+      storeRecapturedScene(scene, recorded, recRun, 0, recRun.timeline.endedAtMs);
+    } else if (recaptureIndices.length > 1) {
+      const batchGroups = recaptureIndices.map((index) => groups[index]!);
+      const batchedSteps = batchGroups.flatMap((group) => group.steps);
+      const sceneLabel = batchGroups.map((group) => group.name).join(' + ');
+      options.signal?.throwIfAborted();
+      options.onProgress?.(
+        `Recapturing ${batchGroups.length} scenes (${sceneLabel}) in one Chromium session`,
+        recaptureIndices[0]! / plan.scenes.length,
+      );
+      const subproject = projectSchema.parse({
+        schemaVersion: 1,
+        name: `${project.name} - ${sceneLabel}`.slice(0, 120),
+        target: project.target,
+        presentation: project.presentation,
+        steps: batchedSteps,
+      });
+      const recorded = await recordRecapture(subproject, `scenes ${sceneLabel}`);
+      options.signal?.throwIfAborted();
+      const recRun = parseRun(recorded.runDir, `Recaptured scenes ${sceneLabel}`);
+      const batchSceneGroups = groupProjectScenes(subproject);
+      const stepTimes = stepStartTimes(subproject.steps, recRun.timeline.events);
+      for (let batchIndex = 0; batchIndex < recaptureIndices.length; batchIndex += 1) {
+        const planIndex = recaptureIndices[batchIndex]!;
+        const scene = plan.scenes[planIndex]!;
+        const rangeGroup = batchSceneGroups[batchIndex]!;
+        if (rangeGroup.name !== scene.name) {
+          throw new RegenerationExecutionError(
+            `Batched recapture scene order no longer matches the plan (${scene.name}).`,
+          );
+        }
+        const { startMs, endMs } = sceneCaptureRangeForGroup(
+          rangeGroup,
+          batchSceneGroups,
+          stepTimes,
+          recRun.timeline.endedAtMs,
+        );
+        storeRecapturedScene(scene, recorded, recRun, startMs, endMs);
+      }
     }
 
     const outFramesDir = join(staging, 'frames');
@@ -862,9 +1001,9 @@ export async function executeRegeneration(
         reusedScenes.push(scene.name);
       } else {
         const rec = recapturedData.get(scene.id)!;
-        segmentStart = 0;
-        segmentEnd = rec.run.timeline.endedAtMs;
-        duration = rec.run.timeline.endedAtMs;
+        segmentStart = rec.segmentStart;
+        segmentEnd = rec.segmentEnd;
+        duration = Math.max(0, segmentEnd - segmentStart);
         segment = rec.run;
         sourceRunDir = rec.runDir;
         recapturedScenes.push(scene.name);

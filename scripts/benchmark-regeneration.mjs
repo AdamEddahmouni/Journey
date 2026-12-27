@@ -915,6 +915,7 @@ function buildReport({ generatedAt, commit, repeats, baseUrl, originalRunDir, re
       'Peak process-tree memory includes the worker Node process, Chromium and FFmpeg; Windows working-set accounting counts shared pages per process. Very short precondition workers can exit before the first snapshot, so their memory is reported as null rather than zero.',
       'Missing and invalid provenance are expected precondition rejections, not product crashes; they are reported separately from runtime failures.',
       'Preview cache is disabled (default draft export writes a new output); repeated runs do not reuse a previous export.',
+      'When several scenes qualify for independent recapture, the executor records them in one Chromium session (fast pace) instead of launching the browser once per scene.',
     ],
   };
 }

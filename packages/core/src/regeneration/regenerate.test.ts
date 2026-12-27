@@ -221,7 +221,13 @@ function makeExecutablePlan(
 
 function fakeRun(
   outputDir: string,
-  options: { fail?: boolean; viewport?: { width: number; height: number } } = {},
+  options: {
+    fail?: boolean;
+    viewport?: { width: number; height: number };
+    timeline?: Timeline;
+    frames?: CapturedFrame[];
+    runName?: string;
+  } = {},
 ): {
   runDir: string;
   durationMs: number;
@@ -229,17 +235,19 @@ function fakeRun(
 } {
   if (options.fail) throw new Error('recorder failed');
   const viewport = options.viewport ?? { width: 1920, height: 1080 };
-  const runDir = join(outputDir, 'scene-onboarding');
+  const runDir = join(outputDir, options.runName ?? 'scene-onboarding');
   mkdirSync(join(runDir, 'frames'), { recursive: true });
-  const frames = [0, 400, 800].map((tMs, index) => ({
-    file: `new-${index}.jpg`,
-    tMs,
-    width: viewport.width,
-    height: viewport.height,
-  }));
+  const frames =
+    options.frames ??
+    [0, 400, 800].map((tMs, index) => ({
+      file: `new-${index}.jpg`,
+      tMs,
+      width: viewport.width,
+      height: viewport.height,
+    }));
   for (const frame of frames)
     writeFileSync(join(runDir, 'frames', frame.file), `new-${frame.file}`);
-  const timeline: Timeline = {
+  const timeline: Timeline = options.timeline ?? {
     viewport,
     endedAtMs: 900,
     events: [
@@ -390,6 +398,7 @@ describe('selective regeneration', () => {
         ]);
         expect(options.browserEngine).toBe('chromium');
         expect(options.skipExport).toBe(true);
+        expect(options.pace).toBe('fast');
         expect(options.capture?.viewport).toEqual({ width: 1920, height: 1080 });
         return fakeRun(options.outputDir) as never;
       },
@@ -432,6 +441,148 @@ describe('selective regeneration', () => {
     expect(readFileSync(join(source.runDir, 'timeline.json'), 'utf8')).toBe(source.timelineRaw);
     expect(readFileSync(join(source.runDir, 'frames.json'), 'utf8')).toBe(source.framesRaw);
     expect(result.validation.sourceUnchanged).toBe(true);
+  });
+
+  it('batches multiple independent recaptures into a single recorder call', async () => {
+    const root = tempDir();
+    const multiProject: JourneyProject = {
+      schemaVersion: 1,
+      name: 'Acme demo',
+      target: { url: base },
+      presentation,
+      steps: [
+        { id: 'step-001', scene: 'Overview', action: 'navigate', url: `${base}/` },
+        { id: 'step-002', scene: 'Overview', action: 'wait', durationMs: 500 },
+        { id: 'step-003', scene: 'Pricing', action: 'navigate', url: `${base}/pricing` },
+        { id: 'step-004', scene: 'Pricing', action: 'wait', durationMs: 500 },
+        { id: 'step-005', scene: 'Reports', action: 'navigate', url: `${base}/reports` },
+        {
+          id: 'step-006',
+          scene: 'Reports',
+          action: 'click',
+          target: { strategy: 'role', role: 'button', name: 'Generate report' },
+        },
+      ],
+    };
+    const runId = 'multi-source';
+    const runDir = join(root, runId);
+    mkdirSync(join(runDir, 'frames'), { recursive: true });
+    const sourceFrames: CapturedFrame[] = [0, 500, 1000, 1500, 2000, 2500].map((tMs, index) => ({
+      file: `frame-${index}.jpg`,
+      tMs,
+      width: 1920,
+      height: 1080,
+    }));
+    for (const frame of sourceFrames)
+      writeFileSync(join(runDir, 'frames', frame.file), `frame-${frame.file}`);
+    const sourceTimeline: Timeline = {
+      viewport: { width: 1920, height: 1080 },
+      endedAtMs: 3000,
+      events: [
+        { type: 'navigate', tMs: 0, url: `${base}/` },
+        { type: 'navigate', tMs: 1000, url: `${base}/pricing` },
+        { type: 'navigate', tMs: 2000, url: `${base}/reports` },
+      ],
+    };
+    const timelineRaw = `${JSON.stringify(sourceTimeline, null, 2)}\n`;
+    const framesRaw = `${JSON.stringify(sourceFrames, null, 2)}\n`;
+    writeFileSync(join(runDir, 'timeline.json'), timelineRaw);
+    writeFileSync(join(runDir, 'frames.json'), framesRaw);
+    const provenance = buildSceneProvenance(
+      multiProject,
+      {
+        runId,
+        projectFile: 'demo.journey.json',
+        videoFile: null,
+        timeline: sourceTimeline,
+        frames: sourceFrames,
+        timelineDigest: sha256(timelineRaw),
+        framesManifestDigest: sha256(framesRaw),
+      },
+      { snapshots: snapshotsFromDiscovery(discovery('Generate report')) },
+    );
+    writeFileSync(join(runDir, PROVENANCE_FILE), `${JSON.stringify(provenance, null, 2)}\n`);
+    const changedProject: JourneyProject = {
+      ...multiProject,
+      steps: multiProject.steps.map((step) => {
+        if (step.id === 'step-004') return { ...step, durationMs: 700 };
+        if (step.id === 'step-006') {
+          return {
+            ...step,
+            target: { strategy: 'role', role: 'button', name: 'Create report' },
+          };
+        }
+        return step;
+      }),
+    };
+    const assessment = assessProject(changedProject, {
+      runDir,
+      freshDiscovery: discovery('Create report'),
+    });
+    const plan = buildRegenerationPlan(changedProject, assessment, provenance);
+    expect(plan.scenes.map((scene) => [scene.name, scene.action])).toEqual([
+      ['Overview', 'reuse'],
+      ['Pricing', 'recapture'],
+      ['Reports', 'recapture'],
+    ]);
+    const outputDir = join(root, 'regenerated-multi');
+    let recorderCalls = 0;
+    const result = await executeRegeneration(plan, {
+      project: changedProject,
+      runDir,
+      outputDir,
+      approve: true,
+      recorder: async (recProject, options) => {
+        recorderCalls += 1;
+        expect(recProject.steps.map((step) => step.scene)).toEqual([
+          'Pricing',
+          'Pricing',
+          'Reports',
+          'Reports',
+        ]);
+        return fakeRun(options.outputDir, {
+          runName: 'batched-recapture',
+          timeline: {
+            viewport: { width: 1920, height: 1080 },
+            endedAtMs: 2200,
+            events: [
+              { type: 'navigate', tMs: 0, url: `${base}/pricing` },
+              { type: 'wait', tMs: 400 },
+              { type: 'navigate', tMs: 1000, url: `${base}/reports` },
+              {
+                type: 'click',
+                tMs: 1400,
+                x: 0,
+                y: 0,
+                box: null,
+                label: 'Create report',
+              },
+            ],
+          },
+          frames: [0, 500, 1100, 1500, 2000].map((tMs, index) => ({
+            file: `batched-${index}.jpg`,
+            tMs,
+            width: 1920,
+            height: 1080,
+          })),
+        }) as never;
+      },
+      exporter: async (runDir) => {
+        const output = join(runDir, 'export-select.mp4');
+        writeFileSync(output, 'fake-mp4');
+        return output;
+      },
+    });
+    expect(recorderCalls).toBe(1);
+    expect(result.reusedScenes).toEqual(['Overview']);
+    expect(result.recapturedScenes).toEqual(['Pricing', 'Reports']);
+    expect(result.recapturedRuns).toHaveLength(2);
+    expect(result.recapturedRuns.map((entry) => entry.sceneName)).toEqual(['Pricing', 'Reports']);
+    const outTimeline = JSON.parse(
+      readFileSync(join(outputDir, 'timeline.json'), 'utf8'),
+    ) as Timeline;
+    expect(outTimeline.events.some((event) => event.type === 'click')).toBe(true);
+    expect(outTimeline.endedAtMs).toBeGreaterThan(2000);
   });
 
   it('recaptures changed scenes at the recorded portrait viewport', async () => {
