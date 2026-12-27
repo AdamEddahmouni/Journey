@@ -36,6 +36,7 @@ import { StepList } from '@/components/StepList';
 import { Timeline } from '@/components/Timeline';
 import { VideoPanel } from '@/components/VideoPanel';
 import { useJobStream } from '@/hooks/useJobStream';
+import { PanelApiError } from '@/components/PanelApiError';
 import { api, postJson } from '@/lib/api';
 import { buildDiagnostics } from '@/lib/diagnostics';
 import { stepsChangeKey } from '@/lib/steps';
@@ -99,6 +100,9 @@ export default function App() {
   const [runs, setRuns] = useState<RunSummary[]>([]);
   const [projectRefresh, setProjectRefresh] = useState(0);
   const [aiInfo, setAiInfo] = useState<HealthResponse['ai'] | null>(null);
+  /** Null until the first health probe finishes. */
+  const [apiReachable, setApiReachable] = useState<boolean | null>(null);
+  const [apiReachabilityError, setApiReachabilityError] = useState<unknown>(null);
   const [undoStack, setUndoStack] = useState<JourneyProject[]>([]);
   const [redoStack, setRedoStack] = useState<JourneyProject[]>([]);
   /** The last continuous edit, so its changes share one undo entry. */
@@ -129,18 +133,31 @@ export default function App() {
     void refreshRuns();
   }, [refreshRuns]);
 
+  const probeApiHealth = useCallback(async () => {
+    try {
+      const health = await api<HealthResponse>('/api/health');
+      setAiInfo(health.ai ?? null);
+      setApiReachable((wasReachable) => {
+        if (wasReachable === false) {
+          // Panels that failed while the API was down keep their error until reloaded.
+          setProjectRefresh((key) => key + 1);
+          void refreshRuns();
+        }
+        return true;
+      });
+      setApiReachabilityError(null);
+    } catch (cause) {
+      setAiInfo(null);
+      setApiReachable(false);
+      setApiReachabilityError(cause);
+    }
+  }, [refreshRuns]);
+
   // What the AI planner would send, and where - shown before anything leaves
   // the machine. The endpoint is an origin; the key never reaches the UI.
   useEffect(() => {
-    void (async () => {
-      try {
-        const health = await api<HealthResponse>('/api/health');
-        setAiInfo(health.ai ?? null);
-      } catch {
-        // Generic disclosure wording is used if health is unavailable.
-      }
-    })();
-  }, []);
+    void probeApiHealth();
+  }, [probeApiHealth]);
 
   const handleJobEvent = useCallback(
     (event: JobEvent) => {
@@ -651,6 +668,14 @@ export default function App() {
             local-first · no account required
           </span>
         </header>
+
+        {apiReachable === false && (
+          <PanelApiError
+            error={apiReachabilityError}
+            onRetry={() => void probeApiHealth()}
+            retryLabel="Check API again"
+          />
+        )}
 
         {error && (
           <div

@@ -1,9 +1,34 @@
+import {
+  studioApiErrorFromNetwork,
+  studioApiErrorFromResponse,
+  StudioApiError,
+} from './api-errors.js';
+
 let sessionToken: string | null = null;
 
 async function token(): Promise<string> {
   if (sessionToken) return sessionToken;
-  const response = await fetch('/api/session');
-  if (!response.ok) throw new Error('Unable to initialize the Studio session.');
+  let response: Response;
+  try {
+    response = await fetch('/api/session');
+  } catch (cause) {
+    throw studioApiErrorFromNetwork('/api/session', cause);
+  }
+  if (!response.ok) {
+    const text = await response.text().catch(() => '');
+    let message = text;
+    try {
+      const parsed = JSON.parse(text) as { error?: string; message?: string };
+      message = parsed.error ?? parsed.message ?? message;
+    } catch {
+      // Keep the raw text.
+    }
+    throw studioApiErrorFromResponse(
+      '/api/session',
+      response.status,
+      message || 'Unable to initialize the Studio session.',
+    );
+  }
   const payload = (await response.json()) as { token: string };
   sessionToken = payload.token;
   return sessionToken;
@@ -13,9 +38,19 @@ async function token(): Promise<string> {
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   if (init.body !== undefined) headers.set('content-type', 'application/json');
-  if (init.method && init.method !== 'GET') headers.set('x-journey-token', await token());
+  try {
+    if (init.method && init.method !== 'GET') headers.set('x-journey-token', await token());
+  } catch (cause) {
+    if (cause instanceof StudioApiError) throw cause;
+    throw studioApiErrorFromNetwork(path, cause);
+  }
 
-  const response = await fetch(path, { ...init, headers });
+  let response: Response;
+  try {
+    response = await fetch(path, { ...init, headers });
+  } catch (cause) {
+    throw studioApiErrorFromNetwork(path, cause);
+  }
   if (!response.ok) {
     const text = await response.text().catch(() => '');
     let message = text;
@@ -35,7 +70,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     } catch {
       // Keep the raw text.
     }
-    throw new Error(message || `${response.status} ${response.statusText}`);
+    throw studioApiErrorFromResponse(path, response.status, message);
   }
   if (response.status === 204) return undefined as T;
   return (await response.json()) as T;

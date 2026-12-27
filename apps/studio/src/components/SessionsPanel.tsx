@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { OpenSessionResponse, SessionSummary } from '@shared/types';
+import { PanelApiError } from '@/components/PanelApiError';
 import { api, postJson } from '@/lib/api';
 import { errorMessage } from '@/lib/utils';
 
@@ -76,11 +77,7 @@ export function SessionsPanel({
           Refresh
         </button>
       </div>
-      {error && (
-        <p role="alert" className="text-sm text-red-400">
-          {error}
-        </p>
-      )}
+      {error && <PanelApiError error={error} onRetry={() => void load()} retryLabel="Retry load" />}
       {sessions.length === 0 ? (
         <p className="text-sm text-neutral-400">
           No recorded desktop sessions yet. Record one with <code>journey agent --record</code> and
