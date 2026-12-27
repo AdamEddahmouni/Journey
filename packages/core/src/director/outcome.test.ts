@@ -113,6 +113,7 @@ describe('outcome-aware planning', () => {
         desiredValue: 'compact mode',
         subjectTerms: ['compact', 'mode'],
         desiredTerms: ['compact', 'mode'],
+        desiredChecked: true,
       },
     ]);
     expect(extractOutcomeRequirements('Filter the time range to the last 24 hours')).toEqual([
@@ -358,6 +359,39 @@ describe('outcome-aware planning', () => {
           step.target.name === 'Time range selected: Last 6 hours',
       ),
     ).toBe(true);
+  });
+
+  it('preserves toggle direction and fails closed rather than clicking a toggle', async () => {
+    const discovery = dashboardDiscovery([
+      element({ role: 'switch', name: 'Compact mode', state: { checked: true }, top: 140 }),
+    ]);
+    for (const [goal, desiredChecked] of [
+      ['Enable compact mode', true],
+      ['Disable compact mode', false],
+    ] as const) {
+      expect(extractOutcomeRequirements(goal)[0]?.desiredChecked).toBe(desiredChecked);
+      const result = await plan({ url: discovery.startUrl, goal, mode: 'automatic', discovery });
+      expect(result.outcome?.disposition).toBe('review');
+      expect(result.outcome?.requirements[0]).toMatchObject({
+        desiredChecked,
+        status: 'ambiguous',
+      });
+      expect(
+        result.steps.some(
+          (step) => step.action === 'click' || step.action === 'select' || step.action === 'type',
+        ),
+      ).toBe(false);
+    }
+  });
+
+  it('treats identically named distinct controls as ambiguous', () => {
+    const discovery = dashboardDiscovery([
+      element({ role: 'button', name: 'Last 24 hours', top: 140 }),
+      element({ role: 'button', name: 'Last 24 hours', top: 180 }),
+    ]);
+    const narrative = planNarrativeDeterministic(discovery, 16, 'Select Last 24 hours');
+    expect(narrative.outcome?.requirements[0]?.status).toBe('ambiguous');
+    expect(narrative.outcome?.disposition).toBe('review');
   });
 
   it('asks for review when two discovered controls offer the same desired value', () => {

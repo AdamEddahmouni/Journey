@@ -282,6 +282,8 @@ export interface OutcomeRequirement {
   desiredValue: string;
   subjectTerms: string[];
   desiredTerms: string[];
+  /** Explicit toggle direction; unsupported until state transitions can be verified. */
+  desiredChecked?: boolean;
   status: OutcomeRequirementStatus;
   stepIds: string[];
   /** What was observed in discovery or the plan for this requirement. */
@@ -396,6 +398,7 @@ interface ExtractedOutcome {
   desiredValue: string;
   subjectTerms: string[];
   desiredTerms: string[];
+  desiredChecked?: boolean;
 }
 
 /**
@@ -407,7 +410,12 @@ interface ExtractedOutcome {
 export function extractOutcomeRequirements(goal: string | undefined): ExtractedOutcome[] {
   const requirements: ExtractedOutcome[] = [];
   const seen = new Set<string>();
-  const add = (clause: string, subject: string | null, desiredRaw: string): void => {
+  const add = (
+    clause: string,
+    subject: string | null,
+    desiredRaw: string,
+    desiredChecked?: boolean,
+  ): void => {
     const desiredValue = stripLeadingArticle(desiredRaw.replace(/[.!?]+$/g, ''));
     if (!desiredValue) return;
     const key = `${clause.toLowerCase()}\u0000${desiredValue.toLowerCase()}`;
@@ -421,6 +429,7 @@ export function extractOutcomeRequirements(goal: string | undefined): ExtractedO
       desiredValue,
       subjectTerms,
       desiredTerms,
+      ...(desiredChecked === undefined ? {} : { desiredChecked }),
     });
   };
   for (const clause of goalClauses(goal)) {
@@ -435,10 +444,10 @@ export function extractOutcomeRequirements(goal: string | undefined): ExtractedO
     // change/selection outcomes: extracting them would gate the tour as blocked
     // whenever the page title or link text differs from the discovered control set.
     const toggle = clause.match(
-      /\b(?:enable|disable|turn\s+on|turn\s+off)\b\s+(?:the\s+|a\s+|an\s+)?(.+)$/i,
+      /\b(enable|disable|turn\s+on|turn\s+off)\b\s+(?:the\s+|a\s+|an\s+)?(.+)$/i,
     );
     if (toggle) {
-      add(clause, null, toggle[1]!);
+      add(clause, null, toggle[2]!, /^(?:enable|turn\s+on)$/i.test(toggle[1]!));
       continue;
     }
     const direct = clause.match(
@@ -466,10 +475,12 @@ function prerequisiteIsPlannable(
   page: DiscoveredPage,
   control: { role: string; name: string },
 ): boolean {
-  const mapped = page.elements.find(
+  const matches = page.elements.filter(
     (element) => element.role === control.role && element.name === control.name,
   );
-  if (!mapped || mapped.sensitive || mapped.disabled) return false;
+  if (matches.length !== 1) return false;
+  const mapped = matches[0]!;
+  if (mapped.sensitive || mapped.disabled) return false;
   if (isPotentiallyDestructive(mapped.name)) return false;
   return mapped.targetable || uniqueNameCount(page, mapped.name) === 1;
 }
@@ -501,6 +512,13 @@ function evaluateOutcomeRequirements(
       ...requirement,
       stepIds: [] as string[],
     };
+    if (requirement.desiredChecked !== undefined) {
+      return {
+        ...base,
+        status: 'ambiguous' as const,
+        evidence: `Toggle "${requirement.desiredValue}" requires checked=${requirement.desiredChecked}; reliable state-transition verification is not implemented, so manual review is required.`,
+      };
+    }
     if (requirement.desiredTerms.length === 0) {
       return {
         ...base,
@@ -548,7 +566,8 @@ function evaluateOutcomeRequirements(
         blocked.push(`${label}${requires ? ` (requires ${requires})` : ''}`);
       }
     }
-    const distinct = [...new Set([...candidates, ...unlockable])];
+    // Identical labels are not identical controls (including across pages).
+    const distinct = [...candidates, ...unlockable];
     if (distinct.length > 1) {
       return {
         ...base,
@@ -624,11 +643,13 @@ function verifyPlanOutcomeRequirements(
     if (requirement.status !== 'pending') return requirement;
     const matches = steps.filter((step) => {
       if (step.action === 'select') {
-        if (namesContainAll(step.value, requirement.desiredTerms)) return true;
         const name = stepOutcomeTargetName(step) ?? '';
-        return namesContainAll(name, requirement.desiredTerms) && !CURRENT_VALUE_LABEL.test(name);
+        return (
+          namesContainAll(step.value, requirement.desiredTerms) &&
+          (requirement.subject === null || namesContainAll(name, requirement.subjectTerms))
+        );
       }
-      if (step.action !== 'click' && step.action !== 'type') return false;
+      if (step.action !== 'click') return false;
       const name = stepOutcomeTargetName(step) ?? '';
       return namesContainAll(name, requirement.desiredTerms) && !CURRENT_VALUE_LABEL.test(name);
     });
@@ -994,7 +1015,10 @@ export async function plan(request: PlanRequest): Promise<PlanResult> {
   const goalNotes = request.goal ? [`Goal: ${intent.explanation}`] : [];
   const fallbackNotes = [...goalNotes, ...narrativeForResult.notes, ...checkedDeterministic.notes];
 
-  if (request.mode === 'automatic') {
+  if (
+    request.mode === 'automatic' ||
+    extractOutcomeRequirements(effectiveGoal).some((entry) => entry.desiredChecked !== undefined)
+  ) {
     return {
       steps: safeDeterministic,
       planner: 'automatic',
@@ -1119,7 +1143,8 @@ interface PlanContext {
    * discovery: the tour then opens only the single most relevant control
    * instead of clicking unrelated controls as if the outcome were reachable.
    */
-  outcomeGate?: { subjectTerms: string[]; desiredTerms: string[] } | undefined;
+  outcomeGate?:
+    { subjectTerms: string[]; desiredTerms: string[]; noInteraction: boolean } | undefined;
 }
 
 /** Where one page's part of the demonstration begins and why it was chosen. */
@@ -1268,6 +1293,7 @@ export function planNarrativeDeterministic(
           outcomeGate: {
             subjectTerms: [...new Set(blockedPreOutcome.flatMap((entry) => entry.subjectTerms))],
             desiredTerms: [...new Set(blockedPreOutcome.flatMap((entry) => entry.desiredTerms))],
+            noInteraction: blockedPreOutcome.some((entry) => entry.desiredChecked !== undefined),
           },
         }
       : {}),
@@ -1346,7 +1372,9 @@ export function planNarrativeDeterministic(
   // Plan explicit outcomes before the tour: open a discovered prerequisite,
   // assert the revealed option, then select it. Completed opener clicks alone
   // never satisfy the requirement.
-  planPendingOutcomes(context, opening, push, outcomeRequirements);
+  if (!context.outcomeGate?.noInteraction) {
+    planPendingOutcomes(context, opening, push, outcomeRequirements);
+  }
 
   // A requested duration scales how much of each page is toured; the step
   // budget still binds, so a long target cannot run away.
@@ -1715,6 +1743,7 @@ function tourPage(
   // subject (e.g. a collapsed time-range opener), then stop instead of
   // clicking unrelated controls as if the outcome had been reached.
   if (context.outcomeGate) {
+    if (context.outcomeGate.noInteraction) return;
     if (options.allowNavigation && remaining() > 0) {
       const subjectTerms = context.outcomeGate.subjectTerms;
       const desiredTerms = context.outcomeGate.desiredTerms;
