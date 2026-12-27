@@ -21,9 +21,10 @@ on:
         required: true
         type: string
 
-# Least privilege: the workflow only reads the repository. No secrets are used.
+# Least privilege: read the repo and upload qualification artifacts only. No secrets.
 permissions:
   contents: read
+  actions: write
 
 jobs:
   qualify:

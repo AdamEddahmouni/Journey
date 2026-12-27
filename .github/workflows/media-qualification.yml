@@ -6,12 +6,13 @@ on:
   pull_request:
   workflow_dispatch:
 
-# Least privilege: the workflow only reads the repository. No secrets are used.
-permissions:
-  contents: read
+# Least privilege: workflow default is empty; each job grants only what it needs. No secrets.
+permissions: {}
 
 jobs:
   changes:
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -39,6 +40,9 @@ jobs:
   media:
     needs: changes
     if: needs.changes.outputs.media == 'true'
+    permissions:
+      contents: read
+      actions: write
     concurrency:
       group: ci-media-${{ github.ref }}
       cancel-in-progress: true
@@ -55,6 +59,7 @@ jobs:
     name: Media qualification
     needs: [changes, media]
     if: always()
+    permissions: {}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

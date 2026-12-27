@@ -11,12 +11,14 @@ on:
         required: true
         type: string
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   package:
     if: inputs.confirm == 'prepare'
+    permissions:
+      contents: read
+      actions: write
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
