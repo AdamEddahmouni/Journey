@@ -146,6 +146,7 @@ the usage guides.
 | Document                                                                           | Status  |
 | ---------------------------------------------------------------------------------- | ------- |
 | [Capture cadence benchmark](engineering/capture-benchmark.md)                      | current |
+| [Deprecation policy](engineering/deprecation-policy.md)                            | current |
 | [Development workflow](engineering/development-workflow.md)                        | current |
 | [Journey Engineering Standard](engineering/engineering-standard.md)                | current |
 | [Development procedures](engineering/procedures.md)                                | current |
@@ -249,5 +250,5 @@ the usage guides.
 | [Example demonstration videos](../examples/videos/README.md)                       | current    |
 | [Tests](../tests/README.md)                                                        | current    |
 
-_105 documents listed, generated from [manifest.json](manifest.json). See that file for the 5 explicit exemptions._
+_106 documents listed, generated from [manifest.json](manifest.json). See that file for the 5 explicit exemptions._
 <!-- docs-catalog:end -->
