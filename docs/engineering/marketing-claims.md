@@ -462,6 +462,29 @@ status, and whether Blood or Bloodshot contributed directly.
 - Release status: experimental benchmark result only.
 - Blood / Bloodshot contributed: no / no.
 
+## C14 - Presentation stage presets versus qualified aspects
+
+- Exact wording: "Studio and the CLI expose presentation presets for 16:9 at 1080p or 720p, 1:1
+  square, 9:16 portrait and 4:5 portrait. **16:9** is the default qualified export path. **1:1** and
+  **4:5** are not visually qualified; native **9:16** capture is experimentally qualified only on four
+  named synthetic fixtures (C10). Exporting a landscape recording with the portrait-social preset
+  produces a decodable 1080x1920 file that still-frame review rates **unusable** for landscape
+  sources (C2, C3)."
+- Source evidence: C2, C3, C10; Studio preset controls in `docs/usage/studio.md`; qualification
+  vocabulary in `docs/engineering/qualification-status.md`.
+- Source commit: presentation and portrait work through `7c60bbc` / `d2eabd0`; claims alignment
+  the experimental integration candidate at `3b0941a`.
+- Baseline: marketing copy treated all listed presets as interchangeable 'stage-sized clips'.
+- Current result: presets are configuration; evidence-backed qualification is per aspect and case.
+- Units: presets, pixels, cases.
+- Workload: documentation and claims register only; no new measurement in this change.
+- Host / OS: n/a.
+- Sample count: n/a.
+- Limitations: product README, positioning and Studio guide must stay aligned with this entry; do
+  not imply Instagram-ready portrait from a landscape capture without native recapture or reframing.
+- Release status: experimental branch policy; not launch copy.
+- Blood / Bloodshot contributed: no / no.
+
 ## Blood Browser observations
 
 No new Blood Browser measurement ran in engineering pass 2: `blood-browser` was not found

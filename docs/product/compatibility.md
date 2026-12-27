@@ -72,7 +72,7 @@ editors, shadow-DOM component libraries, iframed content, multi-tab flows and au
 production systems have not been qualified beyond the authorized-session support. If an
 application behaves unexpectedly, report it with the compatibility template.
 
-## Sprint 2 additions (unreleased on `feat/blood-next-engine`)
+## Sprint 2 additions (unreleased on the experimental integration candidate)
 
 - **Discovery cache v4.** Existing local discovery cache files are rejected automatically as
   misses on first read; no manual migration is needed. Cold and warm runs with the same options
@@ -93,7 +93,16 @@ application behaves unexpectedly, report it with the compatibility template.
   not counted as third-party application qualification. The qualified browser default remains
   Chromium. Blood recording remains unqualified, canvas animation capture is deficient,
   multimedia capture limitations remain, upstream security maturity is limited, and a native
-  Windows Blood Browser is unavailable (Windows uses the WSL2 CDP path only).
+  Windows Blood Browser is unavailable (Windows uses the WSL2 CDP path only). **Blood Browser**
+  and **Bloodshot** are experimental research paths only—they are not shipped engines and did not
+  produce any measured Journey improvement on this branch.
+- **Outcome-aware automatic planning.** On Grafana OSS 11.5.2 pass-2 evidence, the **automatic**
+  plan reports `outcome.status: blocked` after opening the time-range control; it does **not**
+  achieve the last-24-hours objective. Authored objectives remain manual steps, not automatic-plan
+  success—see [Marketing claims](../engineering/marketing-claims.md) C5 and C9.
+- **Presentation presets.** 1:1 and 4:5 exports are not visually qualified; native 9:16 capture
+  is qualified only on named synthetic fixtures; portrait-social output from landscape captures is
+  unusable—see marketing claim C14.
 - **Cinematic evaluation.** `scripts/evaluate-cinematics.mjs` and
   `scripts/evaluate-discovery.mjs` are fixed synthetic corpora for regression comparison, not
   claims about arbitrary applications.

@@ -41,7 +41,11 @@ can be replayed, edited and re-exported without touching the browser again.
 1. A README or docs demo that can be regenerated when the UI changes.
 2. A reproducible walkthrough attached to a release or an issue.
 3. A local, private demonstration of an application you cannot upload.
-4. A portfolio of stage-sized clips (16:9, 1:1, 4:5, 9:16) from one project.
+4. Re-exporting one recording at different presentation stage sizes. **16:9** at 1080p or 720p is
+   the default qualified path. **1:1**, **4:5** and **9:16** presets exist, but only native **9:16**
+   capture is experimentally qualified on named synthetic fixtures on the experimental integration candidate (see
+   [Marketing claims](../engineering/marketing-claims.md) C10); portrait exports from landscape
+   captures stay letterboxed and unreadable until recapture or reframing exists (C2, C3).
 
 ## The competitive landscape
 
@@ -104,10 +108,19 @@ These are tracked in the [roadmap](roadmap.md), not promised here.
 
 Can say: real Chromium interactions; local-first with no telemetry; Apache-2.0; MP4, WebM and
 GIF export (GIF is bounded to 1280x720, 20 fps and 30 seconds); configurable presentation stages
-(16:9 at 1080p or 720p, 1:1, 4:5 and 9:16); Windows 11 and WSL2 Linux qualified; Grafana OSS,
-TodoMVC, MkDocs Material, PocketBase, Vikunja and Django Oscar exercised with recorded
-limitations; deterministic planning with no model.
+with **16:9** at 1080p or 720p as the default qualified path (**1:1**, **4:5** and **9:16**
+presets exist; native **9:16** capture is experimentally qualified only on named synthetic fixtures
+on the experimental integration candidate; portrait-social variant output from landscape sources is not a usable
+social clip—see [Marketing claims](../engineering/marketing-claims.md) C2, C3, C10); Windows 11
+and WSL2 Linux qualified on released milestones; on `main`, Grafana OSS, TodoMVC, MkDocs Material,
+PocketBase, Vikunja and Django Oscar exercised with recorded limitations; on the experimental
+integration branch, Grafana OSS 11.5.2 pass-2 evidence is discovery plus **manually authored**
+objectives only—the **automatic** plan reports `outcome.status: blocked` and does not achieve the
+last-24-hours objective (C5, C9); deterministic planning with no model.
 
 Cannot say yet: that the demos look good (human visual acceptance is pending), that it works with
-any application, that AI planning reliably produces good plans, that the desktop agent is
-model-qualified, or any performance or quality claim beyond the recorded evidence.
+any application, that **automatic** planning reliably achieves objectives on real apps (Grafana
+automatic is blocked with honest reporting, not success), that **Blood Browser** or **Bloodshot**
+shipped or improved Journey output (C11; Chromium remains the default), that remote workstations boot unattended without qualification, that AI planning reliably produces good plans, that
+the desktop agent is model-qualified, or any performance or quality claim beyond the recorded
+evidence.

@@ -87,7 +87,9 @@ Host and Origin checks are precise:
   clears the selection instead of leaving it pointing at different steps.
 - Presentation controls: a preset selector (1080p landscape, 720p landscape, square, portrait
   9:16, portrait 4:5), width, height, fps and motion. The output theme is a run option in the
-  source panel; `presentation.theme` is not edited in Studio.
+  source panel; `presentation.theme` is not edited in Studio. Presets change the export stage;
+  they do not by themselves produce visually qualified square, 4:5 or portrait footage from
+  landscape captures. See [Marketing claims](../engineering/marketing-claims.md) (C2, C3, C10).
 - Presentation elements and branding: add title/end cards, chapters, captions, lower thirds,
   callouts, highlights and numbered steps; edit their text, timing, layer, anchor, position and
   region; apply a template; and set the brand name, accent colour, typography and logo mark.

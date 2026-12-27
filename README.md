@@ -147,7 +147,11 @@ leaves your machine. In Studio you can:
 - Add structured presentation elements - title and end cards, chapters, captions, lower thirds,
   callouts, highlights and numbered steps - with brand settings and templates.
 - Switch presentation presets (16:9 at 1080p or 720p, 1:1 square, 9:16 portrait, 4:5 portrait),
-  stage controls and cursor style. The output stage is independent of the application viewport.
+  stage controls and cursor style. The output stage is independent of the browser viewport.
+  Presets are not a quality guarantee: on the experimental integration candidate, only
+  native 9:16 capture is qualified on named synthetic fixtures; 1:1 and 4:5 are not, and
+  portrait-social output from landscape captures is not a usable social clip—see
+  [Marketing claims](docs/engineering/marketing-claims.md) (C2, C3, C10).
 - Undo and redo editing operations.
 - Preview, record with live progress and cancel, play the result, and re-export with MP4, WebM or GIF.
 - Import and export project JSON, and save or reopen projects.
