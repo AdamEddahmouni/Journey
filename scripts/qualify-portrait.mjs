@@ -290,9 +290,45 @@ function renderReviewImages(videoPath, probe, prefix) {
   };
 }
 
-function nativeStatus(entry, formatId) {
+function sameDimensions(actual, expected) {
+  return (
+    expected?.width > 0 &&
+    expected?.height > 0 &&
+    actual?.width === expected.width &&
+    actual?.height === expected.height
+  );
+}
+
+function evidenceValid(format, preset) {
+  const probe = format?.export?.ffprobe;
+  const decode = format?.export?.decode;
+  return (
+    (format?.status === 'recorded-exported' || format?.status === 'visually-reviewed') &&
+    sameDimensions(format.capture?.viewport, preset?.viewport) &&
+    sameDimensions(format.capture?.timelineViewport, preset?.viewport) &&
+    sameDimensions(probe, preset?.presentation) &&
+    Number.isInteger(format.capture?.frames) &&
+    format.capture.frames > 0 &&
+    Number.isInteger(probe?.decodedFrames) &&
+    probe.decodedFrames > 0 &&
+    Number.isFinite(probe.durationSeconds) &&
+    probe.durationSeconds > 0 &&
+    decode?.ok === true &&
+    decode.exitCode === 0 &&
+    Array.isArray(decode.errors) &&
+    decode.errors.length === 0 &&
+    typeof format.export?.video === 'string' &&
+    format.export.video.length > 0 &&
+    typeof format.media?.contactSheet === 'string' &&
+    format.media.contactSheet.length > 0
+  );
+}
+
+function nativeStatus(entry, formatId, presets) {
   const format = entry.formats?.[formatId];
   if (!format) return `Unsupported (no native ${formatId} capture)`;
+  if (!evidenceValid(format, presets?.[formatId]))
+    return 'Unsupported (capture failed or evidence invalid)';
   if (format.visualReview) {
     if (entry.workload === 'dashboard-dense') {
       return `Review required (dense dashboard; native ${formatId} reflow was recorded)`;
@@ -308,15 +344,44 @@ function nativeStatus(entry, formatId) {
   return 'Unsupported (capture failed)';
 }
 
-function formatMatrix(entry) {
+function formatMatrix(entry, presets) {
   // Capability vocabulary: Presentation-only reuse, Intelligent reframing
   // supported, Recapture required, Unsupported, Review required.
   return {
     '16:9': 'supported: native 1920x1080 landscape capture (see quality-lab evidence)',
-    '9:16': nativeStatus(entry, '9:16'),
-    '1:1': nativeStatus(entry, '1:1'),
-    '4:5': nativeStatus(entry, '4:5'),
+    '9:16': nativeStatus(entry, '9:16', presets),
+    '1:1': nativeStatus(entry, '1:1', presets),
+    '4:5': nativeStatus(entry, '4:5', presets),
   };
+}
+
+function summarize(report) {
+  const presets = report.capture?.formats;
+  const cases = report.workloads.flatMap((entry) =>
+    FORMAT_IDS.map((id) => ({ format: entry.formats?.[id], preset: presets?.[id] })),
+  );
+  const valid = cases.filter(({ format, preset }) => evidenceValid(format, preset));
+  return {
+    workloads: report.workloads.length,
+    formatCases: cases.length,
+    recordedExported: valid.length,
+    failed: cases.length - valid.length,
+    visuallyReviewed: valid.filter(
+      ({ format }) => format.status === 'visually-reviewed' && format.visualReview,
+    ).length,
+    matrix: Object.fromEntries(
+      report.workloads.map((entry) => [entry.id, formatMatrix(entry, presets)]),
+    ),
+  };
+}
+
+function aggregateStatus(entry, presets) {
+  if (!FORMAT_IDS.every((id) => evidenceValid(entry.formats?.[id], presets?.[id]))) return 'failed';
+  return FORMAT_IDS.every(
+    (id) => entry.formats[id].status === 'visually-reviewed' && entry.formats[id].visualReview,
+  )
+    ? 'visually-reviewed'
+    : 'recorded-exported';
 }
 
 function writeMarkdown(report) {
@@ -352,7 +417,7 @@ function writeMarkdown(report) {
   lines.push('', '## Multi-format capability matrix', '');
   lines.push('| Workload | 16:9 | 9:16 | 1:1 | 4:5 |', '| -------- | ---- | ---- | --- | --- |');
   for (const entry of report.workloads) {
-    const matrix = formatMatrix(entry);
+    const matrix = formatMatrix(entry, report.capture?.formats);
     lines.push(
       `| ${entry.id} | ${matrix['16:9']} | ${matrix['9:16']} | ${matrix['1:1']} | ${matrix['4:5']} |`,
     );
@@ -397,11 +462,17 @@ if (reviewOnly) {
     for (const formatId of FORMAT_IDS) {
       const format = entry.formats?.[formatId];
       if (!format) continue;
+      if (!evidenceValid(format, report.capture?.formats?.[formatId])) {
+        format.status = 'failed';
+        format.visualReview = null;
+        continue;
+      }
       const caseReview =
         formatReviews[formatId]?.[entry.id] ??
         reviews[`${entry.id}:${formatId}`] ??
         (formatId === '9:16' ? reviews[entry.id] : undefined);
-      if (!caseReview) continue;
+      if (!caseReview || typeof caseReview.verdict !== 'string' || !caseReview.verdict.trim())
+        continue;
       format.visualReview = {
         ...caseReview,
         reviewer: review.reviewer ?? 'reviewing agent',
@@ -412,26 +483,22 @@ if (reviewOnly) {
     }
     const portrait = entry.formats?.['9:16'];
     if (portrait) {
-      entry.status = portrait.status;
+      // Keep the legacy portrait fields without using them as aggregate status.
       entry.visualReview = portrait.visualReview ?? null;
       entry.capture = portrait.capture;
       entry.export = portrait.export;
       entry.media = portrait.media;
     }
+    entry.status = aggregateStatus(entry, report.capture?.formats);
   }
   report.reviewedAt = new Date().toISOString();
-  report.summary.visuallyReviewed = report.workloads.reduce((count, entry) => {
-    return count + FORMAT_IDS.filter((formatId) => entry.formats?.[formatId]?.visualReview).length;
-  }, 0);
-  report.summary.matrix = Object.fromEntries(
-    report.workloads.map((entry) => [entry.id, formatMatrix(entry)]),
-  );
+  report.summary = { ...report.summary, ...summarize(report) };
   writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`);
   writeMarkdown(report);
   console.log(
     `Attached portrait visual review for ${report.summary.visuallyReviewed} format cases -> ${reportPath}`,
   );
-  process.exit(0);
+  process.exit(report.summary.failed > 0 ? 1 : 0);
 }
 
 for (const directory of [outDir, mediaDir, runsDir]) mkdirSync(directory, { recursive: true });
@@ -640,13 +707,14 @@ try {
           decode,
         };
         formatEntry.media = renderReviewImages(videoPath, probe, caseDir);
-        const dimensionsMatch =
-          probe.width === preset.presentation.width && probe.height === preset.presentation.height;
-        formatEntry.status = decode.ok && dimensionsMatch ? 'recorded-exported' : 'failed';
-        formatEntry.notes = dimensionsMatch
-          ? `${preset.presentation.width}x${preset.presentation.height} export decoded cleanly; visual review is separate.`
-          : `Unexpected output dimensions ${probe.width}x${probe.height}.`;
-        if (!dimensionsMatch) formatEntry.status = 'failed';
+        formatEntry.status = 'recorded-exported';
+        if (!evidenceValid(formatEntry, preset)) {
+          formatEntry.status = 'failed';
+          formatEntry.notes =
+            'Capture or export evidence failed validation (viewport, dimensions, frames, duration, decode or media).';
+        } else {
+          formatEntry.notes = `${preset.presentation.width}x${preset.presentation.height} export decoded cleanly; visual review is separate.`;
+        }
         console.log(
           `portrait ${workload.id} ${formatId}: ${probe.width}x${probe.height}, ${probe.durationSeconds}s, ${probe.decodedFrames} decoded, decode ${decode.ok ? 'ok' : 'FAILED'}, capture ${captureDuration(manifest)} ms, wall ${wallMs} ms`,
         );
@@ -658,9 +726,7 @@ try {
     }
 
     const portrait = entry.formats['9:16'];
-    entry.status = FORMAT_IDS.every((id) => entry.formats[id]?.status === 'recorded-exported')
-      ? 'recorded-exported'
-      : 'failed';
+    entry.status = aggregateStatus(entry, report.capture.formats);
     entry.layout = portrait?.layout ?? null;
     entry.capture = portrait?.capture ?? null;
     entry.export = portrait?.export ?? null;
@@ -671,16 +737,8 @@ try {
   await closeFixture();
 }
 
-const formatCases = report.workloads.flatMap((entry) =>
-  FORMAT_IDS.map((formatId) => entry.formats[formatId]).filter(Boolean),
-);
 report.summary = {
-  workloads: report.workloads.length,
-  formatCases: formatCases.length,
-  recordedExported: formatCases.filter((entry) => entry.status === 'recorded-exported').length,
-  failed: formatCases.filter((entry) => entry.status === 'failed').length,
-  visuallyReviewed: 0,
-  matrix: Object.fromEntries(report.workloads.map((entry) => [entry.id, formatMatrix(entry)])),
+  ...summarize(report),
   note: 'Status recorded-exported means native matching-viewport Chromium recording, composed MP4 at the format stage, FFmpeg full-decode validation, ffprobe metadata, stills, a phone-scale still and a contact sheet exist. It does not mean the film was visually approved.',
 };
 
