@@ -103,6 +103,8 @@ export default function App() {
   /** Null until the first health probe finishes. */
   const [apiReachable, setApiReachable] = useState<boolean | null>(null);
   const [apiReachabilityError, setApiReachabilityError] = useState<unknown>(null);
+  const previousApiReachability = useRef<boolean | null>(null);
+  const healthProbeSequence = useRef(0);
   const [undoStack, setUndoStack] = useState<JourneyProject[]>([]);
   const [redoStack, setRedoStack] = useState<JourneyProject[]>([]);
   /** The last continuous edit, so its changes share one undo entry. */
@@ -134,19 +136,23 @@ export default function App() {
   }, [refreshRuns]);
 
   const probeApiHealth = useCallback(async () => {
+    const request = ++healthProbeSequence.current;
     try {
       const health = await api<HealthResponse>('/api/health');
+      if (request !== healthProbeSequence.current) return;
+      const recovered = previousApiReachability.current === false;
+      previousApiReachability.current = true;
       setAiInfo(health.ai ?? null);
-      setApiReachable((wasReachable) => {
-        if (wasReachable === false) {
-          // Panels that failed while the API was down keep their error until reloaded.
-          setProjectRefresh((key) => key + 1);
-          void refreshRuns();
-        }
-        return true;
-      });
+      setApiReachable(true);
       setApiReachabilityError(null);
+      if (recovered) {
+        // Keep effects outside React's state updater, which must stay pure.
+        setProjectRefresh((key) => key + 1);
+        void refreshRuns();
+      }
     } catch (cause) {
+      if (request !== healthProbeSequence.current) return;
+      previousApiReachability.current = false;
       setAiInfo(null);
       setApiReachable(false);
       setApiReachabilityError(cause);
