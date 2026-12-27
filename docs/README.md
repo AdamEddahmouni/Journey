@@ -84,6 +84,7 @@ the usage guides.
 | [Contributor Covenant Code of Conduct](../CODE_OF_CONDUCT.md) | current |
 | [Contributing to Journey](../CONTRIBUTING.md)                 | current |
 | [Governance](../GOVERNANCE.md)                                | current |
+| [Maintainers](../MAINTAINERS.md)                              | current |
 | [Inspect, plan and save a project](../README.md)              | current |
 | [Security](../SECURITY.md)                                    | current |
 | [Support](../SUPPORT.md)                                      | current |
@@ -249,5 +250,5 @@ the usage guides.
 | [Example demonstration videos](../examples/videos/README.md)                       | current    |
 | [Tests](../tests/README.md)                                                        | current    |
 
-_105 documents listed, generated from [manifest.json](manifest.json). See that file for the 5 explicit exemptions._
+_106 documents listed, generated from [manifest.json](manifest.json). See that file for the 5 explicit exemptions._
 <!-- docs-catalog:end -->
