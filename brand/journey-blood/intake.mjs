@@ -17,6 +17,12 @@ function unique(values, field) {
   assert(new Set(values).size === values.length, `Duplicate ${field} in asset manifest`);
 }
 
+function ratioParts(value) {
+  const match = typeof value === 'string' && /^([1-9]\d{0,3}):([1-9]\d{0,3})$/.exec(value);
+  assert(match, 'Invalid preview aspect ratio');
+  return [Number(match[1]), Number(match[2])];
+}
+
 function validateManifest() {
   assert(manifest.schemaVersion === 1 && Array.isArray(manifest.assets), 'Invalid manifest');
   assert(manifest.assets.length > 0, 'Empty asset manifest');
@@ -24,7 +30,7 @@ function validateManifest() {
     assert(/^jx-b-\d{2,}$/.test(asset.id), 'Invalid asset ID');
     assert(/^\d+\.webp$/.test(asset.sourceFilename), `Invalid source name: ${asset.id}`);
     assert(
-      /^originals\/(cinematic|identity|editorial|community)\/[a-z0-9-]+\.webp$/.test(
+      /^originals\/(cinematic|identity|editorial|community|planning)\/[a-z0-9-]+\.webp$/.test(
         asset.filename,
       ),
       `Invalid destination: ${asset.id}`,
@@ -34,19 +40,40 @@ function validateManifest() {
       'Invalid byte count',
     );
     assert(asset.expectedMime === 'image/webp', 'Invalid asset MIME type');
-    assert(asset.previewAspectRatio === '16:9', 'Unsupported aspect ratio');
+    ratioParts(asset.previewAspectRatio);
+    assert(
+      asset.duplicateCandidates === undefined || Array.isArray(asset.duplicateCandidates),
+      `Invalid duplicate candidates: ${asset.id}`,
+    );
+    for (const duplicate of asset.duplicateCandidates ?? []) {
+      assert(
+        /^\d+(?:\([1-9]\d*\))?\.webp$/.test(duplicate.sourceFilename),
+        `Invalid duplicate source name: ${asset.id}`,
+      );
+      assert(
+        duplicate.expectedBytes === asset.expectedBytes,
+        `Duplicate candidate has a different declared byte count: ${asset.id}`,
+      );
+    }
     assert(['awaiting-original', 'verified'].includes(asset.status), 'Invalid asset status');
     assert(
       asset.status === 'verified' ? asset.verified !== null : asset.verified === null,
       `Verification state mismatch: ${asset.id}`,
     );
   }
-  for (const key of ['id', 'sourceFilename', 'filename']) {
+  for (const key of ['id', 'filename']) {
     unique(
       manifest.assets.map((asset) => asset[key]),
       key,
     );
   }
+  unique(
+    manifest.assets.flatMap((asset) => [
+      asset.sourceFilename,
+      ...(asset.duplicateCandidates ?? []).map((candidate) => candidate.sourceFilename),
+    ]),
+    'source filename',
+  );
 }
 
 // Validate the RIFF container and extract static WebP dimensions without changing the file.
@@ -98,9 +125,14 @@ function inspectWebp(bytes, asset) {
   assert(offset === bytes.length && image, `${asset.id}: missing or malformed image chunk`);
   const dimensions = canvas ?? image;
   assert(dimensions.width > 0 && dimensions.height > 0, `${asset.id}: invalid dimensions`);
+  const [ratioWidth, ratioHeight] = ratioParts(asset.previewAspectRatio);
+  const scaledWidth = dimensions.width * ratioHeight;
+  const scaledHeight = dimensions.height * ratioWidth;
+  // Supplied previews can round by a pixel when resized. A narrow relative
+  // tolerance allows that rounding, not a crop or different orientation.
   assert(
-    dimensions.width * 9 === dimensions.height * 16,
-    `${asset.id}: expected 16:9 source aspect ratio; review alternative source separately`,
+    Math.abs(scaledWidth - scaledHeight) <= Math.max(scaledWidth, scaledHeight) * 0.0025,
+    `${asset.id}: expected approximately ${asset.previewAspectRatio} source aspect ratio; review alternative source separately`,
   );
   if (canvas) {
     assert(
@@ -145,6 +177,22 @@ function importOriginals(sourceDirectory) {
   const plan = manifest.assets.map((asset) => {
     const bytes = readFileSync(join(source, asset.sourceFilename));
     const verified = inspectWebp(bytes, asset);
+    const matchedDuplicates = [];
+    // Candidate repeats are optional. Do not discard a divergent repeat or
+    // silently substitute it for the canonical source.
+    for (const candidate of asset.duplicateCandidates ?? []) {
+      const candidatePath = join(source, candidate.sourceFilename);
+      if (!existsSync(candidatePath)) continue;
+      const candidateBytes = readFileSync(candidatePath);
+      assert(
+        bytes.equals(candidateBytes),
+        `${asset.id}: duplicate candidate ${candidate.sourceFilename} differs; review as a separate variant`,
+      );
+      matchedDuplicates.push(candidate.sourceFilename);
+    }
+    if (matchedDuplicates.length) {
+      console.log(`${asset.id}: identical repeat(s) confirmed: ${matchedDuplicates.join(', ')}`);
+    }
     const destination = join(directory, asset.filename);
     const exists = existsSync(destination);
     if (asset.status === 'verified') {
