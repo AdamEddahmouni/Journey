@@ -398,7 +398,7 @@ describe('selective regeneration', () => {
         ]);
         expect(options.browserEngine).toBe('chromium');
         expect(options.skipExport).toBe(true);
-        expect(options.pace).toBe('fast');
+        expect(options.pace).toBe('normal');
         expect(options.capture?.viewport).toEqual({ width: 1920, height: 1080 });
         return fakeRun(options.outputDir) as never;
       },
@@ -443,7 +443,7 @@ describe('selective regeneration', () => {
     expect(result.validation.sourceUnchanged).toBe(true);
   });
 
-  it('batches multiple independent recaptures into a single recorder call', async () => {
+  it('opt-in batches independently navigable scenes with exclusive intermediate boundaries', async () => {
     const root = tempDir();
     const multiProject: JourneyProject = {
       schemaVersion: 1,
@@ -532,6 +532,7 @@ describe('selective regeneration', () => {
       runDir,
       outputDir,
       approve: true,
+      batchIndependentRecaptures: true,
       recorder: async (recProject, options) => {
         recorderCalls += 1;
         expect(recProject.steps.map((step) => step.scene)).toEqual([
@@ -559,7 +560,7 @@ describe('selective regeneration', () => {
               },
             ],
           },
-          frames: [0, 500, 1100, 1500, 2000].map((tMs, index) => ({
+          frames: [0, 500, 1000, 1100, 1500, 2000, 2200].map((tMs, index) => ({
             file: `batched-${index}.jpg`,
             tMs,
             width: 1920,
@@ -581,7 +582,16 @@ describe('selective regeneration', () => {
     const outTimeline = JSON.parse(
       readFileSync(join(outputDir, 'timeline.json'), 'utf8'),
     ) as Timeline;
-    expect(outTimeline.events.some((event) => event.type === 'click')).toBe(true);
+    expect(
+      outTimeline.events.filter((event) => event.type === 'navigate').map((event) => event.url),
+    ).toEqual([`${base}/`, `${base}/pricing`, `${base}/reports`]);
+    expect(outTimeline.events.filter((event) => event.type === 'click')).toHaveLength(1);
+    expect(result.recapturedRuns.map((entry) => entry.frames)).toEqual([2, 5]);
+    const outFrames = JSON.parse(
+      readFileSync(join(outputDir, 'frames.json'), 'utf8'),
+    ) as CapturedFrame[];
+    expect(outFrames.filter((frame) => frame.file.endsWith('batched-2.jpg'))).toHaveLength(1);
+    expect(outFrames.filter((frame) => frame.file.endsWith('batched-6.jpg'))).toHaveLength(1);
     expect(outTimeline.endedAtMs).toBeGreaterThan(2000);
   });
 
