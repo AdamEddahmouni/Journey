@@ -35,6 +35,25 @@
         },
         "steps": [{ "id": "only-wait", "action": "wait", "durationMs": 100 }]
       }
+    },
+    {
+      "id": "duplicate-step-ids",
+      "document": {
+        "schemaVersion": 1,
+        "name": "DupSteps",
+        "target": { "url": "http://localhost:3000" },
+        "presentation": {
+          "width": 1920,
+          "height": 1080,
+          "fps": 30,
+          "theme": "dark",
+          "motion": "smooth"
+        },
+        "steps": [
+          { "id": "same-id", "action": "wait", "durationMs": 1 },
+          { "id": "same-id", "action": "wait", "durationMs": 2 }
+        ]
+      }
     }
   ],
   "reject": [
@@ -162,6 +181,26 @@
           "fps": 30,
           "theme": "dark",
           "motion": "smooth"
+        },
+        "steps": [{ "id": "s1", "action": "wait", "durationMs": 1 }]
+      }
+    },
+    {
+      "id": "duplicate-presentation-element-ids",
+      "document": {
+        "schemaVersion": 1,
+        "name": "DupElements",
+        "target": { "url": "http://localhost:3000" },
+        "presentation": {
+          "width": 1920,
+          "height": 1080,
+          "fps": 30,
+          "theme": "dark",
+          "motion": "smooth",
+          "elements": [
+            { "id": "el-1", "kind": "caption", "text": "One" },
+            { "id": "el-1", "kind": "caption", "text": "Two" }
+          ]
         },
         "steps": [{ "id": "s1", "action": "wait", "durationMs": 1 }]
       }
