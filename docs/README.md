@@ -146,6 +146,7 @@ the usage guides.
 
 | Document                                                                           | Status  |
 | ---------------------------------------------------------------------------------- | ------- |
+| [AI contribution policy](engineering/ai-contribution-policy.md)                    | current |
 | [Capture cadence benchmark](engineering/capture-benchmark.md)                      | current |
 | [Development workflow](engineering/development-workflow.md)                        | current |
 | [Journey Engineering Standard](engineering/engineering-standard.md)                | current |
@@ -250,5 +251,5 @@ the usage guides.
 | [Example demonstration videos](../examples/videos/README.md)                       | current    |
 | [Tests](../tests/README.md)                                                        | current    |
 
-_106 documents listed, generated from [manifest.json](manifest.json). See that file for the 5 explicit exemptions._
+_107 documents listed, generated from [manifest.json](manifest.json). See that file for the 5 explicit exemptions._
 <!-- docs-catalog:end -->

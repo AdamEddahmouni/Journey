@@ -156,6 +156,11 @@
       "status": "current"
     },
     { "path": "docs/engineering/tooling.md", "section": "engineering-policy", "status": "current" },
+    {
+      "path": "docs/engineering/ai-contribution-policy.md",
+      "section": "engineering-policy",
+      "status": "current"
+    },
 
     {
       "path": "docs/engineering/agent-implementation-roadmap.md",
