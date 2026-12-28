@@ -85,7 +85,7 @@ the usage guides.
 | [Contributing to Journey](../CONTRIBUTING.md)                 | current |
 | [Governance](../GOVERNANCE.md)                                | current |
 | [Maintainers](../MAINTAINERS.md)                              | current |
-| [Inspect, plan and save a project](../README.md)              | current |
+| [Journey](../README.md)                                       | current |
 | [Security](../SECURITY.md)                                    | current |
 | [Support](../SUPPORT.md)                                      | current |
 | [Third-party notices](../THIRD_PARTY_NOTICES.md)              | current |
