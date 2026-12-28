@@ -78,7 +78,8 @@ and watch the result.
 ## Make a change
 
 1. Open or find an issue and say you are taking it (for anything non-trivial).
-2. Branch from `main`: `git switch -c fix/short-slug`.
+2. Branch from `main`, or from the declared public integration branch for a stacked feature PR.
+   State the dependency in the PR description and use `git switch -c fix/short-slug`.
 3. Implement the smallest correct change. Add a test that protects the behavior.
 4. Run `pnpm verify` (and `pnpm record:e2e` when relevant).
 5. Read your own full diff. Remove debug output and unrelated edits.
