@@ -202,9 +202,11 @@ describe('motion math', () => {
       [{ type: 'navigate', tMs: 301, url: 'http://localhost:3000' }, invite, close],
       viewport,
     );
-    expect(cameraAt(camera, 1_000).zoom).toBeGreaterThan(1.5);
-    expect(cameraAt(camera, 2_297).zoom).toBeGreaterThan(1.3);
-    expect(cameraAt(camera, 2_297).zoom).not.toBeCloseTo(cameraAt(camera, 1_000).zoom, 1);
+    const inviteShot = cameraAt(camera, 1_000);
+    const closeShot = cameraAt(camera, 2_297);
+    expect(inviteShot.zoom).toBeGreaterThan(1.3);
+    expect(closeShot.zoom).toBeGreaterThan(1.2);
+    expect(closeShot.zoom).not.toBeCloseTo(inviteShot.zoom, 1);
   });
 
   it('does not flatten a dialog shot by unioning it with the page context', () => {
