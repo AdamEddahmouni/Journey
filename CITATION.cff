@@ -7,8 +7,6 @@ authors:
     given-names: Adam
 repository-code: 'https://github.com/AdamEddahmouni/Journey'
 license: Apache-2.0
-version: 0.3.0
-date-released: 2026-12-18
 abstract: >-
   An intelligent, local-first presentation engine that transforms real websites
   and web applications into cinematic, repeatable product demonstrations.
