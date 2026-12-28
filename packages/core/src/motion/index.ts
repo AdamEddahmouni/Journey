@@ -320,7 +320,7 @@ function mergeKeepsEmphasis(
     mergedShotContext(current, event),
   ).zoom;
   if (currentZoom < 1.12) return true;
-  return mergedZoom + 0.001 >= Math.min(currentZoom - profile.zoomHysteresis, 1.12);
+  return mergedZoom + 0.001 >= currentZoom - profile.zoomHysteresis;
 }
 
 function boxCenter(box: Box): Point {

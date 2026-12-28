@@ -188,6 +188,25 @@ describe('motion math', () => {
     expect(target.y + target.height).toBeLessThanOrEqual(framed.cy + halfHeight);
   });
 
+  it('does not merge dialog and page contexts when emphasis would collapse', () => {
+    const viewport = { width: 1_920, height: 1_080 };
+    const invite = {
+      ...pointer('click', 1_000, box(593, 328, 118, 33)),
+      contextBox: box(550, 0, 820, 497),
+    } as TimelineEvent;
+    const close = {
+      ...pointer('click', 2_297, box(860, 597, 109, 35)),
+      contextBox: box(730, 371, 460, 339),
+    } as TimelineEvent;
+    const camera = planCamera(
+      [{ type: 'navigate', tMs: 301, url: 'http://localhost:3000' }, invite, close],
+      viewport,
+    );
+    expect(cameraAt(camera, 1_000).zoom).toBeGreaterThan(1.5);
+    expect(cameraAt(camera, 2_297).zoom).toBeGreaterThan(1.3);
+    expect(cameraAt(camera, 2_297).zoom).not.toBeCloseTo(cameraAt(camera, 1_000).zoom, 1);
+  });
+
   it('does not flatten a dialog shot by unioning it with the page context', () => {
     const viewport = { width: 1_920, height: 1_080 };
     const invite = {
