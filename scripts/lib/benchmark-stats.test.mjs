@@ -9,7 +9,8 @@ describe('sampleStddev', () => {
 
   it('matches the sample standard deviation for a fixed series', () => {
     const values = [2, 4, 4, 4, 5, 5, 7, 9];
-    expect(sampleStddev(values)).toBeCloseTo(2, 5);
+    // Bessel-corrected sample stddev (n − 1 denominator).
+    expect(sampleStddev(values)).toBeCloseTo(2.138, 2);
   });
 
   it('treats identical samples as zero spread', () => {
