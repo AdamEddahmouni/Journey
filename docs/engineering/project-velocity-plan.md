@@ -3,9 +3,8 @@
 > Public draft: the following development ledger summarizes historical experimental checkpoints. Original private commit identifiers and media evidence are not public branch ancestry or release qualification. Reproduce gates against the proposed public branch before merging.
 
 - Status: active, 2026-12-26. This is a working ledger, not a release announcement.
-- Branch: `feat/blood-next-engine` in the `journey-next-engine` worktree, based on the
-  [Blood Next Engine plan](blood-next-engine-plan.md) checkpoint `a5117b0`; nothing was pushed,
-  merged or released.
+- Branch: public integration candidate `promotion/blood-next-engine` (squashed promotion of pre-public
+  experimental work). Ledger entries below predate that squash; checkpoint identifiers are omitted here.
 - Goal: make Journey faster, more useful and more reliable across rendering, browser engines,
   discovery, direction, Studio, automation and release engineering, without weakening its
   local-first, safety or fidelity contracts.
@@ -18,14 +17,12 @@ without guessing. "Not started" is not a failure claim: the sprint remains open.
 
 ## Sprint 2 integration checkpoint (2026-12-26)
 
-- Branch/worktree: `feat/blood-next-engine` in
-  `<development-worktree>`; base `e8b50e7`, not
-  pushed, merged or released.
-- Focused commits: `5369a14` discovery cache v4/objective evaluation; `69ce9a4` preview isolation
-  and hardware encoder selection; `f4dbd6b` Studio previews/diagnostics; `c2d23ac` bounded
-  resumable batch export and CLI wiring; `7995f77` cinematic ranking/pacing/framing plus rendered
-  before/after evidence; `5eb1810` synthetic application qualification corpus. Documentation and
-  evidence commit follows this checkpoint.
+- Scope: pre-promotion experimental branch (identifiers omitted); not pushed or released until the
+  public squash on `promotion/blood-next-engine`.
+- Focused work: discovery cache v4/objective evaluation; preview isolation and hardware encoder
+  selection; Studio previews/diagnostics; bounded resumable batch export and CLI wiring; cinematic
+  ranking/pacing/framing plus rendered before/after evidence; synthetic application qualification
+  corpus. Documentation and evidence recording followed this checkpoint.
 - Sprint 2 requirements: A1 discovery cache and objective evaluation **complete and tested**;
   A2 Studio preview isolation and malformed probe timestamps **complete and tested**; A3 batch
   identity/containment/locking/cancellation/cleanup **complete and tested**; A4 encoder selection
@@ -77,13 +74,13 @@ without guessing. "Not started" is not a failure claim: the sprint remains open.
     memory, zero failures; all four narrow security checks passed.
   - `pnpm docs:sync` + `pnpm check:docs`: 97 documents checked, 121 Markdown files classified,
     all consistent.
-  - **Integration qualification rerun (2026-12-26, after `44c3b8f`)**: `pnpm verify` exited 0
+  - **Integration qualification rerun (2026-12-26, after a pre-promotion checkpoint)**: `pnpm verify` exited 0
     in 224.15 s: build, lint, Prettier, docs check, typecheck, full tests; **128 test files
     passed, 11 skipped (139 total); 1,376 tests passed, 16 skipped (1,392 total)**. The earlier
-    failed rerun exposed two real Studio batch panel defects fixed in `44c3b8f`: low-contrast
+    failed rerun exposed two real Studio batch panel defects fixed in a pre-promotion checkpoint: low-contrast
     12 px secondary text (3.98:1) and 7 px horizontal overflow at 320 px; focused browser tests
     `ui.test.ts` + `ui-interactions.test.ts` then passed (18/18). The Vitest worker startup error
-    seen once (`3221225794`) did not recur on the clean rerun. Still not rerun: `pnpm record:e2e`,
+    seen once (a pre-promotion checkpoint) did not recur on the clean rerun. Still not rerun: `pnpm record:e2e`,
     `pnpm replay:fidelity`, `pnpm benchmark:capture`, encoder/batch qualification, application
     qualification; independent audit and post-fix quality-lab contact sheets remain pending.
   - **P2 selective regeneration execution (narrow qualified workflow)** adds
@@ -106,10 +103,9 @@ without guessing. "Not started" is not a failure claim: the sprint remains open.
 
 ## Sprint 3 checkpoint (2026-12-26)
 
-- Branch/worktree: `feat/blood-next-engine` in
-  `<development-worktree>`; Sprint 2 committed
-  through `7b35c60`; not pushed, merged or released.
-- Completed Sprint 3 lanes: **B4 advanced Studio preview** (`0b12f17`) adds
+- Scope: pre-promotion experimental lineage (now squashed into `promotion/blood-next-engine`); Sprint 2
+  complete through this checkpoint; not pushed, merged or released at the time of writing.
+- Completed Sprint 3 lanes: **B4 advanced Studio preview** (a pre-promotion checkpoint) adds
   `PreviewScheduler`: one active draft preview, up to eight queued previews, same-run supersede
   that aborts older queued/active previews so partial files are cleaned up, FIFO across runs,
   cancellation/failure isolation, and existing preview cache reuse. Studio export requests pass
@@ -121,7 +117,7 @@ without guessing. "Not started" is not a failure claim: the sprint remains open.
   recorded `scheduling` block and `journey batch --memory-budget <MiB>` override. See the Sprint 3
   section in [Project Velocity benchmarks](project-velocity-benchmarks.md) for preview and
   complete-batch measurements.
-  - **B1 bounded parallel read-only discovery** (`3b71621`) adds a shared deduplicated frontier,
+  - **B1 bounded parallel read-only discovery** (a pre-promotion checkpoint) adds a shared deduplicated frontier,
     deterministic result ordering, bounded concurrency 1-4 with isolated contexts in one guarded
     Chromium browser, per-origin cap, independent per-navigation timeouts, cancellation, error
     isolation, cache v4 compatibility, objective priority, sequential fallback (state probing,
@@ -129,14 +125,14 @@ without guessing. "Not started" is not a failure claim: the sprint remains open.
     `journey discover --concurrency <1-4>` and `--navigation-timeout <seconds>`. Opt-in only;
     default remains sequential. `scripts/benchmark-discovery.mjs` raw report in
     `artifacts/velocity/discovery-parallel/benchmark.json`.
-  - **B2 workflow graph intelligence** (`3114e64`) adds `packages/core/src/workflow` (versioned v1 graph,
+  - **B2 workflow graph intelligence** (a pre-promotion checkpoint) adds `packages/core/src/workflow` (versioned v1 graph,
     observed/declared/inferred/unknown provenance, evidence/confidence, stable structural state
     fingerprints, bounded workflow planning, safe form-advance inference) and integrates it into
     deterministic Director planning and `PlanResult.workflow`/`journey plan --json`. The fixed
     8-category synthetic corpus `tests/fixtures/workflow-corpus` + `scripts/evaluate-workflows.mjs`
     compares baseline vs proposed planning and headless execution. See the Sprint 3 benchmarks
     section for measured results and limits.
-  - **B3 selective regeneration (assessment/invalidation phase)** (`d174a14`) adds `packages/core/src/regeneration`:
+  - **B3 selective regeneration (assessment/invalidation phase)** (a pre-promotion checkpoint) adds `packages/core/src/regeneration`:
     versioned additive `provenance.json` sidecar written by `recordProject` (scene routes,
     targets, actions, frame/time ranges, camera and presentation digests, capture and toolchain
     identity; canonical recordings and project schema unchanged) plus read-only scene validity
@@ -157,7 +153,7 @@ without guessing. "Not started" is not a failure claim: the sprint remains open.
     `interrupted` and can be resumed. MCP was evaluated and left unchanged (CLI and Studio cover
     batch export; see `docs/usage/studio.md`). Focused tests: `apps/studio/server/batches.test.ts`
     (5) + `apps/studio/server/app.test.ts` (49) passed; Studio typecheck/build passed.
-  - **B8 callout clipping fix** (`ba6b09f`) insets callout bubbles so x: 0 / y: 1 lower-left
+  - **B8 callout clipping fix** (a pre-promotion checkpoint) insets callout bubbles so x: 0 / y: 1 lower-left
     placements keep the rounded border inside the frame; covered by a pixel-edge compositor
     test. The ten-category quality laboratory corpus/harness is not implemented yet.
 - **B7 GPU compositor feasibility** (time-boxed research; `scripts/probe-gpu-compositor.mjs`) is
@@ -215,13 +211,13 @@ apps/studio/server/export-diagnostics.test.ts` -> 4 files, 39 tests passed (batc
     97 documents checked, 121 Markdown files classified, all consistent.
   - `pnpm docs:sync` + `pnpm check:docs`: 97 documents checked, 121 Markdown files classified,
     all consistent.
-  - **Integration qualification rerun (2026-12-26, after `44c3b8f`)**: `pnpm verify` exited 0
+  - **Integration qualification rerun (2026-12-26, after a pre-promotion checkpoint)**: `pnpm verify` exited 0
     in 224.15 s: build, lint, Prettier, docs check, typecheck, full tests; **128 test files
     passed, 11 skipped (139 total); 1,376 tests passed, 16 skipped (1,392 total)**. The earlier
-    failed rerun exposed two real Studio batch panel defects fixed in `44c3b8f`: low-contrast
+    failed rerun exposed two real Studio batch panel defects fixed in a pre-promotion checkpoint: low-contrast
     12 px secondary text (3.98:1) and 7 px horizontal overflow at 320 px; focused browser tests
     `ui.test.ts` + `ui-interactions.test.ts` then passed (18/18). The Vitest worker startup error
-    seen once (`3221225794`) did not recur on the clean rerun. Still not rerun: `pnpm record:e2e`,
+    seen once (a pre-promotion checkpoint) did not recur on the clean rerun. Still not rerun: `pnpm record:e2e`,
     `pnpm replay:fidelity`, `pnpm benchmark:capture`, encoder/batch qualification, application
     qualification; independent audit and post-fix quality-lab contact sheets remain pending.
   - **P2 selective regeneration execution (narrow qualified workflow)** adds
@@ -258,13 +254,13 @@ apps/studio/server/export-diagnostics.test.ts` -> 4 files, 39 tests passed (batc
   output bytes and decoded frames, not only against a file hash.
 - Evidence is labelled with its host, boundary and sample count. Single runs are not called
   benchmarks; a negative result is recorded.
-- Work stays in focused commits on `feat/blood-next-engine`; no push, merge or release.
+- Work stays in focused commits on `promotion/blood-next-engine`; no push, merge or release.
 
 ## 2. Milestone ledger
 
 | Milestone                      | Status         | What is true now                                                                                                                                                                                                        |
 | ------------------------------ | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| V0 - Baseline                  | done           | Branch and worktree verified clean at `a5117b0`; host, Node, pnpm, FFmpeg and GPU inspected; architecture map written; pre-change export baseline measured and saved; composition profiling located the per-frame cost. |
+| V0 - Baseline                  | done           | Branch state verified clean at a pre-promotion checkpoint; host, Node, pnpm, FFmpeg and GPU inspected; architecture map written; pre-change export baseline measured and saved; composition profiling located the per-frame cost. |
 | V1 - Foundation and quick wins | done (scoped)  | Static stage chrome cached; identical output frames reused; composition statistics exposed; CLI `--workers`; nine new tests; ADR 0012; benchmark script; no other workstream foundations started.                       |
 | V2 - Performance engine        | partial        | Composition slice complete and qualified on two workloads. Optional worker pool implemented and proven output-identical. GPU prototype not built; hardware encoding not adopted; dirty-region rendering not attempted.  |
 | V3 - Intelligent exploration   | not started    | Existing per-page discovery cache already reuses unchanged pages and only launches a browser for a miss; no new discovery or graph work was done this session.                                                          |
@@ -277,7 +273,7 @@ apps/studio/server/export-diagnostics.test.ts` -> 4 files, 39 tests passed (batc
 
 | Workstream                            | Priority | Status               | Delivered or assessed this session                                                                                                                                                                                                                                                                                      | Remaining                                                                                                                                                                                                                         |
 | ------------------------------------- | -------- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 00 Baseline, architecture, audit      | P0       | done (session scope) | Worktree/commit inventory; host/tool matrix; ownership map; baseline export measurements; audit of the compositor hot path; identified that `canvas.data()` flushes deferred drawing and copies 8.3 MB per frame; found that a transient screencast probe failure was cached as an unsupported Chromium for seven days. | Independent review; formal threat-model review; automated architecture dependency graph; capability-probe cache fix (do not persist transient failures).                                                                          |
+| 00 Baseline, architecture, audit      | P0       | done (session scope) | Branch/checkout inventory; host/tool matrix; ownership map; baseline export measurements; audit of the compositor hot path; identified that `canvas.data()` flushes deferred drawing and copies 8.3 MB per frame; found that a transient screencast probe failure was cached as an unsupported Chromium for seven days. | Independent review; formal threat-model review; automated architecture dependency graph; capability-probe cache fix (do not persist transient failures).                                                                          |
 | 01 Accelerated composition and export | P0       | partial, measured    | Cached static stage chrome; frame-state reuse; bounded worker pool; `onStats`; CLI `--workers` and `compose` in CI export JSON; benchmark script; byte-identical output evidence.                                                                                                                                       | GPU/WebGPU/native compositor prototype; opt-in hardware encoder qualification on real captures; dirty-region/layer recomposition; adaptive worker policy tied to encoder load; long/high-resolution and portrait workload matrix. |
 | 02 Multi-engine qualification         | P0       | not started          | Blood scope and code unchanged; read of existing evidence only.                                                                                                                                                                                                                                                         | Realistic compatibility corpus (10+ apps); cross-engine fidelity and safety matrix; Blood network interception timeout investigation; capability registry extensions; adaptive selection rules.                                   |
 | 03 Intelligent discovery              | P1       | assessed, no change  | Confirmed the persistent discovery cache is per page: hits reuse map sections and skip browser launch, misses are rediscovered; cache keys cover engine, budgets, guard settings and allowlist.                                                                                                                         | Route/DOM fingerprints, view-level invalidation diagnostics, bounded parallel exploration, richer semantic graphs with confidence, objective-aware ordering, cache security extensions.                                           |
@@ -298,10 +294,8 @@ Environment on the development laptop:
 - Workspace versions: `@journey/core` 0.3.0, Canvas `@napi-rs/canvas` 1.2.1, Playwright 1.66.1,
   Zod 4.6.7, TypeScript 6.0.3, Vitest 5.1.2.
 
-Repository state at the start: `feat/blood-next-engine` at `a5117b0` in
-`<development-worktree>`, clean; `main` at
-`7756d58` in the primary checkout, untouched; one unrelated worktree
-(`v0.3.0/future-multiclip`) left alone.
+Repository state at the start: pre-promotion experimental branch, clean; `main` in the primary
+checkout untouched; unrelated local branch `v0.3.0/future-multiclip` left alone.
 
 Baseline evidence:
 
@@ -482,14 +476,13 @@ tests/integration/compose-parallel.test.ts` - 2 passed.
 
 ## Integration and intelligence checkpoint (2026-12-26)
 
-- Worktree/branch: `<development-worktree>`,
-  `feat/blood-next-engine`, unpushed and unmerged. Latest commits: `44c3b8f` batch panel
-  contrast/overflow fix and lint/format cleanup; `289620e` narrow selective regeneration
-  execution, plan CLI and tests; `a59b5fe` post-audit hardening.
-- Verification: the full `pnpm verify` after `289620e` exited 0 in 235.55 s with **130 test files
+- Scope:   `promotion/blood-next-engine`, unpushed and unmerged. Latest work: a pre-promotion checkpoint batch panel
+  contrast/overflow fix and lint/format cleanup; a pre-promotion checkpoint narrow selective regeneration
+  execution, plan CLI and tests; a pre-promotion checkpoint post-audit hardening.
+- Verification: the full `pnpm verify` after a pre-promotion checkpoint exited 0 in 235.55 s with **130 test files
   passed, 11 skipped (141 total); 1,382 tests passed, 16 skipped (1,398 total)**
-  (`/tmp/verify-final4.log`). After `a59b5fe`, focused regeneration unit/integration tests (6)
-  and Studio batch tests (5) passed. The final full `pnpm verify` after `8e8d39a` also exited 0
+  (`/tmp/verify-final4.log`). After a pre-promotion checkpoint, focused regeneration unit/integration tests (6)
+  and Studio batch tests (5) passed. The final full `pnpm verify` after a pre-promotion checkpoint also exited 0
   in 233.01 s with **130 test files passed, 11 skipped (141 total); 1,382 tests passed, 16
   skipped (1,398 total)** (`/tmp/verify-final5.log`).
 - Independent audit (read-only, static) reviewed regeneration execution, CLI and Studio batch
@@ -497,11 +490,11 @@ tests/integration/compose-parallel.test.ts` - 2 passed.
   storage state; symlinked output parents could resolve into the source run; Studio batch
   junction directories could escape the batch root; frame file contents were not checked;
   post-commit report failure could leave a partial destination; and plan summary fields were not
-  checked. All six were addressed in `a59b5fe`. Residual audit limits: the Studio batch panel
+  checked. All six were addressed in a pre-promotion checkpoint. Residual audit limits: the Studio batch panel
   still lacks a real-browser end-to-end create/progress/cancel/resume/playback run; stateful
   authenticated applications remain outside the independently recapturable scope by design.
 - Status by lane:
-  - P0 verification closed: full suite passes after `8e8d39a`.
+  - P0 verification closed: full suite passes after a pre-promotion checkpoint.
   - P1 quality laboratory: ten-category corpus and evidence evaluator exist, but full per-case
     record/export/contact-sheet qualification and portrait export are not done.
   - P2 selective regeneration: narrow workflow implemented and tested with real Chromium +
@@ -510,7 +503,7 @@ tests/integration/compose-parallel.test.ts` - 2 passed.
     batch panel create/progress/cancel/resume/playback has not been exercised in a real browser.
   - P4-P9 (objective profiles, presentation variants, semantic editing, diagnostics, CI
     maintenance, real open-source application qualification): not implemented in this session.
-- Next work in order: (1) rerun and confirm full `pnpm verify` after `a59b5fe`; (2) actual Studio
+- Next work in order: (1) rerun and confirm full `pnpm verify` after a pre-promotion checkpoint; (2) actual Studio
   browser exercise of batch panel and critical workflows; (3) full quality-lab per-case
   record/export/contact-sheet run with post-fix visuals and portrait variant; (4) objective
   profiles, presentation variants, semantic editing, diagnostics and CI maintenance;
@@ -519,11 +512,10 @@ tests/integration/compose-parallel.test.ts` - 2 passed.
 
 ## Next engineering phase checkpoint (2026-12-27)
 
-- Worktree/branch: `<development-worktree>`,
-  `feat/blood-next-engine`, unpushed and unmerged. Checkpoint base `c8f1bf9`.
-- Commits in this window: `0d4e01c` automated junction/symlink containment, concurrent-output
-  and source frame-tamper tests; `a306640` objective profiles, presentation variants,
-  presentation diagnostics and CLI integration; `91a52ea` capability documentation and open
+- Scope:   `promotion/blood-next-engine`, unpushed and unmerged. Checkpoint base a pre-promotion checkpoint.
+- Commits in this window: a pre-promotion checkpoint automated junction/symlink containment, concurrent-output
+  and source frame-tamper tests; a pre-promotion checkpoint objective profiles, presentation variants,
+  presentation diagnostics and CLI integration; a pre-promotion checkpoint capability documentation and open
   lanes ledger.
 - Repository instructions read: `AGENTS.md`, `CLAUDE.md`, the Project Velocity plan/benchmarks,
   `docs/architecture/overview.md` (ledger context), ADR index and CLI help contract.
@@ -535,7 +527,7 @@ tests/integration/compose-parallel.test.ts` - 2 passed.
     remain unchanged; no new recordings, compositions, contact sheets or portrait qualification
     were produced. Earlier `artifacts/velocity/quality-lab/report.json` is unchanged evidence.
   - **A3 selective regeneration: containment/regression tests added, benchmark not run.**
-    `0d4e01c` adds automated junction parent rejection, concurrent execution (one winner, one
+    a pre-promotion checkpoint adds automated junction parent rejection, concurrent execution (one winner, one
     rejection), source frame-content tamper rejection and Studio junction-root rejection.
     No full-recapture versus selective-recapture timing/memory/fidelity comparison was run; the
     earlier 3-scene real Chromium + FFmpeg integration test remains the only media evidence.
@@ -565,7 +557,7 @@ tests/integration/compose-parallel.test.ts` - 2 passed.
     regenerate and batch commands are unchanged.
   - **E real open-source applications: not started.** No local OSS applications were installed
     or qualified.
-  - **F performance/engine suites: partial.** `pnpm verify` after `91a52ea` exited 0 in
+  - **F performance/engine suites: partial.** `pnpm verify` after a pre-promotion checkpoint exited 0 in
     249.23 s: **134 test files passed, 11 skipped (145 total); 1,410 tests passed, 16 skipped
     (1,426 total)** (`/tmp/verify-next1.log`). `pnpm record:e2e` exited 0 with a fresh capability
     cache (3 passed, 7 skipped; `/tmp/e2e-next1.log`). `pnpm replay:fidelity` exited 0 (1 test;
@@ -600,11 +592,10 @@ tests/integration/compose-parallel.test.ts` - 2 passed.
 
 ## Follow-up qualification pass (2026-12-27, later window)
 
-- Worktree/branch unchanged: `<development-worktree>`,
-  `feat/blood-next-engine`, unpushed and unmerged. Checkpoint base `9738dc7`.
-- Commits in this window: `56c51e2` CLI variant default precedence and CI export fields;
-  `2eef6df` rendered quality-laboratory runner; `00f9eb7` Studio presentation lab, variant
-  exports, UI defect fixes and the Playwright Studio harness; `8109bf9` real-app harness,
+- Scope unchanged:   `promotion/blood-next-engine`, unpushed and unmerged. Checkpoint base a pre-promotion checkpoint.
+- Commits in this window: a pre-promotion checkpoint CLI variant default precedence and CI export fields;
+  a pre-promotion checkpoint rendered quality-laboratory runner; a pre-promotion checkpoint Studio presentation lab, variant
+  exports, UI defect fixes and the Playwright Studio harness; a pre-promotion checkpoint real-app harness,
   Grafana seed, qualification status model and claims manifest (this checkpoint).
 - Lane status, honestly:
   - **A1 Studio real-browser qualification: done for this scope.** `scripts/qualify-studio.mjs`
@@ -635,14 +626,14 @@ tests/integration/compose-parallel.test.ts` - 2 passed.
     landscape sources. This is rendered evidence, not a quality pass.
   - **A3 selective regeneration: still not benchmarked.** No selective-versus-full
     recapture measurement ran in this window. The narrow independent-scene model and
-    containment tests from `0d4e01c` remain the evidence.
-  - **B1 objective profiles: unchanged** since `a306640`. **B2 workflow graph / B3 Director:
+    containment tests from a pre-promotion checkpoint remain the evidence.
+  - **B1 objective profiles: unchanged** since a pre-promotion checkpoint. **B2 workflow graph / B3 Director:
     unchanged.** The Grafana automatic plan (6 steps) executed but did not reach the
     24-hour goal; it clicked the time-range opener, zoom-out and refresh interval, then left
     for `/dashboards`. This is direct evidence that planning is not yet outcome-aware.
   - **C1 presentation variants: Studio and CLI wiring qualified; visual usefulness limited.**
-    CLI precedence fixed in `56c51e2` and documented; Studio export accepts `variant` with
-    explicit request fields over variant defaults over standard defaults (`00f9eb7`).
+    CLI precedence fixed in a pre-promotion checkpoint and documented; Studio export accepts `variant` with
+    explicit request fields over variant defaults over standard defaults (a pre-promotion checkpoint).
     Studio keeps draft-quality variants as preview artifacts. Real quality-lab and Grafana
     renders show the limits: no intelligent reframing, no transitions, no intro/outro or
     callout synthesis; portrait readability fails for landscape sources.
@@ -672,7 +663,7 @@ tests/integration/compose-parallel.test.ts` - 2 passed.
     globals header and cleanup, then reran. The new focused tests passed: Studio presentation
     lab server 6, view helpers 5, Studio export diagnostics 7. `pnpm record:e2e` `pnpm record:e2e`, `pnpm replay:fidelity` and
     `pnpm benchmark:capture` were not rerun in this window (capture/motion/encoding code
-    was not changed); prior numbers stay at `9738dc7`. Discovery ran on fixtures (quality
+    was not changed); prior numbers stay at a pre-promotion checkpoint. Discovery ran on fixtures (quality
     lab) and Grafana (real app). Workflow graph, objective profile, Director, encoder,
     batch and regeneration benchmarks were not rerun. Blood was not rerun. GPU compositor
     remains a closed negative result.
@@ -706,10 +697,10 @@ tests/integration/compose-parallel.test.ts` - 2 passed.
   benchmarks and Blood qualification; (8) Bloodshot feasibility review; (9) independent
   audit of this pass.
 
-### Independent audit and fixes (same window, commit `b468953`)
+### Independent audit and fixes (same window, commit a pre-promotion checkpoint)
 
-- One `freebuff-auditor` review ran after checkpoint `cbde400` and found evidence-coverage and
-  honesty gaps in the new slices. Fixed in `b468953` and documented in the claims register:
+- One `freebuff-auditor` review ran after checkpoint a pre-promotion checkpoint and found evidence-coverage and
+  honesty gaps in the new slices. Fixed in a pre-promotion checkpoint and documented in the claims register:
   - The Studio harness now keeps a recorded run and the presentation lab open during the
     responsive, contrast, target-size and keyboard sweeps, and clicks `Export variant` on a
     canonical preset (`clean-technical`). Rerun result: **21/21 checks passed**
@@ -733,21 +724,20 @@ tests/integration/compose-parallel.test.ts` - 2 passed.
 - Not changed, recorded as remaining cleanup: media-evidence helpers are still duplicated
   between the quality-lab and real-apps scripts; no shared-library extraction was done.
 - Focused tests after the fixes: Studio presentation server 6 and view helpers 8 = 14 passed
-  (`/tmp/studio-lab-tests3.log`); Studio build passed. Full `pnpm verify` after `b468953`
+  (`/tmp/studio-lab-tests3.log`); Studio build passed. Full `pnpm verify` after a pre-promotion checkpoint
   exited 0: **136 test files passed, 11 skipped (147); 1,425 tests passed, 16 skipped
   (1,441)**, test duration 223.80 s (`/tmp/verify-next4.log`).
 
 ## Engineering phase pass 2 - cinematic intelligence, outcome-aware direction and reliability (2026-12-27)
 
-- Worktree/branch unchanged: `<development-worktree>`,
-  `feat/blood-next-engine`, unpushed and unmerged. Base checkpoint `b24b569`.
-- Implementation commits after `b24b569`:
-  - `d2eabd0` `fix(core): keep interaction context and first frame in composed video`
-  - `7c60bbc` `feat(core): add native portrait capture viewport and qualification runner`
-  - `6d38b9d` `feat(core): add bounded outcome verification to automatic planning`
-  - `66be4e4` `test(regeneration): add selective regeneration benchmark`
+- Scope unchanged:   `promotion/blood-next-engine`, unpushed and unmerged. Base checkpoint a pre-promotion checkpoint.
+- Implementation commits after a pre-promotion checkpoint:
+  - a pre-promotion checkpoint `fix(core): keep interaction context and first frame in composed video`
+  - a pre-promotion checkpoint `feat(core): add native portrait capture viewport and qualification runner`
+  - a pre-promotion checkpoint `feat(core): add bounded outcome verification to automatic planning`
+  - a pre-promotion checkpoint `test(regeneration): add selective regeneration benchmark`
   - This ledger, benchmarks, qualification status, claims register, CLI reference and
-    objective-profile docs are updated in the documentation commit that follows `66be4e4`.
+    objective-profile docs are updated in the documentation commit that follows a pre-promotion checkpoint.
 - Lane status, honestly:
   - **A - framing and blank openings: major improvement, not a clean sweep.** Root cause of
     the zoom crop was the camera framing only the target element box (a small button or
@@ -832,7 +822,7 @@ tests/integration/compose-parallel.test.ts` - 2 passed.
     regeneration UI (E3) were **not** done.
   - **F - semantic editing, visual comparison and Studio workflow: not implemented.**
     No semantic edit operations, side-by-side visual comparison, or expanded Studio
-    Playwright workflow were added. The existing 21/21 Studio result remains at `b468953`.
+    Playwright workflow were added. The existing 21/21 Studio result remains at a pre-promotion checkpoint.
   - **G - CI maintenance example: not implemented.** No workflow example was added.
   - **H - Blood Browser and Bloodshot.** Blood Browser was not rerun: `blood-browser` was
     absent on Windows path and in WSL. H2 Bloodshot bounded experiment: WSL `bloodshot
@@ -872,7 +862,7 @@ tests/integration/compose-parallel.test.ts` - 2 passed.
     (`artifacts/velocity/encoders-pass2.json`). Not rerun: standalone workflow/Director
     planning benchmark, batch scheduling benchmark (no captured video run was selected),
     full encoder candidate matrix, Studio Playwright harness (unchanged UI/server; prior
-    21/21 at `b468953`) and Blood. New tests: outcome 7; existing Director/workflow 53
+    21/21 at a pre-promotion checkpoint) and Blood. New tests: outcome 7; existing Director/workflow 53
     passed; core and CLI builds passed. No standalone benchmark result was invented where
     a script was not run.
 - Architecture changes: `contextBox` on pointer timeline events (`packages/core/src/actor`,
@@ -900,9 +890,9 @@ tests/integration/compose-parallel.test.ts` - 2 passed.
 
 ## Independent audit and follow-up fixes (pass 2)
 
-One independent audit (`freebuff-auditor`, after `8aa9c39`) reviewed the pass-2 changes and
+One independent audit (`freebuff-auditor`, after a pre-promotion checkpoint) reviewed the pass-2 changes and
 reproduced four high-impact and four medium findings. Fixes are in the audit-fix commit
-after `8aa9c39`:
+after a pre-promotion checkpoint:
 
 - **H1 - destructive outcome gate and stale narrative (fixed).** The gate no longer selects
   destructive controls; already-selected controls that match the desired value are state
