@@ -146,6 +146,7 @@ the usage guides.
 
 | Document                                                                           | Status  |
 | ---------------------------------------------------------------------------------- | ------- |
+| [AI contribution policy](engineering/ai-contribution-policy.md)                    | current |
 | [Capture cadence benchmark](engineering/capture-benchmark.md)                      | current |
 | [Deprecation policy](engineering/deprecation-policy.md)                            | current |
 | [Development workflow](engineering/development-workflow.md)                        | current |

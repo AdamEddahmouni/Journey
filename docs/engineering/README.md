@@ -17,6 +17,7 @@ Start with [CONTRIBUTING.md](../../CONTRIBUTING.md) for setup. Agents start with
 
 | Document                                                               | Status  |
 | ---------------------------------------------------------------------- | ------- |
+| [AI contribution policy](ai-contribution-policy.md)                    | current |
 | [Capture cadence benchmark](capture-benchmark.md)                      | current |
 | [Deprecation policy](deprecation-policy.md)                            | current |
 | [Development workflow](development-workflow.md)                        | current |

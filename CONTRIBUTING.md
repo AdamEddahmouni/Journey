@@ -119,6 +119,7 @@ fix(protocol)!: rename the step timeout field
 
 ## AI-assisted contributions
 
+The consolidated policy is [docs/engineering/ai-contribution-policy.md](docs/engineering/ai-contribution-policy.md).
 AI assistance is welcome. The responsibility is yours, not the model's:
 
 - Understand every line you submit and be able to answer review questions about it.
