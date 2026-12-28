@@ -246,7 +246,9 @@ function decisionsSection() {
 function releaseState(release) {
   const state = [release.qualification];
   state.push(release.tag ? `tagged \`${release.tag}\`` : 'untagged');
-  state.push(release.githubRelease ? 'GitHub Release published' : 'unpublished');
+  if (release.npmRelease) state.push('npm package published');
+  if (release.githubRelease) state.push('GitHub Release published');
+  if (!release.npmRelease && !release.githubRelease) state.push('unpublished');
   const text = state.join('; ');
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
@@ -284,7 +286,9 @@ function statusDocument() {
   const registry = readRegistry();
   const current = registry.releases.find((release) => release.version === version);
   const tagged = registry.releases.find((release) => release.tag);
-  const published = registry.releases.filter((release) => release.githubRelease);
+  const published = registry.releases.filter(
+    (release) => release.githubRelease || release.npmRelease,
+  );
   const latest = changelogSections()[0];
   const openChanges = latest
     ? latest.version === 'Unreleased'
