@@ -163,6 +163,12 @@ function installedGraph(nodeModules) {
 }
 
 // Optional native binaries are installed only for the current platform.
+function isMuslLinux() {
+  const result = spawnSync('ldd', ['--version'], { encoding: 'utf8' });
+  const text = `${result.stdout ?? ''}${result.stderr ?? ''}`;
+  return text.includes('musl');
+}
+
 function localCanvasOptionalPrefixes() {
   const system = platform();
   const cpu = arch();
@@ -173,11 +179,12 @@ function localCanvasOptionalPrefixes() {
     return [`@napi-rs/canvas-darwin-${cpu === 'arm64' ? 'arm64' : 'x64'}`];
   }
   if (system === 'linux') {
+    const libc = isMuslLinux() ? 'musl' : 'gnu';
     if (cpu === 'x64') {
-      return ['@napi-rs/canvas-linux-x64-gnu', '@napi-rs/canvas-linux-x64-musl'];
+      return [`@napi-rs/canvas-linux-x64-${libc}`];
     }
     if (cpu === 'arm64') {
-      return ['@napi-rs/canvas-linux-arm64-gnu', '@napi-rs/canvas-linux-arm64-musl'];
+      return [`@napi-rs/canvas-linux-arm64-${libc}`];
     }
     if (cpu === 'arm') {
       return ['@napi-rs/canvas-linux-arm-gnueabihf'];
