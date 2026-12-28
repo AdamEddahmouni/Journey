@@ -1,129 +1,63 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <title>Journey social preview</title>
-    <style>
-      * {
-        box-sizing: border-box;
-      }
-      html,
-      body {
-        margin: 0;
-        width: 1280px;
-        height: 640px;
-        overflow: hidden;
-      }
-      body {
-        position: relative;
-        display: grid;
-        grid-template-columns: 1.02fr 0.98fr;
-        align-items: center;
-        gap: 44px;
-        padding: 0 68px;
-        background: #070b10;
-        color: #f3f5f7;
-        font-family: 'Segoe UI', ui-sans-serif, system-ui, sans-serif;
-      }
-      .glow {
-        position: absolute;
-        inset: -40% -20%;
-        background:
-          radial-gradient(46% 60% at 78% 8%, rgba(101, 214, 232, 0.16), transparent 70%),
-          radial-gradient(40% 55% at 12% 100%, rgba(43, 127, 146, 0.18), transparent 70%);
-      }
-      .grid {
-        position: absolute;
-        inset: 0;
-        background-image: radial-gradient(rgba(255, 255, 255, 0.06) 1px, transparent 1px);
-        background-size: 26px 26px;
-        mask-image: radial-gradient(70% 70% at 50% 45%, #000 30%, transparent 100%);
-      }
-      .content {
-        position: relative;
-        display: grid;
-        justify-items: start;
-        gap: 20px;
-      }
-      .lockup {
-        width: 430px;
-      }
-      .tagline {
-        margin: 0;
-        font-size: 27px;
-        font-weight: 500;
-        letter-spacing: -0.01em;
-        line-height: 1.25;
-        color: #d8dee6;
-      }
-      .meta {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 10px 14px;
-        align-items: center;
-        font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
-        font-size: 14px;
-        letter-spacing: 0.12em;
-        text-transform: uppercase;
-        color: #7c8794;
-      }
-      .meta span + span::before {
-        content: '·';
-        margin-right: 14px;
-        color: #3a4450;
-      }
-      .accent {
-        color: #65d6e8;
-      }
-      .shot {
-        position: relative;
-        justify-self: end;
-        width: 520px;
-        border: 1px solid rgba(255, 255, 255, 0.14);
-        border-radius: 14px;
-        overflow: hidden;
-        background: #0f141b;
-        box-shadow:
-          0 34px 90px rgba(0, 0, 0, 0.6),
-          0 0 0 1px rgba(101, 214, 232, 0.08);
-        transform: rotate(-1.4deg);
-      }
-      .shot img {
-        display: block;
-        width: 100%;
-        height: auto;
-      }
-      .shot figcaption {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        padding: 10px 14px;
-        border-top: 1px solid rgba(255, 255, 255, 0.08);
-        font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
-        font-size: 12px;
-        letter-spacing: 0.08em;
-        text-transform: uppercase;
-        color: #7c8794;
-      }
-      .shot figcaption b {
-        font-weight: 500;
-        color: #65d6e8;
-      }
-    </style>
-  </head>
-  <body>
-    <div class="glow"></div>
-    <div class="grid"></div>
-    <div class="content">
-      <img class="lockup" src="journey-lockup.svg" alt="Journey" />
-      <p class="tagline">Product demos that look directed.</p>
-      <div class="meta">
-        <span>local-first</span><span>MP4 · WebM · GIF</span><span class="accent">v0.2.0</span>
-      </div>
-    </div>
-    <figure class="shot">
-      <img src="frames/grafana.png" alt="A Journey-recorded demonstration frame" />
-      <figcaption><span>recorded locally</span><b>Journey</b></figcaption>
-    </figure>
-  </body>
+  <meta charset="utf-8" /><title>Journey</title
+  ><style>
+    body {
+      margin: 0;
+      background: #101214;
+      color: #f8f5ed;
+      font-family: Georgia, serif;
+      overflow: hidden;
+    }
+    svg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+    h1 {
+      margin: 0;
+      font-weight: 400;
+      letter-spacing: -0.072em;
+    }
+    p {
+      margin: 0;
+      color: #76dbea;
+      font-style: italic;
+      letter-spacing: -0.05em;
+    }
+    small {
+      font:
+        700 20px Consolas,
+        monospace;
+      letter-spacing: 3px;
+      text-transform: uppercase;
+    }
+    main {
+      margin: 105px 0 0 56px;
+    }
+    h1 {
+      font-size: 164px;
+      line-height: 1.5;
+    }
+    p {
+      font-size: 68px;
+      line-height: 1.03;
+    }
+    img {
+      position: absolute;
+      right: -90px;
+      top: 108px;
+      width: 695px;
+      border: 25px solid #76dbea;
+      border-radius: 18px;
+      transform: rotate(-5deg);
+    }
+  </style>
+  <main>
+    <small>Product demos as code</small>
+    <h1>Journey</h1>
+    <p>Your app changed.<br />Replay the demo.</p>
+  </main>
+  <img alt="Signal dashboard" src="../site/assets/demo-frame.png" />
 </html>

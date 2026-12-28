@@ -29,6 +29,7 @@ const open = async (width, height, path, scale = 1) => {
 // GitHub social preview: exactly 1280x640.
 const preview = await open(1280, 640, resolve(root, 'brand', 'social-preview.html'));
 await preview.screenshot({ path: resolve(assets, 'social-preview.png') });
+await preview.screenshot({ path: resolve(root, 'site', 'assets', 'share.png') });
 
 // Square mark, 1024x1024 for avatars and docs.
 const mark = await open(512, 512, resolve(root, 'brand', 'journey-mark.svg'), 2);

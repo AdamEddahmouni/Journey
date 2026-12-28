@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 1,
+  "name": "Signal audience",
+  "target": {
+    "url": "http://127.0.0.1:4173/signal/"
+  },
+  "presentation": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "theme": "dark",
+    "motion": "smooth"
+  },
+  "steps": [
+    {
+      "id": "step-001",
+      "action": "navigate",
+      "url": "http://127.0.0.1:4173/signal/"
+    },
+    {
+      "id": "step-002",
+      "action": "wait",
+      "durationMs": 900
+    },
+    {
+      "id": "step-003",
+      "action": "click",
+      "target": {
+        "strategy": "role",
+        "role": "button",
+        "name": "30 days"
+      }
+    },
+    {
+      "id": "step-004",
+      "action": "wait",
+      "durationMs": 1350
+    },
+    {
+      "id": "step-005",
+      "action": "click",
+      "target": {
+        "strategy": "role",
+        "role": "button",
+        "name": "90 days"
+      }
+    },
+    {
+      "id": "step-006",
+      "action": "wait",
+      "durationMs": 1500
+    },
+    {
+      "id": "step-007",
+      "action": "click",
+      "target": {
+        "strategy": "role",
+        "role": "button",
+        "name": "7 days"
+      }
+    },
+    {
+      "id": "step-008",
+      "action": "wait",
+      "durationMs": 650
+    }
+  ]
+}
