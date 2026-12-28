@@ -30,10 +30,11 @@ describe('studio API connectivity', () => {
       events.push(reachable);
     });
 
+    const sessionToken = crypto.randomUUID();
     const fetchMock = vi.fn(async (input: RequestInfo) => {
       const url = String(input);
       if (url.endsWith('/api/session')) {
-        return new Response(JSON.stringify({ token: 'a1b2c3d4-e5f6-4789-a012-3456789abcde' }), {
+        return new Response(JSON.stringify({ token: sessionToken }), {
           status: 200,
           headers: { 'content-type': 'application/json' },
         });

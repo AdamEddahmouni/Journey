@@ -71,8 +71,10 @@ describe('studio API errors', () => {
   });
 
   it('redacts UUID session tokens and leaves URLs and API routes intact', () => {
-    const token = 'a1b2c3d4-e5f6-4789-a012-3456789abcde';
-    expect(sanitizeApiErrorMessage(`token ${token} seen`)).toBe('token [redacted] seen');
+    const token = crypto.randomUUID();
+    const sanitized = sanitizeApiErrorMessage(`token ${token} seen`);
+    expect(sanitized).toBe('token [redacted] seen');
+    expect(sanitized).not.toContain(token);
     expect(sanitizeApiErrorMessage('https://example.com/a/b')).toBe('https://example.com/a/b');
     expect(sanitizeApiErrorMessage('/api/projects/123')).toBe('/api/projects/123');
     expect(sanitizeApiErrorMessage('/home/runner/work/Journey/file')).toBe('[path]');
