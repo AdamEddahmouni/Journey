@@ -10,6 +10,7 @@ dist-server/
 coverage/
 playwright-report/
 test-results/
+.playwright-browsers/
 
 # Journey artifacts
 artifacts/
