@@ -47,6 +47,60 @@ preparation on a clean branch, starting from a clean working tree.
 9. **Close out** - milestone closure, confirm the empty `[Unreleased]` section is ready for new work,
    and announce where appropriate.
 
+## npm distribution
+
+The `npm package` GitHub Actions workflow builds one `journey-demo` tarball from the selected
+revision and qualifies that same file on Linux, Windows and macOS. The installed executable is
+`journey`. Internal workspace packages are included in the distribution, while third-party
+dependencies are installed by npm.
+
+### First publication and trusted publishing
+
+- Review the initial package in [npm](https://www.npmjs.com/package/journey-demo). If npm staged
+  the upload, approve the intended version in your account's Staged Packages tab using 2FA.
+  The `0.0.0-stage` placeholder is not an installable Journey release.
+- When the next version is ready to publish, open the package's Settings on npm and add a
+  GitHub Actions trusted publisher.
+- Set organization/user to `AdamEddahmouni`, repository to `Journey`, workflow filename to
+  `publish-npm.yml` and environment to `npm`. Enable direct `npm publish` for this workflow.
+  No npm token is required. Keep the repository's `npm` environment limited to approved releases.
+- Complete the first successful trusted publish within two days of creating the connection.
+  If it expires, recreate the trusted publisher before the next attempt.
+
+See [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/) and
+[staged publishing](https://docs.npmjs.com/staged-publishing/) for account-side details.
+
+### Publish an approved version
+
+Complete the release procedure above first. From a clean checkout of the reviewed release commit
+on `main`, an authorized maintainer can create and push its version tag and dispatch the workflow.
+For a prepared version 0.4.0, for example:
+
+```sh
+git tag -a v0.4.0 -m "Journey 0.4.0"
+git push origin v0.4.0
+gh workflow run publish-npm.yml --repo AdamEddahmouni/Journey --ref v0.4.0 -f confirm=publish
+```
+
+GitHub CLI authentication uses `gh auth login` once per device. Alternatively, choose the
+version tag in the [npm package workflow](https://github.com/AdamEddahmouni/Journey/actions/workflows/publish-npm.yml)
+and enter `publish`. The workflow verifies the tag and its ancestry, builds and tests the
+tarball, publishes with scoped OIDC authentication, then checks that the public registry lists
+the intended version and the tested tarball's integrity. The stable release tag is `latest`;
+prereleases use `next`. A successful upload alone does not prove public availability.
+
+```sh
+npm view journey-demo version
+npx journey-demo --version
+```
+
+If the registry has staged the release, inspect the pending version and approve it with 2FA.
+Allow for registry propagation. If the desired version is publicly available but the expected
+stable tag still points to the staging placeholder, a maintainer can correct it through npm's
+package Versions tab or with `npm dist-tag add journey-demo@<version> latest`. Do not retag an older
+release over a newer stable version. A published npm version is immutable; use a new version for
+corrections.
+
 ## Release gates at a glance
 
 | Gate                    | Required for every release | Notes                                               |
@@ -92,7 +146,8 @@ publishes are addressed by publishing a fixed version.
 - **License** - Apache-2.0. `LICENSE` and `NOTICE` exist, and every workspace package declares the
   license. Copyright holder: Adam Eddahmouni.
 - **Contribution rights** - neither DCO nor CLA; Apache-2.0 section 5 covers inbound contributions.
-- **Distribution** - source only. No npm package or binary is published. Publishing packages or
+- **Distribution** - the source remains available. The npm workflow prepares a single package and
+  publishes only after authorized release dispatch. Publishing packages or
   binaries requires a separate, explicit approval of the distribution mechanism.
 - **Publication authorization** - tagging a release, creating a GitHub Release, or deploying is a
   maintainer decision. A version on `main` is not a tagged release until the release procedure creates
