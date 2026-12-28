@@ -42,6 +42,7 @@ import { createRequire } from 'node:module';
 import { arch, cpus, platform as osPlatform, release, totalmem } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { sampleStddev } from './lib/benchmark-stats.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -428,6 +429,7 @@ for (const workers of workerValues) {
     workers,
     runs,
     medianWallMs: round(median(walls)),
+    stdevWallMs: round(sampleStddev(walls)),
     minWallMs: round(Math.min(...walls)),
     maxWallMs: round(Math.max(...walls)),
     medianPeakRssMB: round(median(runs.map((run) => run.peakRssMB))),
@@ -479,12 +481,15 @@ writeFileSync(outFile, `${JSON.stringify(report, null, 2)}\n`);
 if (flag('--json')) {
   console.log(JSON.stringify(report, null, 2));
 } else {
-  console.log('\nworkers  median ms  min ms  max ms  peak RSS MB  rendered  reused  identical');
+  console.log(
+    '\nworkers  median ms  stdev ms  min ms  max ms  peak RSS MB  rendered  reused  identical',
+  );
   for (const result of results) {
     console.log(
       [
         String(result.workers).padEnd(7),
         String(result.medianWallMs).padStart(9),
+        String(result.stdevWallMs ?? '-').padStart(8),
         String(result.minWallMs).padStart(7),
         String(result.maxWallMs).padStart(6),
         String(result.medianPeakRssMB).padStart(12),

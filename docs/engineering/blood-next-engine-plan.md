@@ -8,7 +8,8 @@ This is not a release announcement. Nothing here is scheduled or promised until 
 slice is implemented and qualified. No dates are given.
 
 - Status: active, 2026-12-26.
-- Baseline: branch `feat/blood-next-engine` (five commits on `main`), clean at the time of writing.
+- Baseline: public integration candidate `promotion/blood-next-engine` (squashed pre-public experimental
+  work), clean at the time of writing.
   Chromium stays the qualified default; Blood Browser and Blood Lang are pinned experimental
   engines, not a dependency of the default path.
 - Goal: Journey selects the cheapest **qualified** browser engine and computational backend for
@@ -249,7 +250,7 @@ review can start early on the existing seam. Promotion waits for Phase 2 and Pha
 
 ## 14. Outcome (2026-12-26)
 
-Executed on the isolated branch `feat/blood-next-engine` as focused commits (not one branch and
+Executed on the isolated branch `promotion/blood-next-engine` as focused commits (not one branch and
 PR per phase, and no pushes or merges). Evidence is recorded in the
 [benchmarks document](blood-next-engine-benchmarks.md), the
 [qualification report](blood-next-engine.md), the accepted
