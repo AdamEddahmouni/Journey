@@ -217,6 +217,20 @@ describe('release registry', () => {
     expect(validateReleases(root(), registry(), '1.0.0', changelog)).toEqual([]);
   });
 
+  it('records npm publication independently from a GitHub release', () => {
+    const record = registry();
+    record.releases[0].npmRelease = {
+      name: 'journey-demo',
+      date: '2026-01-03',
+      sourceCommit: 'a'.repeat(40),
+    };
+    expect(validateReleases(root(), record, '1.0.0', changelog)).toEqual([]);
+    record.releases[0].npmRelease.sourceCommit = 'unverified';
+    expect(validateReleases(root(), record, '1.0.0', changelog)).toContain(
+      'docs/releases.json: 1.0.0 invalid npm release record',
+    );
+  });
+
   it('rejects version drift, changelog drift, bad tags and missing files', () => {
     const bad = registry();
     bad.currentVersion = '2.0.0';

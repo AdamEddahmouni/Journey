@@ -351,6 +351,16 @@ export function validateReleases(root, registry, productVersion, changelog) {
     }
     if (typeof release.githubRelease !== 'boolean')
       problems.push(`docs/releases.json: ${label} githubRelease must be a boolean`);
+    if (release.npmRelease !== undefined && release.npmRelease !== null) {
+      const npm = release.npmRelease;
+      if (
+        npm.name !== 'journey-demo' ||
+        !isDate(npm.date) ||
+        !/^[a-f0-9]{40}$/.test(npm.sourceCommit ?? '')
+      ) {
+        problems.push(`docs/releases.json: ${label} invalid npm release record`);
+      }
+    }
     if (
       !release.notes ||
       !release.notes.startsWith('docs/release/') ||

@@ -155,8 +155,22 @@
         </div>
       </section>
       <section class="wrap pad" id="install">
-        <div class="eyebrow">02 &nbsp; / &nbsp; Install from source</div>
-        <h2>Record <em>Signal.</em></h2>
+        <div class="eyebrow">02 &nbsp; / &nbsp; Get Journey</div>
+        <h2>Make it <em>move.</em></h2>
+        <p>
+          Install the CLI and Studio together from
+          <a class="line" href="https://www.npmjs.com/package/journey-demo/v/0.3.0">npm ↗</a>.
+          Requires Node.js 22.13+ on the 22 line, 24 or 26. Install FFmpeg and ffprobe for recording
+          and export.
+        </p>
+        <div class="file">
+          <div class="bar">npm installation<button class="copy" type="button">Copy</button></div>
+          <pre><code>npm install -g journey-demo@0.3.0
+npx --yes playwright@1.66.1 install chromium
+journey doctor
+journey studio</code></pre>
+        </div>
+        <h3>Record the Signal sample from source</h3>
         <p>
           Start with Node.js 22.13+ on the 22 line, 24 or 26, pnpm 11+, Git, FFmpeg and ffprobe on
           your PATH. The tested environments are Windows 11 and WSL2.
