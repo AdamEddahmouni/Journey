@@ -1687,7 +1687,7 @@ function drawTargetHighlights(
     const progress = elapsed / state.profile.clickHighlightMs;
     const topLeft = toScreen(ripple.box.x, ripple.box.y);
     const bottomRight = toScreen(ripple.box.x + ripple.box.width, ripple.box.y + ripple.box.height);
-    const scale = state.layout.scale;
+    const scale = state.layout.overlayScale;
     ctx.globalAlpha = (1 - progress) * 0.9;
     ctx.strokeStyle = state.theme.accent;
     ctx.lineWidth = 2 * scale;
@@ -1714,7 +1714,7 @@ function drawRipples(
     if (elapsed < 0 || elapsed > state.profile.clickHighlightMs) continue;
     const progress = elapsed / state.profile.clickHighlightMs;
     const point = toScreen(ripple.x, ripple.y);
-    const scale = state.layout.scale;
+    const scale = state.layout.overlayScale;
     ctx.beginPath();
     ctx.arc(point.x, point.y, (10 + 30 * progress) * scale, 0, Math.PI * 2);
     ctx.strokeStyle = state.theme.accent;
@@ -1754,7 +1754,7 @@ function drawCursor(
         );
         return {
           point: pastPoint,
-          radius: (4.6 - index * 1.1) * state.layout.scale,
+          radius: (4.6 - index * 1.1) * state.layout.overlayScale,
           alpha: cursor.opacity * (0.5 - index * 0.14),
         };
       });
@@ -1776,14 +1776,14 @@ function drawCursor(
   // A dot marks the exact input point without the arrow's reach: useful for
   // calm, diagram-like demonstrations.
   if (state.appearance?.cursor === 'dot') {
-    const radius = 5 * state.layout.scale;
+    const radius = 5 * state.layout.overlayScale;
     ctx.beginPath();
     ctx.arc(point.x, point.y, radius, 0, Math.PI * 2);
     ctx.fillStyle = state.theme.accent;
     ctx.globalAlpha = cursor.opacity;
     ctx.fill();
     ctx.strokeStyle = 'rgba(15, 23, 42, 0.55)';
-    ctx.lineWidth = Math.max(1, state.layout.scale);
+    ctx.lineWidth = Math.max(1, state.layout.overlayScale);
     ctx.stroke();
     ctx.globalAlpha = 1;
     return;
@@ -1791,7 +1791,7 @@ function drawCursor(
 
   ctx.save();
   ctx.translate(point.x, point.y);
-  ctx.scale(1.15 * state.layout.scale, 1.15 * state.layout.scale);
+  ctx.scale(1.15 * state.layout.overlayScale, 1.15 * state.layout.overlayScale);
   ctx.globalAlpha = cursor.opacity;
   ctx.beginPath();
   ctx.moveTo(0, 0);
@@ -1825,7 +1825,7 @@ function elementFont(state: DrawState, sizePx: number, weight = 600): string {
       : state.brand?.font === 'mono'
         ? 'Consolas, "Courier New", monospace'
         : '"Segoe UI", system-ui, sans-serif';
-  return `${weight} ${Math.max(8, Math.round(sizePx * state.layout.scale))}px ${family}`;
+  return `${weight} ${Math.max(8, Math.round(sizePx * state.layout.overlayScale))}px ${family}`;
 }
 
 function accentOf(state: DrawState): string {
@@ -1951,7 +1951,7 @@ function drawPresentationElement(
   element: ResolvedPresentationElement,
   transform: StageTransform,
 ): void {
-  const { stage, scale } = state.layout;
+  const { stage, overlayScale: scale } = state.layout;
   switch (element.kind) {
     case 'title':
     case 'end': {
@@ -2163,7 +2163,7 @@ function drawBrandMark(ctx: SKRSContext2D, state: DrawState): void {
   const text = brand?.logo?.text ?? brand?.name;
   if (!text) return;
   const position = brand?.logo?.position ?? 'top-right';
-  const { stage, scale } = state.layout;
+  const { stage, overlayScale: scale } = state.layout;
   const pad = 22 * scale;
   ctx.font = elementFont(state, 13, 600);
   ctx.textAlign = 'left';
