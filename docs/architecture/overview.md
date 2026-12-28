@@ -187,9 +187,10 @@ and `unknown` (missing/unsupported provenance, no live observation, origin misma
 discovery that did not observe the route). Presentation overlays, camera/step motion, theme,
 stage, cursor, brand, fps or dimensions are presentation-only: they never invalidate a capture,
 only request a re-render; removing the recorded video does the same. Sensitivity, targetability,
-prerequisites and route availability are re-checked against fresh discovery. The initial engine is
-assessment and invalidation only; selective recapture/output assembly is not implemented and the
-report says so.
+prerequisites and route availability are re-checked against fresh discovery. The `assess` command
+stays read-only (invalidation and planning output only). Selective recapture and output assembly
+are implemented separately by `journey regenerate` (see **Selective regeneration execution**
+below); the assessment report does not perform them.
 
 ## Key invariants
 

@@ -1,5 +1,8 @@
 # Marketing claims manifest
 
+> Public draft: evidence registry for the experimental integration candidate. Pre-promotion commit
+> identifiers are omitted; reproduce harnesses on `promotion/blood-next-engine` before citing claims.
+
 - Status: current engineering record, 2026-12-27 (updated after engineering pass 2). This is
   an experimental-branch evidence register, not release copy. Nothing here is approved for
   a public launch.
@@ -10,7 +13,7 @@
 
 ## Claim fields
 
-Each entry records: exact wording, source evidence, source commit, baseline, current
+Each entry records: exact wording, source evidence, source checkpoint, baseline, current
 result, units, workload, host and operating system, sample count, limitations, release
 status, and whether Blood or Bloodshot contributed directly.
 
@@ -23,11 +26,11 @@ status, and whether Blood or Bloodshot contributed directly.
 - Source evidence: `node scripts/qualify-studio.mjs`; local report
   `artifacts/velocity/studio-qualification/report.json` (gitignored), screenshots, trace;
   logs `/tmp/qualify-studio8.log` (latest) and `/tmp/qualify-studio7.log` (first run).
-- Source commit: `00f9eb7` (harness and Studio fixes); harness hardened and rerun in
-  `b468953` (lab kept open through sweeps, canonical export step). Not rerun in pass 2
+- Source checkpoint (pre-promotion; not public ancestry): the recorded pre-promotion checkpoint (harness and Studio fixes); harness hardened and rerun in
+  the recorded pre-promotion checkpoint (lab kept open through sweeps, canonical export step). Not rerun in pass 2
   because Studio UI and server were not changed.
 - Baseline: no real-browser Studio qualification existed before this pass.
-- Current result: 21/21 checks passed on both full runs; latest run (`b468953`) kept a
+- Current result: 21/21 checks passed on both full runs; latest run (the recorded pre-promotion checkpoint) kept a
   recorded run and the presentation lab open during the sweeps: responsive overflow 0 and
   clipped 0 at all six widths; contrast violations 0; target-size violations 0 at 375 px
   and 1440 px; keyboard 28 of 28 distinct stops with visible focus. Lab check verified a
@@ -39,7 +42,7 @@ status, and whether Blood or Bloodshot contributed directly.
 - Workload: built Studio UI, local fixture server, Playwright Chromium headless; a
   UI-recorded run, a seeded 253-frame run, batch exports, seeded failed batch.
 - Host / OS: local Windows 11 development host, Chromium via Playwright, headless.
-- Sample count: 2 full harness runs (21 checks each); latest run is on `b468953`.
+- Sample count: 2 full harness runs (21 checks each); latest run is on the recorded pre-promotion checkpoint.
 - Limitations: headless Chromium only; no screen-reader announcement test, no network
   throttling; does not prove visual beauty; batch/preview jobs are local; the keyboard
   check probes tab order and visible focus outlines only and does not activate every
@@ -60,12 +63,12 @@ status, and whether Blood or Bloodshot contributed directly.
   `artifacts/velocity/quality-lab/qualification.json` and `.md`; attached review
   `artifacts/velocity/quality-lab/visual-review-pass2.json`; prior review kept in pass-1
   backup `artifacts/velocity/quality-lab-before-pass2/`.
-- Source commit: `d2eabd0` (contextBox framing and pre-roll first-frame hold); quality-lab
-  runner from `2eef6df`; media recorded from the `d2eabd0` working tree before that commit,
-  so the artifact's `commit` field records base `b24b569`. Review timestamp is
+- Source checkpoint (pre-promotion; not public ancestry): the recorded pre-promotion checkpoint (contextBox framing and pre-roll first-frame hold); quality-lab
+  runner from the recorded pre-promotion checkpoint; media recorded from the the recorded pre-promotion checkpoint working tree before that checkpoint,
+  so the artifact's `commit` field records base the recorded pre-promotion checkpoint. Review timestamp is
   `2026-12-27T14:25:00Z`; reattaching the review updated `portraitCaseQualified` to `false`
   from the failing verdict.
-- Baseline (pass 1, commit `00f9eb7`): 3 pass, 5 needs-improvement, 2 fail;
+- Baseline (pass 1, commit the recorded pre-promotion checkpoint): 3 pass, 5 needs-improvement, 2 fail;
   release-notes-scroll lost the left ~40% of the page for most of the film; zoom crops
   removed page context; first tile blank in several cases.
 - Current result (pass 2): 10/10 recorded, exported and decoded, 0 failures. Landscape
@@ -100,8 +103,8 @@ status, and whether Blood or Bloodshot contributed directly.
 - Source evidence: quality-lab report section `recordOnceProduceMany`; local files under
   `artifacts/velocity/quality-lab/variants/`; pass-2 review in
   `artifacts/velocity/quality-lab/visual-review-pass2.json`.
-- Source commit: `d2eabd0` for pass-2 evidence; variant presets from `a306640`;
-  Studio/CLI precedence from `56c51e2` and `00f9eb7`.
+- Source checkpoint (pre-promotion; not public ancestry): the recorded pre-promotion checkpoint for pass-2 evidence; variant presets from the recorded pre-promotion checkpoint;
+  Studio/CLI precedence from the recorded pre-promotion checkpoint and the recorded pre-promotion checkpoint.
 - Baseline: presets existed as configuration only in an earlier checkpoint; pass 1
   exports looked close and letterboxed portrait.
 - Current result (pass 2): clean-technical 1,507 ms / 91,111 B; cinematic-showcase
@@ -127,11 +130,11 @@ status, and whether Blood or Bloodshot contributed directly.
   stay preview artifacts."
 - Source evidence: `apps/cli/src/batch-command.test.ts`, `apps/cli/src/commands.ts`;
   `apps/studio/server/presentation.test.ts`; Studio lab harness check.
-- Source commit: `56c51e2` (CLI), `00f9eb7` (Studio integration), `b468953` (hardening).
+- Source checkpoint (pre-promotion; not public ancestry): the recorded pre-promotion checkpoint (CLI), the recorded pre-promotion checkpoint (Studio integration), the recorded pre-promotion checkpoint (hardening).
 - Baseline: CLI `--format`/`--quality` defaults overrode variant defaults.
 - Current result: focused Studio presentation tests 14 passed (6 server, 8 view helpers);
   CLI batch/commands tests 30 passed (prior checkpoint run); a real Studio UI export of
-  `clean-technical` completed in the Playwright harness (`b468953`); server tests use
+  `clean-technical` completed in the Playwright harness (the recorded pre-promotion checkpoint); server tests use
   `release-fast` defaults and explicit `quality: high` / `format: webm` overrides.
 - Units: test count.
 - Workload: unit/integration tests with small synthetic PNG frames, plus Studio Playwright.
@@ -157,8 +160,8 @@ status, and whether Blood or Bloodshot contributed directly.
   stills and contact sheets. Seed: `scripts/real-apps/grafana/`.
 - Baseline (pass 1): discovery 6 pages / 143 elements in 10.8 s; automatic plan executed 6
   actions and silently missed the stated outcome; two authored objectives exported all four
-  files. Source commit `8109bf9`, hardened in `b468953`.
-- Source commit: `6d38b9d` (outcome-aware planning, harness UI readiness wait, dynamic
+  files. Source commit the recorded pre-promotion checkpoint, hardened in the recorded pre-promotion checkpoint.
+- Source checkpoint (pre-promotion; not public ancestry): the recorded pre-promotion checkpoint (outcome-aware planning, harness UI readiness wait, dynamic
   outcome reporting).
 - Current result (pass 2): discovery 6 pages, 143 elements, 50 links, 12 hidden elements
   without prerequisite, page-limit stop, 18,981 ms diagnostics elapsed (21,036 ms CLI
@@ -194,10 +197,10 @@ status, and whether Blood or Bloodshot contributed directly.
   (136 files, 16 skipped tests); Studio Playwright harness 21/21; capture benchmark
   53.79 fps with 0 dropped frames (252 frames in 4,685 ms); replay fidelity measured zero
   frame differences; real Chromium + FFmpeg recording and 1080p export passed."
-- Source evidence: ledger entries and `/tmp/verify-next4.log` (`b468953`), plus earlier
+- Source evidence: ledger entries and `/tmp/verify-next4.log` (the recorded pre-promotion checkpoint), plus earlier
   benchmark logs; pass-2 verification is recorded in C12.
-- Source commit: `b468953` (tests); pass-1 benchmark code at `9738dc7` / `a306640` /
-  `0d4e01c`.
+- Source checkpoint (pre-promotion; not public ancestry): the recorded pre-promotion checkpoint (tests); pass-1 benchmark code at the recorded pre-promotion checkpoint / the recorded pre-promotion checkpoint /
+  the recorded pre-promotion checkpoint.
 - Baseline / current: these are prior-checkpoint numbers, single run, same host class.
 - Units: tests, files, frames per second, frames, milliseconds.
 - Workload: repository test suite; local fixture capture benchmark; replay fidelity
@@ -219,7 +222,7 @@ status, and whether Blood or Bloodshot contributed directly.
   `apps/studio/server/presentation.test.ts`; Studio harness check
   `lab:diagnostics-variants-preview-compare` evidenced an amber partial banner with
   "0 findings reported, but 2 checks could not be evaluated (timeline, frames)".
-- Source commit: `00f9eb7`; rerun after hardening in `b468953`.
+- Source checkpoint (pre-promotion; not public ancestry): the recorded pre-promotion checkpoint; rerun after hardening in the recorded pre-promotion checkpoint.
 - Baseline: zero reported findings could be mistaken for a clean result when run evidence
   was absent.
 - Current result: unit tests and a real-browser run verify the distinct wording, colour
@@ -246,10 +249,10 @@ status, and whether Blood or Bloodshot contributed directly.
   speedup claim."
 - Source evidence: `pnpm benchmark:regeneration`;
   `artifacts/velocity/regeneration-benchmark/benchmark.json` and `.md`; audit-fix rerun
-  generated at HEAD `8aa9c39` with working-tree summary-check/rounding fixes (committed
+  generated at the then-current pre-promotion head with working-tree summary-check/rounding fixes (committed
   after the run); marketing copies under `artifacts/velocity/marketing-pass2/clips/regeneration/`.
-- Source commit: benchmark added in `66be4e4`; report/check fixes in the audit-fix commit
-  after `8aa9c39`.
+- Source checkpoint (pre-promotion; not public ancestry): benchmark added in the recorded pre-promotion checkpoint; report/check fixes in the audit-fix commit
+  after the recorded pre-promotion checkpoint.
 - Baseline: selective execution existed and had integration tests, but no
   selective-versus-full measurement had been run before pass 2.
 - Current result (audit-fix rerun): 27 case workers, 0 runtime failures. Medians:
@@ -288,7 +291,7 @@ status, and whether Blood or Bloodshot contributed directly.
 - Source evidence: `packages/core/src/director/index.ts`,
   `packages/core/src/director/outcome.test.ts`;
   `artifacts/velocity/real-apps/2026-12-27T14-43-11-056Z/report.json`.
-- Source commit: `6d38b9d`.
+- Source checkpoint (pre-promotion; not public ancestry): the recorded pre-promotion checkpoint.
 - Baseline (pass 1): Grafana automatic plan ran 6 steps (navigate, time-range opener,
   zoom out, refresh interval, dashboards link) and did not reach the goal, without an
   explicit outcome verdict.
@@ -300,7 +303,7 @@ status, and whether Blood or Bloodshot contributed directly.
   requirements and explanation exposed in plan JSON; 51-frame automatic recording marked
   `outcomeReached: false`. `verified` is a **plan-time match against planned controls,
   not post-execution observation**; no repair loop, structured objective schema or graph
-  prerequisite inference was added. Audit fixes (commit after `8aa9c39`): `outcomeGate`
+  prerequisite inference was added. Audit fixes (commit after the recorded pre-promotion checkpoint): `outcomeGate`
   never selects destructive controls, "Open/Show/Go to" goals are not extracted as
   blocked change requirements, already-selected controls are state evidence and are not
   clicked as proof, and pruned steps are removed from `narrative.steps`, scenes and
@@ -328,9 +331,9 @@ status, and whether Blood or Bloodshot contributed directly.
   and remain unusable as portrait footage."
 - Source evidence: `scripts/qualify-portrait.mjs`; `artifacts/velocity/portrait/report.json`
   and `.md`; `artifacts/velocity/portrait/visual-review.json`.
-- Source commit: `7c60bbc` (capture geometry, CLI flags, qualification runner); media
-  recorded from that working tree before its commit on base `d2eabd0`, so the report's
-  `commit` field records `d2eabd0`. Visual review timestamp is `2026-12-27T14:20:00Z`;
+- Source checkpoint (pre-promotion; not public ancestry): the recorded pre-promotion checkpoint (capture geometry, CLI flags, qualification runner); media
+  recorded from that working tree before its commit on base the recorded pre-promotion checkpoint, so the report's
+  `commit` field records the recorded pre-promotion checkpoint. Visual review timestamp is `2026-12-27T14:20:00Z`;
   reattaching the review rewrote the matrix to the qualification vocabulary (9:16:
   `Recapture required`; dense dashboard `Review required`; 1:1 and 4:5 `Review required`).
 - Baseline: portrait output was only a fitted landscape stage in 1080x1920 and failed
@@ -372,8 +375,8 @@ status, and whether Blood or Bloodshot contributed directly.
   `out/render-full.json`, `out/render-grade.json`, `project/captions-ops.json`,
   `project/journey-graded.json`, `out/bloodshot-full-119f.mp4`; copy in
   `artifacts/velocity/marketing-pass2/clips/bloodshot/`.
-- Source commit: none in Journey; external tool version `bloodshot 0.1.1`; experiment run
-  after `66be4e4`.
+- Source checkpoint (pre-promotion; not public ancestry): none in Journey; external tool version `bloodshot 0.1.1`; experiment run
+  after the recorded pre-promotion checkpoint.
 - Baseline: Bloodshot feasibility review had not been completed.
 - Current result: import/probe/still/full render positive; 119 frames output 237,695 B;
   PSNR average 56.45 dB; captions `measure_failed: cannot determine Unicode breaks`;
@@ -402,7 +405,7 @@ status, and whether Blood or Bloodshot contributed directly.
 - Source evidence: `/tmp/pass2-verify2.log`, `/tmp/pass2-postaudit-validation.log`,
   `artifacts/capture-benchmark/capture-benchmark.json`; earlier pre-audit logs
   `/tmp/pass2-verify.log` and `/tmp/pass2-lanej.log` remain as history.
-- Source commit: audit-fix commit after `8aa9c39` (code), then migration docs.
+- Source checkpoint (pre-promotion; not public ancestry): audit-fix commit after the recorded pre-promotion checkpoint (code), then migration docs.
 - Baseline: C6 prior checkpoint 1,425 tests / 53.79 fps capture; pass-2 capture is a
   separate single run with different frame count and max gap, not a speedup claim.
 - Current result (after audit fixes): `pnpm verify` exit 0; 138 test files passed, 11
@@ -424,7 +427,7 @@ status, and whether Blood or Bloodshot contributed directly.
 - Sample count: 1 full verify run, 1 E2E run, 1 fidelity run, 1 capture run.
 - Limitations: single capture run; max gap varied across runs (183 ms before audit,
   34 ms after; budget 1,500 ms); pass-2 did not rerun the Studio harness (21/21 at
-  `b468953`), standalone workflow/Director planning benchmark, batch scheduling benchmark,
+  the recorded pre-promotion checkpoint), standalone workflow/Director planning benchmark, batch scheduling benchmark,
   full encoder candidate matrix, Blood, or the two unqualified applications. Skipped tests
   are recorded, not passed. Final migration edits are checked separately in the handoff
   report.
@@ -440,12 +443,12 @@ status, and whether Blood or Bloodshot contributed directly.
   on the 100-page graph. This is a single-host synthetic benchmark, not a real-app claim."
 - Source evidence: `node scripts/benchmark-discovery.mjs --out artifacts/velocity/discovery-parallel-pass2/benchmark.json`;
   log `/tmp/pass2-discovery.log`.
-- Source commit: `66be4e4` (code unchanged from prior discovery work; rerun in pass 2).
+- Source checkpoint (pre-promotion; not public ancestry): the recorded pre-promotion checkpoint (code unchanged from prior discovery work; rerun in pass 2).
 - Baseline: prior discovery benchmark at earlier checkpoint; pass-2 numbers are a new
   rerun and are not compared as an improvement unless computed from the same matrix.
 - Current result: 26 cases, 423.5 s total. graph-100 c1/c2/c4 60,176 / 31,136 / 17,111 ms;
   graph-50 30,380 / 16,449 / 9,295 ms; features-30 29,431 / 15,588 / 9,272 ms with
-  identical digest `a0fac26b794e7957` on both repeats per concurrency; objective-30 3,776
+  identical digest the recorded pre-promotion checkpoint on both repeats per concurrency; objective-30 3,776
   / 2,660 / 2,168 ms with coverage 1, 3 unnecessary pages; mixed cache c1/c2/c4 9,816 /
   9,740 / 5,433 ms (15 hits, 15 misses; prewarm 18,296 ms); abort-to-reject 25 ms (c2)
   and 20 ms (c4). `resultEquivalentAcrossConcurrency: true` for every scenario.
