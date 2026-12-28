@@ -7,16 +7,18 @@ people in each role are in [MAINTAINERS.md](../../MAINTAINERS.md).
 
 ## Stages
 
-| Stage                     | What it means                                                                 | How you get there                                                                    |
-| ------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| **Community participant** | Asks questions, shares results, helps others in Discussions or issue threads. | Show up; follow the [code of conduct](../../CODE_OF_CONDUCT.md).                     |
-| **Contributor**           | Lands reviewed work: docs, tests, fixes, fixtures, or substantive reviews.    | Open PRs or high-quality issues; no invitation required.                             |
-| **Regular contributor**   | Repeated, reliable contributions in one or more areas over months.            | Maintainers notice consistent quality, scope discipline and helpful review comments. |
-| **Maintainer**            | Reviews and merges, triages issues, stewards releases with the lead.          | Proposed by a maintainer; confirmed by the lead maintainer (see below).              |
-| **Emeritus maintainer**   | Former maintainer who stepped down with thanks.                               | Listed in [MAINTAINERS.md](../../MAINTAINERS.md) when applicable.                    |
+| Stage                     | What it means                                                                   | How you get there                                                                    |
+| ------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| **Community participant** | Asks questions, shares results, helps others in Discussions or issue threads.   | Show up; follow the [code of conduct](../../CODE_OF_CONDUCT.md).                     |
+| **Contributor**           | Lands reviewed work: docs, tests, fixes, fixtures, or substantive reviews.      | Open PRs or high-quality issues; no invitation required.                             |
+| **Regular contributor**   | Repeated, reliable contributions in one or more areas.                          | Maintainers notice consistent quality, scope discipline and helpful review comments. |
+| **Reviewer**              | Reviews PRs in an area with constructive, evidence-based feedback.              | Asked by maintainers or noticed through consistent reviews; no separate roster.      |
+| **Module / area steward** | Helps triage, document and scope work for one area (protocol, core, Studio, …). | Lead maintainer or maintainer invites; works with `area:*` labels and ADRs.          |
+| **Maintainer**            | Reviews and merges, triages issues, stewards releases with the lead.            | Proposed by a maintainer; confirmed by the lead maintainer (see below).              |
+| **Emeritus maintainer**   | Former maintainer who stepped down with thanks.                                 | Listed in [MAINTAINERS.md](../../MAINTAINERS.md) when applicable.                    |
 
-There is no separate “triager” title today. Issue hygiene is shared work; label and milestone
-changes are made by maintainers.
+Issue hygiene is shared work; label and milestone changes on consequential items stay with
+maintainers.
 
 ## First contributions
 
@@ -36,6 +38,12 @@ changes are made by maintainers.
 - keep PRs focused and evidence-backed;
 - update docs and protocol tests when behavior or contracts change;
 - review others’ PRs constructively when asked.
+
+**Reviewers** focus on correctness, scope, tests and evidence in their area. They do not merge
+unless they are also maintainers.
+
+**Module / area stewards** keep issues and docs aligned with ADRs and compatibility promises for
+their area; they escalate product direction to the lead maintainer.
 
 **Maintainers** additionally:
 
@@ -60,6 +68,6 @@ optional and honest.
 
 ## What this is not
 
-- A quota of PRs or a timeline of months.
+- A quota of PRs or a calendar timeline for promotion.
 - A path to ownership of the trademark, roadmap or licensing (those stay with the lead maintainer).
 - A guarantee of merge for any particular contribution.

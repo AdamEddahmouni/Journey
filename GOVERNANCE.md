@@ -13,6 +13,11 @@ The current people in each role are listed in [MAINTAINERS.md](MAINTAINERS.md).
   sustained, high-quality contribution and wants the responsibility.
 - **Contributors** - anyone who files a useful issue, improves docs, sends a reviewed PR, or helps others.
   No formal membership is required.
+- **Reviewers** - contributors the maintainers trust to review pull requests in an area (`area:*`
+  labels). Review does not imply merge rights.
+- **Module / area stewards** - regular contributors who help triage issues and docs in a bounded
+  area (for example `packages/protocol` or Studio). Stewards coordinate with maintainers; they do not
+  merge without maintainer approval.
 
 ## How decisions are made
 

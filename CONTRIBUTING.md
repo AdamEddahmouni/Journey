@@ -21,8 +21,9 @@ never a public issue.
 
 For anything larger than a small fix, **open an issue first**. It saves you from building something the
 project will not merge. Significant design work should follow the
-[RFC and ADR process](docs/engineering/rfc-and-adr-process.md). `main` is at **v0.3.0**, a qualified milestone that is not tagged or
-published; `v0.1.0` is the only tag. Current status and open items are in
+[RFC and ADR process](docs/engineering/rfc-and-adr-process.md). `main` is at **v0.3.0**, a qualified
+milestone that is **not git-tagged** on GitHub but is **published on npm** as `journey-demo@0.3.0`
+(see [`docs/releases.json`](docs/releases.json)); `v0.1.0` is the only annotated git tag. Current status and open items are in
 [repository status](docs/engineering/status.md), the [roadmap](docs/product/roadmap.md),
 [CHANGELOG.md](CHANGELOG.md) and the issue tracker. The
 [v0.3.0 release notes](docs/release/v0.3.0.md) are a snapshot of that cut.

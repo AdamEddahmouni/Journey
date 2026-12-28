@@ -1,117 +1,75 @@
 # OSPS Baseline self-assessment
 
-This is an **honest, point-in-time self-assessment** of the public
-[AdamEddahmouni/Journey](https://github.com/AdamEddahmouni/Journey) repository against the
-[Open Source Project Security (OSPS) Baseline](https://baseline.openssf.org/) **current version**
-([v2026.08.28](https://baseline.openssf.org/) at the time of writing). It is **not** a formal
-certification, an OpenSSF Best Practices Badge submission, or a claim that every MUST control in the
-baseline is satisfied.
+Honest self-assessment of [AdamEddahmouni/Journey](https://github.com/AdamEddahmouni/Journey)
+against the [Open Source Project Security (OSPS) Baseline](https://baseline.openssf.org/)
+**version [v2026.08.28](https://github.com/ossf/security-baseline/releases/tag/v2026.08.28)**,
+**maturity level 1** (assessment-requirements whose `applicability` includes `maturity-1` in that
+release tag). This is not a certification or an OpenSSF Best Practices Badge submission.
 
 **Assessment date:** 2026-12-28  
-**Repository revision assessed:** `main` at or after commit introducing Scorecard and Gitleaks workflows.  
-**Maturity lens:** single lead maintainer, pre-1.0 product, founder-led governance.
+**Assessed repository revision (exact):** `945dfb9141b4d38a01f1c8ad6bda2c9fc0485564` (`main` at assessment time)  
+**Verified outside the tree (2026-12-28):** private vulnerability reporting enabled; Discussions
+enabled; classic branch protection on `main` with required checks Media qualification, verify
+(22.13), verify (24), verify (26), site, windows-helper; secret scanning, push protection, and
+Dependabot security updates enabled.
 
-## How to read this document
+## How to read this table
 
-| Label       | Meaning                                                                               |
-| ----------- | ------------------------------------------------------------------------------------- |
-| **Met**     | Evidence exists in the repository or documented maintainer practice.                  |
-| **Partial** | Some expectations are met; known gaps are listed.                                     |
-| **Gap**     | Not met today; see follow-ups (issue or owner setting).                               |
-| **N/A**     | Not applicable to Journey's scope or an explicit project choice documented elsewhere. |
+| Result      | Meaning                                                                  |
+| ----------- | ------------------------------------------------------------------------ |
+| **Met**     | Evidence in the repository or verified setting supports the requirement. |
+| **Partial** | Some evidence; a documented gap remains.                                 |
+| **Gap**     | Not met or not verifiable from the repository.                           |
+| **N/A**     | Retired control or not applicable to this project.                       |
 
-Controls are grouped by theme (aligned with baseline categories). For the authoritative control list,
-use the published [checklist](https://baseline.openssf.org/) for v2026.08.28.
+Control IDs and requirement IDs match the published YAML under
+`baseline/` in tag `v2026.08.28` (for example `baseline/OSPS-AC.yaml`).
 
-## Access and contribution
+## Maturity level 1 requirements
 
-| Theme                       | Status  | Evidence / notes                                                                     |
-| --------------------------- | ------- | ------------------------------------------------------------------------------------ |
-| Public source repository    | Met     | GitHub public repo; `LICENSE`, `NOTICE`.                                             |
-| Contribution guide          | Met     | [CONTRIBUTING.md](../../CONTRIBUTING.md), [GOVERNANCE.md](../../GOVERNANCE.md).      |
-| Code of conduct             | Met     | [CODE_OF_CONDUCT.md](../../CODE_OF_CONDUCT.md) (Contributor Covenant).               |
-| Maintainer roster           | Met     | [MAINTAINERS.md](../../MAINTAINERS.md).                                              |
-| Protected default branch    | Partial | Documented expectation in governance; **rulesets** are a repository setting (owner). |
-| Automated merge gates       | Met     | CI verify, site, Windows helper, media qualification; CodeQL; OSV scanner.           |
-| Least-privilege workflows   | Met     | `.github/workflows/ci.yml` uses `contents: read`; actions pinned by SHA.             |
-| `pull_request_target` abuse | Met     | No `pull_request_target` workflows in `.github/workflows/`.                          |
+| Requirement ID | Control    | Result  | Evidence / gap                                                                                                                                                                                  |
+| -------------- | ---------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| OSPS-AC-01.01  | OSPS-AC-01 | Partial | GitHub MFA for sensitive actions is an **account/org** control; not provable from the repo. Maintainers must use MFA on GitHub.                                                                 |
+| OSPS-AC-02.01  | OSPS-AC-02 | Partial | Public repo: outside collaborators default to read; write access is manual. Only the lead maintainer is listed in [MAINTAINERS.md](../../MAINTAINERS.md).                                       |
+| OSPS-AC-03.01  | OSPS-AC-03 | Partial | Classic branch protection on `main` with required CI (verified). Whether **direct commits** to `main` are blocked is not visible to this assessment; merges are expected via PR + green checks. |
+| OSPS-AC-03.02  | OSPS-AC-03 | Partial | Primary-branch deletion protection is a **repository setting**; not readable from git content.                                                                                                  |
+| OSPS-BR-01.01  | OSPS-BR-01 | Met     | Workflows use `pull_request` / `push` on trusted refs; no `pull_request_target` executing untrusted code (`.github/workflows/`).                                                                |
+| OSPS-BR-01.02  | OSPS-BR-01 | N/A     | Retired in [ossf/security-baseline#443](https://github.com/ossf/security-baseline/pull/443).                                                                                                    |
+| OSPS-BR-01.03  | OSPS-BR-01 | Met     | CI checks out the PR merge commit / branch tip via `actions/checkout`; standard GitHub Actions model for fork PRs.                                                                              |
+| OSPS-BR-03.01  | OSPS-BR-03 | Met     | Official channels use HTTPS (GitHub, npm registry URLs in docs and `docs/releases.json`).                                                                                                       |
+| OSPS-BR-03.02  | OSPS-BR-03 | Met     | Published npm package `journey-demo@0.3.0` documented in [`docs/releases.json`](../releases.json); install via `https://registry.npmjs.org`.                                                    |
+| OSPS-BR-07.01  | OSPS-BR-07 | Met     | Gitleaks workflow (`.github/workflows/gitleaks.yml`); secret scanning + push protection enabled (verified). `artifacts/` gitignored.                                                            |
+| OSPS-DO-01.01  | OSPS-DO-01 | Met     | Release `0.3.0` npm publication + [docs/usage/quick-start.md](../usage/quick-start.md), [SUPPORT.md](../../SUPPORT.md).                                                                         |
+| OSPS-DO-02.01  | OSPS-DO-02 | Met     | Issue templates; [SECURITY.md](../../SECURITY.md) for vulnerabilities.                                                                                                                          |
+| OSPS-GV-02.01  | OSPS-GV-02 | Met     | Discussions enabled (verified); linked from [SUPPORT.md](../../SUPPORT.md) and issue `config.yml`.                                                                                              |
+| OSPS-GV-03.01  | OSPS-GV-03 | Met     | [CONTRIBUTING.md](../../CONTRIBUTING.md), [GOVERNANCE.md](../../GOVERNANCE.md), [contributor progression](contributor-progression.md).                                                          |
+| OSPS-LE-02.01  | OSPS-LE-02 | Met     | [LICENSE](../../LICENSE) is Apache-2.0 (OSI-approved).                                                                                                                                          |
+| OSPS-LE-02.02  | OSPS-LE-02 | Met     | npm `journey-demo` ships under the same license per packaging docs; no separate non-OSS license on release assets documented.                                                                   |
+| OSPS-LE-03.01  | OSPS-LE-03 | Met     | `LICENSE` at repository root; [NOTICE](../../NOTICE).                                                                                                                                           |
+| OSPS-LE-03.02  | OSPS-LE-03 | Met     | SPDX/REUSE packaging in [#186](https://github.com/AdamEddahmouni/Journey/pull/186); npm package includes license metadata from staging scripts.                                                 |
+| OSPS-QA-01.01  | OSPS-QA-01 | Met     | Public GitHub repository.                                                                                                                                                                       |
+| OSPS-QA-01.02  | OSPS-QA-01 | Met     | Full git history on GitHub.                                                                                                                                                                     |
+| OSPS-QA-02.01  | OSPS-QA-02 | Met     | `pnpm-lock.yaml` at root; `packageManager` pinned in root `package.json`.                                                                                                                       |
+| OSPS-QA-04.01  | OSPS-QA-04 | N/A     | Single cohesive monorepo; no separate undocumented codebases.                                                                                                                                   |
+| OSPS-QA-05.01  | OSPS-QA-05 | Partial | No generated binaries committed; **binary media** (PNG/GIF/MP4 under `site/`, `.github/assets/`, `examples/videos/`) are intentional demo assets, not build executables.                        |
+| OSPS-QA-05.02  | OSPS-QA-05 | Met     | Source is TypeScript/Markdown; changes go through PR review.                                                                                                                                    |
+| OSPS-VM-02.01  | OSPS-VM-02 | Met     | [SECURITY.md](../../SECURITY.md); private vulnerability reporting enabled (verified).                                                                                                           |
 
-## Security reporting and response
+No maturity-1 assessment-requirements in tag `v2026.08.28` are defined under `OSPS-SA` in the published YAML; higher levels add security-assessment controls.
 
-| Theme                           | Status  | Evidence / notes                                                                |
-| ------------------------------- | ------- | ------------------------------------------------------------------------------- |
-| Security policy                 | Met     | [SECURITY.md](../../SECURITY.md).                                               |
-| Private vulnerability reporting | Partial | Documented; GitHub **private vulnerability reporting** must be enabled (owner). |
-| No public vuln filing           | Met     | SECURITY.md and issue `config.yml` direct reporters to private channels.        |
-| Coordinated disclosure intent   | Met     | SECURITY.md describes acknowledgement and coordinated disclosure.               |
+## Other practices (not OSPS L1 controls)
 
-## Dependency and supply chain
-
-| Theme                  | Status  | Evidence / notes                                                                       |
-| ---------------------- | ------- | -------------------------------------------------------------------------------------- |
-| Dependency updates     | Met     | [.github/dependabot.yml](../../.github/dependabot.yml) (npm + GitHub Actions).         |
-| Vulnerability scanning | Met     | OSV scanner workflow; CodeQL; Gitleaks workflow on `main`.                             |
-| Scorecard              | Met     | [.github/workflows/scorecard.yml](../../.github/workflows/scorecard.yml).              |
-| SBOM in CI             | Partial | CycloneDX SBOM described for release/packaging audits; not a per-PR CI artifact today. |
-| Provenance / SLSA L3   | Gap     | No signed build attestations on routine CI; release publishing is maintainer-gated.    |
-| Third-party notices    | Met     | [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md).                                |
-
-## Build, test and release
-
-| Theme                 | Status  | Evidence / notes                                                                                |
-| --------------------- | ------- | ----------------------------------------------------------------------------------------------- |
-| Reproducible verify   | Met     | `pnpm verify` documented; CI runs same gate.                                                    |
-| Pre-1.0 SemVer policy | Met     | [release-and-maintenance.md](release-and-maintenance.md), [CHANGELOG.md](../../CHANGELOG.md).   |
-| Signed releases       | Partial | Annotated tags described; GitHub/npm release publication requires explicit maintainer approval. |
-| No silent publish     | Met     | AGENTS.md + release policy: no automatic public release without authorization.                  |
-
-## Documentation and quality
-
-| Theme              | Status | Evidence / notes                                                         |
-| ------------------ | ------ | ------------------------------------------------------------------------ |
-| User documentation | Met    | `docs/usage/`, site, [SUPPORT.md](../../SUPPORT.md).                     |
-| Architecture docs  | Met    | [docs/architecture/overview.md](../architecture/overview.md), ADRs.      |
-| Compatibility      | Met    | [docs/product/compatibility.md](../product/compatibility.md).            |
-| Deprecation        | Met    | [deprecation-policy.md](deprecation-policy.md).                          |
-| AI contributions   | Met    | [ai-contribution-policy.md](ai-contribution-policy.md).                  |
-| Link checking      | Met    | `pnpm check:docs` / `pnpm check:links` in verify.                        |
-| Test coverage CI   | Gap    | Tracked as [#168](https://github.com/AdamEddahmouni/Journey/issues/168). |
-| Protocol fuzzing   | Gap    | Tracked as [#168](https://github.com/AdamEddahmouni/Journey/issues/168). |
-
-## Legal and licensing
-
-| Theme            | Status  | Evidence / notes                                                                                       |
-| ---------------- | ------- | ------------------------------------------------------------------------------------------------------ |
-| SPDX license     | Met     | `LICENSE` (Apache-2.0); `NOTICE`.                                                                      |
-| REUSE metadata   | Partial | REUSE.toml proposed separately; SPDX not yet machine-read project-wide.                                |
-| DCO              | N/A     | Explicit choice: contributions under Apache-2.0 §5; no DCO ([CONTRIBUTING.md](../../CONTRIBUTING.md)). |
-| Export / patents | Met     | Apache-2.0 patent grant in `LICENSE`.                                                                  |
-
-## Governance and community
-
-| Theme                | Status  | Evidence / notes                                                                                                     |
-| -------------------- | ------- | -------------------------------------------------------------------------------------------------------------------- |
-| Governance model     | Met     | [GOVERNANCE.md](../../GOVERNANCE.md), contributor progression doc.                                                   |
-| Decision records     | Met     | ADRs in `docs/decisions/`; RFC/ADR process doc.                                                                      |
-| Roadmap transparency | Met     | [docs/product/roadmap.md](../product/roadmap.md); issue tracker.                                                     |
-| Discussions          | Partial | Linked from SUPPORT.md; **enable Discussions** tracked [#166](https://github.com/AdamEddahmouni/Journey/issues/166). |
-| Funding metadata     | Partial | FUNDING.yml tracked [#166](https://github.com/AdamEddahmouni/Journey/issues/166) / PR #172.                          |
-| All Contributors bot | N/A     | Not used; maintainer-listed credit in MAINTAINERS and release notes.                                                 |
-
-## Follow-ups (repository vs owner)
-
-**In repository (issues already filed):**
-
-- [#168](https://github.com/AdamEddahmouni/Journey/issues/168) — coverage reporting and protocol schema fuzz tests.
-- [#166](https://github.com/AdamEddahmouni/Journey/issues/166) — Discussions, FUNDING.yml, pinned roadmap issue.
-
-**Owner / GitHub settings (not changed by agents):**
-
-- Branch protection or rulesets on `main` with required CI checks.
-- Confirm private vulnerability reporting is enabled.
-- OpenSSF Best Practices Badge registration (if desired), after gaps above are addressed.
+| Topic            | Status  | Notes                                                                                                                                                       |
+| ---------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Coverage in CI   | Gap     | Tracked in [#168](https://github.com/AdamEddahmouni/Journey/issues/168).                                                                                    |
+| Signed git tags  | Partial | Release policy describes annotated tags; annotations are not cryptographic signatures.                                                                      |
+| npm provenance   | Partial | [publish-npm.yml](../../.github/workflows/publish-npm.yml) sets `id-token: write` but `npm publish` does not pass `--provenance`; attestations not claimed. |
+| OpenSSF Badge    | Partial | Optional registration; use this assessment as input only.                                                                                                   |
+| DCO              | N/A     | Documented project choice: Apache-2.0 §5, no DCO ([CONTRIBUTING.md](../../CONTRIBUTING.md)).                                                                |
+| All Contributors | N/A     | Credit via [MAINTAINERS.md](../../MAINTAINERS.md) and release notes.                                                                                        |
+| Funding metadata | Met     | [.github/FUNDING.yml](../../.github/FUNDING.yml) on `main`.                                                                                                 |
 
 ## Maintenance
 
-Re-run this assessment after major changes to CI, release mechanics, or governance. Update the
-assessment date and revision note; do not inflate scores without new evidence.
+Re-run when `main` changes CI, release, or governance materially. Update the assessed commit SHA and
+re-fetch tag `v2026.08.28` (or a newer baseline version) if controls change.
