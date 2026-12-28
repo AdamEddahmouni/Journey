@@ -26,6 +26,7 @@ describe('stage layout', () => {
   it('scales uniformly for a 1280x720 stage', () => {
     const layout = stageLayout({ width: 1_280, height: 720 }, viewport);
     expect(layout.scale).toBeCloseTo(2 / 3, 6);
+    expect(layout.overlayScale).toBeCloseTo(2 / 3, 6);
     // Same 16:9 page, proportional margins, no stretch.
     expect(layout.page.width / layout.page.height).toBeCloseTo(16 / 9, 2);
     expect(layout.page.x).toBeGreaterThan(40);

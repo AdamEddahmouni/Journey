@@ -74,7 +74,9 @@ export function overlayDesignScale(
   if (stage.width === REFERENCE_STAGE.width && stage.height === REFERENCE_STAGE.height) {
     return layout.scale;
   }
-  if (aspectsMatch(stage, viewport)) {
+  // Native matching-aspect captures (viewport fits the stage width) keep readable
+  // chrome; downscaled 16:9 exports (viewport wider than the stage) stay proportional.
+  if (aspectsMatch(stage, viewport) && viewport.width <= stage.width) {
     return Math.max(layout.scale, stage.width / NARROW_STAGE_REFERENCE_WIDTH);
   }
   return layout.scale;
