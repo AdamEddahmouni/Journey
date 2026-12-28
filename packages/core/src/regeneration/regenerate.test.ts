@@ -3,6 +3,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -18,12 +19,14 @@ import type { Timeline } from '../timeline.js';
 import {
   assessProject,
   buildSceneProvenance,
+  groupProjectScenes,
   parseSceneProvenanceDocument,
   PROVENANCE_FILE,
   snapshotsFromDiscovery,
   type SceneProvenanceDocument,
 } from './index.js';
 import {
+  assertBatchedIntermediateScenesReadOnly,
   buildRegenerationPlan,
   executeRegeneration,
   RegenerationExecutionError,
@@ -398,7 +401,7 @@ describe('selective regeneration', () => {
         ]);
         expect(options.browserEngine).toBe('chromium');
         expect(options.skipExport).toBe(true);
-        expect(options.pace).toBe('normal');
+        expect(options.pace).toBeUndefined();
         expect(options.capture?.viewport).toEqual({ width: 1920, height: 1080 });
         return fakeRun(options.outputDir) as never;
       },
@@ -688,7 +691,190 @@ describe('selective regeneration', () => {
       },
     });
     expect(recorderCalls).toBe(2);
-    expect(paces).toEqual(['normal', 'normal']);
+    expect(paces).toEqual([undefined, undefined]);
+  });
+
+  it('rejects batched recapture when a non-final scene performs interactions', () => {
+    const batchedProject: JourneyProject = {
+      schemaVersion: 1,
+      name: 'Batch guard',
+      target: { url: base },
+      presentation,
+      steps: [
+        { id: 'step-001', scene: 'Pricing', action: 'navigate', url: `${base}/pricing` },
+        {
+          id: 'step-002',
+          scene: 'Pricing',
+          action: 'click',
+          target: { strategy: 'role', role: 'button', name: 'See plans' },
+        },
+        { id: 'step-003', scene: 'Reports', action: 'navigate', url: `${base}/reports` },
+        { id: 'step-004', scene: 'Reports', action: 'wait', durationMs: 400 },
+      ],
+    };
+    const groups = groupProjectScenes(batchedProject);
+    expect(() => assertBatchedIntermediateScenesReadOnly(groups)).toThrow(
+      /only the final batched scene may perform interactions/i,
+    );
+  });
+
+  it('cleans up staging when batched recapture fails before commit', async () => {
+    const root = tempDir();
+    const multiProject: JourneyProject = {
+      schemaVersion: 1,
+      name: 'Acme demo',
+      target: { url: base },
+      presentation,
+      steps: [
+        { id: 'step-001', scene: 'Overview', action: 'navigate', url: `${base}/` },
+        { id: 'step-002', scene: 'Overview', action: 'wait', durationMs: 500 },
+        { id: 'step-003', scene: 'Pricing', action: 'navigate', url: `${base}/pricing` },
+        { id: 'step-004', scene: 'Pricing', action: 'wait', durationMs: 500 },
+        { id: 'step-005', scene: 'Reports', action: 'navigate', url: `${base}/reports` },
+        {
+          id: 'step-006',
+          scene: 'Reports',
+          action: 'click',
+          target: { strategy: 'role', role: 'button', name: 'Generate report' },
+        },
+      ],
+    };
+    const runId = 'multi-source';
+    const runDir = join(root, runId);
+    mkdirSync(join(runDir, 'frames'), { recursive: true });
+    const sourceFrames: CapturedFrame[] = [0, 500, 1000, 1500, 2000, 2500].map((tMs, index) => ({
+      file: `frame-${index}.jpg`,
+      tMs,
+      width: 1920,
+      height: 1080,
+    }));
+    for (const frame of sourceFrames)
+      writeFileSync(join(runDir, 'frames', frame.file), `frame-${frame.file}`);
+    const sourceTimeline: Timeline = {
+      viewport: { width: 1920, height: 1080 },
+      endedAtMs: 3000,
+      events: [
+        { type: 'navigate', tMs: 0, url: `${base}/` },
+        { type: 'navigate', tMs: 1000, url: `${base}/pricing` },
+        { type: 'navigate', tMs: 2000, url: `${base}/reports` },
+      ],
+    };
+    writeFileSync(join(runDir, 'timeline.json'), `${JSON.stringify(sourceTimeline, null, 2)}\n`);
+    writeFileSync(join(runDir, 'frames.json'), `${JSON.stringify(sourceFrames, null, 2)}\n`);
+    const provenance = buildSceneProvenance(
+      multiProject,
+      {
+        runId,
+        projectFile: 'demo.journey.json',
+        videoFile: null,
+        timeline: sourceTimeline,
+        frames: sourceFrames,
+        timelineDigest: sha256(`${JSON.stringify(sourceTimeline, null, 2)}\n`),
+        framesManifestDigest: sha256(`${JSON.stringify(sourceFrames, null, 2)}\n`),
+      },
+      { snapshots: snapshotsFromDiscovery(discovery('Generate report')) },
+    );
+    writeFileSync(join(runDir, PROVENANCE_FILE), `${JSON.stringify(provenance, null, 2)}\n`);
+    const changedProject: JourneyProject = {
+      ...multiProject,
+      steps: multiProject.steps.map((step) => {
+        if (step.id === 'step-004') return { ...step, durationMs: 700 };
+        if (step.id === 'step-006') {
+          return {
+            ...step,
+            target: { strategy: 'role', role: 'button', name: 'Create report' },
+          };
+        }
+        return step;
+      }),
+    };
+    const plan = buildRegenerationPlan(
+      changedProject,
+      assessProject(changedProject, { runDir, freshDiscovery: discovery('Create report') }),
+      provenance,
+    );
+    const parentDir = join(root, 'outputs');
+    mkdirSync(parentDir, { recursive: true });
+    const outputDir = join(parentDir, 'batched-failed-out');
+    await expect(
+      executeRegeneration(plan, {
+        project: changedProject,
+        runDir,
+        outputDir,
+        approve: true,
+        batchIndependentRecaptures: true,
+        recorder: async (_recProject, options) => {
+          throw new Error('batched recorder failed');
+        },
+      }),
+    ).rejects.toThrow(RegenerationExecutionError);
+    expect(existsSync(outputDir)).toBe(false);
+    expect(readdirSync(parentDir).some((name) => name.includes('.batched-failed-out.staging-'))).toBe(
+      false,
+    );
+
+    await expect(
+      executeRegeneration(plan, {
+        project: changedProject,
+        runDir,
+        outputDir: join(parentDir, 'batched-nav-mismatch'),
+        approve: true,
+        batchIndependentRecaptures: true,
+        recorder: async (_recProject, options) =>
+          fakeRun(options.outputDir, {
+            runName: 'batched-recapture',
+            timeline: {
+              viewport: { width: 1920, height: 1080 },
+              endedAtMs: 2000,
+              events: [
+                { type: 'navigate', tMs: 100, url: `${base}/pricing` },
+                { type: 'navigate', tMs: 900, url: `${base}/wrong-reports` },
+              ],
+            },
+            frames: [100, 500, 900, 1500].map((tMs, index) => ({
+              file: `batched-${index}.jpg`,
+              tMs,
+              width: 1920,
+              height: 1080,
+            })),
+          }) as never,
+      }),
+    ).rejects.toThrow(/no matching navigation/i);
+    expect(existsSync(join(parentDir, 'batched-nav-mismatch'))).toBe(false);
+  });
+
+  it('includes boundary frames on the default single-scene recapture path', async () => {
+    const root = tempDir();
+    const { source, plan } = makeExecutablePlan(root);
+    const boundary = 900;
+    const recorderFrames = [0, 400, boundary, 850].map((tMs, index) => ({
+      file: `edge-${index}.jpg`,
+      tMs,
+      width: 1920,
+      height: 1080,
+    }));
+    const result = await executeRegeneration(plan, {
+      project,
+      runDir: source.runDir,
+      outputDir: join(root, 'single-edge'),
+      approve: true,
+      export: false,
+      recorder: async (_recProject, options) =>
+        fakeRun(options.outputDir, {
+          timeline: {
+            viewport: { width: 1920, height: 1080 },
+            endedAtMs: boundary,
+            events: [{ type: 'navigate', tMs: 0, url: base }],
+          },
+          frames: recorderFrames,
+        }) as never,
+    });
+    expect(result.recapturedRuns[0]?.frames).toBe(4);
+    expect(result.recapturedRuns[0]?.durationMs).toBe(boundary);
+    const outFrames = JSON.parse(
+      readFileSync(join(root, 'single-edge', 'frames.json'), 'utf8'),
+    ) as CapturedFrame[];
+    expect(outFrames.filter((frame) => frame.file.includes('edge-3.jpg'))).toHaveLength(1);
   });
 
   it('assigns batched boundary navigation and frames exclusively with timing fidelity', async () => {

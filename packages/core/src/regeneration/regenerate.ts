@@ -150,6 +150,27 @@ const READ_ONLY_PRECEDING_ACTIONS = new Set<JourneyProject['steps'][number]['act
   'assert',
 ]);
 
+/** Non-final scenes in a batched recapture may only use read-only step types. */
+const BATCH_INTERMEDIATE_STEP_ACTIONS = new Set<JourneyProject['steps'][number]['action']>([
+  ...READ_ONLY_PRECEDING_ACTIONS,
+  'scroll',
+]);
+
+export function assertBatchedIntermediateScenesReadOnly(
+  groups: ReturnType<typeof groupProjectScenes>,
+): void {
+  for (let index = 0; index < groups.length - 1; index += 1) {
+    const group = groups[index]!;
+    for (const step of group.steps.slice(1)) {
+      if (!BATCH_INTERMEDIATE_STEP_ACTIONS.has(step.action)) {
+        throw new RegenerationExecutionError(
+          `Batched recapture scene ${group.name} includes ${step.action}; only the final batched scene may perform interactions.`,
+        );
+      }
+    }
+  }
+}
+
 /**
  * A scene is independently recapturable only when it navigates first and no
  * earlier scene performed an interaction that could change server, session or
@@ -835,7 +856,6 @@ export async function executeRegeneration(
     const recaptureIndices = plan.scenes
       .map((scene, index) => (scene.action === 'recapture' ? index : -1))
       .filter((index) => index >= 0);
-    const recapturePace = options.recapturePace ?? 'normal';
     const recordRecapture = async (
       subproject: JourneyProject,
       label: string,
@@ -851,7 +871,7 @@ export async function executeRegeneration(
         return await recorder(subproject, {
           outputDir: recaptureRoot,
           skipExport: true,
-          pace: recapturePace,
+          ...(options.recapturePace === undefined ? {} : { pace: options.recapturePace }),
           browserEngine: 'chromium',
           // Recapture at the source run's viewport so portrait captures keep
           // their mobile layout and frame geometry. Device scale factor is not
@@ -943,6 +963,7 @@ export async function executeRegeneration(
       }
     } else if (recaptureIndices.length > 1) {
       const batchGroups = recaptureIndices.map((index) => groups[index]!);
+      assertBatchedIntermediateScenesReadOnly(batchGroups);
       const batchedSteps = batchGroups.flatMap((group) => group.steps);
       const sceneLabel = batchGroups.map((group) => group.name).join(' + ');
       options.signal?.throwIfAborted();
