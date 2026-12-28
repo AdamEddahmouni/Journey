@@ -209,6 +209,10 @@ export interface DiscoveredElement {
   options?: string[];
   /** Not rendered in the default state (inside a hidden view or disclosure). */
   hidden?: boolean;
+  /** Present when the control sits inside a form element. */
+  inForm?: boolean;
+  /** Normalized `aria-haspopup` when the author set one. */
+  ariaHasPopup?: string | null;
   /** View this element lives in (tab panel, dialog); absent when always shown. */
   view?: string;
   /** The nearest control that must be activated before this element is reachable. */
@@ -501,6 +505,10 @@ interface RawElement {
   submit: boolean;
   /** Explicit ARIA role attribute, when the author set one. */
   explicitRole: string | null;
+  /** Present when the control sits inside a form element. */
+  inForm: boolean;
+  /** Normalized `aria-haspopup` when the author set one. */
+  ariaHasPopup: string | null;
 }
 
 interface PageInfo {
@@ -543,6 +551,10 @@ export async function discover(
   url: string,
   options: ExplorerOptions = DEFAULT_EXPLORER_OPTIONS,
 ): Promise<DiscoveryResult> {
+  const probeBudget = options.maxProbesPerPage ?? 0;
+  if (probeBudget > 0 && options.noSideEffects !== true) {
+    options = { ...options, noSideEffects: true };
+  }
   const startUrl = new URL(url).toString();
   const origin = new URL(startUrl).origin;
   const deadline = Date.now() + options.timeoutMs;
@@ -1671,6 +1683,8 @@ async function extractPage(page: Page, deadline: number): Promise<PageInfo> {
             input?.type === 'submit' ||
             input?.type === 'image',
           explicitRole: clean(el.getAttribute('role')) || null,
+          inForm,
+          ariaHasPopup: clean(el.getAttribute('aria-haspopup')) || null,
         };
       });
 
@@ -1832,6 +1846,40 @@ interface StateModel {
 const GENERIC_IDENTITY_ROLES = new Set(['generic', 'none', 'presentation']);
 
 /** Roles discovery may infer for a hidden control from markup, then verify. */
+const PROBE_MENU_HASPOPUP = new Set(['menu', 'listbox', 'tree']);
+
+/** Labels discovery must not activate during bounded state probing. */
+function isProbeBlockedLabel(label: string): boolean {
+  return (
+    isPotentiallyDestructive(label) ||
+    /\b(save|sign out|sign-out|signout|log out|logout|share)\b/i.test(label)
+  );
+}
+
+/**
+ * Positive allowlist for bounded state probing. A generic `aria-haspopup`
+ * attribute alone is never sufficient.
+ */
+export function isSafeProbeTarget(element: DiscoveredElement): boolean {
+  if (element.sensitive || element.disabled || element.href) return false;
+  if (element.submit || element.inForm) return false;
+  if (element.role === 'link' || element.tag === 'a') return false;
+  if (isProbeBlockedLabel(`${element.name} ${element.text}`)) return false;
+  if (element.tag === 'summary') return true;
+  if (element.role === 'tab') return true;
+  const popup = element.ariaHasPopup?.toLowerCase();
+  if (
+    (element.tag === 'button' || element.role === 'button') &&
+    popup !== undefined &&
+    popup !== null &&
+    popup !== 'false' &&
+    PROBE_MENU_HASPOPUP.has(popup)
+  ) {
+    return true;
+  }
+  return false;
+}
+
 const INFERRED_IDENTITY_ROLES = new Set([
   'button',
   'link',
@@ -1859,6 +1907,11 @@ const INFERRED_IDENTITY_ROLES = new Set([
  * "Save draft" itself is not.
  */
 function applyElementTargetability(elements: DiscoveredElement[]): void {
+  const forcedUntargetable = new Set(
+    elements
+      .filter((element) => !element.targetable && element.hidden && !element.requires)
+      .map(elementKey),
+  );
   for (const element of elements) {
     if (element.name.length === 0) {
       element.unique = false;
@@ -1892,6 +1945,10 @@ function applyElementTargetability(elements: DiscoveredElement[]): void {
     ) {
       element.targetable = true;
     }
+    if (forcedUntargetable.has(elementKey(element))) {
+      element.targetable = false;
+    }
+    if (element.hidden && !element.requires) element.targetable = false;
   }
 }
 
@@ -2117,9 +2174,23 @@ async function extractStateModel(
       const popupControlIndexes = candidates
         .map((element, index) => {
           if (!isVisible(element)) return -1;
-          const popup = element.getAttribute('aria-haspopup');
-          const expanded = element.getAttribute('aria-expanded');
-          if ((popup && popup !== 'false') || expanded === 'false') return index;
+          const tag = element.tagName.toLowerCase();
+          if (tag === 'a') return -1;
+          if (element.closest('form')) return -1;
+          const button = element instanceof HTMLButtonElement ? element : null;
+          const input = element instanceof HTMLInputElement ? element : null;
+          if (button?.type === 'submit' || input?.type === 'submit') return -1;
+          const popup = clean(element.getAttribute('aria-haspopup'))?.toLowerCase() ?? '';
+          const role = clean(element.getAttribute('role'));
+          if (tag === 'summary' || role === 'tab') return index;
+          if (
+            tag === 'button' &&
+            popup.length > 0 &&
+            popup !== 'false' &&
+            (popup === 'menu' || popup === 'listbox' || popup === 'tree')
+          ) {
+            return index;
+          }
           return -1;
         })
         .filter((index) => index >= 0);
@@ -2178,10 +2249,12 @@ async function extractStateModel(
       element.requiresChain = chain;
       element.requires = nearest;
     }
-    // A hidden control is mapped but never targeted on its own: it becomes a
-    // target only when a planned prerequisite reveals it.
-    if (element.hidden && !element.requires) element.targetable = false;
   });
+
+  applyElementTargetability(elements);
+  for (const element of elements) {
+    if (element.hidden && !element.requires) element.targetable = false;
+  }
 
   const sections: DiscoveredSection[] = raw.landmarks.map((landmark) => ({
     role: landmark.role || landmark.tag,
@@ -2284,30 +2357,13 @@ async function probeViews(
     const { role, name } = transition.control;
     if (isPotentiallyDestructive(name)) continue;
     const mapped = elements.find((element) => element.role === role && element.name === name);
-    // Only a control whose purpose is revealing content is activated: a
-    // toggle, a tab or a native summary. An arbitrary aria-controls button
-    // could POST, and a reload would not undo that.
-    if (!mapped) continue;
-    // A link navigates, and a sensitive control (a submit button, a field
-    // that looks like credentials) is never activated by discovery.
-    if (mapped.href || mapped.sensitive) continue;
-    // A summary has a generic role but a resolvable text identity.
+    if (!mapped || !isSafeProbeTarget(mapped)) continue;
     const control =
       mapped.targetStrategy === 'text'
         ? page.getByText(name, { exact: true })
         : page.getByRole(role as Parameters<Page['getByRole']>[0], { name, exact: true });
     if ((await control.count().catch(() => 0)) !== 1) continue;
     if (!(await control.isVisible().catch(() => false))) continue;
-    const hasPopup = await control
-      .getAttribute('aria-haspopup')
-      .then((value) => value !== null && value !== 'false')
-      .catch(() => false);
-    const isDisclosure =
-      mapped.tag === 'summary' ||
-      mapped.state.expanded !== undefined ||
-      mapped.role === 'tab' ||
-      hasPopup;
-    if (!isDisclosure) continue;
 
     const before = await pageFingerprint(page);
     const linksBefore = await visibleLinks(page);
@@ -2315,9 +2371,26 @@ async function probeViews(
     outcome.attempted += 1;
     await control.click({ timeout: 3_000 }).catch(() => {});
     await page.waitForTimeout(250);
-    // Read the opened state before restoring: injected menu items exist only
-    // while the prerequisite is active, and hidden items then expose the role
-    // the Actor will resolve.
+    const urlAfterClick = page.url();
+    if (urlAfterClick !== urlBefore) {
+      probes += 1;
+      outcome.revealedRoute = urlAfterClick;
+      await page.goto(pageUrl, { waitUntil: 'domcontentloaded', timeout: 10_000 }).catch(() => {});
+      await page.waitForLoadState('networkidle', { timeout: 2_000 }).catch(() => {});
+      const restored = await pageFingerprint(page);
+      const isRestored = restored.hash === before.hash;
+      if (isRestored) outcome.restored += 1;
+      else outcome.failedRestore += 1;
+      transition.evidence = {
+        before: before.hash,
+        after: before.hash,
+        changed: false,
+        restored: isRestored,
+        revealedLinks: [],
+        revealedRoute: urlAfterClick,
+      };
+      continue;
+    }
     await observeOpenedControls(page, deadline, mapped, transition, state, elements);
     const after = await pageFingerprint(page);
     const linksAfter = await visibleLinks(page);
@@ -2425,14 +2498,28 @@ async function observeOpenedControls(
 
   const unmatched = [...elements];
   const takeMatch = (candidate: DiscoveredElement): DiscoveredElement | undefined => {
-    const index = unmatched.findIndex(
-      (element) =>
-        element.tag === candidate.tag &&
-        (element.name === candidate.name || element.text === candidate.text),
-    );
+    const index = unmatched.findIndex((element) => {
+      if (element.tag !== candidate.tag) return false;
+      if (element.name.length > 0 && candidate.name.length > 0 && element.name === candidate.name) {
+        return true;
+      }
+      if (element.text.length > 0 && candidate.text.length > 0 && element.text === candidate.text) {
+        return true;
+      }
+      return false;
+    });
     if (index < 0) return undefined;
     return unmatched.splice(index, 1)[0];
   };
+
+  const popupRootIds = await openedPopupRootIds(page, opener);
+  const MENU_ITEM_ROLES = new Set([
+    'menuitem',
+    'menuitemcheckbox',
+    'menuitemradio',
+    'option',
+    'treeitem',
+  ]);
 
   for (const candidate of opened.elements) {
     if (candidate.hidden) continue;
@@ -2455,15 +2542,91 @@ async function observeOpenedControls(
       }
       continue;
     }
+    if (!MENU_ITEM_ROLES.has(candidate.role)) continue;
+    if (popupRootIds.size > 0 && !(await candidateInsidePopupRoots(page, candidate, popupRootIds))) {
+      continue;
+    }
     const revealed: DiscoveredElement = { ...candidate };
     attachRevealedElement(state, opener, transition, revealed);
     elements.push(revealed);
   }
 
   applyElementTargetability(elements);
-  for (const element of elements) {
-    if (element.hidden && !element.requires) element.targetable = false;
-  }
+}
+
+/** Visible menu/dialog roots tied to the opener via aria-controls/owns. */
+async function openedPopupRootIds(
+  page: Page,
+  opener: DiscoveredElement,
+): Promise<Set<string>> {
+  const ids = await page
+    .evaluate(
+      ({ role, name }) => {
+        const clean = (value: string | null | undefined) =>
+          (value ?? '').replace(/\s+/g, ' ').trim();
+        const isVisible = (el: Element) => (el as HTMLElement).getClientRects().length > 0;
+        const controls = Array.from(
+          document.querySelectorAll('button, summary, [role="tab"], [role="button"]'),
+        );
+        const match = controls.find((el) => {
+          const r = clean(el.getAttribute('role')) || el.tagName.toLowerCase();
+          const n = clean(
+            el.getAttribute('aria-label') || (el as HTMLElement).innerText || el.textContent,
+          );
+          return r === role && n === name;
+        });
+        if (!match) return [] as string[];
+        const roots = new Set<string>();
+        for (const attr of ['aria-controls', 'aria-owns'] as const) {
+          const value = clean(match.getAttribute(attr));
+          if (!value) continue;
+          for (const id of value.split(/\s+/)) {
+            const target = document.getElementById(id);
+            if (target && isVisible(target)) roots.add(id);
+          }
+        }
+        let sibling = match.nextElementSibling;
+        while (sibling) {
+          if (sibling.getAttribute('role') === 'menu' || sibling.querySelector('[role="menu"]')) {
+            if (sibling.id) roots.add(sibling.id);
+            const inner = sibling.querySelector('[id][role="menu"]') as HTMLElement | null;
+            if (inner?.id) roots.add(inner.id);
+            break;
+          }
+          sibling = sibling.nextElementSibling;
+        }
+        return [...roots];
+      },
+      { role: opener.role, name: opener.name },
+    )
+    .catch(() => [] as string[]);
+  return new Set(ids);
+}
+
+async function candidateInsidePopupRoots(
+  page: Page,
+  candidate: DiscoveredElement,
+  rootIds: Set<string>,
+): Promise<boolean> {
+  return page
+    .evaluate(
+      ({ name, text, roots }) => {
+        const clean = (value: string | null | undefined) =>
+          (value ?? '').replace(/\s+/g, ' ').trim();
+        for (const id of roots) {
+          const root = document.getElementById(id);
+          if (!root) continue;
+          const nodes = root.querySelectorAll('[role="menuitem"], [role="option"], button');
+          for (const node of nodes) {
+            const label = clean(node.textContent);
+            if (label === name || label === text) return true;
+          }
+        }
+        return false;
+      },
+      { name: candidate.name, text: candidate.text, roots: [...rootIds] },
+    )
+    .catch(() => false);
 }
 
 interface PageFingerprint {
@@ -2552,6 +2715,7 @@ function toDiscoveredElement(
   const sensitive =
     raw.submit ||
     isPotentiallyDestructive(`${fullName} ${raw.visibleText}`) ||
+    isProbeBlockedLabel(`${fullName} ${raw.visibleText}`) ||
     (href !== null && isPotentiallyDestructiveUrl(href)) ||
     raw.inputType === 'password' ||
     raw.inputType === 'file' ||
@@ -2567,6 +2731,8 @@ function toDiscoveredElement(
     inputType: raw.inputType,
     disabled: raw.disabled,
     inViewport: raw.inViewport,
+    inForm: raw.inForm,
+    ariaHasPopup: raw.ariaHasPopup,
     unique: false,
     targetable: false,
     nameTruncated,

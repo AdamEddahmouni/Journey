@@ -30,6 +30,7 @@ export {
 import {
   discover,
   DEFAULT_EXPLORER_OPTIONS,
+  isSafeProbeTarget,
   type DiscoveredElement,
   type DiscoveredPage,
   type DiscoveryResult,
@@ -496,17 +497,30 @@ function prerequisiteIsPlannable(
   page: DiscoveredPage,
   control: { role: string; name: string },
 ): boolean {
-  const mapped = page.elements.find(
+  const matches = page.elements.filter(
     (element) => element.role === control.role && element.name === control.name,
   );
-  if (!mapped || mapped.sensitive || mapped.disabled) return false;
+  if (matches.length !== 1) return false;
+  const mapped = matches[0]!;
+  if (mapped.sensitive || mapped.disabled) return false;
+  if (mapped.href || mapped.submit || mapped.inForm) return false;
+  if (mapped.role === 'link' || mapped.tag === 'a') return false;
   if (isPotentiallyDestructive(mapped.name)) return false;
+  const viewOpener = (page.views ?? []).some(
+    (view) =>
+      !view.active &&
+      view.control?.role === mapped.role &&
+      view.control.name === mapped.name,
+  );
+  if (!isSafeProbeTarget(mapped) && !viewOpener) return false;
   return mapped.targetable || uniqueNameCount(page, mapped.name) === 1;
 }
 
 function uniqueNameCount(page: DiscoveredPage, name: string): number {
   const needle = name.toLowerCase();
-  return page.elements.filter((element) => element.name.toLowerCase() === needle).length;
+  return page.elements.filter(
+    (element) => element.name.length > 0 && element.name.toLowerCase().includes(needle),
+  ).length;
 }
 
 function optionIsUnlockable(page: DiscoveredPage, element: DiscoveredElement): boolean {

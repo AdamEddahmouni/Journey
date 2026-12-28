@@ -88,4 +88,56 @@ describe('explorer menu discovery', () => {
       await closeServer(server);
     }
   }, 180_000);
+
+  it('does not probe generic haspopup submit controls or POST through the guard', async () => {
+    const { server, origin, requests } = await startFixtureServer();
+    try {
+      const discovery = await discover(`${origin}/explorer-menus/unsafe-haspopup-submit.html`, {
+        maxPages: 1,
+        maxDepth: 0,
+        timeoutMs: 45_000,
+        headless: true,
+        maxProbesPerPage: 3,
+      });
+      expect(discovery.diagnostics?.probes?.attempted ?? 0).toBe(0);
+      expect(requests.some((path) => path.includes('mutated'))).toBe(false);
+    } finally {
+      await closeServer(server);
+    }
+  }, 120_000);
+
+  it('does not probe non-menu haspopup values that navigate away', async () => {
+    const { server, origin, requests } = await startFixtureServer();
+    try {
+      const discovery = await discover(`${origin}/explorer-menus/unsafe-haspopup-navigate.html`, {
+        maxPages: 1,
+        maxDepth: 0,
+        timeoutMs: 45_000,
+        headless: true,
+        maxProbesPerPage: 3,
+      });
+      expect(discovery.diagnostics?.probes?.attempted ?? 0).toBe(0);
+      expect(requests.some((path) => path.includes('navigated'))).toBe(false);
+    } finally {
+      await closeServer(server);
+    }
+  }, 120_000);
+
+  it('blocks mutation side effects while probing menu openers', async () => {
+    const { server, origin, requests } = await startFixtureServer();
+    try {
+      await expect(
+        discover(`${origin}/explorer-menus/unsafe-haspopup-mutate.html`, {
+          maxPages: 1,
+          maxDepth: 0,
+          timeoutMs: 45_000,
+          headless: true,
+          maxProbesPerPage: 1,
+        }),
+      ).rejects.toThrow(/No-side-effects|SideEffectBlockedError|blocked/i);
+      expect(requests.some((path) => path.includes('mutated'))).toBe(false);
+    } finally {
+      await closeServer(server);
+    }
+  }, 120_000);
 });
