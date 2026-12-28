@@ -169,6 +169,7 @@ export default function App() {
         setApiReachable(true);
         setApiReachabilityError(null);
         if (recovered) {
+          void probeApiHealth();
           setProjectRefresh((key) => key + 1);
           void refreshRuns();
         }
@@ -183,9 +184,6 @@ export default function App() {
     void probeApiHealth();
     return unsubscribe;
   }, [probeApiHealth, refreshRuns]);
-
-  // What the AI planner would send, and where - shown before anything leaves
-  // the machine. The endpoint is an origin; the key never reaches the UI.
 
   const handleJobEvent = useCallback(
     (event: JobEvent) => {
@@ -726,6 +724,8 @@ export default function App() {
         ) : (
           <>
             <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[1.1fr_1fr]">
+              {/* What the AI planner would send, and where - shown before anything leaves
+                  the machine. The endpoint is an origin; the key never reaches the UI. */}
               <SourcePanel
                 options={source}
                 onChange={(patch) => setSource((current) => ({ ...current, ...patch }))}

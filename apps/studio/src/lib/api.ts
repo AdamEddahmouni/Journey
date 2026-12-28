@@ -1,4 +1,6 @@
 import {
+  isProxyOrGatewayUnreachable,
+  isStudioApiJsonBody,
   isUnreachableStudioApiError,
   studioApiErrorFromNetwork,
   studioApiErrorFromResponse,
@@ -10,6 +12,7 @@ let sessionToken: string | null = null;
 type ConnectivityListener = (reachable: boolean, error?: unknown) => void;
 const connectivityListeners = new Set<ConnectivityListener>();
 let lastReachable: boolean | null = null;
+let connectivityEpoch = 0;
 
 /** React to API reachability without polling; driven by real requests. */
 export function subscribeStudioApiConnectivity(listener: ConnectivityListener): () => void {
@@ -18,48 +21,120 @@ export function subscribeStudioApiConnectivity(listener: ConnectivityListener): 
   return () => connectivityListeners.delete(listener);
 }
 
+export function resetStudioSession(): void {
+  sessionToken = null;
+}
+
 function reportConnectivity(reachable: boolean, error?: unknown) {
   if (reachable && lastReachable === true) return;
   lastReachable = reachable;
   for (const listener of connectivityListeners) listener(reachable, error);
 }
 
-function noteApiSuccess() {
+function markApiUnreachable(error: unknown) {
+  if (lastReachable !== false) connectivityEpoch += 1;
+  resetStudioSession();
+  reportConnectivity(false, error);
+}
+
+function noteStudioApiReachable(epoch: number) {
+  if (epoch !== connectivityEpoch) return;
   reportConnectivity(true);
 }
 
-function noteApiFailure(error: unknown) {
-  if (isUnreachableStudioApiError(error)) reportConnectivity(false, error);
+function handleFailedHttp(error: StudioApiError, epoch: number, studioApiJson: boolean): void {
+  if (epoch !== connectivityEpoch) return;
+  if (studioApiJson) {
+    noteStudioApiReachable(epoch);
+    if (error.kind === 'session') resetStudioSession();
+    return;
+  }
+  if (isUnreachableStudioApiError(error)) markApiUnreachable(error);
 }
 
-async function token(): Promise<string> {
+type ParsedErrorBody = {
+  message: string;
+  issueDetails: string | undefined;
+  raw: string;
+  studioApiJson: boolean;
+  parsed: unknown;
+};
+
+function formatIssues(issues: Array<{ path?: string; message?: string }>): string {
+  return issues
+    .map((issue) => `${issue.path ? `${issue.path}: ` : ''}${issue.message ?? ''}`.trim())
+    .join('; ');
+}
+
+async function readFailedResponse(response: Response): Promise<ParsedErrorBody> {
+  const raw = await response.text().catch(() => '');
+  let parsed: unknown = null;
+  let message = raw;
+  let issueDetails: string | undefined;
+  try {
+    parsed = JSON.parse(raw) as {
+      error?: string;
+      message?: string;
+      issues?: Array<{ path?: string; message?: string }>;
+    };
+    if (parsed && typeof parsed === 'object') {
+      const body = parsed as {
+        error?: string;
+        message?: string;
+        issues?: Array<{ path?: string; message?: string }>;
+      };
+      message = body.error ?? body.message ?? message;
+      if (Array.isArray(body.issues) && body.issues.length > 0) {
+        issueDetails = formatIssues(body.issues);
+      }
+    }
+  } catch {
+    // Keep the raw text.
+  }
+  const studioApiJson = isStudioApiJsonBody(parsed);
+  return {
+    message,
+    issueDetails,
+    raw,
+    studioApiJson,
+    parsed,
+  };
+}
+
+function errorFromFailedResponse(
+  path: string,
+  response: Response,
+  body: ParsedErrorBody,
+): StudioApiError {
+  return studioApiErrorFromResponse(
+    path,
+    response.status,
+    body.message || `${response.status} ${response.statusText}`,
+    {
+      rawBody: body.raw,
+      studioApiJson: body.studioApiJson,
+      ...(body.issueDetails !== undefined ? { issueDetails: body.issueDetails } : {}),
+    },
+  );
+}
+
+async function token(epoch: number): Promise<string> {
   if (sessionToken) return sessionToken;
   let response: Response;
   try {
     response = await fetch('/api/session');
   } catch (cause) {
     const error = studioApiErrorFromNetwork('/api/session', cause);
-    noteApiFailure(error);
+    if (epoch === connectivityEpoch) markApiUnreachable(error);
     throw error;
   }
   if (!response.ok) {
-    const text = await response.text().catch(() => '');
-    let message = text;
-    try {
-      const parsed = JSON.parse(text) as { error?: string; message?: string };
-      message = parsed.error ?? parsed.message ?? message;
-    } catch {
-      // Keep the raw text.
-    }
-    const error = studioApiErrorFromResponse(
-      '/api/session',
-      response.status,
-      message || 'Unable to initialize the Studio session.',
-    );
-    noteApiFailure(error);
+    const body = await readFailedResponse(response);
+    const error = errorFromFailedResponse('/api/session', response, body);
+    handleFailedHttp(error, epoch, body.studioApiJson);
     throw error;
   }
-  noteApiSuccess();
+  noteStudioApiReachable(epoch);
   const payload = (await response.json()) as { token: string };
   sessionToken = payload.token;
   return sessionToken;
@@ -67,14 +142,15 @@ async function token(): Promise<string> {
 
 /** Typed fetch against the local Studio API, with session-token handling. */
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const epoch = connectivityEpoch;
   const headers = new Headers(init.headers);
   if (init.body !== undefined) headers.set('content-type', 'application/json');
   try {
-    if (init.method && init.method !== 'GET') headers.set('x-journey-token', await token());
+    if (init.method && init.method !== 'GET') headers.set('x-journey-token', await token(epoch));
   } catch (cause) {
     if (cause instanceof StudioApiError) throw cause;
     const error = studioApiErrorFromNetwork(path, cause);
-    noteApiFailure(error);
+    if (epoch === connectivityEpoch) markApiUnreachable(error);
     throw error;
   }
 
@@ -83,32 +159,18 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     response = await fetch(path, { ...init, headers });
   } catch (cause) {
     const error = studioApiErrorFromNetwork(path, cause);
-    noteApiFailure(error);
+    if (epoch === connectivityEpoch) markApiUnreachable(error);
     throw error;
   }
+
   if (!response.ok) {
-    const text = await response.text().catch(() => '');
-    let message = text;
-    try {
-      const parsed = JSON.parse(text) as {
-        error?: string;
-        message?: string;
-        issues?: Array<{ path?: string; message?: string }>;
-      };
-      message = parsed.error ?? parsed.message ?? message;
-      if (Array.isArray(parsed.issues) && parsed.issues.length > 0) {
-        message += ` ${parsed.issues
-          .map((issue) => `${issue.path ? `${issue.path}: ` : ''}${issue.message ?? ''}`.trim())
-          .join('; ')}`;
-      }
-    } catch {
-      // Keep the raw text.
-    }
-    const error = studioApiErrorFromResponse(path, response.status, message);
-    noteApiFailure(error);
+    const body = await readFailedResponse(response);
+    const error = errorFromFailedResponse(path, response, body);
+    handleFailedHttp(error, epoch, body.studioApiJson);
     throw error;
   }
-  noteApiSuccess();
+
+  noteStudioApiReachable(epoch);
   if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
 }

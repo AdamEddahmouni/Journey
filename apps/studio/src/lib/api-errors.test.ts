@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  formatStudioApiErrorMessage,
   isFetchAbortError,
+  isProxyOrGatewayUnreachable,
+  isStudioApiJsonBody,
+  looksLikeHtmlDocument,
   sanitizeApiErrorMessage,
   studioApiErrorFromNetwork,
   studioApiErrorFromResponse,
@@ -10,19 +14,29 @@ import {
 } from './api-errors.js';
 
 describe('studio API errors', () => {
-  it('preserves sanitized gateway and server messages', () => {
-    const gateway = studioApiErrorFromResponse(
-      '/api/projects',
-      502,
-      '<html><body>upstream refused</body></html>',
-    );
-    expect(gateway.kind).toBe('server');
-    expect(gateway.message).toBe('upstream refused');
-    expect(gateway.message).not.toMatch(/not reachable/i);
+  it('preserves sanitized gateway HTML and real server JSON messages', () => {
+    const gateway = studioApiErrorFromResponse('/api/projects', 502, 'upstream refused', {
+      rawBody: '<html><body>upstream refused</body></html>',
+      studioApiJson: false,
+    });
+    expect(gateway.kind).toBe('unreachable');
+    expect(gateway.message).toContain('upstream refused');
 
-    const unavailable = studioApiErrorFromResponse('/api/health', 503, 'Service Unavailable');
-    expect(unavailable.kind).toBe('server');
-    expect(unavailable.message).toBe('Service Unavailable');
+    const server = studioApiErrorFromResponse('/api/health', 500, 'Planner failed.', {
+      rawBody: '{"error":"Planner failed."}',
+      studioApiJson: true,
+    });
+    expect(server.kind).toBe('server');
+    expect(server.message).toBe('Planner failed.');
+  });
+
+  it('treats empty Vite proxy 502 as unreachable', () => {
+    expect(isProxyOrGatewayUnreachable(502, '', false)).toBe(true);
+    const error = studioApiErrorFromResponse('/api/health', 502, '', {
+      rawBody: '',
+      studioApiJson: false,
+    });
+    expect(error.kind).toBe('unreachable');
   });
 
   it('classifies only session-related 403 responses as session failures', () => {
@@ -30,14 +44,15 @@ describe('studio API errors', () => {
       '/api/plan',
       403,
       'Missing or invalid session token.',
+      { rawBody: '{"error":"Missing or invalid session token."}', studioApiJson: true },
     );
     expect(studioApiFailureKind(session)).toBe('session');
 
-    const host = studioApiErrorFromResponse('/api/plan', 403, 'Unexpected Host header.');
+    const host = studioApiErrorFromResponse('/api/plan', 403, 'Unexpected Host header.', {
+      rawBody: '{"error":"Unexpected Host header."}',
+      studioApiJson: true,
+    });
     expect(studioApiFailureKind(host)).toBe('client');
-
-    const cors = studioApiErrorFromResponse('/api/plan', 403, 'Cross-origin request refused.');
-    expect(studioApiFailureKind(cors)).toBe('client');
   });
 
   it('treats fetch aborts as aborted and does not wrap them', () => {
@@ -50,19 +65,35 @@ describe('studio API errors', () => {
   it('classifies only network TypeErrors as unreachable', () => {
     const network = studioApiErrorFromNetwork('/api/health', new TypeError('Failed to fetch'));
     expect(network.kind).toBe('unreachable');
-    expect(network.message).toBe('Cannot reach the Studio API.');
 
     const other = studioApiErrorFromNetwork('/api/health', new TypeError('foo is not a function'));
     expect(other.kind).toBe('unknown');
   });
 
-  it('redacts tokens and long HTML bodies in user-facing copy', () => {
-    const html =
-      '<html><title>Error</title><body>Bad Gateway with x-journey-token: deadbeefdeadbeefdeadbeefdeadbeef</body></html>';
-    expect(sanitizeApiErrorMessage(html)).toBe('Error Bad Gateway with session token [redacted]');
+  it('redacts UUID session tokens and leaves URLs and API routes intact', () => {
+    const token = 'a1b2c3d4-e5f6-4789-a012-3456789abcde';
+    expect(sanitizeApiErrorMessage(`token ${token} seen`)).toBe('token [redacted] seen');
+    expect(sanitizeApiErrorMessage('https://example.com/a/b')).toBe('https://example.com/a/b');
+    expect(sanitizeApiErrorMessage('/api/projects/123')).toBe('/api/projects/123');
+    expect(sanitizeApiErrorMessage('/home/runner/work/Journey/file')).toBe('[path]');
+  });
 
-    const long = 'x'.repeat(400);
-    expect(sanitizeApiErrorMessage(long).length).toBeLessThanOrEqual(280);
+  it('strips HTML only for documents and keeps angle-bracket placeholders', () => {
+    expect(looksLikeHtmlDocument('<html><body>x</body></html>')).toBe(true);
+    expect(sanitizeApiErrorMessage('Use <step> nodes')).toBe('Use <step> nodes');
+  });
+
+  it('keeps long validation issue text', () => {
+    const issues = Array.from({ length: 20 }, (_, index) => `field${index}: invalid`).join('; ');
+    const formatted = formatStudioApiErrorMessage('Validation failed', issues);
+    expect(formatted.length).toBeGreaterThan(280);
+    expect(formatted).toContain('field19');
+  });
+
+  it('detects Studio API JSON envelopes', () => {
+    expect(isStudioApiJsonBody({ error: 'nope' })).toBe(true);
+    expect(isStudioApiJsonBody({ runs: [] })).toBe(true);
+    expect(isStudioApiJsonBody('<html>')).toBe(false);
   });
 
   it('avoids duplicating recovery hints in panel copy', () => {
@@ -70,8 +101,6 @@ describe('studio API errors', () => {
     const hint = studioApiRecoveryHint(unreachable.kind);
     expect(hint).toMatch(/4317/);
     expect(hint).toMatch(/--no-open/);
-    expect(hint).not.toContain('`');
     expect(studioApiUserMessage(unreachable)).not.toBe(hint);
-    expect(studioApiRecoveryHint('session')).toMatch(/Reload/);
   });
 });

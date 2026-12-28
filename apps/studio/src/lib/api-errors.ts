@@ -20,22 +20,80 @@ export class StudioApiError extends Error {
   }
 }
 
+const UUID_PATTERN =
+  /\b[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\b/gi;
+
+/** True when the body looks like an HTML document rather than incidental angle brackets. */
+export function looksLikeHtmlDocument(raw: string): boolean {
+  const start = raw.trimStart().slice(0, 256).toLowerCase();
+  return (
+    start.startsWith('<!doctype html') ||
+    start.startsWith('<html') ||
+    (start.startsWith('<head') && start.includes('<body'))
+  );
+}
+
+function redactSensitiveTokens(text: string): string {
+  let out = text.replace(UUID_PATTERN, '[redacted]');
+  out = out.replace(/x-journey-token['":\s]+[^\s'"]+/gi, 'session token [redacted]');
+  return out;
+}
+
+function redactFilesystemPaths(text: string): string {
+  return text
+    .replace(/\/(?:Users|home|var|tmp|opt|etc|agent|root)(?:\/[\w.-]+)+/gi, '[path]')
+    .replace(/\b[A-Za-z]:\\(?:[\w.-]+\\)+[\w.-]*/g, '[path]');
+}
+
 /** Bound and redact untrusted API bodies before showing them in the UI. */
 export function sanitizeApiErrorMessage(raw: string, maxLength = 280): string {
   let text = raw.trim();
   if (!text) return '';
-  if (text.includes('<') && text.includes('>')) {
+  if (looksLikeHtmlDocument(text)) {
     text = text
       .replace(/<[^>]*>/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
   }
-  text = text.replace(/\b[a-f0-9]{32,}\b/gi, '[redacted]');
-  text = text.replace(/x-journey-token['":\s]+[^\s'"]+/gi, 'session token [redacted]');
-  text = text.replace(/(?:\/[\w.-]+){2,}/g, '[path]');
-  text = text.replace(/[A-Z]:\\[\w\\.-]+/gi, '[path]');
+  text = redactSensitiveTokens(text);
+  text = redactFilesystemPaths(text);
   if (text.length > maxLength) text = `${text.slice(0, maxLength - 1)}…`;
   return text;
+}
+
+/** Validation issue lists from the API can be long; do not truncate them. */
+export function formatStudioApiErrorMessage(primary: string, issueDetails?: string): string {
+  const head = sanitizeApiErrorMessage(primary);
+  if (!issueDetails?.trim()) return head || primary.trim();
+  const issues = redactFilesystemPaths(redactSensitiveTokens(issueDetails.trim()));
+  return head ? `${head} ${issues}` : issues;
+}
+
+export function isStudioApiJsonBody(parsed: unknown): boolean {
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false;
+  const record = parsed as Record<string, unknown>;
+  return (
+    'error' in record ||
+    'token' in record ||
+    'runs' in record ||
+    'projects' in record ||
+    'ai' in record ||
+    'issues' in record
+  );
+}
+
+/** Vite's dev proxy returns 502 with no JSON when the loopback API is down. */
+export function isProxyOrGatewayUnreachable(
+  status: number,
+  rawBody: string,
+  studioApiJson: boolean,
+): boolean {
+  if (studioApiJson) return false;
+  if (status === 502 || status === 503 || status === 504) return true;
+  const lower = rawBody.trim().toLowerCase();
+  if (lower.includes('econnrefused') || lower.includes('proxy error')) return true;
+  if (looksLikeHtmlDocument(rawBody)) return true;
+  return false;
 }
 
 export function isFetchAbortError(cause: unknown): boolean {
@@ -60,8 +118,15 @@ function isSessionFailure(status: number, message: string): boolean {
   return /session token/i.test(message);
 }
 
-function classifyStatus(status: number, message: string): StudioApiFailureKind {
+function classifyStatus(
+  status: number,
+  message: string,
+  context: { studioApiJson: boolean; rawBody: string },
+): StudioApiFailureKind {
   if (isSessionFailure(status, message)) return 'session';
+  if (isProxyOrGatewayUnreachable(status, context.rawBody, context.studioApiJson)) {
+    return 'unreachable';
+  }
   if (status >= 500) return 'server';
   if (status >= 400) return 'client';
   return 'unknown';
@@ -72,9 +137,14 @@ export function studioApiErrorFromResponse(
   path: string,
   status: number,
   bodyMessage: string,
+  context?: { rawBody?: string; studioApiJson?: boolean; issueDetails?: string },
 ): StudioApiError {
-  const message = sanitizeApiErrorMessage(bodyMessage) || `Request failed (${status}).`;
-  const kind = classifyStatus(status, message);
+  const rawBody = context?.rawBody ?? bodyMessage;
+  const studioApiJson = context?.studioApiJson ?? false;
+  const message =
+    formatStudioApiErrorMessage(bodyMessage, context?.issueDetails) ||
+    `Request failed (${status}).`;
+  const kind = classifyStatus(status, message, { studioApiJson, rawBody });
   return new StudioApiError(message, { kind, statusCode: status, path });
 }
 
