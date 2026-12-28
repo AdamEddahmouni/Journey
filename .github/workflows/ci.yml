@@ -75,7 +75,6 @@ jobs:
   site:
     permissions:
       contents: read
-      actions: write
     runs-on: ubuntu-latest
     timeout-minutes: 15
     concurrency:
@@ -112,7 +111,6 @@ jobs:
     needs: [verify, windows-helper]
     permissions:
       contents: read
-      actions: write
     uses: ./.github/workflows/reusable-media-qualification.yml
     with:
       compare_runs: true

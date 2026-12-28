@@ -42,7 +42,6 @@ jobs:
     if: needs.changes.outputs.media == 'true'
     permissions:
       contents: read
-      actions: write
     concurrency:
       group: ci-media-${{ github.ref }}
       cancel-in-progress: true
