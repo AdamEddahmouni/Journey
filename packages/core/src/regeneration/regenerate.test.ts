@@ -809,9 +809,9 @@ describe('selective regeneration', () => {
       }),
     ).rejects.toThrow(RegenerationExecutionError);
     expect(existsSync(outputDir)).toBe(false);
-    expect(readdirSync(parentDir).some((name) => name.includes('.batched-failed-out.staging-'))).toBe(
-      false,
-    );
+    expect(
+      readdirSync(parentDir).some((name) => name.includes('.batched-failed-out.staging-')),
+    ).toBe(false);
 
     await expect(
       executeRegeneration(plan, {

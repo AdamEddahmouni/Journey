@@ -396,8 +396,7 @@ async function runWorker(casePath, resultPath) {
       approach === 'selective-batched' ||
       approach === 'selective-separate'
     ) {
-      const batched =
-        approach === 'selective' || approach === 'selective-batched';
+      const batched = approach === 'selective' || approach === 'selective-batched';
       const outputDir = join(workRoot, `${condition}-${approach}-${repetition}`);
       let captureMs = 0;
       let exportMs = 0;
