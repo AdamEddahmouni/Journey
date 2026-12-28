@@ -3,15 +3,26 @@
 ## Requirements
 
 - Node.js LTS lines only: 22.13+, 24, or 26 (26 recommended)
-- pnpm 11 or newer
+- pnpm 11 or newer (source builds only)
 - FFmpeg with `ffprobe` on `PATH` (needed for video export; `journey doctor` checks both)
-- Chromium for Playwright: `pnpm --filter @journey/core exec playwright install chromium`
+- Chromium for Playwright (install commands below)
 
 Windows 11 (x64) is qualified. Linux (x64, WSL2 Ubuntu) is qualified when FFmpeg is available;
 without it, video export cannot run. macOS and ARM64 are not qualified. See
 [Compatibility and migration](../product/compatibility.md).
 
-## Install and build
+## Install from npm
+
+```sh
+npm install -g journey-demo@0.3.0
+npx --yes playwright@1.66.1 install chromium
+journey doctor
+journey studio
+```
+
+The [published package](https://www.npmjs.com/package/journey-demo/v/0.3.0) includes the CLI and Studio. The package install and Studio smoke test passed on Windows, Linux and macOS. The recording qualification above still applies. When using npm, replace `pnpm journey` with `journey` in the examples below.
+
+## Install and build from source
 
 ```sh
 git clone https://github.com/AdamEddahmouni/Journey

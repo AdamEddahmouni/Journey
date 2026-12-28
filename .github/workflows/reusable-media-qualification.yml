@@ -29,6 +29,8 @@ jobs:
   qualify:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.playwright-browsers
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -39,7 +41,10 @@ jobs:
           node-version: 26
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @journey/core exec playwright install --with-deps chromium
+      - name: Setup Playwright Chromium
+        uses: ./.github/actions/setup-playwright-chromium
+        with:
+          with-deps: 'true'
       # GitHub's Ubuntu image no longer ships FFmpeg; install it before the
       # projection, recording and capture-benchmark steps use the system binary.
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
