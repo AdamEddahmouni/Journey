@@ -16,26 +16,49 @@ import { verifyPackagingDirectory } from './lib/package-integrity.mjs';
 const root = process.cwd();
 const args = process.argv.slice(2);
 
-function flag(name) {
-  const index = args.indexOf(name);
-  return index >= 0 ? args[index + 1] : undefined;
+let packagingDir;
+let expectedCommit;
+
+for (let index = 0; index < args.length; index += 1) {
+  const arg = args[index];
+  if (arg.startsWith('--dir=') || arg.startsWith('--commit=')) {
+    console.error(`verify-package: use separate tokens (e.g. --commit <sha>), not ${arg}`);
+    process.exit(1);
+  }
+  if (arg === '--dir') {
+    const value = args[index + 1];
+    if (value === undefined || value.startsWith('--')) {
+      console.error('verify-package: --dir requires a directory path');
+      process.exit(1);
+    }
+    packagingDir = value;
+    index += 1;
+    continue;
+  }
+  if (arg === '--commit') {
+    const value = args[index + 1];
+    if (value === undefined || value.startsWith('--')) {
+      console.error('verify-package: --commit requires a full 40-character git commit id');
+      process.exit(1);
+    }
+    if (!/^[0-9a-f]{40}$/i.test(value)) {
+      console.error(`verify-package: invalid --commit value (expected 40 hex chars): ${value}`);
+      process.exit(1);
+    }
+    expectedCommit = value;
+    index += 1;
+    continue;
+  }
+  if (arg.startsWith('--')) {
+    console.error(`verify-package: unknown argument ${arg}`);
+    process.exit(1);
+  }
+  console.error(`verify-package: unknown argument ${arg}`);
+  process.exit(1);
 }
 
-const packagingDir = flag('--dir') ?? join(root, 'artifacts', 'packaging');
-
-const commitFlagIndex = args.indexOf('--commit');
-let expectedCommit;
-if (commitFlagIndex >= 0) {
-  const value = args[commitFlagIndex + 1];
-  if (value === undefined || value.startsWith('--')) {
-    console.error('verify-package: --commit requires a full 40-character git commit id');
-    process.exit(1);
-  }
-  if (!/^[0-9a-f]{40}$/i.test(value)) {
-    console.error(`verify-package: invalid --commit value (expected 40 hex chars): ${value}`);
-    process.exit(1);
-  }
-  expectedCommit = value;
+if (!packagingDir) {
+  packagingDir = join(root, 'artifacts', 'packaging');
 }
 
 if (!existsSync(packagingDir)) {

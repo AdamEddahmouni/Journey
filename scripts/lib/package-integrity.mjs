@@ -15,6 +15,17 @@ const DISTRIBUTABLE_SUFFIXES = [
   'provenance.json',
 ];
 
+export const WORKSPACE_TARBALL_NAMES = [
+  'journey-protocol',
+  'journey-core',
+  'journey-studio',
+  'journey-cli',
+];
+
+export function requiredWorkspaceTarballPaths(version) {
+  return WORKSPACE_TARBALL_NAMES.map((name) => `tarballs/${name}-${version}.tgz`);
+}
+
 export function sha256Buffer(buffer) {
   return createHash('sha256').update(buffer).digest('hex');
 }
@@ -80,22 +91,24 @@ function isDistributableArtifactPath(relativePath) {
   return DISTRIBUTABLE_SUFFIXES.some((suffix) => relativePath.endsWith(suffix));
 }
 
-function walkPackagingFiles(packagingDir, cliPrefix) {
+/** Walk resolved packaging root; skip the CLI deployment tree by relative directory name. */
+export function walkPackagingFiles(packagingRoot, cliDirName) {
   const found = [];
   const walk = (directory) => {
+    const relDir = relative(packagingRoot, directory).split('\\').join('/') || '';
+    if (relDir === cliDirName || relDir.startsWith(`${cliDirName}/`)) return;
     for (const entry of readdirSync(directory, { withFileTypes: true })) {
       const path = join(directory, entry.name);
       if (entry.isDirectory()) {
-        if (path.startsWith(cliPrefix + sep) || path === cliPrefix) continue;
         walk(path);
         continue;
       }
       if (!entry.isFile() && !entry.isSymbolicLink()) continue;
-      const rel = relative(packagingDir, path).split('\\').join('/');
+      const rel = relative(packagingRoot, path).split('\\').join('/');
       if (isDistributableArtifactPath(rel)) found.push(rel);
     }
   };
-  walk(packagingDir);
+  walk(packagingRoot);
   return found.sort();
 }
 
@@ -107,12 +120,67 @@ function resolveWithinRoot(packagingRoot, file) {
   return { ok: true, path };
 }
 
+function parentPathHasSymlink(packagingRoot, relativePath) {
+  let current = packagingRoot;
+  const segments = relativePath.split('/');
+  for (let index = 0; index < segments.length - 1; index += 1) {
+    current = join(current, segments[index]);
+    try {
+      if (lstatSync(current).isSymbolicLink()) return true;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+function assertContainedRealPath(packagingRootReal, absolutePath) {
+  let resolved;
+  try {
+    resolved = realpathSync(absolutePath);
+  } catch {
+    return 'broken path';
+  }
+  if (resolved !== packagingRootReal && !resolved.startsWith(packagingRootReal + sep)) {
+    return 'escapes packaging directory';
+  }
+  return null;
+}
+
 /**
  * @returns {string[]} human-readable problems; empty means OK
  */
 export function verifyPackagingDirectory(packagingDir, options = {}) {
   const problems = [];
-  const sumsPath = join(packagingDir, 'SHA256SUMS');
+  let packagingRoot;
+  let packagingRootReal;
+  try {
+    packagingRoot = resolve(packagingDir);
+    packagingRootReal = realpathSync(packagingRoot);
+  } catch (error) {
+    problems.push(`packaging directory: ${error.message}`);
+    return problems;
+  }
+
+  for (const manifest of ['SHA256SUMS', 'inventory.json', 'provenance.json']) {
+    const path = join(packagingRoot, manifest);
+    try {
+      if (lstatSync(path).isSymbolicLink()) {
+        problems.push(`${manifest} must not be a symlink`);
+        return problems;
+      }
+      const containment = assertContainedRealPath(packagingRootReal, path);
+      if (containment) {
+        problems.push(`${manifest} ${containment}`);
+        return problems;
+      }
+    } catch {
+      problems.push(`missing ${manifest}`);
+      return problems;
+    }
+  }
+
+  const sumsPath = join(packagingRoot, 'SHA256SUMS');
 
   let sums;
   let inventory;
@@ -124,13 +192,13 @@ export function verifyPackagingDirectory(packagingDir, options = {}) {
     return problems;
   }
   try {
-    inventory = readInventory(packagingDir);
+    inventory = readInventory(packagingRoot);
   } catch (error) {
     problems.push(`inventory.json: ${error.message}`);
     return problems;
   }
   try {
-    provenance = readProvenance(packagingDir);
+    provenance = readProvenance(packagingRoot);
   } catch (error) {
     problems.push(`provenance.json: ${error.message}`);
     return problems;
@@ -168,14 +236,32 @@ export function verifyPackagingDirectory(packagingDir, options = {}) {
     }
   }
 
-  const packagingRoot = resolve(packagingDir);
   const cliDirName = `journey-cli-${provenance.version}`;
-  const cliPrefix = join(packagingRoot, cliDirName);
 
   const resolveArtifact = (file) => {
     const { ok, path } = resolveWithinRoot(packagingRoot, file);
     if (!ok) {
       problems.push(`artifact path escapes packaging directory: ${file}`);
+      return null;
+    }
+    if (parentPathHasSymlink(packagingRoot, file)) {
+      problems.push(`symlink in artifact path: ${file}`);
+      return null;
+    }
+    let stat;
+    try {
+      stat = lstatSync(path);
+    } catch {
+      problems.push(`missing artifact file ${file}`);
+      return null;
+    }
+    if (stat.isSymbolicLink()) {
+      problems.push(`symlinked artifact not allowed: ${file}`);
+      return null;
+    }
+    const containment = assertContainedRealPath(packagingRootReal, path);
+    if (containment) {
+      problems.push(`artifact path ${containment}: ${file}`);
       return null;
     }
     return path;
@@ -197,26 +283,6 @@ export function verifyPackagingDirectory(packagingDir, options = {}) {
   for (const [file, expected] of sums) {
     const path = resolveArtifact(file);
     if (!path) continue;
-    let stat;
-    try {
-      stat = lstatSync(path);
-    } catch {
-      problems.push(`missing artifact file ${file}`);
-      continue;
-    }
-    if (stat.isSymbolicLink()) {
-      let resolved;
-      try {
-        resolved = realpathSync(path);
-      } catch {
-        problems.push(`broken symlink artifact: ${file}`);
-        continue;
-      }
-      if (resolved !== packagingRoot && !resolved.startsWith(packagingRoot + sep)) {
-        problems.push(`symlinked artifact escapes packaging directory: ${file}`);
-        continue;
-      }
-    }
     try {
       const onDisk = sha256File(path);
       if (onDisk !== expected) {
@@ -248,7 +314,7 @@ export function verifyPackagingDirectory(packagingDir, options = {}) {
     problems.push('SHA256SUMS does not include provenance.json');
   }
 
-  const sbomPath = join(packagingDir, 'sbom.cdx.json');
+  const sbomPath = join(packagingRoot, 'sbom.cdx.json');
   if (sums.has('sbom.cdx.json')) {
     try {
       const bom = JSON.parse(readFileSync(sbomPath, 'utf8'));
@@ -269,9 +335,14 @@ export function verifyPackagingDirectory(packagingDir, options = {}) {
     problems.push('SHA256SUMS does not include sbom.cdx.json');
   }
 
-  const cliArchive = `journey-cli-${provenance.version}.tar.gz`;
-  if (!sums.has(cliArchive)) {
-    problems.push(`SHA256SUMS does not include CLI archive ${cliArchive}`);
+  const cliTar = `journey-cli-${provenance.version}.tar.gz`;
+  const cliZip = `journey-cli-${provenance.version}.zip`;
+  const hasCliTar = sums.has(cliTar);
+  const hasCliZip = sums.has(cliZip);
+  if (hasCliTar && hasCliZip) {
+    problems.push(`SHA256SUMS lists both CLI archives ${cliTar} and ${cliZip}`);
+  } else if (!hasCliTar && !hasCliZip) {
+    problems.push(`SHA256SUMS does not include CLI archive (${cliTar} or ${cliZip})`);
   }
 
   const sourceArchive = `journey-${provenance.version}-source.tar.gz`;
@@ -279,14 +350,13 @@ export function verifyPackagingDirectory(packagingDir, options = {}) {
     problems.push(`SHA256SUMS does not include source archive ${sourceArchive}`);
   }
 
-  const tarballEntries = [...sums.keys()].filter(
-    (name) => name.startsWith('tarballs/') && name.endsWith('.tgz'),
-  );
-  if (tarballEntries.length === 0) {
-    problems.push('SHA256SUMS does not include any tarballs/*.tgz package');
+  for (const tarball of requiredWorkspaceTarballPaths(provenance.version)) {
+    if (!sums.has(tarball)) {
+      problems.push(`SHA256SUMS does not include workspace tarball ${tarball}`);
+    }
   }
 
-  for (const onDisk of walkPackagingFiles(packagingDir, cliPrefix)) {
+  for (const onDisk of walkPackagingFiles(packagingRootReal, cliDirName)) {
     if (!sums.has(onDisk)) {
       problems.push(`distributable file ${onDisk} is not listed in SHA256SUMS`);
     }

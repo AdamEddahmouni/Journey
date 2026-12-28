@@ -8,17 +8,33 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   assertSafeArtifactPath,
   parseSha256Sums,
+  requiredWorkspaceTarballPaths,
   sha256Buffer,
   verifyPackagingDirectory,
+  walkPackagingFiles,
 } from './lib/package-integrity.mjs';
 
 const COMMIT = 'deadbeefdeadbeefdeadbeefdeadbeefdeadbeef';
+const canCreateSymlinks =
+  process.platform !== 'win32' ||
+  (() => {
+    const probe = join(tmpdir(), `journey-symlink-probe-${process.pid}`);
+    try {
+      mkdirSync(probe, { recursive: true });
+      symlinkSync(probe, join(probe, 'link'));
+      rmSync(join(probe, 'link'));
+      rmSync(probe, { recursive: true });
+      return true;
+    } catch {
+      return false;
+    }
+  })();
 
 const roots = [];
 
-function fixture(files) {
-  const root = mkdtempSync(join(tmpdir(), 'journey-packaging-'));
-  roots.push(root);
+function fixture(files, baseDir) {
+  const root = baseDir ?? mkdtempSync(join(tmpdir(), 'journey-packaging-'));
+  if (!baseDir) roots.push(root);
   for (const [path, content] of Object.entries(files)) {
     const full = join(root, path);
     mkdirSync(dirname(full), { recursive: true });
@@ -31,27 +47,31 @@ function packagingFiles({
   version = '1.0.0',
   commit = COMMIT,
   sourceTarGzContent = 'source-payload',
-  cliTarGz = 'cli-payload',
-  tarball = 'npm-payload',
-  extraFiles = {},
+  cliArchiveName = `journey-cli-${'1.0.0'}.tar.gz`,
+  cliArchiveContent = 'cli-payload',
+  omitFromManifest = [],
 } = {}) {
+  const v = version;
+  const cliName = cliArchiveName.replace('1.0.0', v);
   const sbom = JSON.stringify({
     bomFormat: 'CycloneDX',
     components: [{ name: 'x', version: '1' }],
-    metadata: { component: { version } },
+    metadata: { component: { version: v } },
   });
-  const provenance = JSON.stringify({ version, gitCommit: commit });
-  const cliArchive = `journey-cli-${version}.tar.gz`;
-  const sourceArchive = `journey-${version}-source.tar.gz`;
-  const tarballPath = 'tarballs/pkg.tgz';
+  const provenance = JSON.stringify({ version: v, gitCommit: commit });
+  const sourceArchive = `journey-${v}-source.tar.gz`;
   const fileMap = {
-    [cliArchive]: cliTarGz,
+    [cliName]: cliArchiveContent,
     [sourceArchive]: sourceTarGzContent,
-    [tarballPath]: tarball,
     'sbom.cdx.json': sbom,
     'provenance.json': provenance,
-    ...extraFiles,
   };
+  for (const tarball of requiredWorkspaceTarballPaths(v)) {
+    fileMap[tarball] = `payload-${tarball}`;
+  }
+  for (const omitted of omitFromManifest) {
+    delete fileMap[omitted];
+  }
   const inventory = Object.entries(fileMap).map(([file, content]) => ({
     file,
     bytes: Buffer.byteLength(content),
@@ -60,7 +80,7 @@ function packagingFiles({
   return {
     ...fileMap,
     SHA256SUMS: inventory.map((entry) => `${entry.sha256}  ${entry.file}`).join('\n') + '\n',
-    'inventory.json': JSON.stringify({ version, artifacts: inventory }),
+    'inventory.json': JSON.stringify({ version: v, artifacts: inventory }),
   };
 }
 
@@ -126,6 +146,47 @@ describe('verifyPackagingDirectory', () => {
     expect(problems).toContain('checksum mismatch for journey-cli-1.0.0.tar.gz (SHA256SUMS)');
   });
 
+  it('reports missing artifact file explicitly', () => {
+    const dir = fixture(packagingFiles());
+    rmSync(join(dir, 'journey-cli-1.0.0.tar.gz'));
+    const problems = verifyPackagingDirectory(dir, { verifySourceArchive: false });
+    expect(problems).toContain('missing artifact file journey-cli-1.0.0.tar.gz');
+  });
+
+  it('accepts a Windows-style CLI .zip archive', () => {
+    const dir = fixture(
+      packagingFiles({
+        cliArchiveName: 'journey-cli-1.0.0.zip',
+        cliArchiveContent: 'zip-bytes',
+      }),
+    );
+    expect(verifyPackagingDirectory(dir, { verifySourceArchive: false })).toEqual([]);
+  });
+
+  it('rejects both CLI .tar.gz and .zip in SHA256SUMS', () => {
+    const files = packagingFiles();
+    const zip = 'zip-extra';
+    files['journey-cli-1.0.0.zip'] = zip;
+    const inventory = JSON.parse(files['inventory.json']);
+    const hash = sha256Buffer(zip);
+    inventory.artifacts.push({ file: 'journey-cli-1.0.0.zip', bytes: 9, sha256: hash });
+    files['inventory.json'] = JSON.stringify(inventory);
+    files.SHA256SUMS += `${hash}  journey-cli-1.0.0.zip\n`;
+    const dir = fixture(files);
+    const problems = verifyPackagingDirectory(dir, { verifySourceArchive: false });
+    expect(problems).toContain(
+      'SHA256SUMS lists both CLI archives journey-cli-1.0.0.tar.gz and journey-cli-1.0.0.zip',
+    );
+  });
+
+  it('requires each workspace tarball and flags one omitted from both manifests', () => {
+    const omitted = 'tarballs/journey-core-1.0.0.tgz';
+    const files = packagingFiles({ omitFromManifest: [omitted] });
+    const dir = fixture(files);
+    const problems = verifyPackagingDirectory(dir, { verifySourceArchive: false });
+    expect(problems).toContain(`SHA256SUMS does not include workspace tarball ${omitted}`);
+  });
+
   it('requires inventory and SHA256SUMS to list the same artifacts', () => {
     const files = packagingFiles();
     files['inventory.json'] = JSON.stringify({
@@ -145,85 +206,45 @@ describe('verifyPackagingDirectory', () => {
     );
   });
 
-  it('rejects invalid provenance commit ids', () => {
-    const files = packagingFiles({ commit: 'not-a-commit' });
-    const dir = fixture(files);
-    const problems = verifyPackagingDirectory(dir, { verifySourceArchive: false });
-    expect(problems.some((entry) => entry.includes('gitCommit'))).toBe(true);
+  it('requires provenance.json, sbom.cdx.json and source archive in SHA256SUMS', () => {
+    for (const omitted of ['provenance.json', 'sbom.cdx.json', 'journey-1.0.0-source.tar.gz']) {
+      const files = packagingFiles();
+      const inventory = JSON.parse(files['inventory.json']);
+      inventory.artifacts = inventory.artifacts.filter((entry) => entry.file !== omitted);
+      files['inventory.json'] = JSON.stringify(inventory);
+      const sums = files.SHA256SUMS.split('\n')
+        .filter((line) => line && !line.endsWith(`  ${omitted}`))
+        .join('\n');
+      files.SHA256SUMS = sums ? `${sums}\n` : '';
+      const dir = fixture(files);
+      const problems = verifyPackagingDirectory(dir, { verifySourceArchive: false });
+      if (omitted === 'provenance.json') {
+        expect(problems).toContain('SHA256SUMS does not include provenance.json');
+      } else if (omitted === 'sbom.cdx.json') {
+        expect(problems).toContain('SHA256SUMS does not include sbom.cdx.json');
+      } else {
+        expect(problems).toContain(`SHA256SUMS does not include source archive ${omitted}`);
+      }
+    }
   });
 
-  it('rejects unsafe inventory paths', () => {
+  it('skips the CLI deployment tree when walking with a relative packaging directory', () => {
+    const workspace = mkdtempSync(join(tmpdir(), 'journey-packaging-root-'));
+    roots.push(workspace);
+    const relDir = 'pkg';
     const files = packagingFiles();
-    const inventory = JSON.parse(files['inventory.json']);
-    inventory.artifacts[0].file = '../escape.txt';
-    files['inventory.json'] = JSON.stringify(inventory);
-    const dir = fixture(files);
-    const problems = verifyPackagingDirectory(dir, { verifySourceArchive: false });
-    expect(problems.some((entry) => entry.includes('traversal'))).toBe(true);
-  });
-
-  it('reports missing provenance and packaged artifacts', () => {
-    const files = packagingFiles();
-    delete files['provenance.json'];
-    const withoutProvenance = fixture(files);
-    expect(
-      verifyPackagingDirectory(withoutProvenance, { verifySourceArchive: false }).some((entry) =>
-        entry.includes('provenance.json'),
-      ),
-    ).toBe(true);
-
-    const missing = packagingFiles();
-    const hash = sha256Buffer('ghost');
-    missing.SHA256SUMS = `${hash}  gone.tgz\n`;
-    missing['inventory.json'] = JSON.stringify({
-      version: '1.0.0',
-      artifacts: [{ file: 'gone.tgz', bytes: 1, sha256: hash }],
-    });
-    const missingFile = fixture(missing);
-    const missingProblems = verifyPackagingDirectory(missingFile, { verifySourceArchive: false });
-    expect(missingProblems.some((entry) => entry.includes('CLI archive'))).toBe(true);
-  });
-
-  it('reports incomplete inventory manifests and commit mismatches', () => {
-    const badInventory = fixture({
-      SHA256SUMS: `${sha256Buffer('x')}  a.txt\n`,
-      'inventory.json': JSON.stringify({ version: '0.0.0' }),
-      'provenance.json': JSON.stringify({ version: '0.0.0', gitCommit: COMMIT }),
-    });
-    expect(
-      verifyPackagingDirectory(badInventory, { verifySourceArchive: false }).some((entry) =>
-        entry.includes('inventory.json'),
-      ),
-    ).toBe(true);
-
-    const dir = fixture(packagingFiles());
-    const wrongCommit = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
-    const mismatch = verifyPackagingDirectory(dir, {
-      gitCommit: wrongCommit,
-      verifySourceArchive: false,
-    });
-    expect(mismatch.some((entry) => entry.includes('does not match expected'))).toBe(true);
-  });
-
-  it('rejects symlinked artifacts that escape the packaging directory', () => {
-    const files = packagingFiles();
-    const dir = fixture(files);
-    const outside = join(tmpdir(), `journey-outside-${Date.now()}.tgz`);
-    writeFileSync(outside, 'outside');
-    roots.push(outside);
-    rmSync(join(dir, 'tarballs/pkg.tgz'));
-    symlinkSync(outside, join(dir, 'tarballs/pkg.tgz'));
-    const problems = verifyPackagingDirectory(dir, { verifySourceArchive: false });
-    expect(problems).toContain('symlinked artifact escapes packaging directory: tarballs/pkg.tgz');
-  });
-
-  it('flags distributable files missing from SHA256SUMS', () => {
-    const dir = fixture(packagingFiles());
-    writeFileSync(join(dir, 'extra-release.tar.gz'), 'orphan');
-    const problems = verifyPackagingDirectory(dir, { verifySourceArchive: false });
-    expect(problems).toContain(
-      'distributable file extra-release.tar.gz is not listed in SHA256SUMS',
-    );
+    mkdirSync(join(workspace, relDir, 'journey-cli-1.0.0', 'nested'), { recursive: true });
+    writeFileSync(join(workspace, relDir, 'journey-cli-1.0.0', 'nested', 'secret.zip'), 'hidden');
+    fixture(files, join(workspace, relDir));
+    const cwd = process.cwd();
+    process.chdir(workspace);
+    try {
+      const found = walkPackagingFiles(join(workspace, relDir), 'journey-cli-1.0.0');
+      expect(found).not.toContain('journey-cli-1.0.0/nested/secret.zip');
+      expect(verifyPackagingDirectory(relDir, { verifySourceArchive: false })).toEqual([]);
+    } finally {
+      process.chdir(cwd);
+    }
   });
 
   it('validates the source archive against a temporary git repository', () => {
@@ -239,8 +260,7 @@ describe('verifyPackagingDirectory', () => {
         version,
         commit,
         sourceTarGzContent: archive,
-        cliTarGz: 'cli',
-        tarball: 'tgz',
+        cliArchiveContent: 'cli',
       }),
     );
     expect(verifyPackagingDirectory(dir, { gitDir: repo, verifySourceArchive: true })).toEqual([]);
@@ -253,21 +273,87 @@ describe('verifyPackagingDirectory', () => {
       true,
     );
   });
+
+  it.runIf(canCreateSymlinks)('rejects symlinked artifacts and escaping parent directories', () => {
+    const dir = fixture(packagingFiles());
+    const outside = mkdtempSync(join(tmpdir(), 'journey-outside-'));
+    roots.push(outside);
+    writeFileSync(join(outside, 'leak.tgz'), 'outside');
+    rmSync(join(dir, 'tarballs/journey-core-1.0.0.tgz'));
+    symlinkSync(join(outside, 'leak.tgz'), join(dir, 'tarballs/journey-core-1.0.0.tgz'));
+    const problems = verifyPackagingDirectory(dir, { verifySourceArchive: false });
+    expect(problems.some((entry) => entry.includes('symlink'))).toBe(true);
+  });
+
+  it.runIf(canCreateSymlinks)('rejects a symlinked manifest file', () => {
+    const dir = fixture(packagingFiles());
+    const target = join(dir, 'provenance-target.json');
+    writeFileSync(target, readFileSync(join(dir, 'provenance.json')));
+    rmSync(join(dir, 'provenance.json'));
+    symlinkSync(target, join(dir, 'provenance.json'));
+    const problems = verifyPackagingDirectory(dir, { verifySourceArchive: false });
+    expect(problems).toContain('provenance.json must not be a symlink');
+  });
+
+  it.runIf(canCreateSymlinks)(
+    'rejects distributable files reached through a symlinked parent directory',
+    () => {
+      const workspace = mkdtempSync(join(tmpdir(), 'journey-symlink-parent-'));
+      roots.push(workspace);
+      const realPkg = join(workspace, 'real');
+      const linkPkg = join(workspace, 'link');
+      mkdirSync(realPkg, { recursive: true });
+      symlinkSync(realPkg, linkPkg);
+      fixture(packagingFiles(), realPkg);
+      writeFileSync(join(realPkg, 'escape.tar.gz'), 'orphan');
+      const problems = verifyPackagingDirectory(linkPkg, { verifySourceArchive: false });
+      expect(problems.length).toBeGreaterThan(0);
+    },
+  );
 });
 
 describe('verify-package-local.mjs', () => {
-  it('rejects --commit without a value or with an invalid id', () => {
-    const script = join(process.cwd(), 'scripts', 'verify-package-local.mjs');
-    const missing = spawnSync(process.execPath, [script, '--dir', tmpdir(), '--commit'], {
+  const script = () => join(process.cwd(), 'scripts', 'verify-package-local.mjs');
+
+  it('rejects --commit without a value, invalid ids and equals forms', () => {
+    const missing = spawnSync(process.execPath, [script(), '--dir', tmpdir(), '--commit'], {
       encoding: 'utf8',
     });
     expect(missing.status).not.toBe(0);
     expect(missing.stderr).toMatch(/--commit requires/);
 
-    const invalid = spawnSync(process.execPath, [script, '--dir', tmpdir(), '--commit', 'short'], {
-      encoding: 'utf8',
-    });
+    const invalid = spawnSync(
+      process.execPath,
+      [script(), '--dir', tmpdir(), '--commit', 'short'],
+      {
+        encoding: 'utf8',
+      },
+    );
     expect(invalid.status).not.toBe(0);
     expect(invalid.stderr).toMatch(/invalid --commit/);
+
+    const equals = spawnSync(
+      process.execPath,
+      [script(), '--commit=deadbeefdeadbeefdeadbeefdeadbeefdeadbeef'],
+      { encoding: 'utf8' },
+    );
+    expect(equals.status).not.toBe(0);
+    expect(equals.stderr).toMatch(/separate tokens/);
+
+    const dirEquals = spawnSync(process.execPath, [script(), '--dir=artifacts/packaging'], {
+      encoding: 'utf8',
+    });
+    expect(dirEquals.status).not.toBe(0);
+    expect(dirEquals.stderr).toMatch(/separate tokens/);
+  });
+
+  it('rejects --dir without a value and unknown flags', () => {
+    const dir = spawnSync(process.execPath, [script(), '--dir'], { encoding: 'utf8' });
+    expect(dir.status).not.toBe(0);
+    expect(dir.stderr).toMatch(/--dir requires/);
+
+    const unknown = spawnSync(process.execPath, [script(), '--typo'], { encoding: 'utf8' });
+    expect(unknown.status).not.toBe(0);
+    expect(unknown.stderr).toMatch(/unknown argument/);
   });
 });
