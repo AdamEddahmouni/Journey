@@ -13,8 +13,8 @@
  * Usage: node scripts/qualify-studio.mjs [--out <dir>] [--no-trace]
  * Requires `pnpm build` first. Seeds a second run from a local capture-benchmark
  * artifact when present; otherwise materializes a minimal bundled source so
- * fresh clones pass without gitignored artifacts/. Preview runs open a visible
- * browser, as the Studio preview intentionally does; run on an interactive desktop.
+ * fresh clones pass without gitignored artifacts/. The harness uses headless
+ * previews (`previewHeaded: false`) so CI and cloud VMs without a display pass.
  */
 import { execFileSync } from 'node:child_process';
 import {
@@ -300,6 +300,8 @@ const app = await createStudioServer({
   runsDir,
   projectsDir,
   uiDir: join(root, 'apps', 'studio', 'dist'),
+  // Cloud agents and CI have no display; interactive Studio still previews headed.
+  previewHeaded: false,
 });
 const baseUrl = await app.listen({ port: 0, host: '127.0.0.1' });
 
@@ -382,10 +384,18 @@ const waitJob = (prefix, status, timeout = 120_000) =>
       // The heading is CSS-uppercased, so innerText returns upper-case text.
       const text = await headingText();
       const normalized = text.toLowerCase();
-      return normalized.startsWith(prefix.toLowerCase()) &&
-        normalized.includes(`· ${status.toLowerCase()}`)
-        ? text
-        : null;
+      if (!normalized.startsWith(prefix.toLowerCase())) return null;
+      if (normalized.includes('· failed') && status.toLowerCase() !== 'failed') {
+        const detail = await page
+          .locator('section[aria-labelledby="job-heading"] [role="alert"]')
+          .first()
+          .textContent()
+          .catch(() => null);
+        throw new Error(
+          `Job failed while waiting for "${prefix} · ${status}"${detail ? `: ${detail.trim()}` : ''}`,
+        );
+      }
+      return normalized.includes(`· ${status.toLowerCase()}`) ? text : null;
     },
     { timeout, label: `job "${prefix} · ${status}"` },
   );
