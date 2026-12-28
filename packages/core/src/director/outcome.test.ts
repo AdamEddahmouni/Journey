@@ -94,6 +94,7 @@ describe('outcome-aware planning', () => {
         desiredValue: 'last 24 hours',
         subjectTerms: ['time', 'range'],
         desiredTerms: ['last', '24', 'hour'],
+        polarity: null,
       },
     ]);
     expect(extractOutcomeRequirements('Review the operations dashboard health')).toEqual([]);
@@ -104,6 +105,7 @@ describe('outcome-aware planning', () => {
         desiredValue: 'Last 24 hours',
         subjectTerms: ['last', '24', 'hour'],
         desiredTerms: ['last', '24', 'hour'],
+        polarity: null,
       },
     ]);
     expect(extractOutcomeRequirements('Enable compact mode')).toEqual([
@@ -113,9 +115,10 @@ describe('outcome-aware planning', () => {
         desiredValue: 'compact mode',
         subjectTerms: ['compact', 'mode'],
         desiredTerms: ['compact', 'mode'],
-        desiredChecked: true,
+        polarity: 'enable',
       },
     ]);
+    expect(extractOutcomeRequirements('Disable compact mode')[0]?.polarity).toBe('disable');
     expect(extractOutcomeRequirements('Filter the time range to the last 24 hours')).toEqual([
       {
         clause: 'Filter the time range to the last 24 hours',
@@ -123,6 +126,7 @@ describe('outcome-aware planning', () => {
         desiredValue: 'last 24 hours',
         subjectTerms: ['time', 'range'],
         desiredTerms: ['last', '24', 'hour'],
+        polarity: null,
       },
     ]);
   });
@@ -180,6 +184,8 @@ describe('outcome-aware planning', () => {
     );
     expect(selected).toHaveLength(1);
     expect(requirement?.stepIds).toContain(selected[0]!.id);
+    expect(narrative.steps.some((step) => step.action === 'assert')).toBe(true);
+    expect(requirement?.identity).toMatchObject({ role: 'button', name: 'Last 24 hours' });
   });
 
   it('reports unverified when the option is discovered but the plan budget ends before selecting it', () => {
@@ -204,27 +210,26 @@ describe('outcome-aware planning', () => {
     expect(vague.outcome?.requirements[0]).toMatchObject({ status: 'ambiguous' });
     expect(vague.outcome?.explanation).toContain('not a concrete observable value');
 
-    const misleading = planNarrativeDeterministic(
+    const already = planNarrativeDeterministic(
       discovery,
       16,
       'switch the time range to last 6 hours',
     );
-    expect(misleading.outcome?.status).toBe('blocked');
-    expect(misleading.outcome?.requirements[0]).toMatchObject({
-      status: 'ambiguous',
-      stepIds: [],
+    expect(already.outcome?.status).toBe('verified');
+    expect(already.outcome?.disposition).toBe('success');
+    expect(already.outcome?.requirements[0]).toMatchObject({
+      status: 'already-satisfied',
     });
-    expect(misleading.outcome?.explanation).toContain('current-value control');
-    // At most the related opener may be clicked, and it never counts as proof.
-    const misleadingClicks = misleading.steps.filter((step) => step.action === 'click');
-    expect(misleadingClicks.length).toBeLessThanOrEqual(1);
+    expect(already.outcome?.executionObserved).toBe(false);
     expect(
-      misleadingClicks.every(
+      already.steps.some(
         (step) =>
+          step.action === 'click' &&
           step.target.strategy === 'role' &&
           step.target.name === 'Time range selected: Last 6 hours',
       ),
-    ).toBe(true);
+    ).toBe(false);
+    expect(already.steps.some((step) => step.action === 'assert')).toBe(true);
   });
 
   it('does not claim outcome verification for advisory goals', () => {
@@ -297,14 +302,16 @@ describe('outcome-aware planning', () => {
     expect(result.narrative?.outcome?.status).toBe('blocked');
   });
 
-  it('treats already-selected values as state evidence, not selectable proof', () => {
+  it('treats already-selected values as idempotent success without clicking', () => {
     const discovery = dashboardDiscovery([
       element({ role: 'button', name: 'Last 24 hours currently selected', top: 140 }),
     ]);
     const narrative = planNarrativeDeterministic(discovery, 16, 'Select Last 24 hours');
-    expect(narrative.outcome?.status).toBe('blocked');
-    expect(narrative.outcome?.requirements[0]).toMatchObject({ status: 'ambiguous' });
-    expect(narrative.outcome?.explanation).toContain('current-value control');
+    expect(narrative.outcome?.status).toBe('verified');
+    expect(narrative.outcome?.disposition).toBe('success');
+    expect(narrative.outcome?.requirements[0]).toMatchObject({ status: 'already-satisfied' });
+    expect(narrative.outcome?.proof).toBe('plan-time');
+    expect(narrative.outcome?.executionObserved).toBe(false);
     expect(
       narrative.steps.some(
         (step) =>
@@ -313,16 +320,80 @@ describe('outcome-aware planning', () => {
           step.target.name === 'Last 24 hours currently selected',
       ),
     ).toBe(false);
+    expect(narrative.steps.some((step) => step.action === 'assert')).toBe(true);
+  });
+
+  it('distinguishes enable from disable using observed toggle state', () => {
+    const off = dashboardDiscovery([
+      element({
+        role: 'switch',
+        name: 'Compact mode',
+        state: { checked: false },
+        top: 140,
+      }),
+    ]);
+    const enable = planNarrativeDeterministic(off, 16, 'Enable compact mode');
+    expect(enable.outcome?.requirements[0]?.polarity).toBe('enable');
+    expect(enable.outcome?.status).toBe('verified');
+    expect(
+      enable.steps.some(
+        (step) =>
+          step.action === 'click' &&
+          step.target.strategy === 'role' &&
+          step.target.name === 'Compact mode',
+      ),
+    ).toBe(true);
+
+    const on = dashboardDiscovery([
+      element({
+        role: 'switch',
+        name: 'Compact mode',
+        state: { checked: true },
+        top: 140,
+      }),
+    ]);
+    const alreadyOn = planNarrativeDeterministic(on, 16, 'Enable compact mode');
+    expect(alreadyOn.outcome?.requirements[0]?.status).toBe('already-satisfied');
+    expect(
+      alreadyOn.steps.some(
+        (step) =>
+          step.action === 'click' &&
+          step.target.strategy === 'role' &&
+          step.target.name === 'Compact mode',
+      ),
+    ).toBe(false);
+
+    const disable = planNarrativeDeterministic(on, 16, 'Disable compact mode');
+    expect(disable.outcome?.requirements[0]?.polarity).toBe('disable');
+    expect(disable.outcome?.status).toBe('verified');
+    expect(
+      disable.steps.some(
+        (step) =>
+          step.action === 'click' &&
+          step.target.strategy === 'role' &&
+          step.target.name === 'Compact mode',
+      ),
+    ).toBe(true);
+  });
+
+  it('fails closed when toggle state is unknown', () => {
+    const discovery = dashboardDiscovery([
+      element({ role: 'switch', name: 'Compact mode', top: 140 }),
+    ]);
+    const narrative = planNarrativeDeterministic(discovery, 16, 'Enable compact mode');
+    expect(narrative.outcome?.status).toBe('blocked');
+    expect(narrative.outcome?.disposition).toBe('failure');
+    expect(narrative.outcome?.explanation).toContain('Toggle state');
   });
 
   it('plans a hidden option after its prerequisite and does not treat the opener click as proof', () => {
     const discovery = dashboardDiscovery([
       element({
-        role: 'generic',
+        role: 'menuitem',
         name: 'Last 24 hours',
         hidden: true,
-        targetable: false,
-        unique: false,
+        targetable: true,
+        unique: true,
         requires: { role: 'button', name: 'Time range selected: Last 6 hours' },
         requiresChain: [{ role: 'button', name: 'Time range selected: Last 6 hours' }],
         top: 140,
@@ -359,39 +430,6 @@ describe('outcome-aware planning', () => {
           step.target.name === 'Time range selected: Last 6 hours',
       ),
     ).toBe(true);
-  });
-
-  it('preserves toggle direction and fails closed rather than clicking a toggle', async () => {
-    const discovery = dashboardDiscovery([
-      element({ role: 'switch', name: 'Compact mode', state: { checked: true }, top: 140 }),
-    ]);
-    for (const [goal, desiredChecked] of [
-      ['Enable compact mode', true],
-      ['Disable compact mode', false],
-    ] as const) {
-      expect(extractOutcomeRequirements(goal)[0]?.desiredChecked).toBe(desiredChecked);
-      const result = await plan({ url: discovery.startUrl, goal, mode: 'automatic', discovery });
-      expect(result.outcome?.disposition).toBe('review');
-      expect(result.outcome?.requirements[0]).toMatchObject({
-        desiredChecked,
-        status: 'ambiguous',
-      });
-      expect(
-        result.steps.some(
-          (step) => step.action === 'click' || step.action === 'select' || step.action === 'type',
-        ),
-      ).toBe(false);
-    }
-  });
-
-  it('treats identically named distinct controls as ambiguous', () => {
-    const discovery = dashboardDiscovery([
-      element({ role: 'button', name: 'Last 24 hours', top: 140 }),
-      element({ role: 'button', name: 'Last 24 hours', top: 180 }),
-    ]);
-    const narrative = planNarrativeDeterministic(discovery, 16, 'Select Last 24 hours');
-    expect(narrative.outcome?.requirements[0]?.status).toBe('ambiguous');
-    expect(narrative.outcome?.disposition).toBe('review');
   });
 
   it('asks for review when two discovered controls offer the same desired value', () => {

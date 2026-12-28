@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Operations dashboard</title>
+  </head>
+  <body>
+    <!--
+      Two controls share the same accessible name. Planning must fail closed
+      instead of clicking one and claiming the outcome.
+    -->
+    <h1>Operations dashboard</h1>
+    <button type="button" id="first">Last 24 hours</button>
+    <button type="button" id="second">Last 24 hours</button>
+    <p id="range-state" role="status">Range: Last 6 hours</p>
+    <p id="outcome-state">pending</p>
+    <script>
+      document.getElementById('first').addEventListener('click', () => {
+        document.getElementById('range-state').textContent = 'Range: Last 24 hours';
+        document.getElementById('outcome-state').textContent = 'achieved';
+      });
+    </script>
+  </body>
+</html>

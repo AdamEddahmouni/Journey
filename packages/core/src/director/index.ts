@@ -20,6 +20,13 @@ import {
 // Re-exported for the engine's public surface; the definition is shared with
 // Studio so both agree on a step's span (see @journey/protocol duration.ts).
 export { estimateStepDurationMs };
+export {
+  observeExecutedOutcome,
+  type ExecutedOutcome,
+  type ExecutedOutcomeStatus,
+  type ExecutedRequirement,
+  type ObserveExecutedOutcomeOptions,
+} from './observe.js';
 import {
   discover,
   DEFAULT_EXPLORER_OPTIONS,
@@ -270,7 +277,16 @@ export function interpretGoal(goal: string | undefined, discovery: DiscoveryResu
 }
 
 export type OutcomeRequirementStatus =
-  'pending' | 'satisfied' | 'unplanned' | 'unavailable' | 'ambiguous';
+  'pending' | 'satisfied' | 'already-satisfied' | 'unplanned' | 'unavailable' | 'ambiguous';
+
+export type OutcomePolarity = 'enable' | 'disable' | null;
+
+/** Stable discovered identity used for attribution; never a click count. */
+export interface OutcomeIdentity {
+  pageUrl: string;
+  role: string;
+  name: string;
+}
 
 /** One explicit outcome requirement extracted from the objective. */
 export interface OutcomeRequirement {
@@ -282,10 +298,12 @@ export interface OutcomeRequirement {
   desiredValue: string;
   subjectTerms: string[];
   desiredTerms: string[];
-  /** Explicit toggle direction; unsupported until state transitions can be verified. */
-  desiredChecked?: boolean;
+  /** Enable/disable polarity when the clause names one; otherwise null. */
+  polarity: OutcomePolarity;
   status: OutcomeRequirementStatus;
   stepIds: string[];
+  /** Discovered control attributed to this requirement, when unique. */
+  identity?: OutcomeIdentity;
   /** What was observed in discovery or the plan for this requirement. */
   evidence: string;
 }
@@ -392,13 +410,13 @@ function namesContainAll(name: string | undefined, required: readonly string[]):
   return tokensContainAll(outcomeTokens(name), required);
 }
 
-interface ExtractedOutcome {
+export interface ExtractedOutcome {
   clause: string;
   subject: string | null;
   desiredValue: string;
   subjectTerms: string[];
   desiredTerms: string[];
-  desiredChecked?: boolean;
+  polarity: OutcomePolarity;
 }
 
 /**
@@ -414,7 +432,7 @@ export function extractOutcomeRequirements(goal: string | undefined): ExtractedO
     clause: string,
     subject: string | null,
     desiredRaw: string,
-    desiredChecked?: boolean,
+    polarity: OutcomePolarity = null,
   ): void => {
     const desiredValue = stripLeadingArticle(desiredRaw.replace(/[.!?]+$/g, ''));
     if (!desiredValue) return;
@@ -429,7 +447,7 @@ export function extractOutcomeRequirements(goal: string | undefined): ExtractedO
       desiredValue,
       subjectTerms,
       desiredTerms,
-      ...(desiredChecked === undefined ? {} : { desiredChecked }),
+      polarity,
     });
   };
   for (const clause of goalClauses(goal)) {
@@ -447,7 +465,10 @@ export function extractOutcomeRequirements(goal: string | undefined): ExtractedO
       /\b(enable|disable|turn\s+on|turn\s+off)\b\s+(?:the\s+|a\s+|an\s+)?(.+)$/i,
     );
     if (toggle) {
-      add(clause, null, toggle[2]!, /^(?:enable|turn\s+on)$/i.test(toggle[1]!));
+      const verb = toggle[1]!.toLowerCase().replace(/\s+/g, ' ');
+      const polarity: OutcomePolarity =
+        verb === 'disable' || verb === 'turn off' ? 'disable' : 'enable';
+      add(clause, null, toggle[2]!, polarity);
       continue;
     }
     const direct = clause.match(
@@ -475,12 +496,10 @@ function prerequisiteIsPlannable(
   page: DiscoveredPage,
   control: { role: string; name: string },
 ): boolean {
-  const matches = page.elements.filter(
+  const mapped = page.elements.find(
     (element) => element.role === control.role && element.name === control.name,
   );
-  if (matches.length !== 1) return false;
-  const mapped = matches[0]!;
-  if (mapped.sensitive || mapped.disabled) return false;
+  if (!mapped || mapped.sensitive || mapped.disabled) return false;
   if (isPotentiallyDestructive(mapped.name)) return false;
   return mapped.targetable || uniqueNameCount(page, mapped.name) === 1;
 }
@@ -500,6 +519,80 @@ function optionIsUnlockable(page: DiscoveredPage, element: DiscoveredElement): b
   return chain.every((control) => prerequisiteIsPlannable(page, control));
 }
 
+function outcomeIdentity(page: DiscoveredPage, element: DiscoveredElement): OutcomeIdentity {
+  return { pageUrl: page.url, role: element.role, name: element.name };
+}
+
+function outcomeIdentityKey(identity: OutcomeIdentity): string {
+  return `${identity.pageUrl}\u0000${elementKey(identity)}`;
+}
+
+function describeIdentity(identity: OutcomeIdentity): string {
+  return `${identity.role} "${identity.name}"`;
+}
+
+function toggleState(element: DiscoveredElement): boolean | undefined {
+  if (element.state.checked !== undefined) return element.state.checked;
+  if (element.state.pressed !== undefined) return element.state.pressed;
+  if (
+    element.role === 'checkbox' ||
+    element.role === 'switch' ||
+    element.role === 'menuitemcheckbox'
+  ) {
+    return element.state.checked;
+  }
+  return undefined;
+}
+
+function isToggleControl(element: DiscoveredElement): boolean {
+  return (
+    element.role === 'checkbox' ||
+    element.role === 'switch' ||
+    element.role === 'menuitemcheckbox' ||
+    element.state.checked !== undefined ||
+    element.state.pressed !== undefined
+  );
+}
+
+function isCurrentStateEvidence(
+  element: DiscoveredElement,
+  requirement: ExtractedOutcome,
+): boolean {
+  if (!elementOffersOutcome(element, requirement.desiredTerms) && requirement.polarity === null) {
+    if (
+      requirement.subjectTerms.length > 0 &&
+      CURRENT_VALUE_LABEL.test(element.name) &&
+      outcomeTokens(element.name).some((term) => requirement.subjectTerms.includes(term))
+    ) {
+      return namesContainAll(element.name, requirement.desiredTerms);
+    }
+    return false;
+  }
+  if (
+    CURRENT_VALUE_LABEL.test(element.name) &&
+    namesContainAll(element.name, requirement.desiredTerms)
+  ) {
+    return true;
+  }
+  if (element.state.selected === true && namesContainAll(element.name, requirement.desiredTerms)) {
+    return true;
+  }
+  if (requirement.polarity === 'enable' && toggleState(element) === true) {
+    return namesContainAll(element.name, requirement.desiredTerms);
+  }
+  if (requirement.polarity === 'disable' && toggleState(element) === false) {
+    return namesContainAll(element.name, requirement.desiredTerms);
+  }
+  if (
+    requirement.polarity === null &&
+    (element.state.checked === true || element.state.pressed === true) &&
+    namesContainAll(element.name, requirement.desiredTerms)
+  ) {
+    return true;
+  }
+  return false;
+}
+
 function evaluateOutcomeRequirements(
   requirements: readonly ExtractedOutcome[],
   discovery: DiscoveryResult,
@@ -512,13 +605,6 @@ function evaluateOutcomeRequirements(
       ...requirement,
       stepIds: [] as string[],
     };
-    if (requirement.desiredChecked !== undefined) {
-      return {
-        ...base,
-        status: 'ambiguous' as const,
-        evidence: `Toggle "${requirement.desiredValue}" requires checked=${requirement.desiredChecked}; reliable state-transition verification is not implemented, so manual review is required.`,
-      };
-    }
     if (requirement.desiredTerms.length === 0) {
       return {
         ...base,
@@ -534,66 +620,144 @@ function evaluateOutcomeRequirements(
         evidence: `"${requirement.desiredValue}" is not a concrete observable value ("${generic}"); review is required.`,
       };
     }
-    const candidates: string[] = [];
-    const unlockable: string[] = [];
+    const candidates: OutcomeIdentity[] = [];
+    const unlockable: OutcomeIdentity[] = [];
+    const already: OutcomeIdentity[] = [];
     const currentLabels: string[] = [];
     const blocked: string[] = [];
+    const unknownToggle: string[] = [];
     for (const { page, element } of nodes) {
-      if (!elementOffersOutcome(element, requirement.desiredTerms)) continue;
-      const label = `${element.role} "${element.name}"`;
       if (element.sensitive) continue;
-      // A control that names the current selection is state evidence, never a
-      // selectable option that proves the desired value can be chosen.
-      if (CURRENT_VALUE_LABEL.test(element.name)) {
+      const identity = outcomeIdentity(page, element);
+      const label = describeIdentity(identity);
+      if (requirement.polarity !== null) {
+        if (!namesContainAll(element.name, requirement.desiredTerms) || !isToggleControl(element)) {
+          continue;
+        }
+        const state = toggleState(element);
+        if (state === undefined) {
+          unknownToggle.push(label);
+          continue;
+        }
+        if (isCurrentStateEvidence(element, requirement)) {
+          already.push(identity);
+          continue;
+        }
+        if (element.targetable && !element.hidden && !element.disabled) {
+          candidates.push(identity);
+          continue;
+        }
+        blocked.push(label);
+        continue;
+      }
+      if (isCurrentStateEvidence(element, requirement)) {
+        already.push(identity);
         currentLabels.push(label);
         continue;
       }
+      if (!elementOffersOutcome(element, requirement.desiredTerms)) continue;
+      const labelOnly = label;
+      // A control that names the current selection is state evidence, never a
+      // selectable option that proves the desired value can be chosen.
+      if (CURRENT_VALUE_LABEL.test(element.name)) {
+        currentLabels.push(labelOnly);
+        continue;
+      }
+      if (!element.unique) {
+        blocked.push(`${labelOnly} (identity is not unique)`);
+        continue;
+      }
       if (element.targetable && !element.hidden && !element.disabled) {
-        candidates.push(label);
+        candidates.push(identity);
         continue;
       }
       if (optionIsUnlockable(page, element)) {
-        const requires = (element.requiresChain ?? [])
-          .map((control) => `${control.role} "${control.name}"`)
-          .join(' -> ');
-        unlockable.push(`${label} (requires ${requires})`);
+        unlockable.push(identity);
         continue;
       }
       if (!element.targetable || element.hidden || element.disabled) {
         const requires = (element.requiresChain ?? [])
           .map((control) => `${control.role} "${control.name}"`)
           .join(' -> ');
-        blocked.push(`${label}${requires ? ` (requires ${requires})` : ''}`);
+        blocked.push(`${labelOnly}${requires ? ` (requires ${requires})` : ''}`);
       }
     }
-    // Identical labels are not identical controls (including across pages).
-    const distinct = [...candidates, ...unlockable];
+    const distinctAlready = [
+      ...new Map(already.map((entry) => [outcomeIdentityKey(entry), entry])).values(),
+    ];
+    if (distinctAlready.length === 1 && candidates.length === 0 && unlockable.length === 0) {
+      const identity = distinctAlready[0]!;
+      return {
+        ...base,
+        identity,
+        status: 'already-satisfied' as const,
+        evidence: `Discovered current state already matches "${requirement.desiredValue}" on ${describeIdentity(identity)}.`,
+      };
+    }
+    if (distinctAlready.length > 1) {
+      return {
+        ...base,
+        status: 'ambiguous' as const,
+        evidence: `Several discovered controls already claim "${requirement.desiredValue}": ${distinctAlready
+          .slice(0, 3)
+          .map(describeIdentity)
+          .join(', ')}; review is required.`,
+      };
+    }
+    const distinct = [
+      ...new Map(
+        [...candidates, ...unlockable].map((entry) => [outcomeIdentityKey(entry), entry]),
+      ).values(),
+    ];
     if (distinct.length > 1) {
       return {
         ...base,
         status: 'ambiguous' as const,
-        evidence: `Several discovered controls offer "${requirement.desiredValue}": ${distinct.slice(0, 3).join(', ')}; review is required.`,
+        evidence: `Several discovered controls offer "${requirement.desiredValue}": ${distinct
+          .slice(0, 3)
+          .map(describeIdentity)
+          .join(', ')}; review is required.`,
       };
     }
-    if (candidates.length > 0) {
+    if (candidates.length === 1) {
+      const identity = candidates[0]!;
       return {
         ...base,
+        identity,
         status: 'pending' as const,
-        evidence: `Discovered selectable option(s) for "${requirement.desiredValue}": ${candidates.slice(0, 3).join(', ')}.`,
+        evidence: `Discovered selectable option for "${requirement.desiredValue}": ${describeIdentity(identity)}.`,
       };
     }
-    if (unlockable.length > 0) {
+    if (unlockable.length === 1) {
+      const identity = unlockable[0]!;
       return {
         ...base,
+        identity,
         status: 'pending' as const,
-        evidence: `Discovered hidden option(s) for "${requirement.desiredValue}" behind a plannable prerequisite: ${unlockable.slice(0, 3).join(', ')}.`,
+        evidence: `Discovered hidden option for "${requirement.desiredValue}" behind a plannable prerequisite: ${describeIdentity(identity)}.`,
       };
     }
-    if (currentLabels.length > 0) {
+    if (unknownToggle.length > 0) {
+      return {
+        ...base,
+        status: 'unavailable' as const,
+        evidence: `Toggle state for "${requirement.desiredValue}" was not observed (${unknownToggle.slice(0, 2).join(', ')}); refusing to guess enable versus disable.`,
+      };
+    }
+    if (currentLabels.length > 0 && distinctAlready.length === 0) {
       return {
         ...base,
         status: 'ambiguous' as const,
         evidence: `Only current-value control(s) mention "${requirement.desiredValue}" (${currentLabels.slice(0, 2).join(', ')}); no selectable option offering it was observed.`,
+      };
+    }
+    if (blocked.some((entry) => entry.includes('identity is not unique'))) {
+      return {
+        ...base,
+        status: 'ambiguous' as const,
+        evidence: `Several discovered controls share an unstable identity for "${requirement.desiredValue}": ${blocked
+          .slice(0, 3)
+          .join(', ')}; review is required.`,
       };
     }
     if (blocked.length > 0) {
@@ -640,27 +804,69 @@ function verifyPlanOutcomeRequirements(
 ): PlanOutcome {
   const evaluated = evaluateOutcomeRequirements(requirements, discovery);
   const verified = evaluated.map((requirement): OutcomeRequirement => {
+    const asserts = steps.filter((step) => {
+      if (step.action !== 'assert') return false;
+      const name = stepOutcomeTargetName(step) ?? '';
+      const text = step.text ?? '';
+      return (
+        namesContainAll(name, requirement.desiredTerms) ||
+        namesContainAll(text, requirement.desiredTerms) ||
+        (requirement.identity !== undefined &&
+          (name === requirement.identity.name || text === requirement.identity.name))
+      );
+    });
+    if (requirement.status === 'already-satisfied') {
+      if (asserts.length === 0) {
+        return {
+          ...requirement,
+          status: 'unplanned',
+          evidence: `${requirement.evidence} The plan does not assert the already observed state.`,
+        };
+      }
+      return {
+        ...requirement,
+        status: 'already-satisfied',
+        stepIds: asserts.map((step) => step.id),
+        evidence: `${requirement.evidence} The plan asserts that state without clicking.`,
+      };
+    }
     if (requirement.status !== 'pending') return requirement;
     const matches = steps.filter((step) => {
       if (step.action === 'select') {
+        if (namesContainAll(step.value, requirement.desiredTerms)) return true;
         const name = stepOutcomeTargetName(step) ?? '';
+        return namesContainAll(name, requirement.desiredTerms) && !CURRENT_VALUE_LABEL.test(name);
+      }
+      if (step.action !== 'click' && step.action !== 'type') return false;
+      const name = stepOutcomeTargetName(step) ?? '';
+      if (requirement.identity && step.target.strategy === 'role') {
         return (
-          namesContainAll(step.value, requirement.desiredTerms) &&
-          (requirement.subject === null || namesContainAll(name, requirement.subjectTerms))
+          step.target.role === requirement.identity.role &&
+          step.target.name === requirement.identity.name
         );
       }
-      if (step.action !== 'click') return false;
-      const name = stepOutcomeTargetName(step) ?? '';
+      if (requirement.identity && step.target.strategy === 'text') {
+        return step.target.text === requirement.identity.name;
+      }
       return namesContainAll(name, requirement.desiredTerms) && !CURRENT_VALUE_LABEL.test(name);
     });
-    if (matches.length > 0) {
+    if (matches.length > 0 && asserts.length > 0) {
       return {
         ...requirement,
         status: 'satisfied',
-        stepIds: matches.map((step) => step.id),
+        stepIds: [...matches, ...asserts].map((step) => step.id),
         evidence: `The plan selects "${requirement.desiredValue}" with ${matches
           .map((step) => `${step.id} (${stepOutcomeTargetName(step) ?? step.action})`)
+          .join(', ')} and asserts the resulting state with ${asserts
+          .map((step) => step.id)
           .join(', ')}.`,
+      };
+    }
+    if (matches.length > 0) {
+      return {
+        ...requirement,
+        status: 'unplanned',
+        evidence: `${requirement.evidence} The plan names "${requirement.desiredValue}" but does not assert the resulting selected state.`,
       };
     }
     return {
@@ -700,7 +906,7 @@ function verifyPlanOutcomeRequirements(
   return withOutcomeDisposition({
     status: 'verified',
     requirements: verified,
-    explanation: `Matched ${verified.length} explicit outcome requirement(s) against planned controls (plan-time check; execution was not observed): ${describe(verified)}`,
+    explanation: `Matched ${verified.length} explicit outcome requirement(s) against planned controls and planned state assertions (plan-time check; execution was not observed): ${describe(verified)}`,
   });
 }
 
@@ -962,25 +1168,36 @@ export async function plan(request: PlanRequest): Promise<PlanResult> {
     return { steps, planner: 'manual', notes: [] };
   }
 
-  const discovery =
-    request.discovery ??
-    (await discover(request.url, {
-      ...DEFAULT_EXPLORER_OPTIONS,
-      timeoutMs: request.explorerTimeoutMs ?? DEFAULT_EXPLORER_OPTIONS.timeoutMs,
-      maxPages: request.explorerMaxPages ?? DEFAULT_EXPLORER_OPTIONS.maxPages,
-      maxDepth: request.explorerMaxDepth ?? DEFAULT_EXPLORER_OPTIONS.maxDepth,
-      storageState: request.storageState,
-      noSideEffects: request.noSideEffects,
-      allowRequests: request.allowRequests,
-      signal: request.signal,
-      browserEngine: request.browserEngine,
-      bloodCdpUrl: request.bloodCdpUrl,
-      discoveryCache: request.discoveryCache,
-      refreshDiscovery: request.refreshDiscovery,
-      // The objective also orders the safe discovery frontier toward the
-      // pages that can demonstrate it; absent keeps the plain crawl order.
-      ...(discoveryObjective?.trim() ? { objective: discoveryObjective } : {}),
-    }));
+  const explorerBase = {
+    ...DEFAULT_EXPLORER_OPTIONS,
+    timeoutMs: request.explorerTimeoutMs ?? DEFAULT_EXPLORER_OPTIONS.timeoutMs,
+    maxPages: request.explorerMaxPages ?? DEFAULT_EXPLORER_OPTIONS.maxPages,
+    maxDepth: request.explorerMaxDepth ?? DEFAULT_EXPLORER_OPTIONS.maxDepth,
+    storageState: request.storageState,
+    noSideEffects: request.noSideEffects,
+    allowRequests: request.allowRequests,
+    signal: request.signal,
+    browserEngine: request.browserEngine,
+    bloodCdpUrl: request.bloodCdpUrl,
+    discoveryCache: request.discoveryCache,
+    refreshDiscovery: request.refreshDiscovery,
+    // The objective also orders the safe discovery frontier toward the
+    // pages that can demonstrate it; absent keeps the plain crawl order.
+    ...(discoveryObjective?.trim() ? { objective: discoveryObjective } : {}),
+  };
+  let discovery = request.discovery ?? (await discover(request.url, explorerBase));
+  const outcomeRequirementsForProbe = extractOutcomeRequirements(request.goal);
+  if (
+    request.discovery === undefined &&
+    outcomeRequirementsForProbe.length > 0 &&
+    evaluateOutcomeRequirements(outcomeRequirementsForProbe, discovery).some(
+      (entry) => entry.status === 'unavailable',
+    )
+  ) {
+    // Passive discovery missed a required option. Bounded probing may open a
+    // safe popup; it still never lets a model drive the browser.
+    discovery = await discover(request.url, { ...explorerBase, maxProbesPerPage: 4 });
+  }
   request.signal?.throwIfAborted();
   const engine = discovery.engine;
 
@@ -1015,10 +1232,7 @@ export async function plan(request: PlanRequest): Promise<PlanResult> {
   const goalNotes = request.goal ? [`Goal: ${intent.explanation}`] : [];
   const fallbackNotes = [...goalNotes, ...narrativeForResult.notes, ...checkedDeterministic.notes];
 
-  if (
-    request.mode === 'automatic' ||
-    extractOutcomeRequirements(effectiveGoal).some((entry) => entry.desiredChecked !== undefined)
-  ) {
+  if (request.mode === 'automatic') {
     return {
       steps: safeDeterministic,
       planner: 'automatic',
@@ -1143,8 +1357,7 @@ interface PlanContext {
    * discovery: the tour then opens only the single most relevant control
    * instead of clicking unrelated controls as if the outcome were reachable.
    */
-  outcomeGate?:
-    { subjectTerms: string[]; desiredTerms: string[]; noInteraction: boolean } | undefined;
+  outcomeGate?: { subjectTerms: string[]; desiredTerms: string[] } | undefined;
 }
 
 /** Where one page's part of the demonstration begins and why it was chosen. */
@@ -1293,7 +1506,6 @@ export function planNarrativeDeterministic(
           outcomeGate: {
             subjectTerms: [...new Set(blockedPreOutcome.flatMap((entry) => entry.subjectTerms))],
             desiredTerms: [...new Set(blockedPreOutcome.flatMap((entry) => entry.desiredTerms))],
-            noInteraction: blockedPreOutcome.some((entry) => entry.desiredChecked !== undefined),
           },
         }
       : {}),
@@ -1372,9 +1584,14 @@ export function planNarrativeDeterministic(
   // Plan explicit outcomes before the tour: open a discovered prerequisite,
   // assert the revealed option, then select it. Completed opener clicks alone
   // never satisfy the requirement.
-  if (!context.outcomeGate?.noInteraction) {
-    planPendingOutcomes(context, opening, push, outcomeRequirements);
-  }
+  const stepsBeforeOutcomes = context.steps.length;
+  planPendingOutcomes(context, opening, push, outcomeRequirements);
+  const plannedExplicitOutcome =
+    outcomeRequirements.length > 0 &&
+    context.steps.length > stepsBeforeOutcomes &&
+    evaluateOutcomeRequirements(outcomeRequirements, discovery).some(
+      (entry) => entry.status === 'pending' || entry.status === 'already-satisfied',
+    );
 
   // A requested duration scales how much of each page is toured; the step
   // budget still binds, so a long target cannot run away.
@@ -1382,12 +1599,17 @@ export function planNarrativeDeterministic(
     effectiveTargetDurationMs === undefined
       ? 1
       : Math.min(2, Math.max(0.5, effectiveTargetDurationMs / 12_000));
-  tourPage(context, opening, push, {
-    allowNavigation: true,
-    sectionBudget: Math.max(1, Math.round(4 * durationScale)),
-    fieldBudget: Math.max(1, Math.round(6 * durationScale)),
-    targetDurationMs: effectiveTargetDurationMs,
-  });
+  // A later tour click or navigation can undo a just-planned outcome
+  // (Grafana "Zoom out time range" or leaving the dashboard). Keep the
+  // achieved state on screen instead of continuing the generic tour.
+  if (!plannedExplicitOutcome) {
+    tourPage(context, opening, push, {
+      allowNavigation: true,
+      sectionBudget: Math.max(1, Math.round(4 * durationScale)),
+      fieldBudget: Math.max(1, Math.round(6 * durationScale)),
+      targetDurationMs: effectiveTargetDurationMs,
+    });
+  }
 
   // Content-aware pacing is part of the plan, not padding: a step whose
   // label is longer than three visible words gets a deterministic reading
@@ -1743,7 +1965,6 @@ function tourPage(
   // subject (e.g. a collapsed time-range opener), then stop instead of
   // clicking unrelated controls as if the outcome had been reached.
   if (context.outcomeGate) {
-    if (context.outcomeGate.noInteraction) return;
     if (options.allowNavigation && remaining() > 0) {
       const subjectTerms = context.outcomeGate.subjectTerms;
       const desiredTerms = context.outcomeGate.desiredTerms;
@@ -2375,6 +2596,16 @@ function targetFor(element: DiscoveredElement): ElementTarget {
  * the control targetable.
  */
 function outcomeTargetFor(page: DiscoveredPage, element: DiscoveredElement): ElementTarget | null {
+  // Native checkboxes and radios are often visually hidden while their label
+  // text remains the control a viewer can activate. Prefer a unique text
+  // locator so the Actor does not wait for an invisible input.
+  if (
+    (element.role === 'checkbox' || element.role === 'radio') &&
+    uniqueNameCount(page, element.name) === 1 &&
+    element.name.length > 0
+  ) {
+    return { strategy: 'text', text: element.name };
+  }
   if (element.targetable) return targetFor(element);
   if (uniqueNameCount(page, element.name) === 1 && element.name.length > 0) {
     return { strategy: 'text', text: element.name };
@@ -2390,10 +2621,19 @@ function findOutcomeOption(
   const matches: Array<{ page: DiscoveredPage; element: DiscoveredElement }> = [];
   for (const page of discovery.pages) {
     for (const element of page.elements) {
-      if (!elementOffersOutcome(element, requirement.desiredTerms)) continue;
       if (element.sensitive || element.disabled) continue;
-      if (CURRENT_VALUE_LABEL.test(element.name)) continue;
       if (isPotentiallyDestructive(element.name)) continue;
+      if (requirement.polarity !== null) {
+        if (!namesContainAll(element.name, requirement.desiredTerms) || !isToggleControl(element)) {
+          continue;
+        }
+        if (isCurrentStateEvidence(element, requirement)) continue;
+        if (element.targetable && !element.hidden) matches.push({ page, element });
+        continue;
+      }
+      if (!elementOffersOutcome(element, requirement.desiredTerms)) continue;
+      if (CURRENT_VALUE_LABEL.test(element.name)) continue;
+      if (isCurrentStateEvidence(element, requirement)) continue;
       const visible = element.targetable && !element.hidden;
       if (visible || optionIsUnlockable(page, element)) matches.push({ page, element });
     }
@@ -2402,6 +2642,44 @@ function findOutcomeOption(
   if (onPreferred.length === 1) return onPreferred[0] ?? null;
   if (matches.length === 1) return matches[0] ?? null;
   return null;
+}
+
+function findAlreadySatisfiedControl(
+  requirement: ExtractedOutcome,
+  discovery: DiscoveryResult,
+  preferredUrl: string,
+): { page: DiscoveredPage; element: DiscoveredElement } | null {
+  const matches: Array<{ page: DiscoveredPage; element: DiscoveredElement }> = [];
+  for (const page of discovery.pages) {
+    for (const element of page.elements) {
+      if (element.sensitive || element.hidden) continue;
+      if (isCurrentStateEvidence(element, requirement)) matches.push({ page, element });
+    }
+  }
+  const onPreferred = matches.filter((match) => match.page.url === preferredUrl);
+  if (onPreferred.length === 1) return onPreferred[0] ?? null;
+  if (matches.length === 1) return matches[0] ?? null;
+  return null;
+}
+
+function predictedCurrentValueName(
+  page: DiscoveredPage,
+  requirement: ExtractedOutcome,
+  optionName: string,
+): string | null {
+  const current = page.elements.find(
+    (element) =>
+      CURRENT_VALUE_LABEL.test(element.name) &&
+      (requirement.subjectTerms.length === 0 ||
+        outcomeTokens(element.name).some((term) => requirement.subjectTerms.includes(term))),
+  );
+  if (!current) return null;
+  const replaced = current.name.replace(
+    new RegExp(current.name.split(':').slice(1).join(':').trim() || '$^', 'i'),
+    optionName,
+  );
+  if (replaced !== current.name && replaced.length > 0) return replaced;
+  return `${current.name.split(':')[0]}: ${optionName}`.trim();
 }
 
 function matchingSelectValue(
@@ -2424,16 +2702,28 @@ function planPendingOutcomes(
   push: PushStep,
   requirements: readonly ExtractedOutcome[],
 ): void {
-  const pending = evaluateOutcomeRequirements(requirements, context.discovery).filter(
-    (entry) => entry.status === 'pending',
-  );
-  for (const requirement of pending) {
+  const evaluated = evaluateOutcomeRequirements(requirements, context.discovery);
+  for (const requirement of evaluated) {
+    if (requirement.status === 'already-satisfied') {
+      const match = findAlreadySatisfiedControl(requirement, context.discovery, opening.url);
+      if (!match || match.page.url !== opening.url) continue;
+      const target = outcomeTargetFor(match.page, match.element);
+      if (!target) continue;
+      push({
+        action: 'assert',
+        target,
+        state: 'visible',
+        text: match.element.name,
+      });
+      continue;
+    }
+    if (requirement.status !== 'pending') continue;
     const match = findOutcomeOption(requirement, context.discovery, opening.url);
     if (!match || match.page.url !== opening.url) continue;
     const { page, element } = match;
     const chain = element.requiresChain ?? [];
     const remaining = (): number => context.maxSteps - context.steps.length;
-    const needed = chain.length + 1 + (element.hidden || !element.targetable ? 1 : 0);
+    const needed = chain.length + 2 + (element.hidden || !element.targetable ? 1 : 0);
     if (remaining() < needed) continue;
     let opened = true;
     for (const control of chain) {
@@ -2464,6 +2754,16 @@ function planPendingOutcomes(
       ) {
         continue;
       }
+    } else if (optionTarget.strategy === 'text') {
+      if (
+        !push({
+          action: 'assert',
+          target: optionTarget,
+          state: 'visible',
+        })
+      ) {
+        continue;
+      }
     }
     const selectValue = matchingSelectValue(element, requirement.desiredTerms);
     if (selectValue && (element.role === 'combobox' || element.tag === 'select')) {
@@ -2472,6 +2772,25 @@ function planPendingOutcomes(
       push({ action: 'click', target: optionTarget });
     }
     context.shown.add(elementKey(element));
+    const predicted = predictedCurrentValueName(page, requirement, element.name);
+    if (predicted) {
+      const current = page.elements.find((candidate) => CURRENT_VALUE_LABEL.test(candidate.name));
+      if (current) {
+        push({
+          action: 'assert',
+          target: { strategy: 'role', role: current.role, name: predicted },
+          state: 'visible',
+          text: element.name,
+        });
+        continue;
+      }
+    }
+    push({
+      action: 'assert',
+      target: optionTarget,
+      state: 'visible',
+      text: element.name,
+    });
   }
 }
 

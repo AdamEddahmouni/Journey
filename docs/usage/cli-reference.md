@@ -269,20 +269,24 @@ still written; the JSON document goes to stdout and the file note to stderr.
 Automatic planning returns `outcome`: `{ status, disposition, proof, executionObserved,
 requirements, explanation }` (without `--goal` the status is `not-requested`). `status` is
 `not-requested` (no checkable requirement), `verified` (each explicit change/select requirement
-matches a planned action on a discovered control - a plan-time match, not post-execution
-observation), `unverified` (a requirement is checkable but not confirmed within the step budget)
-or `blocked` (the desired value is unavailable or ambiguous in bounded discovery).
-`disposition` restates that check as `success`, `failure`, `review` or `not-requested`.
-`proof` is `plan-time` only when `status` is `verified`; `executionObserved` is always `false`
-during planning. Completed clicks, including opening a collapsed menu, are not achievement.
-Each requirement records the goal `clause`, `subject`, `desiredValue`, status, step ids and
-observed discovery evidence. Page-opening goals ("Open/Show/Go to ...") are navigation intent
-and produce no requirement. When a hidden option is discovered behind a safe prerequisite, the
-plan opens that control, asserts the option is visible, then selects it. When blocked because
-the option was never discovered, the generated tour opens at most the single most related
-non-destructive control (never a control already naming the desired value as its current state)
-and stops; it does not claim the outcome was reached. The same `outcome` is printed in the
-`plan` report.
+matches a planned action **and** a planned state assertion on a discovered control - a plan-time
+match, not post-execution observation), `unverified` (a requirement is checkable but not
+confirmed within the step budget) or `blocked` (the desired value is unavailable or ambiguous
+in bounded discovery). `disposition` restates that check as `success`, `failure`, `review` or
+`not-requested`. `proof` is `plan-time` only when `status` is `verified`; `executionObserved`
+is always `false` during planning. Completed clicks, including opening a collapsed menu, are
+not achievement. Already-satisfied goals assert the observed current state and do not click
+again. Enable and disable use discovered toggle state and fail closed when that state is
+unknown. Each requirement records the goal `clause`, `subject`, `desiredValue`, polarity,
+status, optional stable identity, step ids and observed discovery evidence. Page-opening goals
+("Open/Show/Go to ...") are navigation intent and produce no requirement. When a hidden option
+is discovered behind a safe prerequisite, the plan opens that control, asserts the option is
+visible, selects it, then asserts the resulting state. If passive discovery cannot see a
+required option, planning retries with bounded state probing; it still does not invent unseen
+options. When blocked, the generated tour opens at most the single most related non-destructive
+control and stops. Independent execution observation (`observeExecutedOutcome`) re-runs the
+validated steps through the Actor and reads the live page; it is a separate result from the
+plan-time `outcome`. The same plan-time `outcome` is printed in the `plan` report.
 
 ## `diagnose <project>`
 
