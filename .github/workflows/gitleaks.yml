@@ -36,5 +36,11 @@ jobs:
           echo "${GITLEAKS_SHA256}  ${archive}" | sha256sum -c -
           tar -xzf "${archive}"
           sudo install -m 0755 gitleaks /usr/local/bin/gitleaks
-      - name: Run Gitleaks
-        run: gitleaks detect --source . --redact=100
+      # Qualify the history reachable from this checkout. Another open branch
+      # should be assessed in its own PR. Maintainers can still scan all refs.
+      - name: Run Gitleaks on checkout history
+        if: github.event_name != 'workflow_dispatch'
+        run: gitleaks git --redact=100 --verbose --log-opts="HEAD" .
+      - name: Run repository-wide Gitleaks
+        if: github.event_name == 'workflow_dispatch'
+        run: gitleaks git --redact=100 --verbose --log-opts="--all" .
