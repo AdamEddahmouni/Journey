@@ -45,6 +45,7 @@
     { "path": "README.md", "section": "entry-points", "status": "current" },
     { "path": "CONTRIBUTING.md", "section": "entry-points", "status": "current" },
     { "path": "GOVERNANCE.md", "section": "entry-points", "status": "current" },
+    { "path": "MAINTAINERS.md", "section": "entry-points", "status": "current" },
     { "path": "SECURITY.md", "section": "entry-points", "status": "current" },
     { "path": "SUPPORT.md", "section": "entry-points", "status": "current" },
     { "path": "CODE_OF_CONDUCT.md", "section": "entry-points", "status": "current" },
@@ -155,6 +156,11 @@
       "status": "current"
     },
     { "path": "docs/engineering/tooling.md", "section": "engineering-policy", "status": "current" },
+    {
+      "path": "docs/engineering/ai-contribution-policy.md",
+      "section": "engineering-policy",
+      "status": "current"
+    },
 
     {
       "path": "docs/engineering/agent-implementation-roadmap.md",
