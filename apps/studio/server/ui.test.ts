@@ -159,7 +159,10 @@ describe.skipIf(!hasUi)('Studio UI', () => {
     await app.close();
     await page.getByRole('button', { name: 'Refresh' }).first().click();
     await poll(() => page.getByText('Cannot reach the Studio API.').count()).toBeGreaterThan(0);
-    await page.screenshot({ path: join(artifactsDir, 'studio-api-unreachable.png'), fullPage: true });
+    await page.screenshot({
+      path: join(artifactsDir, 'studio-api-unreachable.png'),
+      fullPage: true,
+    });
 
     app = await createStudioServer({
       port,

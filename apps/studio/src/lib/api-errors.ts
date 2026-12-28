@@ -1,12 +1,7 @@
 /** Actionable copy when the Studio UI cannot reach its loopback API. */
 
 export type StudioApiFailureKind =
-  | 'unreachable'
-  | 'session'
-  | 'client'
-  | 'server'
-  | 'aborted'
-  | 'unknown';
+  'unreachable' | 'session' | 'client' | 'server' | 'aborted' | 'unknown';
 
 export class StudioApiError extends Error {
   readonly kind: StudioApiFailureKind;
@@ -30,7 +25,10 @@ export function sanitizeApiErrorMessage(raw: string, maxLength = 280): string {
   let text = raw.trim();
   if (!text) return '';
   if (text.includes('<') && text.includes('>')) {
-    text = text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+    text = text
+      .replace(/<[^>]*>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
   }
   text = text.replace(/\b[a-f0-9]{32,}\b/gi, '[redacted]');
   text = text.replace(/x-journey-token['":\s]+[^\s'"]+/gi, 'session token [redacted]');
