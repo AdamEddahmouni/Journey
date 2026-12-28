@@ -36,7 +36,7 @@ import { join } from 'node:path';
  * without another input changing: an old artifact must not outlive the code
  * that produced it.
  */
-export const EXPORT_CACHE_VERSION = 1;
+export const EXPORT_CACHE_VERSION = 2;
 
 export interface ExportCacheOptions {
   /** Default true: the cache is bounded and never changes the output. */
@@ -56,6 +56,8 @@ export const DEFAULT_CACHE_ENTRIES = 24;
 export interface ExportCacheInputs {
   format: string;
   quality: string;
+  /** FFmpeg codec used (software or a resolved hardware encoder). */
+  encoder: string;
   gifPalette: string;
   theme: string;
   fps: number;

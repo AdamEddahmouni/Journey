@@ -32,6 +32,87 @@ import {
 } from '../timeline.js';
 import { findVisibleLabel, inspectClickTarget } from './activation.js';
 
+/**
+ * The visible context around a pointer target, in browser viewport pixels.
+ * Runs inside the page. The camera uses it to keep the information needed to
+ * understand an interaction in frame: an open dialog first, then a main
+ * content region that fits the viewport (the whole heading and form), then a
+ * nearby landmark or group (a button in the header keeps the page title), and
+ * finally the content column with a readable band around the target for long
+ * pages. Returns null when nothing measurable is available.
+ */
+function contextBoxForTarget(el: Element): Box | null {
+  const viewportWidth = window.innerWidth;
+  const viewportHeight = window.innerHeight;
+  if (!(viewportWidth > 0) || !(viewportHeight > 0)) return null;
+  const clip = (rect: { left: number; top: number; right: number; bottom: number }): Box | null => {
+    const x = Math.max(0, rect.left);
+    const y = Math.max(0, rect.top);
+    const right = Math.min(viewportWidth, rect.right);
+    const bottom = Math.min(viewportHeight, rect.bottom);
+    if (right - x < 2 || bottom - y < 2) return null;
+    return { x, y, width: right - x, height: bottom - y };
+  };
+  const dialog = el.closest('dialog[open], [role="dialog"], [aria-modal="true"]');
+  if (dialog) {
+    const box = clip(dialog.getBoundingClientRect());
+    if (box) return box;
+  }
+  const main = el.closest('main, [role="main"]');
+  const mainRect = main?.getBoundingClientRect();
+  const mainBox = mainRect ? clip(mainRect) : null;
+  if (mainRect && mainBox) {
+    const areaShare = (mainBox.width * mainBox.height) / (viewportWidth * viewportHeight);
+    if (mainRect.height <= viewportHeight * 0.96 || areaShare >= 0.55) return mainBox;
+  }
+  let group: Box | null = null;
+  let landmark: Box | null = null;
+  let node: Element | null = el.parentElement;
+  while (node && node !== document.body && node !== document.documentElement) {
+    const rect = node.getBoundingClientRect();
+    const box = clip(rect);
+    if (box) {
+      if (node.matches('header, nav, [role="banner"], [role="navigation"]')) {
+        // Keep the outermost landmark: a nav inside a header should frame the
+        // header so a top-right control keeps the page title in view.
+        landmark = box;
+      } else if (
+        !group &&
+        node.matches(
+          'form, fieldset, section, article, [role="tabpanel"], [role="region"], [role="form"]',
+        ) &&
+        rect.height <= viewportHeight * 0.8 &&
+        rect.width <= viewportWidth * 0.96
+      ) {
+        group = box;
+      }
+    }
+    node = node.parentElement;
+  }
+  if (group) return group;
+  if (landmark) return landmark;
+  const target = el.getBoundingClientRect();
+  const column = mainBox ?? { x: 0, y: 0, width: viewportWidth, height: viewportHeight };
+  const bandHeight = Math.min(
+    viewportHeight,
+    Math.max(target.height + viewportHeight * 0.4, viewportHeight * 0.5),
+  );
+  const centerY = target.top + target.height / 2;
+  const top = Math.max(0, Math.min(viewportHeight - bandHeight, centerY - bandHeight / 2));
+  return { x: column.x, y: top, width: column.width, height: bandHeight };
+}
+
+/** Whether a page-provided context box is complete, finite and measurable. */
+function isValidContextBox(value: unknown): value is Box {
+  if (!value || typeof value !== 'object') return false;
+  const candidate = value as Record<string, unknown>;
+  for (const key of ['x', 'y', 'width', 'height']) {
+    const number = candidate[key];
+    if (typeof number !== 'number' || !Number.isFinite(number)) return false;
+  }
+  return (candidate.width as number) >= 2 && (candidate.height as number) >= 2;
+}
+
 export class ActorAbortError extends Error {
   override name = 'ActorAbortError';
 }
@@ -706,6 +787,13 @@ export class Actor {
   ): Promise<PointerActionEvent> {
     const box: Box | null = await target.boundingBox();
     const point = box ? centerOf(box) : { x: 0, y: 0 };
+    // Context is advisory: a target the page cannot describe (an unusual
+    // embedding, a detached document) simply gets the legacy target framing.
+    const contextHandle = target as unknown as {
+      evaluate: (fn: typeof contextBoxForTarget) => Promise<unknown>;
+    };
+    const contextValue = await contextHandle.evaluate(contextBoxForTarget).catch(() => null);
+    const contextBox: Box | null = isValidContextBox(contextValue) ? contextValue : null;
     // The safety policy checked the full label; the timeline keeps a short one.
     const event: PointerActionEvent = {
       type,
@@ -713,6 +801,7 @@ export class Actor {
       x: point.x,
       y: point.y,
       box,
+      ...(contextBox ? { contextBox } : {}),
       label: label.slice(0, 200),
     };
     if (motion) event.motion = motion;

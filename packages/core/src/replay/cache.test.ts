@@ -18,6 +18,7 @@ afterAll(() => {
 const inputs: ExportCacheInputs = {
   format: 'mp4',
   quality: 'balanced',
+  encoder: 'libx264',
   gifPalette: 'auto',
   theme: 'dark',
   fps: 30,
@@ -43,6 +44,7 @@ describe('export cache key', () => {
   it.each<[string, ExportCacheInputs]>([
     ['format', { ...inputs, format: 'webm' }],
     ['quality', { ...inputs, quality: 'high' }],
+    ['encoder', { ...inputs, encoder: 'h264_qsv' }],
     ['gif palette', { ...inputs, gifPalette: 'two-pass' }],
     ['theme', { ...inputs, theme: 'light' }],
     ['fps', { ...inputs, fps: 60 }],

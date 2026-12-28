@@ -72,6 +72,32 @@ editors, shadow-DOM component libraries, iframed content, multi-tab flows and au
 production systems have not been qualified beyond the authorized-session support. If an
 application behaves unexpectedly, report it with the compatibility template.
 
+## Sprint 2 additions (unreleased on `promotion/blood-next-engine`)
+
+- **Discovery cache v4.** Existing local discovery cache files are rejected automatically as
+  misses on first read; no manual migration is needed. Cold and warm runs with the same options
+  produce the same graph, ordering and fingerprints. `--goal` changes only traversal ordering and
+  coverage reporting, not the cache key or stored observations.
+- **Batch export.** `journey batch <spec>` is a local CLI surface over stored captures only. It is
+  not exposed through MCP or Studio at this revision. Batch specs are schema version 1, strict
+  about unknown fields, and output paths are confined to the resolved output root. A batch run
+  local to one host; locks and manifests are not intended for shared network filesystems.
+- **Hardware encoders.** `journey export --encoder` adds optional `qsv`, `nvenc` and `auto` for
+  MP4; software remains the default. Hardware availability depends on the host, FFmpeg build and
+  driver. WebM and GIF remain software-only.
+- **Studio previews and diagnostics.** Draft previews are separate artifacts and never replace a
+  canonical run export. Diagnostics show recorded facts only; a missing probe is omitted rather
+  than displayed as passed.
+- **Qualification scope.** The ten-fixture application corpus added in this sprint
+  (`tests/fixtures/velocity-apps`) is synthetic and illustrates representative web patterns; it is
+  not counted as third-party application qualification. The qualified browser default remains
+  Chromium. Blood recording remains unqualified, canvas animation capture is deficient,
+  multimedia capture limitations remain, upstream security maturity is limited, and a native
+  Windows Blood Browser is unavailable (Windows uses the WSL2 CDP path only).
+- **Cinematic evaluation.** `scripts/evaluate-cinematics.mjs` and
+  `scripts/evaluate-discovery.mjs` are fixed synthetic corpora for regression comparison, not
+  claims about arbitrary applications.
+
 ## What may change
 
 - CLI options may be extended between minor versions; commands are extended rather than removed

@@ -38,6 +38,10 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @journey/core exec playwright install --with-deps chromium
+      # FFmpeg and fonts are runtime dependencies of the media and regeneration
+      # tests in `pnpm verify`; ubuntu-latest does not include FFmpeg by default.
+      - name: Install FFmpeg and fonts
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core
       # One command, same as local: no drift between CI and `pnpm verify`.
       - run: pnpm verify
 

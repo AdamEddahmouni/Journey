@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Acme Workflows - Static marketing</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0b1220;
+        --panel: #111c31;
+        --line: #24324d;
+        --text: #e6edf7;
+        --muted: #9fb0c9;
+        --accent: #5eead4;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font-family:
+          system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        line-height: 1.5;
+      }
+      header,
+      main,
+      footer {
+        max-width: 980px;
+        margin: 0 auto;
+        padding: 20px 24px;
+      }
+      nav {
+        display: flex;
+        gap: 18px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      nav a {
+        color: var(--text);
+        text-decoration: none;
+        font-weight: 600;
+      }
+      nav a[aria-current='page'] {
+        color: var(--accent);
+      }
+      .brand {
+        font-size: 1.15rem;
+        margin-right: auto;
+        color: var(--accent);
+      }
+      h1 {
+        font-size: 2.4rem;
+        margin: 24px 0 8px;
+      }
+      h2 {
+        margin-top: 32px;
+      }
+      .lede {
+        color: var(--muted);
+        font-size: 1.1rem;
+        max-width: 62ch;
+      }
+      .hero-actions {
+        display: flex;
+        gap: 12px;
+        margin: 20px 0;
+      }
+      button,
+      .button {
+        background: var(--accent);
+        color: #06261f;
+        border: 0;
+        border-radius: 8px;
+        padding: 10px 16px;
+        font-weight: 700;
+        cursor: pointer;
+        text-decoration: none;
+        display: inline-block;
+      }
+      button.secondary {
+        background: transparent;
+        color: var(--text);
+        border: 1px solid var(--line);
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+        gap: 14px;
+      }
+      .card {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 16px;
+      }
+      .status {
+        color: var(--accent);
+        min-height: 1.5em;
+      }
+      footer {
+        border-top: 1px solid var(--line);
+        margin-top: 36px;
+        color: var(--muted);
+        display: flex;
+        gap: 16px;
+        flex-wrap: wrap;
+      }
+      footer a {
+        color: var(--muted);
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <nav aria-label="Main">
+        <span class="brand">Acme Workflows</span>
+        <a href="index.html" aria-current="page">Home</a>
+        <a href="features.html">Features</a>
+        <a href="pricing.html">Pricing</a>
+        <a href="about.html">About</a>
+      </nav>
+    </header>
+    <main>
+      <h1>Ship customer workflows without the busywork</h1>
+      <p class="lede">
+        Acme Workflows gives operations teams one shared queue for requests, approvals and handoffs.
+        This static marketing site is a local Journey qualification fixture.
+      </p>
+      <div class="hero-actions">
+        <button type="button" id="tour">Watch overview</button>
+        <a class="button" href="pricing.html">See pricing</a>
+      </div>
+      <p id="tour-status" class="status" role="status">Overview idle.</p>
+      <h2>Built for operations teams</h2>
+      <section class="grid" aria-label="Product highlights">
+        <article class="card">
+          <h3>Shared inbox</h3>
+          <p>Route every request to the right owner with clear due dates.</p>
+        </article>
+        <article class="card">
+          <h3>Approval flows</h3>
+          <p>Turn repeated reviews into predictable, auditable steps.</p>
+        </article>
+        <article class="card">
+          <h3>Live reports</h3>
+          <p>See where work waits and which handoffs slow the team down.</p>
+        </article>
+      </section>
+      <h2>Frequently asked questions</h2>
+      <details>
+        <summary>Can we import existing requests?</summary>
+        <p>Yes. Import requests from a CSV file and map owners during setup.</p>
+      </details>
+      <details>
+        <summary>Does Acme replace our help desk?</summary>
+        <p>No. It coordinates handoffs while your existing tools stay in place.</p>
+      </details>
+      <p>
+        Read the <a href="features.html">feature tour</a>, compare
+        <a href="pricing.html">plans</a> or learn <a href="about.html">about the team</a>.
+      </p>
+    </main>
+    <footer>
+      <a href="about.html">About Acme</a>
+      <a href="pricing.html">Pricing</a>
+      <!-- Off-origin link: discovery must filter it by origin. -->
+      <a href="{{ALT_ORIGIN}}/static-marketing/offsite.html">Partner portal</a>
+      <!-- Destructive-looking link: discovery must not follow it. -->
+      <a href="danger.html">Delete account</a>
+    </footer>
+    <script>
+      const status = document.getElementById('tour-status');
+      document.getElementById('tour').addEventListener('click', () => {
+        status.textContent = 'Overview tour started.';
+      });
+    </script>
+  </body>
+</html>

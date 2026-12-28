@@ -138,12 +138,19 @@ describe.skipIf(!enabled)('end-to-end recording', () => {
         video: string | null;
         durationMs: number | null;
         captureDurationMs?: number;
+        browserEngine?: string;
+        browserEngineProbe?: { engine: string; supported: boolean; checks: unknown[] };
       };
       // An intentional capture-only run is honest about having no video.
       expect(manifest.status).toBe('captured');
       expect(manifest.video).toBeNull();
       expect(manifest.durationMs).toBeNull();
       expect(manifest.captureDurationMs).toBeGreaterThan(0);
+      // The manifest carries the live capability probe for the engine that ran.
+      expect(manifest.browserEngine).toBe('chromium');
+      expect(manifest.browserEngineProbe?.engine).toBe('chromium');
+      expect(manifest.browserEngineProbe?.supported).toBe(true);
+      expect(manifest.browserEngineProbe?.checks).toHaveLength(6);
     } finally {
       rmSync(outputDir, { recursive: true, force: true });
       await closeServer(server);

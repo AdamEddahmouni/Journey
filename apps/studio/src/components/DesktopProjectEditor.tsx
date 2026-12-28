@@ -14,7 +14,7 @@ const smallButtonClass =
 const secondaryButton =
   'inline-flex min-h-9 items-center justify-center rounded-md border border-neutral-700 px-3 py-1.5 text-sm font-medium text-neutral-200 hover:border-neutral-500 disabled:cursor-not-allowed disabled:opacity-40';
 const cardClass =
-  'grid min-w-0 gap-4 rounded-xl border border-neutral-800 bg-neutral-900/50 p-4 sm:p-5';
+  'grid min-w-0 grid-cols-1 gap-4 rounded-xl border border-neutral-800 bg-neutral-900/50 p-4 sm:p-5';
 
 const TIMELINE_TAIL_MS = 300;
 

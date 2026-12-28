@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Parity fixture - Features</title>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        margin: 2rem;
+      }
+      [hidden] {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Atlas Notes Features</h1>
+    </header>
+    <nav aria-label="Primary">
+      <a href="/parity/index.html">Overview</a>
+      <a href="/parity/features/index.html">Features</a>
+      <a href="/parity/pricing/index.html">Pricing</a>
+      <a href="/parity/account/index.html">Account</a>
+    </nav>
+    <main>
+      <div role="tablist" aria-label="Feature views">
+        <button role="tab" aria-selected="true" aria-controls="panel-notes" id="tab-notes">
+          Notes
+        </button>
+        <button role="tab" aria-selected="false" aria-controls="panel-tasks" id="tab-tasks">
+          Tasks
+        </button>
+        <button role="tab" aria-selected="false" aria-controls="panel-sharing" id="tab-sharing">
+          Sharing
+        </button>
+      </div>
+
+      <section role="tabpanel" id="panel-notes" aria-labelledby="tab-notes">
+        <h2>Notes</h2>
+        <p>Write meeting notes with headings and checklists.</p>
+        <button type="button" id="more-filters" aria-expanded="false" aria-controls="extra-filters">
+          More filters
+        </button>
+        <div id="extra-filters" hidden>
+          <label for="date-filter">Date range</label>
+          <input id="date-filter" type="text" />
+          <button type="button" id="apply-filters">Apply filters</button>
+        </div>
+      </section>
+
+      <section role="tabpanel" id="panel-tasks" aria-labelledby="tab-tasks" hidden>
+        <h2>Tasks</h2>
+        <p>Assign tasks to teammates and set due dates.</p>
+        <button type="button" id="new-task">New task</button>
+      </section>
+
+      <section role="tabpanel" id="panel-sharing" aria-labelledby="tab-sharing" hidden>
+        <h2>Sharing</h2>
+        <p>Invite teammates to a shared notebook.</p>
+        <form aria-label="Invite teammate">
+          <label for="invite-email">Invite email</label>
+          <input id="invite-email" type="email" name="invite-email" />
+          <label for="invite-role">Role</label>
+          <select id="invite-role" name="invite-role">
+            <option>Editor</option>
+            <option>Viewer</option>
+          </select>
+          <label><input type="checkbox" id="invite-notify" /> Notify by email</label>
+          <button type="button" id="preview-invite">Preview invite</button>
+        </form>
+      </section>
+
+      <section aria-labelledby="faq-heading">
+        <h2 id="faq-heading">Feature questions</h2>
+        <details>
+          <summary>Can I export a notebook?</summary>
+          <p>Yes, export any notebook as Markdown or HTML.</p>
+          <button type="button">Export guide</button>
+        </details>
+        <details>
+          <summary>Is offline editing supported?</summary>
+          <p>Edits made offline sync when the connection returns.</p>
+        </details>
+      </section>
+    </main>
+    <script>
+      const tabs = [...document.querySelectorAll('[role="tab"]')];
+      function select(tab) {
+        for (const candidate of tabs) {
+          const selected = candidate === tab;
+          candidate.setAttribute('aria-selected', String(selected));
+          document.getElementById(candidate.getAttribute('aria-controls')).hidden = !selected;
+        }
+      }
+      for (const tab of tabs) tab.addEventListener('click', () => select(tab));
+
+      const toggle = document.getElementById('more-filters');
+      toggle.addEventListener('click', () => {
+        const expanded = toggle.getAttribute('aria-expanded') === 'true';
+        toggle.setAttribute('aria-expanded', String(!expanded));
+        document.getElementById('extra-filters').hidden = expanded;
+      });
+    </script>
+  </body>
+</html>

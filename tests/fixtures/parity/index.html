@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Parity fixture - Overview</title>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        margin: 2rem;
+      }
+      [hidden] {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <!--
+      Multi-page discovery-parity fixture: four linked pages with landmarks,
+      views (tabs), disclosures and forms. Deterministic by design so Chromium
+      and Blood can be compared page by page.
+    -->
+    <header>
+      <h1>Atlas Notes</h1>
+    </header>
+    <nav aria-label="Primary">
+      <a href="/parity/index.html">Overview</a>
+      <a href="/parity/features/index.html">Features</a>
+      <a href="/parity/pricing/index.html">Pricing</a>
+      <a href="/parity/account/index.html">Account</a>
+    </nav>
+    <main>
+      <section aria-labelledby="intro-heading">
+        <h2 id="intro-heading">Plan your work</h2>
+        <p>Atlas Notes keeps meeting notes and tasks in one workspace.</p>
+        <button type="button" id="tour">Take the tour</button>
+        <a href="/parity/features/index.html">Explore features</a>
+      </section>
+      <section aria-labelledby="highlights-heading">
+        <h2 id="highlights-heading">Highlights</h2>
+        <ul>
+          <li>Shared notebooks with version history</li>
+          <li>Tasks linked to notes</li>
+          <li>Weekly digest email</li>
+        </ul>
+        <details>
+          <summary>What is included?</summary>
+          <p>Every workspace includes unlimited notes and three shared notebooks.</p>
+          <button type="button">Compare plans</button>
+        </details>
+      </section>
+      <section aria-labelledby="quickstart-heading">
+        <h2 id="quickstart-heading">Quick start</h2>
+        <button type="button" id="more-steps" aria-expanded="false" aria-controls="extra-steps">
+          More steps
+        </button>
+        <div id="extra-steps" hidden>
+          <label for="workspace-name">Workspace name</label>
+          <input id="workspace-name" type="text" />
+          <button type="button" id="create-workspace">Create workspace</button>
+        </div>
+      </section>
+    </main>
+    <footer>
+      <nav aria-label="Footer">
+        <a href="/parity/pricing/index.html">Pricing</a>
+        <a href="/parity/account/index.html">Account</a>
+      </nav>
+    </footer>
+    <script>
+      const toggle = document.getElementById('more-steps');
+      toggle.addEventListener('click', () => {
+        const expanded = toggle.getAttribute('aria-expanded') === 'true';
+        toggle.setAttribute('aria-expanded', String(!expanded));
+        document.getElementById('extra-steps').hidden = expanded;
+      });
+    </script>
+  </body>
+</html>

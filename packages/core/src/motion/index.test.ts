@@ -141,6 +141,67 @@ describe('motion math', () => {
     expect(cameraAt(keyframes, 1_500).zoom).toBeGreaterThan(1);
   });
 
+  it('frames a target together with its captured context region', () => {
+    const viewport = { width: 1_920, height: 1_080 };
+    // A top-right header button: target-only zoom used to crop the page title.
+    const target = box(1_195, 25, 150, 33);
+    const context = box(490, 0, 940, 85);
+    const framed = cameraForBox(
+      target,
+      viewport,
+      DEFAULT_MOTION_PROFILE,
+      undefined,
+      'follow',
+      context,
+    );
+    const halfWidth = viewport.width / (2 * framed.zoom);
+    const halfHeight = viewport.height / (2 * framed.zoom);
+    expect(framed.cx - halfWidth).toBeLessThanOrEqual(context.x);
+    expect(framed.cx + halfWidth).toBeGreaterThanOrEqual(context.x + context.width);
+    expect(framed.cy - halfHeight).toBeLessThanOrEqual(context.y);
+    expect(framed.cy + halfHeight).toBeGreaterThanOrEqual(context.y + context.height);
+    expect(framed.zoom).toBeGreaterThan(1);
+    // Without context the legacy target-only framing is unchanged.
+    const legacy = cameraForBox(target, viewport);
+    expect(legacy.zoom).toBeGreaterThan(framed.zoom);
+    expect(legacy.cx).toBeGreaterThan(framed.cx);
+  });
+
+  it('keeps a target inside the frame when the context is larger than zoomMax', () => {
+    const viewport = { width: 1_920, height: 1_080 };
+    const target = box(1_700, 900, 100, 40);
+    const context = box(0, 0, 1_920, 1_080);
+    const framed = cameraForBox(
+      target,
+      viewport,
+      DEFAULT_MOTION_PROFILE,
+      undefined,
+      'follow',
+      context,
+    );
+    const halfWidth = viewport.width / (2 * framed.zoom);
+    const halfHeight = viewport.height / (2 * framed.zoom);
+    expect(framed.zoom).toBe(1);
+    expect(target.x).toBeGreaterThanOrEqual(framed.cx - halfWidth);
+    expect(target.x + target.width).toBeLessThanOrEqual(framed.cx + halfWidth);
+    expect(target.y).toBeGreaterThanOrEqual(framed.cy - halfHeight);
+    expect(target.y + target.height).toBeLessThanOrEqual(framed.cy + halfHeight);
+  });
+
+  it('uses a captured context box from timeline events in the planned camera', () => {
+    const viewport = { width: 1_920, height: 1_080 };
+    const event = {
+      ...pointer('click', 1_000, box(1_195, 25, 150, 33)),
+      contextBox: box(490, 0, 940, 85),
+    } as TimelineEvent;
+    const keyframes = planCamera([event], viewport);
+    const atClick = cameraAt(keyframes, 1_000);
+    const context = box(490, 0, 940, 85);
+    const halfWidth = viewport.width / (2 * atClick.zoom);
+    expect(atClick.cx - halfWidth).toBeLessThanOrEqual(context.x);
+    expect(atClick.cx + halfWidth).toBeGreaterThanOrEqual(context.x + context.width);
+  });
+
   it('shares one stable shot between nearby interactions', () => {
     const nearby: TimelineEvent[] = [
       pointer('type', 1_000, box(100, 100, 180, 36)),
@@ -691,5 +752,118 @@ describe('cinematic direction', () => {
     // The second shot cannot settle in 120 ms; the camera holds the first.
     expect(cameraAt(camera, 1_120).cx).toBeCloseTo(cameraAt(camera, 1_000).cx, 5);
     expect(cameraAt(camera, 1_120).cy).toBeCloseTo(cameraAt(camera, 1_000).cy, 5);
+  });
+
+  const insideFrame = (target: Box, state: { zoom: number; cx: number; cy: number }): boolean => {
+    const halfWidth = viewport.width / (2 * state.zoom);
+    const halfHeight = viewport.height / (2 * state.zoom);
+    return (
+      target.x >= state.cx - halfWidth - 0.5 &&
+      target.y >= state.cy - halfHeight - 0.5 &&
+      target.x + target.width <= state.cx + halfWidth + 0.5 &&
+      target.y + target.height <= state.cy + halfHeight + 0.5
+    );
+  };
+
+  const sameState = (
+    a: { zoom: number; cx: number; cy: number },
+    b: { zoom: number; cx: number; cy: number },
+  ): boolean =>
+    Math.abs(a.zoom - b.zoom) < 0.002 && Math.abs(a.cx - b.cx) < 0.5 && Math.abs(a.cy - b.cy) < 0.5;
+
+  it('frames far-apart interactions separately instead of drifting into one overview', () => {
+    const first = box(200, 200, 260, 48);
+    const second = box(1_200, 650, 180, 44);
+    const camera = planCamera(
+      [
+        { type: 'navigate', tMs: 0, url: 'http://localhost:3000' },
+        pointer('click', 1_000, first),
+        pointer('click', 2_200, second),
+      ],
+      viewport,
+    );
+    const atFirst = cameraAt(camera, 1_000);
+    const atSecond = cameraAt(camera, 2_200);
+    // The old union-centre gate drifted across the page and framed both as
+    // the overview; each target now gets its own framed shot.
+    expect(atFirst.zoom).toBeGreaterThan(1.4);
+    expect(atSecond.zoom).toBeGreaterThan(1.4);
+    expect(insideFrame(first, atFirst)).toBe(true);
+    expect(insideFrame(second, atSecond)).toBe(true);
+  });
+
+  it('keeps a quick cross-page pair in one multiple-target frame when the union fits', () => {
+    const first = box(200, 300, 300, 48);
+    const second = box(1_000, 360, 240, 48);
+    const camera = planCamera(
+      [
+        { type: 'navigate', tMs: 0, url: 'http://localhost:3000' },
+        pointer('click', 1_000, first),
+        pointer('click', 1_500, second),
+      ],
+      viewport,
+    );
+    const atFirst = cameraAt(camera, 1_000);
+    const atSecond = cameraAt(camera, 1_500);
+    // One stable frame for the pair: both targets and their context fit.
+    expect(sameState(atFirst, atSecond)).toBe(true);
+    expect(insideFrame(first, atFirst)).toBe(true);
+    expect(insideFrame(second, atSecond)).toBe(true);
+    expect(atFirst.zoom).toBeLessThan(DEFAULT_MOTION_PROFILE.zoomMax);
+  });
+
+  it('holds a text-heavy shot longer before moving to the next target', () => {
+    const labelled = (
+      type: 'click' | 'type',
+      tMs: number,
+      target: Box,
+      label: string,
+    ): TimelineEvent => ({ ...pointer(type, tMs, target), label }) as TimelineEvent;
+    const build = (label: string): TimelineEvent[] => [
+      { type: 'navigate', tMs: 0, url: 'http://localhost:3000' },
+      labelled('click', 1_000, box(200, 200, 260, 48), label),
+      labelled('click', 2_200, box(1_200, 650, 180, 44), 'Continue'),
+    ];
+    const holdAfterFirstTarget = (camera: ReturnType<typeof planCamera>): number => {
+      const arrivalIndex = camera.findIndex(
+        (frame) => frame.atMs >= 800 && frame.atMs <= 1_000 && frame.atMs > 0,
+      );
+      if (arrivalIndex < 0) return 0;
+      const arrived = camera[arrivalIndex]!;
+      let departure = arrived.atMs;
+      for (let index = arrivalIndex + 1; index < camera.length; index += 1) {
+        const frame = camera[index]!;
+        if (!sameState(frame, arrived)) break;
+        departure = frame.atMs;
+      }
+      return departure - arrived.atMs;
+    };
+    const longLabel = 'Save and publish the workspace to all team members';
+    const shortHold = holdAfterFirstTarget(planCamera(build('Save'), viewport));
+    const longCamera = planCamera(build(longLabel), viewport);
+    const longHold = holdAfterFirstTarget(longCamera);
+    expect(longHold).toBeGreaterThan(shortHold + 200);
+    // The longer read still settles both interactions on time.
+    expect(insideFrame(box(200, 200, 260, 48), cameraAt(longCamera, 1_000))).toBe(true);
+    expect(insideFrame(box(1_200, 650, 180, 44), cameraAt(longCamera, 2_200))).toBe(true);
+  });
+
+  it('gives a far camera move more transition time than the base pan', () => {
+    const camera = planCamera(
+      [
+        { type: 'navigate', tMs: 0, url: 'http://localhost:3000' },
+        pointer('click', 1_000, box(100, 100, 180, 48)),
+        pointer('click', 5_000, box(1_300, 700, 180, 48)),
+      ],
+      viewport,
+    );
+    const arrivalIndex = camera.findIndex((frame) => Math.abs(frame.atMs - 4_880) < 1);
+    expect(arrivalIndex).toBeGreaterThan(0);
+    const arrival = camera[arrivalIndex]!;
+    let previousIndex = arrivalIndex - 1;
+    while (previousIndex > 0 && sameState(camera[previousIndex]!, arrival)) previousIndex -= 1;
+    const transitionMs = arrival.atMs - camera[previousIndex]!.atMs;
+    expect(transitionMs).toBeGreaterThan(DEFAULT_MOTION_PROFILE.zoomTransitionMs + 100);
+    expect(insideFrame(box(1_300, 700, 180, 48), arrival)).toBe(true);
   });
 });

@@ -8,10 +8,13 @@
  * FFmpeg, which encodes the H.264 MP4.
  */
 
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import type { Writable } from 'node:stream';
 import { existsSync, readFileSync, renameSync, statSync, unlinkSync } from 'node:fs';
+import { availableParallelism, freemem, totalmem } from 'node:os';
 import { join } from 'node:path';
-import { createCanvas, loadImage, type SKRSContext2D } from '@napi-rs/canvas';
+import { Worker } from 'node:worker_threads';
+import { createCanvas, loadImage, type Canvas, type SKRSContext2D } from '@napi-rs/canvas';
 import {
   elementOpacity,
   resolvePresentationElements,
@@ -39,10 +42,10 @@ import type { Box, Timeline, ViewportSize } from '../timeline.js';
 import type { CapturedFrame } from './index.js';
 import {
   applicationFrames,
+  compositionFrameAt,
   framePresentationMs,
   MAX_FRAME_TIME_MS,
   orderFramesForComposition,
-  sourceFrameAt,
 } from './frames.js';
 import {
   assertSupportedStage,
@@ -134,7 +137,108 @@ export function encoderSettings(
   };
 }
 
-function encoderArgs(format: VideoFormat, quality: ExportQuality = 'balanced'): string[] {
+/** Video encoder choice. `software` stays the default and qualified path. */
+export type ExportEncoder = 'software' | 'qsv' | 'nvenc' | 'auto';
+export const EXPORT_ENCODERS: readonly ExportEncoder[] = ['software', 'qsv', 'nvenc', 'auto'];
+/** Encoder actually used for an encode. */
+export type ResolvedExportEncoder = 'software' | 'qsv' | 'nvenc';
+
+export interface EncoderProbeResult {
+  available: boolean;
+  reason?: string | undefined;
+}
+
+/** Probes whether one hardware encoder can initialize on this host. */
+export type EncoderProbe = (encoder: 'qsv' | 'nvenc') => EncoderProbeResult;
+
+export type EncoderProbeRunner = (
+  command: string,
+  args: string[],
+  options: { encoding: 'utf8'; timeout: number },
+) => { status: number | null; stderr?: string | Buffer | null; error?: Error | undefined };
+
+export interface ExportEncoderSelection {
+  encoder: ResolvedExportEncoder;
+  /** Why `auto` fell back to software, when it did. */
+  fallbackReason?: string | undefined;
+}
+
+/** Reject an unknown encoder or hardware with a non-MP4 container before any work. */
+export function validateExportEncoder(requested: unknown, format: VideoFormat): void {
+  if (requested === undefined) return;
+  if (
+    typeof requested !== 'string' ||
+    !(EXPORT_ENCODERS as readonly string[]).includes(requested)
+  ) {
+    throw new Error(
+      `Unknown export encoder "${String(requested)}". Use software, qsv, nvenc or auto.`,
+    );
+  }
+  if (format !== 'mp4' && (requested === 'qsv' || requested === 'nvenc')) {
+    throw new Error(
+      `Encoder "${requested}" is only available for MP4 exports; use software for ${format}.`,
+    );
+  }
+}
+
+/** FFmpeg codec name for a format and resolved encoder. */
+export function encoderCodecName(format: VideoFormat, encoder: ResolvedExportEncoder): string {
+  if (format === 'webm') return 'libvpx-vp9';
+  if (format === 'gif') return 'gif';
+  if (encoder === 'qsv') return 'h264_qsv';
+  if (encoder === 'nvenc') return 'h264_nvenc';
+  return 'libx264';
+}
+
+/**
+ * Quality numbers for hardware encoders. These are not x264 CRF values: the
+ * encoder qualification measured the balanced QSV setting against the x264
+ * default on real captured frames and must be re-measured for any change.
+ * NVENC numbers follow the same intent but remain unqualified on this host
+ * (no NVIDIA device).
+ */
+export function hardwareQuality(encoder: 'qsv' | 'nvenc', quality: ExportQuality): number {
+  if (encoder === 'qsv') return quality === 'draft' ? 26 : quality === 'high' ? 16 : 18;
+  return quality === 'draft' ? 27 : quality === 'high' ? 18 : 21;
+}
+
+const hardwareArgumentBuilders = {
+  qsv: (quality: ExportQuality): string[] => [
+    '-an',
+    '-c:v',
+    'h264_qsv',
+    '-global_quality',
+    String(hardwareQuality('qsv', quality)),
+    '-pix_fmt',
+    'nv12',
+    '-movflags',
+    '+faststart',
+  ],
+  nvenc: (quality: ExportQuality): string[] => [
+    '-an',
+    '-c:v',
+    'h264_nvenc',
+    '-preset',
+    'p5',
+    '-rc',
+    'vbr',
+    '-cq',
+    String(hardwareQuality('nvenc', quality)),
+    '-b:v',
+    '0',
+    '-pix_fmt',
+    'yuv420p',
+    '-movflags',
+    '+faststart',
+  ],
+} as const;
+
+/** FFmpeg output arguments for a format, quality and resolved encoder. */
+export function encoderArgs(
+  format: VideoFormat,
+  quality: ExportQuality = 'balanced',
+  encoder: ResolvedExportEncoder = 'software',
+): string[] {
   const settings = encoderSettings(format, quality);
   switch (format) {
     case 'webm':
@@ -162,6 +266,8 @@ function encoderArgs(format: VideoFormat, quality: ExportQuality = 'balanced'): 
         '0',
       ];
     case 'mp4':
+      if (encoder === 'qsv') return hardwareArgumentBuilders.qsv(quality);
+      if (encoder === 'nvenc') return hardwareArgumentBuilders.nvenc(quality);
       return [
         '-an',
         '-c:v',
@@ -178,11 +284,312 @@ function encoderArgs(format: VideoFormat, quality: ExportQuality = 'balanced'): 
   }
 }
 
+/**
+ * Probe one hardware encoder with a tiny throwaway encode. Presence in
+ * `ffmpeg -encoders` is not enough: the device or driver can fail to
+ * initialize, and that is what this detects before any frame is composed.
+ */
+export function probeHardwareEncoder(
+  encoder: 'qsv' | 'nvenc',
+  options: { run?: EncoderProbeRunner; timeoutMs?: number } = {},
+): EncoderProbeResult {
+  const run: EncoderProbeRunner =
+    options.run ?? ((command, args, spawnOptions) => spawnSync(command, args, spawnOptions));
+  const codec = encoder === 'qsv' ? 'h264_qsv' : 'h264_nvenc';
+  const encoderArgsForProbe =
+    encoder === 'qsv'
+      ? ['-c:v', codec, '-global_quality', '18', '-pix_fmt', 'nv12']
+      : [
+          '-c:v',
+          codec,
+          '-preset',
+          'p5',
+          '-rc',
+          'vbr',
+          '-cq',
+          '21',
+          '-b:v',
+          '0',
+          '-pix_fmt',
+          'yuv420p',
+        ];
+  const timeout = options.timeoutMs ?? 15_000;
+  try {
+    const result = run(
+      'ffmpeg',
+      [
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-f',
+        'lavfi',
+        '-i',
+        'color=c=black:s=256x144:r=30:d=0.2',
+        '-an',
+        ...encoderArgsForProbe,
+        '-f',
+        'null',
+        '-',
+      ],
+      { encoding: 'utf8', timeout },
+    );
+    if (result.error) {
+      return { available: false, reason: result.error.message.slice(0, 200) };
+    }
+    if (result.status !== 0) {
+      const detail =
+        String(result.stderr ?? '')
+          .trim()
+          .split(/\r?\n/)
+          .slice(-1)[0] ?? '';
+      return {
+        available: false,
+        reason:
+          detail.length > 0 ? detail.slice(0, 200) : `ffmpeg exited with code ${result.status}.`,
+      };
+    }
+    return { available: true };
+  } catch (error) {
+    return {
+      available: false,
+      reason: error instanceof Error ? error.message.slice(0, 200) : String(error),
+    };
+  }
+}
+
+const hardwareProbeCache = new Map<'qsv' | 'nvenc', EncoderProbeResult>();
+
+/** Per-process memoized preflight probe for `auto` selection. */
+function cachedHardwareProbe(encoder: 'qsv' | 'nvenc'): EncoderProbeResult {
+  const cached = hardwareProbeCache.get(encoder);
+  if (cached) return cached;
+  const result = probeHardwareEncoder(encoder);
+  hardwareProbeCache.set(encoder, result);
+  return result;
+}
+
+/**
+ * Fast compiled-encoder check for explicit hardware requests: a tiny `ffmpeg
+ * -encoders` listing, not a device preflight encode. Device initialization is
+ * tested by the real encode, whose failure is reported transparently. The
+ * memo avoids spawning the listing twice in one process.
+ */
+function compiledHardwareEncoder(encoder: 'qsv' | 'nvenc'): EncoderProbeResult {
+  const codec = encoder === 'qsv' ? 'h264_qsv' : 'h264_nvenc';
+  try {
+    const result = spawnSync('ffmpeg', ['-hide_banner', '-encoders'], {
+      encoding: 'utf8',
+      timeout: 10_000,
+    });
+    if (result.error) return { available: false, reason: result.error.message.slice(0, 200) };
+    if (result.status !== 0) {
+      return { available: false, reason: `ffmpeg -encoders exited with code ${result.status}.` };
+    }
+    const listed = String(result.stdout ?? '')
+      .split(/\r?\n/)
+      .some((line) => new RegExp(`\\s${codec}\\s`).test(line));
+    return listed
+      ? { available: true }
+      : { available: false, reason: `${codec} is not compiled into this FFmpeg build.` };
+  } catch (error) {
+    return {
+      available: false,
+      reason: error instanceof Error ? error.message.slice(0, 200) : String(error),
+    };
+  }
+}
+
+/** Clear memoized hardware probes (tests and qualification harnesses). */
+export function resetHardwareEncoderProbeCache(): void {
+  hardwareProbeCache.clear();
+}
+
+/**
+ * Resolve the requested encoder to the codec actually used. `software` is the
+ * default; explicit `qsv`/`nvenc` fail with a clear error when the preflight
+ * probe fails; `auto` is opt-in and falls back to software with a recorded
+ * reason. Default exports never probe or select hardware.
+ */
+export function selectExportEncoder(
+  requested: ExportEncoder | undefined,
+  format: VideoFormat,
+  options: { probe?: EncoderProbe } = {},
+): ExportEncoderSelection {
+  const value = requested ?? 'software';
+  validateExportEncoder(value, format);
+  if (value === 'software' || format !== 'mp4') return { encoder: 'software' };
+  const probe = options.probe ?? cachedHardwareProbe;
+  const unavailable = (encoder: 'qsv' | 'nvenc', reason: string | undefined): string => {
+    const label = encoder === 'qsv' ? 'Intel Quick Sync' : 'NVIDIA NVENC';
+    return `${label} (${encoder === 'qsv' ? 'h264_qsv' : 'h264_nvenc'}) is not available${reason ? `: ${reason}` : '.'}`;
+  };
+  if (value === 'qsv' || value === 'nvenc') {
+    // An injected probe (tests, qualification) decides availability; otherwise
+    // only check that the encoder exists in FFmpeg. A short preflight encode
+    // costs about 650 ms on QSV and is reserved for `auto`, where it decides
+    // the selection before composition. A real device-init failure on an
+    // explicit encoder surfaces from FFmpeg and is wrapped with guidance.
+    const result = options.probe ? options.probe(value) : compiledHardwareEncoder(value);
+    if (result.available) return { encoder: value };
+    throw new Error(
+      `${unavailable(value, result.reason)} Use --encoder software or --encoder auto.`,
+    );
+  }
+  // auto: prefer the qualified Intel path, then NVENC when present, else software.
+  const reasons: string[] = [];
+  for (const candidate of ['qsv', 'nvenc'] as const) {
+    const result = probe(candidate);
+    if (result.available) return { encoder: candidate };
+    reasons.push(unavailable(candidate, result.reason));
+  }
+  return { encoder: 'software', fallbackReason: reasons.join('; ') };
+}
+
 /** Stage appearance options, mirroring the protocol's optional presentation fields. */
 export interface StageAppearance {
   background?: 'theme' | 'dark' | 'light' | 'grid' | undefined;
   radius?: number | undefined;
   cursor?: 'arrow' | 'dot' | undefined;
+}
+
+/** Worker threads for composition: an explicit count or the `auto` policy. */
+export type ComposeWorkers = number | 'auto';
+
+/** Upper bound for explicit worker counts. */
+export const MAX_COMPOSE_WORKERS = 8;
+/** The `auto` policy never uses more workers than this. */
+export const AUTO_COMPOSE_WORKERS_CAP = 2;
+/**
+ * Shorter exports stay on the calling thread: worker startup costs more than
+ * it saves on a clip under about four seconds. Measured interleaved CLI runs
+ * at 263 frames (8.8 s) gained 31% wall time from two workers after frame
+ * buffers are transferred instead of cloned, at about 120 MB more peak tree
+ * memory, so `auto` considers a second thread from this length on.
+ */
+export const AUTO_PARALLEL_MIN_FRAMES = 120;
+/** `auto` only parallelizes the 1080p-class stage that was measured. */
+export const AUTO_MAX_PARALLEL_PIXELS = 1_920 * 1_080;
+/** `auto` needs a machine with comfortable memory headroom. */
+export const AUTO_MIN_TOTAL_MEMORY_BYTES = 8 * 1024 * 1024 * 1024;
+/** Free memory that must stay untouched after starting the estimated workers. */
+export const AUTO_RESERVED_MEMORY_BYTES = 1024 * 1024 * 1024;
+/** Fixed per-worker cost (thread, canvas and image state), measured ~100 MB. */
+export const AUTO_WORKER_BASE_BYTES = 96 * 1024 * 1024;
+/** In-flight RGBA buffers per worker (two queued frames plus working state). */
+export const AUTO_WORKER_FRAME_BUFFERS = 3;
+
+/** Estimated extra memory for one composition worker on a stage of this size. */
+export function estimatedComposeWorkerBytes(stage: { width: number; height: number }): number {
+  return AUTO_WORKER_BASE_BYTES + stage.width * stage.height * 4 * AUTO_WORKER_FRAME_BUFFERS;
+}
+
+export interface ComposeWorkerEnvironment {
+  parallelism?: number | undefined;
+  workerAvailable?: boolean | undefined;
+  totalMemoryBytes?: number | undefined;
+  freeMemoryBytes?: number | undefined;
+  stage?: { width: number; height: number } | undefined;
+  format?: VideoFormat | undefined;
+  quality?: ExportQuality | undefined;
+}
+
+/**
+ * Composition timing and frame-reuse counts for one export, reported through
+ * `onStats`. Frame reuse never changes pixels: a reused frame is byte-for-byte
+ * the previous frame because every input that could change a pixel is equal.
+ */
+export interface ComposeStats {
+  /** Output frames per render pass. */
+  outputFrames: number;
+  /** Render passes: 2 for a two-pass GIF, otherwise 1. */
+  passes: number;
+  /** Frames drawn and copied to raw RGBA across all passes. */
+  framesRendered: number;
+  /** Output frames sent again because their pixels are unchanged. */
+  framesReused: number;
+  /** Time spent decoding source frames. */
+  decodeMs: number;
+  /** Time spent drawing a frame and copying its raw RGBA pixels. */
+  drawMs: number;
+  /** Wall time spent waiting for frames to be produced (workers included). */
+  renderMs: number;
+  /** Time spent waiting for FFmpeg to accept raw frames (backpressure). */
+  writeMs: number;
+  /** Worker threads that produced frames; 1 means the calling thread only. */
+  workers: number;
+  /** FFmpeg video codec actually used (`libx264`, `h264_qsv`, `h264_nvenc`, ...). */
+  encoder: string;
+  /** Why `auto` fell back to software, when it did. */
+  encoderFallback?: string | undefined;
+}
+
+/** Whether the compiled worker module exists beside this module. */
+function composeWorkerAvailable(): boolean {
+  try {
+    return existsSync(new URL('./compose-worker.js', import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+/** Validate a worker setting without resolving it; used before any cache lookup. */
+export function validateComposeWorkers(requested: ComposeWorkers | undefined): void {
+  if (typeof requested === 'number') {
+    if (!Number.isInteger(requested) || requested < 1 || requested > MAX_COMPOSE_WORKERS) {
+      throw new Error(
+        `Composition workers must be a whole number between 1 and ${MAX_COMPOSE_WORKERS}, got ${requested}.`,
+      );
+    }
+    return;
+  }
+  if (requested !== undefined && requested !== 'auto') {
+    throw new Error(
+      `Unknown composition worker setting "${String(requested)}". Use auto or a number.`,
+    );
+  }
+}
+
+/**
+ * Decide how many threads compose frames. Explicit counts are validated and
+ * honored (a missing compiled worker fails loudly instead of silently using
+ * one thread). `auto` is deliberately conservative: one thread unless the
+ * export is long, the stage is at most 1080p, the format is MP4 with a
+ * non-slow encoder, at least four logical CPUs are available and free memory
+ * covers the estimated worker buffers plus a 1 GiB reserve. Pixels and order
+ * do not depend on this value; `--workers` remains the explicit override.
+ */
+export function resolveComposeWorkers(
+  requested: ComposeWorkers | undefined,
+  totalFrames: number,
+  environment: ComposeWorkerEnvironment = {},
+): number {
+  validateComposeWorkers(requested);
+  const workerAvailable = environment.workerAvailable ?? composeWorkerAvailable();
+  if (typeof requested === 'number') {
+    if (requested > 1 && !workerAvailable) {
+      throw new Error(
+        `Composition workers ${requested} need the compiled compose-worker.js module. Build the package or use --workers 1.`,
+      );
+    }
+    return Math.max(1, Math.min(requested, Math.max(1, totalFrames)));
+  }
+  if (!workerAvailable || totalFrames < AUTO_PARALLEL_MIN_FRAMES) return 1;
+  const parallelism = environment.parallelism ?? availableParallelism();
+  if (parallelism < 4) return 1;
+  const stage = environment.stage ?? REFERENCE_STAGE;
+  if (stage.width * stage.height > AUTO_MAX_PARALLEL_PIXELS) return 1;
+  // Only the measured path (MP4, draft or balanced x264) is eligible. WebM,
+  // GIF and high-quality slow x264 stay single-threaded by default; an
+  // explicit worker count still works for them.
+  if ((environment.format ?? 'mp4') !== 'mp4') return 1;
+  if ((environment.quality ?? 'balanced') === 'high') return 1;
+  const workers = Math.min(AUTO_COMPOSE_WORKERS_CAP, Math.floor(parallelism / 2));
+  if (workers < 2) return 1;
+  const totalMemory = environment.totalMemoryBytes ?? totalmem();
+  if (totalMemory < AUTO_MIN_TOTAL_MEMORY_BYTES) return 1;
+  const freeMemory = environment.freeMemoryBytes ?? freemem();
+  const required = AUTO_RESERVED_MEMORY_BYTES + estimatedComposeWorkerBytes(stage) * workers;
+  return freeMemory >= required ? workers : 1;
 }
 
 export interface ComposeOptions {
@@ -211,6 +618,20 @@ export interface ComposeOptions {
   /** Brand configuration for the elements and the persistent mark. */
   brand?: Brand | undefined;
   profile?: MotionProfile | undefined;
+  /**
+   * Worker threads for composition. `auto` (default) uses a bounded pool for
+   * long exports; `1` keeps composition on the calling thread. Output pixels,
+   * order, timing and format are identical for every value.
+   */
+  workers?: ComposeWorkers | undefined;
+  /** Video encoder: software (default), qsv, nvenc or opt-in auto with fallback. */
+  encoder?: ExportEncoder | undefined;
+  /** Test and qualification seam: override the hardware encoder probe. */
+  encoderProbe?: EncoderProbe | undefined;
+  /** Pre-resolved encoder choice from exportRun, so a probe runs only once. */
+  resolvedEncoder?: ExportEncoderSelection | undefined;
+  /** Called once on success with timing and frame-reuse counts. */
+  onStats?: ((stats: ComposeStats) => void) | undefined;
   onProgress?: ((fraction: number) => void) | undefined;
   signal?: AbortSignal | undefined;
 }
@@ -264,6 +685,447 @@ export const THEMES: Record<ThemeName, Theme> = {
 
 const TAIL_MS = 1_200;
 
+/**
+ * Everything one output frame can depend on that is fixed for a composition.
+ * It is plain data: the same object drives the calling thread and the worker
+ * threads, so every worker draws with exactly the same code and inputs.
+ */
+export interface PreparedCompose {
+  runDir: string;
+  /** Application frames in presentation order, as composition uses them. */
+  frames: CapturedFrame[];
+  viewport: ViewportSize;
+  layout: StageLayout;
+  theme: Theme;
+  caption: string;
+  profile: MotionProfile;
+  cameraKeyframes: CameraKeyframe[];
+  cursorPlan: CursorPlan;
+  ripples: ClickRipple[];
+  appearance?: StageAppearance | undefined;
+  elements: ResolvedPresentationElement[];
+  brand?: Brand | undefined;
+}
+
+export interface RenderedFrame {
+  /** Raw premultiplied RGBA pixels, ready for FFmpeg's rawvideo input. */
+  buffer: Uint8Array;
+  /** Source frame file drawn, or null before the first captured frame. */
+  sourceFile: string | null;
+  /** Time spent decoding the source image, when a new one was needed. */
+  decodeMs: number;
+  /** Time spent drawing and copying the frame's pixels. */
+  drawMs: number;
+}
+
+/**
+ * A stateful frame renderer: one canvas, and the last decoded source image.
+ * Output frames move forward in time, so only the current source image has to
+ * stay decoded. Used directly for single-thread composition and inside each
+ * worker thread, never duplicated.
+ */
+export function createFrameRenderer(prepared: PreparedCompose): {
+  render: (tMs: number) => Promise<RenderedFrame>;
+} {
+  const canvas = createCanvas(prepared.layout.stage.width, prepared.layout.stage.height);
+  const context = canvas.getContext('2d');
+  const layers = createStageLayers(prepared.layout, prepared.theme, prepared.appearance);
+  let currentImage: Awaited<ReturnType<typeof loadImage>> | null = null;
+  let decodedFile: string | null = null;
+  return {
+    async render(tMs: number): Promise<RenderedFrame> {
+      const source = compositionFrameAt(prepared.frames, tMs);
+      let decodeMs = 0;
+      if (source && source.file !== decodedFile) {
+        const decodeStarted = performance.now();
+        currentImage = await loadImage(readFileSync(join(prepared.runDir, 'frames', source.file)));
+        decodedFile = source.file;
+        decodeMs = performance.now() - decodeStarted;
+      }
+      const drawStarted = performance.now();
+      drawStage(context, {
+        image: source ? currentImage : null,
+        layout: prepared.layout,
+        viewport: prepared.viewport,
+        tMs,
+        theme: prepared.theme,
+        caption: prepared.caption,
+        profile: prepared.profile,
+        cameraKeyframes: prepared.cameraKeyframes,
+        cursorPlan: prepared.cursorPlan,
+        ripples: prepared.ripples,
+        layers,
+        ...(prepared.appearance ? { appearance: prepared.appearance } : {}),
+        ...(prepared.elements.length > 0 ? { elements: prepared.elements } : {}),
+        ...(prepared.brand ? { brand: prepared.brand } : {}),
+      });
+      // The stage starts with an opaque full-frame background, so every pixel
+      // is opaque and the canvas's stored (premultiplied) RGBA bytes are
+      // exactly what FFmpeg expects. The returned copy is consumed before the
+      // next frame is drawn.
+      const buffer = canvas.data();
+      return {
+        buffer,
+        sourceFile: source?.file ?? null,
+        decodeMs,
+        drawMs: performance.now() - drawStarted,
+      };
+    },
+  };
+}
+
+/** The cursor trail samples the cursor and camera this far back in time. */
+const CURSOR_TRAIL_BACK_MS = [70, 140, 210] as const;
+
+/**
+ * The exact inputs that can change the pixels of one output frame: source
+ * frame, camera pose, cursor pose, the cursor trail's own sampled moments,
+ * active click ripple progress and every presentation element's opacity.
+ * Everything else is fixed for a composition. Two consecutive frames with
+ * the same signature are pixel-identical, so the previous raw RGBA buffer can
+ * be sent to the encoder again instead of drawing and copying it.
+ */
+export function frameStateSignature(prepared: PreparedCompose, tMs: number): string {
+  const { profile, cameraKeyframes, cursorPlan, ripples, elements } = prepared;
+  const source = compositionFrameAt(prepared.frames, tMs);
+  const camera = cameraAt(cameraKeyframes, tMs);
+  const cursor = cursorAt(cursorPlan, tMs, profile);
+  const parts: Array<string | number | null> = [
+    source?.file ?? null,
+    camera.zoom,
+    camera.cx,
+    camera.cy,
+    cursor.x,
+    cursor.y,
+    cursor.opacity,
+  ];
+  if (profile.cursorAnimated) {
+    for (const backMs of CURSOR_TRAIL_BACK_MS) {
+      const pastAt = tMs - backMs;
+      const past = cursorAt(cursorPlan, pastAt, profile);
+      const pastCamera = cameraAt(cameraKeyframes, pastAt);
+      parts.push(past.x, past.y, past.opacity, pastCamera.zoom, pastCamera.cx, pastCamera.cy);
+    }
+  }
+  for (const element of elements) {
+    parts.push(elementOpacity(element.startMs, element.endMs, tMs));
+  }
+  for (const ripple of ripples) {
+    const elapsed = tMs - ripple.tMs;
+    parts.push(elapsed >= 0 && elapsed <= profile.clickHighlightMs ? elapsed : null);
+  }
+  return JSON.stringify(parts);
+}
+
+/** Request a worker thread sends back; kept small and structured-cloneable. */
+export interface ComposeWorkerRequest {
+  id: number;
+  tMs: number;
+}
+
+/** One rendered frame from a worker thread, or the error that stopped it. */
+export interface ComposeWorkerResponse {
+  id: number;
+  buffer?: Uint8Array;
+  error?: string;
+  decodeMs?: number;
+  drawMs?: number;
+}
+
+interface FrameResult {
+  buffer: Uint8Array;
+  decodeMs: number;
+  drawMs: number;
+}
+
+interface PendingFrame {
+  promise: Promise<FrameResult>;
+  resolve: (frame: FrameResult) => void;
+  reject: (error: Error) => void;
+}
+
+/** Bound for one worker frame: a stalled worker cannot hang an export forever. */
+export const COMPOSE_FRAME_TIMEOUT_MS = 60_000;
+
+interface FrameProducer {
+  next: (frameIndex: number, signal?: AbortSignal | undefined) => Promise<Uint8Array>;
+  close: () => Promise<void>;
+}
+
+/**
+ * Wait for a frame promise, but stop waiting when the export is cancelled or
+ * the frame exceeds its time bound. The producer's `close()` still terminates
+ * the workers; this race is what gets control back to that cleanup.
+ */
+function awaitFrame<T>(
+  promise: Promise<T>,
+  signal: AbortSignal | undefined,
+  timeoutMs: number,
+): Promise<T> {
+  if (signal?.aborted) return Promise.reject(new Error('Export cancelled.'));
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const onAbort = (): void => {
+      finish(() => reject(new Error('Export cancelled.')));
+    };
+    const timer = setTimeout(() => {
+      finish(() =>
+        reject(new Error(`Composition frame timed out after ${Math.round(timeoutMs / 1_000)} s.`)),
+      );
+    }, timeoutMs);
+    const finish = (settle: () => void): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+      settle();
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (value) => finish(() => resolve(value)),
+      (error: unknown) => finish(() => reject(error)),
+    );
+  });
+}
+
+/** Compose frames in order on the calling thread, reusing identical frames. */
+function createSingleFrameProducer(
+  prepared: PreparedCompose,
+  frameMs: number,
+  stats: ComposeStats,
+): FrameProducer {
+  const renderer = createFrameRenderer(prepared);
+  let lastKey: string | null = null;
+  let lastBuffer: Uint8Array | null = null;
+  return {
+    async next(frameIndex: number, signal?: AbortSignal): Promise<Uint8Array> {
+      if (signal?.aborted) throw new Error('Export cancelled.');
+      const tMs = frameIndex * frameMs;
+      const key = frameStateSignature(prepared, tMs);
+      if (lastBuffer && key === lastKey) {
+        stats.framesReused += 1;
+        return lastBuffer;
+      }
+      const started = performance.now();
+      const frame = await renderer.render(tMs);
+      if (signal?.aborted) throw new Error('Export cancelled.');
+      stats.renderMs += performance.now() - started;
+      stats.decodeMs += frame.decodeMs;
+      stats.drawMs += frame.drawMs;
+      stats.framesRendered += 1;
+      lastKey = key;
+      lastBuffer = frame.buffer;
+      return frame.buffer;
+    },
+    close: async () => {},
+  };
+}
+
+/**
+ * Compose frames with a bounded worker pool. Frames are dispatched in order
+ * to idle workers and consumed strictly in order, so output ordering and
+ * pixels are identical to the single-thread path. The in-flight window is
+ * bounded (two frames per worker) so raw RGBA memory stays predictable.
+ */
+function createParallelFrameProducer(
+  prepared: PreparedCompose,
+  totalFrames: number,
+  frameMs: number,
+  workerCount: number,
+  stats: ComposeStats,
+): FrameProducer {
+  const workerUrl = new URL('./compose-worker.js', import.meta.url);
+  type Slot = {
+    worker: Worker;
+    requestId: number | null;
+    index: number | null;
+  };
+  const slots: Slot[] = [];
+  try {
+    for (let index = 0; index < workerCount; index += 1) {
+      slots.push({
+        worker: new Worker(workerUrl, { workerData: prepared }),
+        requestId: null,
+        index: null,
+      });
+    }
+  } catch (error) {
+    // A partial construction must not leak already-started workers.
+    for (const slot of slots) void slot.worker.terminate();
+    throw error;
+  }
+  const pending = new Map<number, PendingFrame>();
+  const reuse = new Uint8Array(totalFrames);
+  const maxAhead = workerCount * 2;
+  let planIndex = 0;
+  let nextRequestId = 1;
+  let lastPlannedKey: string | null = null;
+  let lastBuffer: Uint8Array | null = null;
+  let failure: Error | null = null;
+  let closed = false;
+
+  const fail = (error: Error): void => {
+    failure ??= error;
+    for (const entry of pending.values()) entry.reject(failure);
+    pending.clear();
+  };
+
+  const pump = (): void => {
+    // Bound each planning burst: a long static hold can mark many frames as
+    // reused without pending growth, so cap the steps per call and let
+    // `next()` call pump again as it consumes frames.
+    let planned = 0;
+    while (
+      !failure &&
+      !closed &&
+      planIndex < totalFrames &&
+      pending.size < maxAhead &&
+      planned < maxAhead
+    ) {
+      const slot = slots.find((candidate) => candidate.requestId === null);
+      if (!slot) return;
+      const index = planIndex;
+      const key = frameStateSignature(prepared, index * frameMs);
+      const identical = index > 0 && key === lastPlannedKey;
+      lastPlannedKey = key;
+      reuse[index] = identical ? 1 : 0;
+      planIndex += 1;
+      planned += 1;
+      if (identical) continue;
+      const requestId = nextRequestId;
+      nextRequestId += 1;
+      let resolveFrame: (frame: FrameResult) => void = () => {};
+      let rejectFrame: (error: Error) => void = () => {};
+      const promise = new Promise<FrameResult>((resolve, reject) => {
+        resolveFrame = resolve;
+        rejectFrame = reject;
+      });
+      // A later frame's promise may never be awaited after an earlier failure.
+      promise.catch(() => {});
+      pending.set(index, { promise, resolve: resolveFrame, reject: rejectFrame });
+      slot.requestId = requestId;
+      slot.index = index;
+      const request: ComposeWorkerRequest = { id: requestId, tMs: index * frameMs };
+      try {
+        slot.worker.postMessage(request);
+      } catch (error) {
+        fail(
+          new Error(
+            `Could not send a frame to a composition worker: ${error instanceof Error ? error.message : String(error)}`,
+          ),
+        );
+        return;
+      }
+    }
+  };
+
+  const settleRequest = (slot: Slot, response: ComposeWorkerResponse): void => {
+    if (closed || slot.requestId !== response.id) return;
+    const index = slot.index;
+    slot.requestId = null;
+    slot.index = null;
+    if (response.error !== undefined) {
+      fail(new Error(`Composition worker failed: ${response.error}`));
+      return;
+    }
+    const entry = index === null ? undefined : pending.get(index);
+    if (!entry || !response.buffer) {
+      fail(new Error('Composition worker returned an incomplete frame.'));
+      return;
+    }
+    const received = response.buffer;
+    // The worker usually transfers its buffer, so this view owns its memory
+    // and costs no copy; a fallback clone is also accepted here.
+    const buffer = Buffer.from(received.buffer, received.byteOffset, received.byteLength);
+    entry.resolve({ buffer, decodeMs: response.decodeMs ?? 0, drawMs: response.drawMs ?? 0 });
+    pump();
+  };
+
+  for (const slot of slots) {
+    slot.worker.on('message', (message: unknown) => {
+      try {
+        settleRequest(slot, message as ComposeWorkerResponse);
+      } catch (error) {
+        fail(error instanceof Error ? error : new Error(String(error)));
+      }
+    });
+    slot.worker.on('error', (error: Error) => {
+      if (!closed) fail(error instanceof Error ? error : new Error(String(error)));
+    });
+    slot.worker.on('exit', (code: number) => {
+      if (closed) return;
+      // An exit while we own the worker is always unexpected, even when idle
+      // with code 0: the slot would otherwise stay marked idle forever.
+      fail(new Error(`Composition worker exited unexpectedly (code ${code}).`));
+    });
+  }
+
+  return {
+    async next(frameIndex: number, signal?: AbortSignal): Promise<Uint8Array> {
+      while (!failure && planIndex <= frameIndex) {
+        pump();
+        if (planIndex > frameIndex || failure) break;
+        const waiting = pending.values().next().value;
+        if (!waiting) {
+          fail(new Error('Composition scheduler made no progress.'));
+          break;
+        }
+        try {
+          await awaitFrame(waiting.promise, signal, COMPOSE_FRAME_TIMEOUT_MS);
+        } catch (error) {
+          // A recorded worker failure is rethrown below; cancellation and a
+          // frame timeout abort immediately and let `close()` clean up.
+          if (!failure) throw error;
+        }
+        if (signal?.aborted) throw new Error('Export cancelled.');
+      }
+      if (failure) throw failure;
+      if (reuse[frameIndex] === 1) {
+        if (!lastBuffer) throw new Error('Composition reused a frame without a previous buffer.');
+        stats.framesReused += 1;
+        return lastBuffer;
+      }
+      const entry = pending.get(frameIndex);
+      if (!entry) throw new Error(`Composition scheduler lost frame ${frameIndex}.`);
+      const started = performance.now();
+      let frame: FrameResult;
+      try {
+        frame = await awaitFrame(entry.promise, signal, COMPOSE_FRAME_TIMEOUT_MS);
+      } catch (error) {
+        if (failure) throw failure;
+        throw error;
+      }
+      stats.renderMs += performance.now() - started;
+      pending.delete(frameIndex);
+      stats.framesRendered += 1;
+      stats.decodeMs += frame.decodeMs;
+      stats.drawMs += frame.drawMs;
+      lastBuffer = frame.buffer;
+      pump();
+      return frame.buffer;
+    },
+    async close(): Promise<void> {
+      if (closed) return;
+      closed = true;
+      for (const entry of pending.values()) entry.reject(new Error('Composition closed.'));
+      pending.clear();
+      await Promise.all(slots.map((slot) => slot.worker.terminate()));
+    },
+  };
+}
+
+function createFrameProducer(
+  prepared: PreparedCompose,
+  totalFrames: number,
+  frameMs: number,
+  workerCount: number,
+  stats: ComposeStats,
+): FrameProducer {
+  return workerCount > 1
+    ? createParallelFrameProducer(prepared, totalFrames, frameMs, workerCount, stats)
+    : createSingleFrameProducer(prepared, frameMs, stats);
+}
+
 export async function composeVideo(options: ComposeOptions): Promise<ComposeResult> {
   if (options.signal?.aborted) throw new Error('Export cancelled.');
   const { runDir, frames, timeline, outputPath } = options;
@@ -289,6 +1151,13 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
       );
     }
   }
+  // Encoder selection happens before frame work: an explicit unavailable
+  // hardware encoder fails here instead of after minutes of composition.
+  const encoderSelection =
+    options.resolvedEncoder ??
+    selectExportEncoder(options.encoder, format, {
+      ...(options.encoderProbe ? { probe: options.encoderProbe } : {}),
+    });
   const layout = stageLayout(stage, timeline.viewport, { radius: options.appearance?.radius });
   const orderedFrames = applicationFrames(orderFramesForComposition(frames), timeline);
   const firstFrame = orderedFrames[0];
@@ -326,8 +1195,6 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
       ? resolvePresentationElements(options.elements, durationMs)
       : [];
 
-  const canvas = createCanvas(stage.width, stage.height);
-  const context = canvas.getContext('2d');
   const profile = options.profile ?? DEFAULT_MOTION_PROFILE;
   // Per-step keyframes refine the planned motion; without any, both plans are
   // returned unchanged (ADR 0004).
@@ -358,39 +1225,68 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
   const gifTwoPass =
     format === 'gif' && gifPaletteStrategy(rawBytes, options.gifPalette ?? 'auto') === 'two-pass';
 
-  let currentImage: Awaited<ReturnType<typeof loadImage>> | null = null;
-  let decodedFile: string | null = null;
-  const renderFrame = async (t: number): Promise<Buffer> => {
-    const source = sourceFrameAt(orderedFrames, t);
-    if (source && source.file !== decodedFile) {
-      currentImage = await loadImage(readFileSync(join(runDir, 'frames', source.file)));
-      decodedFile = source.file;
+  const prepared: PreparedCompose = {
+    runDir,
+    frames: orderedFrames,
+    viewport,
+    layout,
+    theme,
+    caption,
+    profile,
+    cameraKeyframes,
+    cursorPlan,
+    ripples,
+    ...(options.appearance ? { appearance: options.appearance } : {}),
+    elements,
+    ...(options.brand ? { brand: options.brand } : {}),
+  };
+  const stats: ComposeStats = {
+    outputFrames: totalFrames,
+    passes: gifTwoPass ? 2 : 1,
+    framesRendered: 0,
+    framesReused: 0,
+    decodeMs: 0,
+    drawMs: 0,
+    renderMs: 0,
+    writeMs: 0,
+    workers: 1,
+    encoder: encoderCodecName(format, encoderSelection.encoder),
+    ...(encoderSelection.fallbackReason
+      ? { encoderFallback: encoderSelection.fallbackReason }
+      : {}),
+  };
+  const workerCount = resolveComposeWorkers(options.workers, totalFrames, {
+    stage,
+    format,
+    quality: options.quality ?? 'balanced',
+  });
+  stats.workers = workerCount;
+
+  /** Render one ordered pass of output frames into an encoder. */
+  const renderPass = async (
+    target: Encoder,
+    reportProgress: (frameIndex: number, frames: number) => void,
+  ): Promise<void> => {
+    const producer = createFrameProducer(prepared, totalFrames, frameMs, workerCount, stats);
+    try {
+      for (let frameIndex = 0; frameIndex < totalFrames; frameIndex += 1) {
+        if (options.signal?.aborted) throw new Error('Export cancelled.');
+        const buffer = await producer.next(frameIndex, options.signal);
+        const writeStarted = performance.now();
+        await writeToStream(target.stdin, buffer);
+        stats.writeMs += performance.now() - writeStarted;
+        reportProgress(frameIndex, totalFrames);
+      }
+      target.stdin.end();
+      await target.done;
+    } finally {
+      await producer.close();
     }
-    drawStage(context, {
-      image: source ? currentImage : null,
-      layout,
-      viewport,
-      tMs: t,
-      theme,
-      caption,
-      profile,
-      cameraKeyframes,
-      cursorPlan,
-      ripples,
-      ...(options.appearance ? { appearance: options.appearance } : {}),
-      ...(elements.length > 0 ? { elements } : {}),
-      ...(options.brand ? { brand: options.brand } : {}),
-    });
-    // The stage starts with an opaque full-frame background, so every pixel
-    // is opaque and the canvas's stored (premultiplied) RGBA bytes are
-    // exactly what FFmpeg expects. This avoids a per-frame getImageData
-    // copy; the buffer is consumed before the next frame is drawn.
-    return canvas.data();
   };
 
   interface Encoder {
     process: ReturnType<typeof spawn>;
-    stdin: NodeJS.WritableStream;
+    stdin: Writable;
     done: Promise<void>;
   }
   const startEncoder = (args: string[]): Encoder => {
@@ -456,13 +1352,9 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
         palettePath,
       ]);
       encoder = palette;
-      for (let frameIndex = 0; frameIndex < totalFrames; frameIndex += 1) {
-        if (options.signal?.aborted) throw new Error('Export cancelled.');
-        await writeToStream(palette.stdin, await renderFrame(frameIndex * frameMs));
-        if (frameIndex % 15 === 0) options.onProgress?.((frameIndex / totalFrames) * 0.5);
-      }
-      palette.stdin.end();
-      await palette.done;
+      await renderPass(palette, (frameIndex, frames) => {
+        if (frameIndex % 15 === 0) options.onProgress?.((frameIndex / frames) * 0.5);
+      });
       // Pass 2: encode with the prepared palette.
       encoder = startEncoder([
         '-y',
@@ -478,13 +1370,9 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
         '0',
         partialPath,
       ]);
-      for (let frameIndex = 0; frameIndex < totalFrames; frameIndex += 1) {
-        if (options.signal?.aborted) throw new Error('Export cancelled.');
-        await writeToStream(encoder.stdin, await renderFrame(frameIndex * frameMs));
-        if (frameIndex % 15 === 0) options.onProgress?.(0.5 + (frameIndex / totalFrames) * 0.5);
-      }
-      encoder.stdin.end();
-      await encoder.done;
+      await renderPass(encoder, (frameIndex, frames) => {
+        if (frameIndex % 15 === 0) options.onProgress?.(0.5 + (frameIndex / frames) * 0.5);
+      });
     } else {
       encoder = startEncoder([
         '-y',
@@ -492,18 +1380,19 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
         '-loglevel',
         'error',
         ...rawInput,
-        ...encoderArgs(format, options.quality),
+        ...encoderArgs(format, options.quality, encoderSelection.encoder),
         partialPath,
       ]);
-      for (let frameIndex = 0; frameIndex < totalFrames; frameIndex += 1) {
-        if (options.signal?.aborted) throw new Error('Export cancelled.');
-        await writeToStream(encoder.stdin, await renderFrame(frameIndex * frameMs));
-        if (frameIndex % 15 === 0) options.onProgress?.(frameIndex / totalFrames);
-      }
-      encoder.stdin.end();
-      await encoder.done;
+      await renderPass(encoder, (frameIndex, frames) => {
+        if (frameIndex % 15 === 0) options.onProgress?.(frameIndex / frames);
+      });
     }
   } catch (error) {
+    // Close FFmpeg's stdin before signalling it. On Linux FFmpeg can keep
+    // waiting on an open stdin pipe after SIGTERM, so killing only the process
+    // made cancellation hang until the pipe was destroyed. Destroying stdin
+    // also makes the encoder exit promptly when it is blocked reading frames.
+    encoder?.stdin.destroy();
     encoder?.process.kill();
     // The close handler rejects; consume it so the original error is the one
     // the caller sees instead of an unhandled rejection.
@@ -528,7 +1417,19 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
       code === 'ERR_STREAM_DESTROYED' ||
       code === 'ERR_STREAM_WRITE_AFTER_END' ||
       code === 'ERR_STREAM_PREMATURE_CLOSE';
-    throw options.signal?.aborted || !streamError ? error : (encoderError ?? error);
+    const failure = options.signal?.aborted || !streamError ? error : (encoderError ?? error);
+    if (
+      encoderSelection.encoder !== 'software' &&
+      streamError &&
+      options.signal?.aborted !== true
+    ) {
+      const reason = failure instanceof Error ? failure.message : String(failure);
+      throw new Error(
+        `Hardware encoder ${encoderCodecName(format, encoderSelection.encoder)} failed: ${reason}. Use --encoder software or --encoder auto.`,
+        { cause: error },
+      );
+    }
+    throw failure;
   } finally {
     // The palette is an intermediate, never an output.
     try {
@@ -563,6 +1464,7 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
   }
 
   options.onProgress?.(1);
+  options.onStats?.(stats);
   return {
     // The actual encoded length is the rendered frame count at the output
     // rate, not the planned duration (which the frame count can exceed by
@@ -592,6 +1494,8 @@ export interface DrawState {
   /** Elements already resolved against the composition clock. */
   elements?: ResolvedPresentationElement[] | undefined;
   brand?: Brand | undefined;
+  /** Pre-rendered static stage layers; absent draws them directly. */
+  layers?: StageLayers | undefined;
 }
 
 export interface StageTransform {
@@ -630,23 +1534,18 @@ export function stagePoint(transform: StageTransform, page: Box, x: number, y: n
 
 export function drawStage(ctx: SKRSContext2D, state: DrawState): void {
   const { image, layout, viewport, tMs, theme } = state;
-  const { stage, page, scale: designScale } = layout;
+  const { page, scale: designScale } = layout;
 
-  drawStageBackground(ctx, stage, theme, state.appearance?.background ?? 'theme', designScale);
+  if (state.layers) {
+    // The cached layer already contains the background, shadow and backdrop.
+    ctx.drawImage(state.layers.chrome, 0, 0);
+  } else {
+    drawStageChrome(ctx, layout, theme, state.appearance);
+  }
 
   const camera = cameraAt(state.cameraKeyframes, tMs);
   const transform = stageTransform(viewport, camera, page);
   const { scale, cx, cy } = transform;
-
-  // Window shadow and backdrop.
-  ctx.save();
-  ctx.shadowColor = theme.shadow;
-  ctx.shadowBlur = 70 * designScale;
-  ctx.shadowOffsetY = 26 * designScale;
-  roundedRect(ctx, page.x, page.y, page.width, page.height, layout.cornerRadius);
-  ctx.fillStyle = theme.pageBackdrop;
-  ctx.fill();
-  ctx.restore();
 
   const toScreen = (x: number, y: number): Point => stagePoint(transform, page, x, y);
 
@@ -685,6 +1584,47 @@ export function drawStage(ctx: SKRSContext2D, state: DrawState): void {
   ctx.textAlign = 'right';
   ctx.fillText('Made with Journey', page.x + page.width, layout.captionY);
   ctx.textAlign = 'left';
+}
+
+export interface StageLayers {
+  /**
+   * The stage background and the window chrome (shadow and page backdrop),
+   * pre-rendered once because they do not change between frames. Blitting the
+   * bitmap is pixel-identical to drawing the gradients and shadow each frame
+   * and removes their per-frame rasterization cost.
+   */
+  readonly chrome: Canvas;
+}
+
+/** Pre-render the static stage layers for one composition. */
+export function createStageLayers(
+  layout: StageLayout,
+  theme: Theme,
+  appearance?: StageAppearance | undefined,
+): StageLayers {
+  const canvas = createCanvas(layout.stage.width, layout.stage.height);
+  const context = canvas.getContext('2d');
+  drawStageChrome(context, layout, theme, appearance);
+  return { chrome: canvas };
+}
+
+/** Draw the stage background followed by the window shadow and backdrop. */
+function drawStageChrome(
+  ctx: SKRSContext2D,
+  layout: StageLayout,
+  theme: Theme,
+  appearance?: StageAppearance | undefined,
+): void {
+  const { stage, page, scale: designScale } = layout;
+  drawStageBackground(ctx, stage, theme, appearance?.background ?? 'theme', designScale);
+  ctx.save();
+  ctx.shadowColor = theme.shadow;
+  ctx.shadowBlur = 70 * designScale;
+  ctx.shadowOffsetY = 26 * designScale;
+  roundedRect(ctx, page.x, page.y, page.width, page.height, layout.cornerRadius);
+  ctx.fillStyle = theme.pageBackdrop;
+  ctx.fill();
+  ctx.restore();
 }
 
 /**
@@ -1123,8 +2063,14 @@ function drawPresentationElement(
       const text = truncateText(ctx, element.text, stage.width * 0.4);
       const width = ctx.measureText(text).width + 26 * scale;
       const height = 30 * scale;
-      const x = clamp(stage.width * (element.x ?? 0.5), 0, stage.width - width);
-      const y = clamp(stage.height * (element.y ?? 0.3), 0, stage.height - height);
+      // Keep the bubble, its rounded border and its text padding fully inside
+      // the frame. A callout placed at x: 0 / y: 1 (lower-left) previously put
+      // the stroke on the canvas edge, clipping the left and bottom borders.
+      const inset = Math.max(4 * scale, 4);
+      const maxX = Math.max(inset, stage.width - width - inset);
+      const maxY = Math.max(inset, stage.height - height - inset);
+      const x = clamp(stage.width * (element.x ?? 0.5), inset, maxX);
+      const y = clamp(stage.height * (element.y ?? 0.3), inset, maxY);
       scrim(ctx, state, x, y, width, height, 6 * scale, 0.85);
       ctx.strokeStyle = accentOf(state);
       ctx.lineWidth = Math.max(1, scale);
@@ -1249,7 +2195,7 @@ function roundedRect(
   ctx.closePath();
 }
 
-function writeToStream(stream: NodeJS.WritableStream, buffer: Buffer): Promise<void> {
+function writeToStream(stream: NodeJS.WritableStream, buffer: Uint8Array): Promise<void> {
   return new Promise((resolve, reject) => {
     stream.write(buffer, (error?: Error | null) => {
       if (error) reject(error);

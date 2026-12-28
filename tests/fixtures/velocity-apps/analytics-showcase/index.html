@@ -1,0 +1,533 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Operations overview - Analytics showcase</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0b0f14;
+        --panel: #121820;
+        --panel-2: #161e28;
+        --line: #232f3c;
+        --text: #e7edf4;
+        --muted: #98a8b9;
+        --accent: #f59e0b;
+        --blue: #38bdf8;
+        --green: #34d399;
+        --pink: #f472b6;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font-family:
+          system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        line-height: 1.45;
+      }
+      .app {
+        display: grid;
+        grid-template-columns: 208px 1fr;
+        min-height: 100vh;
+      }
+      @media (max-width: 820px) {
+        .app {
+          grid-template-columns: 1fr;
+        }
+        aside {
+          display: flex;
+          gap: 8px;
+          flex-wrap: wrap;
+          align-items: center;
+        }
+      }
+      aside {
+        background: #0d131a;
+        border-right: 1px solid var(--line);
+        padding: 16px 12px;
+      }
+      .logo {
+        font-weight: 800;
+        color: var(--accent);
+        padding: 4px 8px 14px;
+        font-size: 1.05rem;
+      }
+      aside nav {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      @media (max-width: 820px) {
+        aside nav {
+          flex-direction: row;
+          flex-wrap: wrap;
+        }
+      }
+      aside button {
+        text-align: left;
+        background: transparent;
+        border: 1px solid transparent;
+        color: var(--muted);
+        padding: 9px 10px;
+        border-radius: 8px;
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      aside button[aria-current='page'] {
+        background: #1a2430;
+        color: var(--text);
+        border-color: var(--line);
+      }
+      main {
+        padding: 18px 22px 28px;
+        min-width: 0;
+      }
+      header {
+        display: flex;
+        gap: 12px;
+        flex-wrap: wrap;
+        align-items: flex-end;
+        justify-content: space-between;
+      }
+      h1 {
+        font-size: 1.7rem;
+        margin: 0 0 4px;
+      }
+      h2 {
+        font-size: 1rem;
+        margin: 0;
+      }
+      .meta {
+        color: var(--muted);
+        font-size: 0.85rem;
+        margin: 0;
+      }
+      .toolbar {
+        display: flex;
+        gap: 8px;
+        align-items: flex-end;
+        flex-wrap: wrap;
+        margin: 14px 0;
+      }
+      label {
+        display: block;
+        font-size: 0.78rem;
+        color: var(--muted);
+      }
+      select,
+      input[type='search'] {
+        margin-top: 4px;
+        padding: 7px 9px;
+        border-radius: 8px;
+        border: 1px solid var(--line);
+        background: #0e141c;
+        color: var(--text);
+        font: inherit;
+      }
+      input[type='search'] {
+        width: 210px;
+      }
+      button.primary {
+        background: var(--accent);
+        color: #251800;
+        border: 0;
+        border-radius: 8px;
+        padding: 8px 13px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      button.ghost {
+        background: transparent;
+        border: 1px solid var(--line);
+        color: var(--text);
+        border-radius: 8px;
+        padding: 7px 11px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      button.ghost[aria-pressed='true'] {
+        border-color: var(--blue);
+        color: var(--blue);
+      }
+      .status {
+        color: var(--green);
+        min-height: 1.5em;
+        font-size: 0.9rem;
+      }
+      .panels {
+        display: grid;
+        grid-template-columns: 1.35fr 1fr 0.8fr;
+        gap: 12px;
+        margin-top: 10px;
+      }
+      @media (max-width: 1060px) {
+        .panels {
+          grid-template-columns: 1fr 1fr;
+        }
+      }
+      @media (max-width: 680px) {
+        .panels {
+          grid-template-columns: 1fr;
+        }
+      }
+      .panel {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 12px;
+        min-width: 0;
+      }
+      .panel-head {
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+        align-items: center;
+        margin-bottom: 8px;
+      }
+      .panel-head span {
+        color: var(--muted);
+        font-size: 0.78rem;
+      }
+      svg {
+        width: 100%;
+        height: 170px;
+        display: block;
+      }
+      .stat {
+        font-size: 1.9rem;
+        font-weight: 800;
+        color: var(--green);
+        margin: 4px 0 2px;
+      }
+      .legend {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-top: 8px;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-top: 8px;
+        font-size: 0.9rem;
+      }
+      th,
+      td {
+        text-align: left;
+        border-bottom: 1px solid var(--line);
+        padding: 7px 6px;
+      }
+      th {
+        color: var(--muted);
+        font-size: 0.78rem;
+        font-weight: 600;
+      }
+      .wide {
+        margin-top: 12px;
+      }
+      .badge {
+        display: inline-block;
+        padding: 2px 7px;
+        border-radius: 999px;
+        font-size: 0.75rem;
+        font-weight: 700;
+        background: #3b1d0a;
+        color: #fdba74;
+      }
+      [hidden] {
+        display: none !important;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="app">
+      <aside>
+        <div class="logo">Pulseboard</div>
+        <nav aria-label="Dashboards">
+          <button type="button" data-view="overview" aria-current="page">Overview</button>
+          <button type="button" data-view="sources">Data sources</button>
+          <button type="button" data-view="alerting">Alerting</button>
+        </nav>
+      </aside>
+      <main>
+        <header>
+          <div>
+            <h1>Operations overview</h1>
+            <p class="meta">Local Grafana-style showcase · 6 panels · synthetic metrics</p>
+          </div>
+        </header>
+        <div class="toolbar" role="group" aria-label="Dashboard filters">
+          <div>
+            <label for="time-range">Time range</label>
+            <select id="time-range">
+              <option value="15">Last 15 minutes</option>
+              <option value="60" selected>Last hour</option>
+              <option value="360">Last 6 hours</option>
+              <option value="1440">Last 24 hours</option>
+            </select>
+          </div>
+          <div>
+            <label for="dashboard-search">Search dashboards</label>
+            <input id="dashboard-search" type="search" placeholder="Search dashboards" />
+          </div>
+          <button type="button" id="refresh" class="primary">Refresh dashboard</button>
+          <button type="button" id="cpu-legend" class="ghost" aria-pressed="true">
+            Toggle CPU series
+          </button>
+          <button type="button" id="memory-legend" class="ghost" aria-pressed="true">
+            Toggle memory series
+          </button>
+        </div>
+        <p id="status" class="status" role="status">Dashboard is current.</p>
+
+        <section id="view-overview">
+          <div class="panels">
+            <section class="panel" aria-labelledby="cpu-heading">
+              <div class="panel-head">
+                <h2 id="cpu-heading">CPU usage</h2>
+                <span>percent</span>
+              </div>
+              <svg viewBox="0 0 420 170" role="img" aria-labelledby="cpu-chart-title">
+                <title id="cpu-chart-title">Line chart of CPU usage</title>
+                <g stroke="#1f2b38" stroke-width="1">
+                  <line x1="0" y1="42" x2="420" y2="42" />
+                  <line x1="0" y1="85" x2="420" y2="85" />
+                  <line x1="0" y1="128" x2="420" y2="128" />
+                </g>
+                <path id="cpu-area" fill="rgba(56, 189, 248, 0.16)" d="" />
+                <polyline id="cpu-line" fill="none" stroke="#38bdf8" stroke-width="2.9" points="" />
+                <polyline
+                  id="mem-line"
+                  fill="none"
+                  stroke="#f472b6"
+                  stroke-width="2.4"
+                  stroke-dasharray="6 4"
+                  points=""
+                />
+              </svg>
+              <div class="legend">
+                <span style="color: var(--blue); font-size: 0.8rem">● CPU</span>
+                <span style="color: var(--pink); font-size: 0.8rem">● Memory</span>
+              </div>
+            </section>
+            <section class="panel" aria-labelledby="rate-heading">
+              <div class="panel-head">
+                <h2 id="rate-heading">Request rate</h2>
+                <span>requests / s</span>
+              </div>
+              <svg viewBox="0 0 320 170" role="img" aria-labelledby="rate-chart-title">
+                <title id="rate-chart-title">Bar chart of request rate by minute</title>
+                <g id="rate-bars"></g>
+                <line x1="18" y1="148" x2="304" y2="148" stroke="#334155" />
+              </svg>
+              <p class="meta" id="rate-note">Peak 184 req/s · average 126 req/s</p>
+            </section>
+            <section class="panel" aria-labelledby="budget-heading">
+              <div class="panel-head">
+                <h2 id="budget-heading">Error budget</h2>
+                <span>30 days</span>
+              </div>
+              <div class="stat" id="budget-value">92.4%</div>
+              <p class="meta">Remaining budget before the error policy is exhausted.</p>
+              <svg viewBox="0 0 220 120" role="img" aria-label="Error budget gauge">
+                <path
+                  d="M24 104 A86 86 0 0 1 196 104"
+                  fill="none"
+                  stroke="#1f2b38"
+                  stroke-width="16"
+                  stroke-linecap="round"
+                />
+                <path
+                  id="gauge"
+                  d="M24 104 A86 86 0 0 1 196 104"
+                  fill="none"
+                  stroke="#34d399"
+                  stroke-width="16"
+                  stroke-linecap="round"
+                  stroke-dasharray="271 271"
+                  stroke-dashoffset="20"
+                />
+              </svg>
+            </section>
+          </div>
+          <section class="panel wide" aria-labelledby="alerts-heading">
+            <div class="panel-head">
+              <h2 id="alerts-heading">Recent alerts</h2>
+              <span>last hour</span>
+            </div>
+            <table>
+              <thead>
+                <tr>
+                  <th>Alert</th>
+                  <th>Service</th>
+                  <th>State</th>
+                  <th>Started</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>High latency</td>
+                  <td>checkout-api</td>
+                  <td><span class="badge">Resolved</span></td>
+                  <td>12 min ago</td>
+                </tr>
+                <tr>
+                  <td>Error spike</td>
+                  <td>search-index</td>
+                  <td>Firing</td>
+                  <td>26 min ago</td>
+                </tr>
+                <tr>
+                  <td>Disk pressure</td>
+                  <td>worker-4</td>
+                  <td><span class="badge">Resolved</span></td>
+                  <td>41 min ago</td>
+                </tr>
+              </tbody>
+            </table>
+          </section>
+        </section>
+
+        <section id="view-sources" hidden>
+          <h2>Data sources</h2>
+          <p>Two local synthetic sources are connected: metrics-store and logs-archive.</p>
+          <button type="button" id="test-source" class="ghost">Test data source</button>
+          <p id="source-status" class="status" role="status">Data source test idle.</p>
+        </section>
+
+        <section id="view-alerting" hidden>
+          <h2>Alerting</h2>
+          <p>Rules watch latency, error rate and disk pressure across services.</p>
+          <button type="button" id="silence-alert" class="ghost">Preview alert silence</button>
+          <p id="alerting-status" class="status" role="status">Alerting preview idle.</p>
+        </section>
+      </main>
+    </div>
+    <script>
+      const seriesByRange = {
+        15: [42, 49, 46, 58, 54, 62, 57, 66, 61, 69, 64, 72, 68, 74, 70, 76],
+        60: [38, 44, 52, 47, 58, 66, 61, 72, 68, 74, 69, 78, 73, 80, 76, 82],
+        360: [31, 36, 42, 48, 45, 54, 62, 58, 67, 72, 68, 75, 71, 79, 74, 80],
+        1440: [26, 32, 38, 44, 52, 49, 58, 64, 61, 69, 73, 68, 76, 72, 78, 75],
+      };
+      const memoryByRange = {
+        15: [58, 59, 60, 60, 61, 62, 62, 63, 63, 64, 64, 65, 65, 66, 66, 67],
+        60: [54, 55, 57, 57, 58, 60, 60, 61, 62, 62, 63, 64, 64, 65, 66, 66],
+        360: [49, 51, 53, 54, 55, 58, 59, 60, 61, 62, 63, 64, 65, 65, 66, 67],
+        1440: [45, 48, 50, 52, 54, 56, 58, 59, 61, 62, 63, 64, 65, 66, 67, 68],
+      };
+      const range = document.getElementById('time-range');
+      const status = document.getElementById('status');
+      const cpuLine = document.getElementById('cpu-line');
+      const memLine = document.getElementById('mem-line');
+      const cpuArea = document.getElementById('cpu-area');
+      const cpuToggle = document.getElementById('cpu-legend');
+      const memoryToggle = document.getElementById('memory-legend');
+      let cpuVisible = true;
+      let memoryVisible = true;
+
+      function points(values, min, max, width, height) {
+        return values
+          .map((value, index) => {
+            const x = (index / (values.length - 1)) * width;
+            const y = height - ((value - min) / (max - min)) * height;
+            return `${x.toFixed(1)},${y.toFixed(1)}`;
+          })
+          .join(' ');
+      }
+
+      function drawCharts() {
+        const rangeKey = range.value;
+        const cpu = seriesByRange[rangeKey];
+        const memory = memoryByRange[rangeKey];
+        const cpuPoints = points(cpu, 0, 100, 400, 136);
+        cpuLine.setAttribute('points', cpuPoints);
+        cpuLine.setAttribute('transform', 'translate(10 12)');
+        memLine.setAttribute('points', points(memory, 0, 100, 400, 136));
+        memLine.setAttribute('transform', 'translate(10 12)');
+        cpuArea.setAttribute('d', `M ${cpuPoints.replace(/ /g, ' L ')} L 410 148 L 10 148 Z`);
+        cpuLine.style.display = cpuVisible ? '' : 'none';
+        cpuArea.style.display = cpuVisible ? '' : 'none';
+        memLine.style.display = memoryVisible ? '' : 'none';
+
+        const rates = cpu.map((value) => Math.round(value * 2.15));
+        const maxRate = Math.max(...rates);
+        const barWidth = 260 / rates.length;
+        document.getElementById('rate-bars').innerHTML = rates
+          .map((value, index) => {
+            const height = Math.round((value / maxRate) * 116);
+            return `<rect x="${(24 + index * barWidth).toFixed(1)}" y="${148 - height}" width="${(barWidth * 0.58).toFixed(1)}" height="${height}" rx="3" fill="#38bdf8" opacity="${(0.55 + (index / rates.length) * 0.45).toFixed(2)}"></rect>`;
+          })
+          .join('');
+        document.getElementById('rate-note').textContent =
+          `Peak ${Math.max(...rates)} req/s · average ${Math.round(rates.reduce((a, b) => a + b, 0) / rates.length)} req/s`;
+        const budget =
+          rangeKey === '60' ? 92.4 : rangeKey === '15' ? 94.1 : rangeKey === '360' ? 90.8 : 89.6;
+        document.getElementById('budget-value').textContent = `${budget}%`;
+        const used = 1 - budget / 100;
+        document
+          .getElementById('gauge')
+          .setAttribute('stroke-dasharray', `${Math.max(4, 271 * (1 - used * 2)).toFixed(1)} 271`);
+      }
+
+      range.addEventListener('change', () => {
+        drawCharts();
+        status.textContent = `Time range: ${range.options[range.selectedIndex].text}.`;
+      });
+      document.getElementById('refresh').addEventListener('click', () => {
+        drawCharts();
+        status.textContent = 'Last refreshed just now.';
+      });
+      cpuToggle.addEventListener('click', () => {
+        cpuVisible = !cpuVisible;
+        cpuToggle.setAttribute('aria-pressed', String(cpuVisible));
+        drawCharts();
+        status.textContent = cpuVisible ? 'CPU series visible.' : 'CPU series hidden.';
+      });
+      memoryToggle.addEventListener('click', () => {
+        memoryVisible = !memoryVisible;
+        memoryToggle.setAttribute('aria-pressed', String(memoryVisible));
+        drawCharts();
+        status.textContent = memoryVisible ? 'Memory series visible.' : 'Memory series hidden.';
+      });
+
+      const views = [...document.querySelectorAll('aside button[data-view]')];
+      function showView(name) {
+        for (const button of views) {
+          if (button.dataset.view === name) button.setAttribute('aria-current', 'page');
+          else button.removeAttribute('aria-current');
+        }
+        document.getElementById('view-overview').hidden = name !== 'overview';
+        document.getElementById('view-sources').hidden = name !== 'sources';
+        document.getElementById('view-alerting').hidden = name !== 'alerting';
+      }
+      for (const button of views) {
+        button.addEventListener('click', () => showView(button.dataset.view));
+      }
+      document.getElementById('test-source').addEventListener('click', () => {
+        document.getElementById('source-status').textContent = 'Data source test passed.';
+      });
+      document.getElementById('silence-alert').addEventListener('click', () => {
+        document.getElementById('alerting-status').textContent =
+          'Alert silence previewed for thirty minutes.';
+      });
+
+      document.getElementById('dashboard-search').addEventListener('input', (event) => {
+        const query = event.target.value.trim();
+        status.textContent = query
+          ? `Filtering dashboards for "${query}".`
+          : 'Dashboard is current.';
+      });
+
+      drawCharts();
+    </script>
+  </body>
+</html>

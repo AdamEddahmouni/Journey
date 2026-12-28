@@ -1,44 +1,64 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import {
   agentPlatform,
   aiEndpointIssue,
+  analyzePresentationDiagnostics,
   aiProviderFromEnv,
+  assessProject,
+  buildRegenerationPlan,
+  executeRegeneration,
+  loadProvenanceFromRun,
+  validateRegenerationPlan,
   checkChromium,
+  clearDiscoveryCache,
   createDesktopRuntime,
   createModelPlanner,
   createOpenAiCompatibleProvider,
   DEFAULT_EXPLORER_OPTIONS,
+  defaultBloodCdpUrl,
   DesktopRecorder,
+  ENGINE_CAPABILITIES,
+  probeBloodEngine,
   describeAiEndpoint,
   discover,
   experimentalCompose,
   exportRun,
   FakeDesktop,
+  MAX_DISCOVERY_CONCURRENCY,
   MINIMUM_NODE_VERSION,
+  parseBrowserEngineSelection,
   parseRequestAllowlist,
   plan,
   PlanValidationError,
+  probeEngineCapabilities,
   presentProject,
   previewProject,
   recordProject,
+  resolveObjectiveProfile,
+  resolvePresentationVariant,
   runAgentSession,
   saveAuthorizedSession,
   supportsNodeVersion,
   validateProject,
   type AgentPlanner,
   type AiProviderConfig,
+  type BrowserEngineSelection,
+  type ComposeStats,
+  type ComposeWorkers,
   type AxSource,
   type DesktopRuntime,
   type DesktopSurface,
+  type ExportEncoder,
   type ExportQuality,
   type ModelProvider,
   type PlannerMode,
   type Pace,
   type PlanResult,
   type RecordResult,
+  type ResolvedBrowserEngine,
   type ThemeName,
   type VideoFormat,
   writeDesktopProjection,
@@ -55,6 +75,7 @@ import {
   type JourneyStep,
 } from '@journey/protocol';
 import type { Command } from 'commander';
+import { registerBatchCommand } from './batch-command.js';
 import { askConfirmation, CliUsageError, createRuntime, type CliRuntime } from './ci.js';
 import { runMcpServer } from './mcp.js';
 
@@ -65,6 +86,8 @@ import { runMcpServer } from './mcp.js';
 export function registerCommands(program: Command): void {
   // --ci is a global option; read it lazily because it is parsed after registration.
   const runtime = createRuntime(() => program.opts().ci === true);
+
+  registerBatchCommand(program, runtime);
 
   program
     .command('init')
@@ -91,121 +114,193 @@ export function registerCommands(program: Command): void {
       });
     });
 
-  program
-    .command('discover <url>')
-    .description('Inspect an application')
-    .option('--json', 'print the raw discovery result')
-    .option(
-      '--no-side-effects',
-      'block state-changing requests to the application and stop the run',
-    )
-    .option(
-      '--allow-request <request>',
-      'allow one state-changing request: "METHOD origin/path" (repeatable; * wildcard in path)',
-      collectRepeated,
-      [],
-    )
-    .option('--probe-states', 'activate up to four safe view controls per page to observe them')
-    .option(
-      '--max-pages <count>',
-      'maximum pages to discover',
-      String(DEFAULT_EXPLORER_OPTIONS.maxPages),
-    )
-    .option(
-      '--max-depth <depth>',
-      'maximum link depth to discover',
-      String(DEFAULT_EXPLORER_OPTIONS.maxDepth),
-    )
-    .option(
-      '--discovery-timeout <seconds>',
-      'discovery budget in seconds',
-      String(DEFAULT_EXPLORER_OPTIONS.timeoutMs / 1_000),
-    )
-    .option(
-      '--storage-state <file>',
-      'authorized browser session state for a logged-in application',
-    )
-    .action(
-      async (
-        url: string,
-        options: SideEffectOptions & {
+  addEngineOptions(
+    program
+      .command('discover <url>')
+      .description('Inspect an application')
+      .option('--goal <goal>', 'application objective for discovery ordering')
+      .option('--json', 'print the raw discovery result')
+      .option(
+        '--no-side-effects',
+        'block state-changing requests to the application and stop the run',
+      )
+      .option(
+        '--allow-request <request>',
+        'allow one state-changing request: "METHOD origin/path" (repeatable; * wildcard in path)',
+        collectRepeated,
+        [],
+      )
+      .option('--probe-states', 'activate up to four safe view controls per page to observe them')
+      .option(
+        '--max-pages <count>',
+        'maximum pages to discover',
+        String(DEFAULT_EXPLORER_OPTIONS.maxPages),
+      )
+      .option(
+        '--max-depth <depth>',
+        'maximum link depth to discover',
+        String(DEFAULT_EXPLORER_OPTIONS.maxDepth),
+      )
+      .option(
+        '--discovery-timeout <seconds>',
+        'discovery budget in seconds',
+        String(DEFAULT_EXPLORER_OPTIONS.timeoutMs / 1_000),
+      )
+      .option(
+        '--concurrency <count>',
+        'parallel read-only pages to read at once: 1-4 (sequential fallback for probing, sessions, headed or non-Chromium)',
+        '1',
+      )
+      .option('--navigation-timeout <seconds>', 'per-page navigation timeout in seconds', '15')
+      .option(
+        '--storage-state <file>',
+        'authorized browser session state for a logged-in application',
+      )
+      .option(
+        '--discovery-cache <dir>',
+        'reuse fresh discovered page maps from this local directory',
+      )
+      .option(
+        '--refresh-discovery',
+        'ignore cached pages for this run (fresh pages are still cached)',
+      )
+      .option('--clear-discovery-cache', 'delete the --discovery-cache directory before this run'),
+  ).action(
+    async (
+      url: string,
+      options: SideEffectOptions &
+        EngineOptions & {
+          goal?: string;
           json?: boolean;
           probeStates?: boolean;
           storageState?: string;
+          discoveryCache?: string;
+          refreshDiscovery?: boolean;
+          clearDiscoveryCache?: boolean;
           maxPages: string;
           maxDepth: string;
           discoveryTimeout: string;
+          concurrency: string;
+          navigationTimeout: string;
         },
-      ) => {
-        // --json promises machine-readable output: the progress line would
-        // corrupt it, so it is only printed for the human-readable form.
-        if (!options.json) runtime.progress(`Discovering ${url}`);
-        const sideEffects = sideEffectSettings(options);
-        const result = await discover(url, {
-          ...DEFAULT_EXPLORER_OPTIONS,
-          maxPages: parseInteger(options.maxPages, 'max-pages', 1),
-          maxDepth: parseInteger(options.maxDepth, 'max-depth', 0),
-          timeoutMs: parseInteger(options.discoveryTimeout, 'discovery-timeout', 1) * 1_000,
-          ...(options.probeStates ? { maxProbesPerPage: 4 } : {}),
-          storageState: options.storageState,
-          ...sideEffects,
-        });
-        if (options.json) {
-          // In CI mode the envelope is the only document on stdout.
-          if (!runtime.ci) {
-            console.log(JSON.stringify(result, null, 2));
-            return;
+    ) => {
+      // --json promises machine-readable output: the progress line would
+      // corrupt it, so it is only printed for the human-readable form.
+      if (!options.json) runtime.progress(`Discovering ${url}`);
+      const sideEffects = sideEffectSettings(options);
+      prepareDiscoveryCache(options);
+      const concurrency = parseInteger(options.concurrency, 'concurrency', 1);
+      if (concurrency > MAX_DISCOVERY_CONCURRENCY) {
+        fail(
+          `--concurrency must be an integer from 1 to ${MAX_DISCOVERY_CONCURRENCY}, got "${options.concurrency}".`,
+        );
+      }
+      const navigationTimeoutSeconds = parseInteger(
+        options.navigationTimeout,
+        'navigation-timeout',
+        1,
+      );
+      if (navigationTimeoutSeconds > 120) {
+        fail(`--navigation-timeout must be 1 to 120 seconds, got "${options.navigationTimeout}".`);
+      }
+      const result = await discover(url, {
+        ...DEFAULT_EXPLORER_OPTIONS,
+        maxPages: parseInteger(options.maxPages, 'max-pages', 1),
+        maxDepth: parseInteger(options.maxDepth, 'max-depth', 0),
+        timeoutMs: parseInteger(options.discoveryTimeout, 'discovery-timeout', 1) * 1_000,
+        ...(concurrency > 1 ? { maxConcurrency: concurrency } : {}),
+        navigationTimeoutMs: navigationTimeoutSeconds * 1_000,
+        ...(options.probeStates ? { maxProbesPerPage: 4 } : {}),
+        ...(options.goal?.trim() ? { objective: options.goal } : {}),
+        storageState: options.storageState,
+        browserEngine: parseEngine(options.engine),
+        bloodCdpUrl: options.bloodCdpUrl,
+        ...(options.discoveryCache
+          ? { discoveryCache: { dir: resolve(options.discoveryCache) } }
+          : {}),
+        ...(options.refreshDiscovery ? { refreshDiscovery: true } : {}),
+        ...sideEffects,
+      });
+      if (options.json) {
+        // In CI mode the envelope is the only document on stdout.
+        if (!runtime.ci) {
+          console.log(JSON.stringify(result, null, 2));
+          return;
+        }
+      } else {
+        runtime.info(`\nDiscovered ${result.pages.length} page(s):`);
+        for (const page of result.pages) {
+          runtime.info(`\n  ${page.url}`);
+          runtime.info(`    title:    ${page.title}`);
+          if (page.headings.length > 0) {
+            runtime.info(`    headings: ${page.headings.slice(0, 5).join(' | ')}`);
           }
-        } else {
-          runtime.info(`\nDiscovered ${result.pages.length} page(s):`);
-          for (const page of result.pages) {
-            runtime.info(`\n  ${page.url}`);
-            runtime.info(`    title:    ${page.title}`);
-            if (page.headings.length > 0) {
-              runtime.info(`    headings: ${page.headings.slice(0, 5).join(' | ')}`);
-            }
-            const sensitive = page.elements.filter((element) => element.sensitive).length;
-            runtime.info(`    elements: ${page.elements.length} (${sensitive} sensitive)`);
-            if (page.views?.length) {
-              runtime.info(
-                `    views:    ${page.views.length} (${page.views.filter((view) => view.active).length} active)`,
-              );
-            }
-            if (page.transitions?.length) {
-              const observed = page.transitions.filter((entry) => entry.observed).length;
-              runtime.info(`    transitions: ${page.transitions.length} (${observed} observed)`);
-            }
-            if (page.featureGroups?.length) {
-              runtime.info(`    feature groups: ${page.featureGroups.length}`);
-            }
-          }
-          const diagnostics = result.diagnostics;
-          if (diagnostics) {
+          const sensitive = page.elements.filter((element) => element.sensitive).length;
+          runtime.info(`    elements: ${page.elements.length} (${sensitive} sensitive)`);
+          if (page.views?.length) {
             runtime.info(
-              `\nDiscovery: ${diagnostics.pagesVisited} page(s), ${diagnostics.pagesSkipped} skipped, ${(diagnostics.elapsedMs / 1_000).toFixed(1)}s, stopped: ${diagnostics.stopReason}`,
+              `    views:    ${page.views.length} (${page.views.filter((view) => view.active).length} active)`,
             );
-            if (diagnostics.probes) {
-              const probes = diagnostics.probes;
-              runtime.info(
-                `  probes: ${probes.attempted} attempted, ${probes.observed} observed, ${probes.restored} restored${probes.failedRestore > 0 ? `, ${probes.failedRestore} NOT restored` : ''}`,
-              );
-            }
-            if (
-              diagnostics.inaccessible.viewsWithoutControl > 0 ||
-              diagnostics.inaccessible.hiddenElementsWithoutPrerequisite > 0
-            ) {
-              runtime.info(
-                `  inaccessible: ${diagnostics.inaccessible.viewsWithoutControl} view(s) without a control, ${diagnostics.inaccessible.hiddenElementsWithoutPrerequisite} hidden control(s) without a prerequisite`,
-              );
-            }
-            for (const message of diagnostics.unsupportedInteractions.slice(0, 8)) {
-              runtime.info(`  unsupported: ${message}`);
-            }
+          }
+          if (page.transitions?.length) {
+            const observed = page.transitions.filter((entry) => entry.observed).length;
+            runtime.info(`    transitions: ${page.transitions.length} (${observed} observed)`);
+          }
+          if (page.featureGroups?.length) {
+            runtime.info(`    feature groups: ${page.featureGroups.length}`);
           }
         }
-        runtime.report('discover', { ok: true, result });
-      },
-    );
+        const diagnostics = result.diagnostics;
+        if (diagnostics) {
+          runtime.info(
+            `\nDiscovery: ${diagnostics.pagesVisited} page(s), ${diagnostics.pagesSkipped} skipped, ${(diagnostics.elapsedMs / 1_000).toFixed(1)}s, stopped: ${diagnostics.stopReason}`,
+          );
+          if (diagnostics.probes) {
+            const probes = diagnostics.probes;
+            runtime.info(
+              `  probes: ${probes.attempted} attempted, ${probes.observed} observed, ${probes.restored} restored${probes.failedRestore > 0 ? `, ${probes.failedRestore} NOT restored` : ''}`,
+            );
+          }
+          if (
+            diagnostics.inaccessible.viewsWithoutControl > 0 ||
+            diagnostics.inaccessible.hiddenElementsWithoutPrerequisite > 0
+          ) {
+            runtime.info(
+              `  inaccessible: ${diagnostics.inaccessible.viewsWithoutControl} view(s) without a control, ${diagnostics.inaccessible.hiddenElementsWithoutPrerequisite} hidden control(s) without a prerequisite`,
+            );
+          }
+          if (diagnostics.cache) {
+            const cache = diagnostics.cache;
+            runtime.info(
+              `  cache: ${cache.hits} hit(s), ${cache.misses} miss(es), ${cache.writes} written${cache.stale > 0 ? `, ${cache.stale} stale` : ''}${cache.invalid > 0 ? `, ${cache.invalid} invalid` : ''}${cache.refreshed > 0 ? `, ${cache.refreshed} refreshed` : ''}`,
+            );
+          }
+          if (diagnostics.parallel) {
+            const parallel = diagnostics.parallel;
+            runtime.info(
+              `  parallel: requested ${parallel.requested}, used ${parallel.concurrency} (per-origin ${parallel.perOriginConcurrency}), ${parallel.workersOpened} worker(s), ${parallel.maxActive} active${parallel.fallbackReason ? `, fallback: ${parallel.fallbackReason}` : ''}`,
+            );
+          }
+          if (diagnostics.objective) {
+            const objective = diagnostics.objective;
+            runtime.info(
+              `  objective: coverage ${Math.round(objective.coverage * 100)}% (${objective.matchedTerms.length}/${objective.terms.length} terms)${objective.missingTerms.length > 0 ? `, missing: ${objective.missingTerms.join(', ')}` : ''}`,
+            );
+          }
+          if (diagnostics.duplicateContent && diagnostics.duplicateContent.length > 0) {
+            runtime.info(`  duplicate content: ${diagnostics.duplicateContent.length} group(s)`);
+          }
+          for (const message of diagnostics.unsupportedInteractions.slice(0, 8)) {
+            runtime.info(`  unsupported: ${message}`);
+          }
+        }
+        if (result.engine) {
+          runtime.info(`\nEngine: ${result.engine.engine} (${result.engine.reason})`);
+        }
+      }
+      runtime.report('discover', { ok: true, result });
+    },
+  );
 
   addSessionOption(
     addPlanOptions(
@@ -231,6 +326,10 @@ export function registerCommands(program: Command): void {
               steps: result.steps,
               notes: result.notes,
               narrative: result.narrative ?? null,
+              workflow: result.workflow ?? null,
+              engine: result.engine ?? null,
+              objectiveProfile: result.objectiveProfile ?? null,
+              outcome: result.outcome ?? null,
             },
             null,
             2,
@@ -239,7 +338,7 @@ export function registerCommands(program: Command): void {
         console.error(`Wrote ${options.out}`);
         return;
       }
-      printPlan(runtime, result.steps, result.notes);
+      printPlan(runtime, result.steps, result.notes, result.engine);
       runtime.info(`\nWrote ${options.out}`);
       runtime.report('plan', {
         ok: true,
@@ -248,10 +347,295 @@ export function registerCommands(program: Command): void {
           planner: result.planner,
           steps: result.steps,
           notes: result.notes,
+          browserEngine: result.engine?.engine ?? null,
+          browserEngineRequested: result.engine?.requested ?? null,
+          browserEngineReason: result.engine?.reason ?? null,
+          workflow: result.workflow ?? null,
+          objectiveProfile: result.objectiveProfile ?? null,
+          outcome: result.outcome ?? null,
         },
       });
     },
   );
+
+  program
+    .command('diagnose <project>')
+    .description('Analyze presentation geometry, pacing and framing for measurable problems')
+    .option('--run <dir>', 'recorded run directory for timeline and frame evidence')
+    .option('--json', 'print the diagnostics report as one JSON document')
+    .action(async (file: string, options: { run?: string; json?: boolean }) => {
+      const project = readProject(file);
+      let timeline: unknown;
+      let frames: unknown;
+      if (options.run !== undefined) {
+        const runDir = resolve(options.run);
+        const timelinePath = join(runDir, 'timeline.json');
+        const framesPath = join(runDir, 'frames.json');
+        if (!existsSync(timelinePath) || !existsSync(framesPath)) {
+          return fail(`Run directory ${runDir} is missing timeline.json or frames.json.`);
+        }
+        try {
+          timeline = JSON.parse(readFileSync(timelinePath, 'utf8'));
+          frames = JSON.parse(readFileSync(framesPath, 'utf8'));
+        } catch (error) {
+          return fail(`Run ${runDir} has invalid JSON: ${formatError(error)}`);
+        }
+        if (typeof timeline !== 'object' || timeline === null || !Array.isArray(frames)) {
+          return fail(`Run ${runDir} has an invalid timeline or frame manifest shape.`);
+        }
+      }
+      const report = analyzePresentationDiagnostics({
+        project,
+        ...(timeline === undefined ? {} : { timeline: timeline as never }),
+        ...(frames === undefined ? {} : { frames: frames as never }),
+      });
+      if (options.json && !runtime.ci) {
+        console.log(JSON.stringify(report, null, 2));
+      } else {
+        runtime.info(
+          `\nDiagnostics for ${report.project.name}: ${report.summary.total} finding(s) (${report.summary.errors} error, ${report.summary.warnings} warning, ${report.summary.infos} info)`,
+        );
+        runtime.info(
+          `  ${report.summary.deterministicDefects} deterministic defect(s), ${report.summary.heuristicRecommendations} heuristic recommendation(s); evidence: ${report.evaluationStatus}`,
+        );
+        for (const item of report.diagnostics) {
+          const at = item.timestampMs === null ? 'time unknown' : `${item.timestampMs} ms`;
+          runtime.info(
+            `  [${item.severity}] ${item.kind} (${item.classification}) at ${at}${item.scene ? `, scene ${item.scene}` : ''}: ${item.message}`,
+          );
+          runtime.info(`    fix: ${item.correctiveAction}`);
+        }
+        for (const skipped of report.notEvaluated) {
+          runtime.info(`  not evaluated: ${skipped.check} - ${skipped.reason}`);
+        }
+      }
+      runtime.report('diagnose', { ok: true, result: report });
+    });
+
+  program
+    .command('assess <project>')
+    .description('Assess scene freshness and regeneration scope without changing recordings')
+    .option('--run <dir>', 'recorded run directory (default: the project file directory)')
+    .option('--out <file>', 'write the assessment JSON report to this file')
+    .option('--plan-out <file>', 'write a read-only regeneration plan for this assessment')
+    .option('--json', 'print the assessment report as JSON')
+    .option('--no-live', 'skip live application inspection (application checks become unknown)')
+    .option('--max-pages <count>', 'live discovery page limit', '10')
+    .option('--max-depth <count>', 'live discovery depth limit', '2')
+    .option('--timeout <seconds>', 'live discovery timeout in seconds', '60')
+    .option('--app-version <version>', 'current application version, when known')
+    .action(
+      async (
+        file: string,
+        options: {
+          run?: string;
+          out?: string;
+          planOut?: string;
+          json?: boolean;
+          live?: boolean;
+          maxPages?: string;
+          maxDepth?: string;
+          timeout?: string;
+          appVersion?: string;
+        },
+      ) => {
+        let projectPath = resolve(file);
+        if (existsSync(projectPath) && statSync(projectPath).isDirectory()) {
+          projectPath = join(projectPath, 'demo.journey.json');
+        }
+        const project = readProject(projectPath);
+        let runDir: string | undefined = options.run ? resolve(options.run) : undefined;
+        if (runDir === undefined) {
+          const candidate = dirname(projectPath);
+          if (
+            existsSync(join(candidate, 'run.json')) ||
+            existsSync(join(candidate, 'provenance.json')) ||
+            existsSync(join(candidate, 'timeline.json'))
+          ) {
+            runDir = candidate;
+          }
+        }
+        let freshDiscovery: Awaited<ReturnType<typeof discover>> | undefined;
+        let discoveryError: string | undefined;
+        if (options.live !== false) {
+          runtime.progress(`Assessing ${project.name} against ${project.target.url}`);
+          try {
+            freshDiscovery = await discover(project.target.url, {
+              ...DEFAULT_EXPLORER_OPTIONS,
+              maxPages: parseInteger(options.maxPages ?? '10', 'max-pages', 1),
+              maxDepth: parseInteger(options.maxDepth ?? '2', 'max-depth', 0),
+              timeoutMs: parseInteger(options.timeout ?? '60', 'timeout', 1) * 1_000,
+              headless: true,
+              browserEngine: 'chromium',
+            });
+          } catch (error) {
+            discoveryError = error instanceof Error ? error.message : String(error);
+          }
+        }
+        const assessment = assessProject(project, {
+          ...(runDir === undefined ? {} : { runDir }),
+          ...(freshDiscovery === undefined ? {} : { freshDiscovery }),
+          ...(discoveryError === undefined ? {} : { discoveryError }),
+          ...(options.appVersion === undefined ? {} : { applicationVersion: options.appVersion }),
+          ...(options.live === false
+            ? { noLiveReason: 'live application check skipped (--no-live)' }
+            : {}),
+        });
+        const serialized = `${JSON.stringify(assessment, null, 2)}\n`;
+        if (options.out) {
+          writeFileSync(resolve(options.out), serialized);
+        }
+        if (options.planOut) {
+          if (runDir === undefined) {
+            throw new CliUsageError(
+              '--plan-out needs the recorded run (--run <dir> or a project file inside the run folder).',
+            );
+          }
+          const loaded = loadProvenanceFromRun(runDir);
+          if (!loaded.document) {
+            throw new CliUsageError(
+              `Cannot write a regeneration plan: ${loaded.error ?? 'missing provenance.json'}.`,
+            );
+          }
+          const plan = buildRegenerationPlan(project, assessment, loaded.document);
+          writeFileSync(
+            resolve(options.planOut),
+            `${JSON.stringify(plan, null, 2)}
+`,
+          );
+          runtime.info(
+            `
+Regeneration plan: ${plan.summary.reuseScenes} reuse, ${plan.summary.recaptureScenes} recapture, ${plan.summary.reviewScenes} review, ${plan.summary.blockedScenes} blocked; executable: ${plan.summary.executable ? 'yes' : 'no'}`,
+          );
+          runtime.info(`Wrote ${options.planOut}`);
+        }
+        if (options.json && !runtime.ci) {
+          console.log(JSON.stringify(assessment, null, 2));
+        } else {
+          runtime.info(`\nAssessment for ${project.name} (read-only)`);
+          runtime.info(
+            assessment.provenance.found
+              ? `  provenance: run ${assessment.provenance.runId ?? '?'}, version ${assessment.provenance.version}`
+              : `  provenance: unavailable (${assessment.provenance.error ?? 'missing'})`,
+          );
+          runtime.info(
+            assessment.application.checked
+              ? `  live application: observed ${assessment.application.discovery?.pages ?? 0} page(s)`
+              : `  live application: ${assessment.application.error ?? 'not observed'}`,
+          );
+          if (assessment.presentationOnlyChanges.length > 0) {
+            runtime.info(
+              `  presentation-only changes (re-render, not recapture): ${assessment.presentationOnlyChanges.join(', ')}`,
+            );
+          }
+          if (!assessment.captureDependencies.ok) {
+            runtime.info(
+              `  capture dependencies: ${assessment.captureDependencies.issues.join('; ')}`,
+            );
+          }
+          runtime.info('  scenes:');
+          for (const scene of assessment.scenes) {
+            const flags = [
+              scene.reusable ? 'reusable' : 'not reusable',
+              scene.requiresRender ? 're-render' : '',
+            ]
+              .filter(Boolean)
+              .join(', ');
+            runtime.info(`    ${scene.name}: ${scene.status} (${flags})`);
+            for (const reason of scene.reasons) runtime.info(`      - ${reason}`);
+          }
+          const summary = assessment.summary;
+          runtime.info(
+            `\n  reuse: ${summary.reusableScenes}/${summary.totalScenes} scene(s), ${summary.reusableMs} ms of ${summary.fullRecaptureMs} ms reusable`,
+          );
+          runtime.info(
+            `  recapture required: ${summary.recaptureRequiredScenes}; review required: ${summary.reviewRequiredScenes}; re-render: ${summary.requiresRenderScenes}; estimated recapture: ${summary.estimatedRecaptureMs} ms`,
+          );
+          if (options.out) runtime.info(`\nWrote ${options.out}`);
+        }
+        runtime.report('assess', { ok: true, result: assessment });
+      },
+    );
+
+  program
+    .command('regenerate <plan>')
+    .description('Execute an approved regeneration plan into a new run folder')
+    .requiredOption('--project <file>', 'original Journey project file')
+    .requiredOption('--run <dir>', 'original recorded run directory')
+    .requiredOption('--out <dir>', 'new destination directory for the regenerated run')
+    .option('--approve', 'confirm the validated plan may recapture and export')
+    .option('--format <format>', 'output format: mp4, webm or gif', 'mp4')
+    .option('--quality <quality>', 'encoding effort: draft, balanced or high', 'balanced')
+    .option('--app-version <version>', 'current application version, when known')
+    .option('--json', 'print the regeneration result as JSON')
+    .action(
+      async (
+        planFile: string,
+        options: {
+          project: string;
+          run: string;
+          out: string;
+          approve?: boolean;
+          format?: string;
+          quality?: string;
+          appVersion?: string;
+          json?: boolean;
+        },
+      ) => {
+        const planPath = resolve(planFile);
+        if (!existsSync(planPath)) throw new CliUsageError(`Plan file not found: ${planFile}`);
+        let rawPlan: unknown;
+        try {
+          rawPlan = JSON.parse(readFileSync(planPath, 'utf8'));
+        } catch (error) {
+          throw new CliUsageError(
+            `Cannot read plan ${planFile}: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+        const validated = validateRegenerationPlan(rawPlan);
+        if (!validated.ok) throw new CliUsageError(`Invalid regeneration plan: ${validated.error}`);
+        if (options.approve !== true) {
+          throw new CliUsageError(
+            'Regeneration needs explicit approval: review the plan, then pass --approve.',
+          );
+        }
+        const format = options.format ?? 'mp4';
+        if (!['mp4', 'webm', 'gif'].includes(format)) {
+          throw new CliUsageError(`Unknown format "${format}". Use mp4, webm or gif.`);
+        }
+        const quality = options.quality ?? 'balanced';
+        if (!['draft', 'balanced', 'high'].includes(quality)) {
+          throw new CliUsageError(`Unknown quality "${quality}". Use draft, balanced or high.`);
+        }
+        const project = readProject(resolve(options.project));
+        runtime.progress(`Regenerating ${project.name} into ${resolve(options.out)}`);
+        const result = await executeRegeneration(validated.plan, {
+          project,
+          runDir: resolve(options.run),
+          outputDir: resolve(options.out),
+          approve: true,
+          format: format as VideoFormat,
+          quality: quality as ExportQuality,
+          ...(options.appVersion === undefined ? {} : { applicationVersion: options.appVersion }),
+          onProgress: (message: string, fraction?: number) => runtime.progress(message, fraction),
+        });
+        if (options.json && !runtime.ci) {
+          console.log(JSON.stringify(result, null, 2));
+        } else {
+          runtime.info(`
+Regenerated ${project.name}`);
+          runtime.info(`  reused scenes: ${result.reusedScenes.join(', ') || 'none'}`);
+          runtime.info(`  recaptured scenes: ${result.recapturedScenes.join(', ') || 'none'}`);
+          runtime.info(
+            `  timeline: ${result.timeline.durationMs} ms, ${result.timeline.frames} frames, ${result.timeline.events} events`,
+          );
+          if (result.outputPath) runtime.info(`  output: ${result.outputPath}`);
+          runtime.info(`  run folder: ${result.outputRunDir}`);
+          runtime.info('  source recording verified unchanged');
+        }
+        runtime.report('regenerate', { ok: true, result });
+      },
+    );
 
   program
     .command('validate <file>')
@@ -286,24 +670,30 @@ export function registerCommands(program: Command): void {
       runtime.report('validate', { ok: true, result: { valid: true, issues, project: summary } });
     });
 
-  addSideEffectOptions(
-    program
-      .command('preview <file>')
-      .description('Execute a visible preview')
-      .option('--headless', 'run without a visible browser')
-      .option('--allow-consequential-actions', 'permit clicks the safety policy blocks by default')
-      .option(
-        '--storage-state <file>',
-        'authorized browser session state for a logged-in application',
-      ),
+  addEngineOptions(
+    addSideEffectOptions(
+      program
+        .command('preview <file>')
+        .description('Execute a visible preview')
+        .option('--headless', 'run without a visible browser')
+        .option(
+          '--allow-consequential-actions',
+          'permit clicks the safety policy blocks by default',
+        )
+        .option(
+          '--storage-state <file>',
+          'authorized browser session state for a logged-in application',
+        ),
+    ),
   ).action(
     async (
       file: string,
-      options: SideEffectOptions & {
-        headless?: boolean;
-        allowConsequentialActions?: boolean;
-        storageState?: string;
-      },
+      options: SideEffectOptions &
+        EngineOptions & {
+          headless?: boolean;
+          allowConsequentialActions?: boolean;
+          storageState?: string;
+        },
     ) => {
       const project = readProject(file);
       const sideEffects = sideEffectSettings(options);
@@ -313,6 +703,8 @@ export function registerCommands(program: Command): void {
           headed: !options.headless,
           allowConsequentialActions: Boolean(options.allowConsequentialActions),
           storageState: options.storageState,
+          browserEngine: parseEngine(options.engine),
+          bloodCdpUrl: options.bloodCdpUrl,
           ...sideEffects,
           signal,
           onProgress: (message) => runtime.info(`  ${message}`),
@@ -324,20 +716,32 @@ export function registerCommands(program: Command): void {
         result: {
           events: result.events.length,
           recoveries: result.recoveries,
+          browserEngine: result.browserEngine ?? null,
+          browserEngineRequested: result.browserEngineRequested ?? null,
+          browserEngineReason: result.browserEngineReason ?? null,
+          browserEngineProbe: result.browserEngineProbe ?? null,
+          browserEngineProbeError: result.browserEngineProbeError ?? null,
           ...(result.guard === undefined ? {} : { guard: result.guard }),
         },
       });
     },
   );
 
-  addSessionOption(
-    addSideEffectOptions(
-      addRecordingOptions(
-        program
-          .command('record <file>')
-          .description('Execute and capture the demonstration')
-          .option('-o, --out <dir>', 'runs directory', 'artifacts/runs')
-          .option('--no-export', 'capture only; do not compose a video'),
+  addEngineOptions(
+    addSessionOption(
+      addSideEffectOptions(
+        addRecordingOptions(
+          program
+            .command('record <file>')
+            .description('Execute and capture the demonstration')
+            .option('-o, --out <dir>', 'runs directory', 'artifacts/runs')
+            .option('--no-export', 'capture only; do not compose a video')
+            .option(
+              '--capture-viewport <WxH>',
+              'browser viewport for recording, e.g. 450x800 for native portrait (default 1920x1080)',
+            )
+            .option('--device-scale-factor <n>', 'browser device scale factor 1-4 (default 2)'),
+        ),
       ),
     ),
   ).action(async (file: string, options: RecordOptions & { out: string; export?: boolean }) => {
@@ -352,10 +756,19 @@ export function registerCommands(program: Command): void {
     .option('--theme <theme>', 'light | dark')
     .option('--pace <pace>', 'fast | normal | slow')
     .option('--size <WxH>', 'output size override, e.g. 1280x720')
-    .option('--format <format>', 'mp4 | webm | gif', 'mp4')
+    .option(
+      '--presentation-variant <variant>',
+      'presentation preset: apply look and pacing without recapture',
+    )
+    .option('--format <format>', 'mp4 | webm | gif; a variant default applies when omitted')
     .option('--fps <fps>', 'output frame rate override')
-    .option('--quality <quality>', 'draft | balanced | high', 'balanced')
+    .option(
+      '--quality <quality>',
+      'draft | balanced | high; a variant default applies when omitted',
+    )
+    .option('--encoder <encoder>', 'video encoder: software | qsv | nvenc | auto', 'software')
     .option('--gif-palette <mode>', 'GIF palette: auto | single-pass | two-pass')
+    .option('--workers <n>', 'composition threads: auto (default) or 1-8')
     .option('--no-cache', 're-encode instead of reusing an identical cached export')
     .option('-o, --out <file>', 'output video file')
     .action(
@@ -365,43 +778,85 @@ export function registerCommands(program: Command): void {
           theme?: string;
           pace?: string;
           size?: string;
+          presentationVariant?: string;
           format?: string;
           fps?: string;
           quality?: string;
+          encoder?: string;
           gifPalette?: string;
+          workers?: string;
           cache?: boolean;
           out?: string;
         },
       ) => {
         // Parse every option before touching the run, so a bad value is the error reported.
-        const stage = options.size ? parseStageSize(options.size) : undefined;
-        const theme = parseTheme(options.theme);
-        const pace = parsePace(options.pace);
-        const format = parseVideoFormat(options.format);
+        let variant: ReturnType<typeof resolvePresentationVariant> | undefined;
+        if (options.presentationVariant !== undefined) {
+          try {
+            variant = resolvePresentationVariant({ variant: options.presentationVariant });
+          } catch (error) {
+            return fail(error instanceof Error ? error.message : String(error));
+          }
+        }
+        // Precedence: explicit CLI flags > variant defaults > CLI defaults.
+        const stage = options.size ? parseStageSize(options.size) : variant?.exportOptions.stage;
+        const theme = parseTheme(options.theme) ?? variant?.exportOptions.theme;
+        const pace = parsePace(options.pace) ?? variant?.exportOptions.pace;
+        const format = parseVideoFormat(options.format) ?? variant?.exportOptions.format ?? 'mp4';
+        const quality =
+          parseQuality(options.quality) ?? variant?.exportOptions.quality ?? 'balanced';
         const fps = options.fps === undefined ? undefined : parseInteger(options.fps, 'fps', 1);
+        const workers = parseComposeWorkers(options.workers);
+        const encoder = parseExportEncoder(options.encoder);
         const runDir = resolve(run);
         if (!existsSync(runDir)) fail(`Run directory not found: ${runDir}.`);
         runtime.progress('Composing video', 0);
+        let compose: ComposeStats | undefined;
         const output = await withInterruptCancellation((signal) =>
           exportRun(runDir, {
             theme,
             pace,
             stage,
             format,
-            fps,
-            quality: parseQuality(options.quality),
+            fps: fps ?? variant?.exportOptions.fps,
+            motion: variant?.exportOptions.motion,
+            quality,
+            encoder,
             gifPalette: parseGifPalette(options.gifPalette),
+            workers,
             cache: options.cache === false ? false : undefined,
             outputPath: options.out ? resolve(options.out) : undefined,
             signal,
             onCache: (hit) => {
               if (hit) runtime.info('Reused a cached export for identical inputs.');
             },
+            onStats: (stats) => {
+              compose = stats;
+            },
             onProgress: (fraction) => runtime.progress('Composing video', fraction),
           }),
         );
         runtime.info(`\nExported ${output}`);
-        runtime.report('export', { ok: true, result: { output } });
+        runtime.report('export', {
+          ok: true,
+          result: {
+            output,
+            format,
+            quality,
+            ...(variant
+              ? {
+                  presentationVariant: {
+                    id: variant.variantId,
+                    width: variant.presentation.width,
+                    height: variant.presentation.height,
+                    theme: variant.presentation.theme,
+                    motion: variant.presentation.motion,
+                  },
+                }
+              : {}),
+            ...(compose ? { compose } : {}),
+          },
+        });
       },
     );
 
@@ -443,8 +898,15 @@ export function registerCommands(program: Command): void {
     ) => {
       runtime.progress(`Planning demonstration for ${url}`);
       const result = await planFromOptions(runtime, url, options);
-      printPlan(runtime, result.steps, result.notes);
-      const planned = { planner: result.planner, steps: result.steps, notes: result.notes };
+      printPlan(runtime, result.steps, result.notes, result.engine);
+      const planned = {
+        planner: result.planner,
+        steps: result.steps,
+        notes: result.notes,
+        browserEngine: result.engine?.engine ?? null,
+        browserEngineRequested: result.engine?.requested ?? null,
+        browserEngineReason: result.engine?.reason ?? null,
+      };
 
       // CI never prompts: it proceeds like --yes. Without either, a "no" keeps
       // the planned project unwritten and the command successful.
@@ -650,7 +1112,10 @@ export function registerCommands(program: Command): void {
   program
     .command('doctor [project]')
     .description('Diagnose installation and dependency problems, and validate a project file')
-    .action((project?: string) => runDoctor(runtime, project));
+    .option('--engines', 'also probe the Blood Browser CDP endpoint and report engine capabilities')
+    .action(async (project: string | undefined, options: { engines?: boolean }) =>
+      runDoctor(runtime, project, options?.engines === true),
+    );
 
   const session = program
     .command('session')
@@ -785,12 +1250,53 @@ interface SideEffectOptions {
   allowRequest?: string[] | undefined;
 }
 
-interface PlanOptions extends SideEffectOptions {
+/** Browser-engine selection shared by discovery, planning, preview and recording. */
+interface EngineOptions {
+  engine?: string | undefined;
+  bloodCdpUrl?: string | undefined;
+}
+
+function addEngineOptions(command: Command): Command {
+  return command
+    .option(
+      '--engine <engine>',
+      'browser engine: chromium (default) | blood (experimental CDP) | auto (Blood for headless discovery/preview when reachable)',
+    )
+    .option(
+      '--blood-cdp-url <url>',
+      'Blood Browser CDP discovery URL (default: JOURNEY_BLOOD_CDP_URL or http://127.0.0.1:9222)',
+    );
+}
+
+function parseEngine(value: string | undefined): BrowserEngineSelection {
+  try {
+    return parseBrowserEngineSelection(value, '--engine');
+  } catch (error) {
+    return fail(error instanceof Error ? error.message : String(error));
+  }
+}
+
+/** `--clear-discovery-cache` deletes the configured cache directory first. */
+function prepareDiscoveryCache(options: {
+  discoveryCache?: string | undefined;
+  clearDiscoveryCache?: boolean | undefined;
+}): void {
+  if (options.clearDiscoveryCache !== true) return;
+  const dir = options.discoveryCache;
+  if (dir === undefined) {
+    return fail('--clear-discovery-cache requires --discovery-cache <dir>.');
+  }
+  clearDiscoveryCache(resolve(dir));
+}
+
+interface PlanOptions extends SideEffectOptions, EngineOptions {
   goal?: string | undefined;
   planner: string;
   maxSteps: string;
   /** Rough demonstration length in seconds. */
   targetDuration?: string | undefined;
+  /** Versioned objective profile id (lane B1). */
+  objectiveProfile?: string | undefined;
   /** Serialized step targets to leave out (the application map's format). */
   exclude?: string[] | undefined;
   /** Steps for manual planning: a project file or a JSON array. */
@@ -801,13 +1307,23 @@ interface PlanOptions extends SideEffectOptions {
   maxPages: string;
   maxDepth: string;
   discoveryTimeout: string;
+  /** Local discovery page cache directory; unset disables the cache. */
+  discoveryCache?: string | undefined;
+  /** Ignore cached pages for this run. */
+  refreshDiscovery?: boolean | undefined;
+  /** Delete the `--discovery-cache` directory before planning. */
+  clearDiscoveryCache?: boolean | undefined;
 }
 
-interface RecordOptions extends SideEffectOptions {
+interface RecordOptions extends SideEffectOptions, EngineOptions {
   theme?: string | undefined;
   pace?: string | undefined;
   headed?: boolean | undefined;
   allowConsequentialActions?: boolean | undefined;
+  /** Browser viewport for capture, e.g. 450x800 for native portrait. */
+  captureViewport?: string | undefined;
+  /** Browser device scale factor 1-4 (default 2). */
+  deviceScaleFactor?: string | undefined;
   /** Authorized session state file for a logged-in application. */
   storageState?: string | undefined;
 }
@@ -845,8 +1361,12 @@ function sideEffectSettings(options: SideEffectOptions): {
 }
 
 function addPlanOptions(command: Command): Command {
-  return addSideEffectOptions(command)
+  return addEngineOptions(addSideEffectOptions(command))
     .option('--goal <goal>', 'demonstration objective')
+    .option(
+      '--objective-profile <profile>',
+      'objective profile: product-overview, feature-introduction, onboarding-walkthrough, technical-demo, developer-documentation, release-announcement, support-tutorial, sales-demo or short-form-social',
+    )
     .option('--planner <mode>', 'automatic | ai (experimental) | manual', 'automatic')
     .option(
       '--max-steps <count>',
@@ -875,7 +1395,13 @@ function addPlanOptions(command: Command): Command {
       '--discovery-timeout <seconds>',
       'discovery budget in seconds',
       String(DEFAULT_EXPLORER_OPTIONS.timeoutMs / 1_000),
-    );
+    )
+    .option('--discovery-cache <dir>', 'reuse fresh discovered page maps from this local directory')
+    .option(
+      '--refresh-discovery',
+      'ignore cached pages for this run (fresh pages are still cached)',
+    )
+    .option('--clear-discovery-cache', 'delete the --discovery-cache directory before this run');
 }
 
 /** Options shared by every command that records a demonstration. */
@@ -901,6 +1427,7 @@ async function planFromOptions(
   options: PlanOptions,
 ): Promise<PlanResult> {
   const sideEffects = sideEffectSettings(options);
+  prepareDiscoveryCache(options);
   const mode = parsePlannerMode(options.planner);
   const ai = aiProviderFromEnv();
   if (mode === 'ai') discloseAi(runtime, ai);
@@ -914,9 +1441,19 @@ async function planFromOptions(
     return plan({ url, mode, manualSteps: readManualSteps(options.steps) });
   }
 
+  if (options.objectiveProfile !== undefined) {
+    try {
+      resolveObjectiveProfile(options.objectiveProfile);
+    } catch (error) {
+      return fail(error instanceof Error ? error.message : String(error));
+    }
+  }
   return plan({
     url,
     goal: options.goal,
+    ...(options.objectiveProfile === undefined
+      ? {}
+      : { objectiveProfile: options.objectiveProfile }),
     mode,
     maxSteps: parseInteger(options.maxSteps, 'max-steps', 1),
     targetDurationMs:
@@ -929,6 +1466,10 @@ async function planFromOptions(
     explorerTimeoutMs: parseInteger(options.discoveryTimeout, 'discovery-timeout', 1) * 1_000,
     ai,
     storageState: options.storageState,
+    browserEngine: parseEngine(options.engine),
+    bloodCdpUrl: options.bloodCdpUrl,
+    ...(options.discoveryCache ? { discoveryCache: { dir: resolve(options.discoveryCache) } } : {}),
+    ...(options.refreshDiscovery ? { refreshDiscovery: true } : {}),
     ...sideEffects,
   });
 }
@@ -973,14 +1514,26 @@ async function recordFromOptions(
   skipExport = false,
 ): Promise<RecordResult> {
   const sideEffects = sideEffectSettings(options);
+  const captureViewport = parseCaptureViewport(options.captureViewport);
+  const deviceScaleFactor = parseDeviceScaleFactor(options.deviceScaleFactor);
+  const capture =
+    captureViewport !== undefined || deviceScaleFactor !== undefined
+      ? {
+          ...(captureViewport !== undefined ? { viewport: captureViewport } : {}),
+          ...(deviceScaleFactor !== undefined ? { deviceScaleFactor } : {}),
+        }
+      : undefined;
   const run = await withInterruptCancellation((signal) =>
     recordProject(project, {
       outputDir: resolve(options.out),
       headed: Boolean(options.headed),
+      ...(capture ? { capture } : {}),
       theme: parseTheme(options.theme),
       pace: parsePace(options.pace),
       allowConsequentialActions: Boolean(options.allowConsequentialActions),
       storageState: options.storageState,
+      browserEngine: parseEngine(options.engine),
+      bloodCdpUrl: options.bloodCdpUrl,
       ...sideEffects,
       skipExport,
       signal,
@@ -1033,7 +1586,13 @@ function readProject(file: string): JourneyProject {
   }
 }
 
-function printPlan(runtime: CliRuntime, steps: JourneyStep[], notes: string[]): void {
+function printPlan(
+  runtime: CliRuntime,
+  steps: JourneyStep[],
+  notes: string[],
+  engine?: ResolvedBrowserEngine,
+): void {
+  if (engine) runtime.info(`Engine: ${engine.engine} (${engine.reason})`);
   runtime.info(`\nDemonstration sequence (${steps.length} steps):`);
   steps.forEach((step, index) => {
     runtime.info(`  ${String(index + 1).padStart(2)}. ${describeStep(step)}`);
@@ -1107,10 +1666,46 @@ function parseGifPalette(
   return fail(`Unknown GIF palette mode "${value}". Use auto, single-pass or two-pass.`);
 }
 
+function parseComposeWorkers(value: string | undefined): ComposeWorkers | undefined {
+  if (value === undefined) return undefined;
+  if (value === 'auto') return 'auto';
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 8) {
+    return fail(`--workers must be auto or an integer between 1 and 8, got "${value}".`);
+  }
+  return parsed;
+}
+
+function parseExportEncoder(value: string | undefined): ExportEncoder | undefined {
+  if (value === undefined) return undefined;
+  if (value === 'software' || value === 'qsv' || value === 'nvenc' || value === 'auto') {
+    return value;
+  }
+  return fail(`--encoder must be software, qsv, nvenc or auto, got "${value}".`);
+}
+
 function parseStageSize(value: string): { width: number; height: number } {
   const match = /^(\d{2,5})x(\d{2,5})$/i.exec(value.trim());
   if (!match) return fail(`--size must look like 1280x720, got "${value}".`);
   return { width: Number(match[1]), height: Number(match[2]) };
+}
+
+function parseCaptureViewport(
+  value: string | undefined,
+): { width: number; height: number } | undefined {
+  if (value === undefined) return undefined;
+  const match = /^(\d{2,5})x(\d{2,5})$/i.exec(value.trim());
+  if (!match) return fail(`--capture-viewport must look like 450x800, got "${value}".`);
+  return { width: Number(match[1]), height: Number(match[2]) };
+}
+
+function parseDeviceScaleFactor(value: string | undefined): number | undefined {
+  if (value === undefined) return undefined;
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed < 1 || parsed > 4) {
+    return fail(`--device-scale-factor must be a number between 1 and 4, got "${value}".`);
+  }
+  return parsed;
 }
 
 function parseInteger(value: string, option: string, min: number): number {
@@ -1182,7 +1777,11 @@ function discloseAi(
   }
 }
 
-function runDoctor(runtime: CliRuntime, projectFile?: string): void {
+async function runDoctor(
+  runtime: CliRuntime,
+  projectFile?: string,
+  engines = false,
+): Promise<void> {
   const checks: Array<{ name: string; ok: boolean; hint?: string }> = [
     {
       name: `Node.js >= ${MINIMUM_NODE_VERSION} (found ${process.versions.node})`,
@@ -1207,6 +1806,76 @@ function runDoctor(runtime: CliRuntime, projectFile?: string): void {
     ok: chromium.ok,
     hint: chromium.hint,
   });
+
+  // Optional engine report: probing a loopback CDP endpoint is inert, and
+  // unreachable Blood is a failed check only because --engines asked for it.
+  let engineReport: unknown;
+  if (engines) {
+    const configuredCdpUrl = defaultBloodCdpUrl();
+    const blood = await probeBloodEngine(configuredCdpUrl);
+    const bloodDetail = blood.reachable
+      ? `${blood.browserVersion ?? 'reachable'}${blood.userAgent ? `; ${blood.userAgent}` : ''}`
+      : `unreachable${blood.error ? `: ${blood.error}` : ''}`;
+    checks.push({
+      name: `Blood Browser over CDP (${blood.cdpUrl}, ${bloodDetail})`,
+      ok: blood.reachable,
+      hint: 'Start it on loopback in WSL2 or Docker: blood-browser serve --cdp --port=9222 (set JOURNEY_BLOOD_CDP_URL to a loopback URL to override).',
+    });
+
+    // Live capability probes run once per engine version (cached locally).
+    const probeChromium = chromium.ok
+      ? await probeEngineCapabilities({ engine: 'chromium' }).catch((error: unknown) => ({
+          error: formatError(error),
+        }))
+      : null;
+    const probeBlood = blood.reachable
+      ? await probeEngineCapabilities({ engine: 'blood', cdpUrl: configuredCdpUrl }).catch(
+          (error: unknown) => ({ error: formatError(error) }),
+        )
+      : null;
+    for (const [label, probe] of [
+      ['Chromium', probeChromium],
+      ['Blood', probeBlood],
+    ] as const) {
+      if (probe === null) continue;
+      if ('error' in probe) {
+        checks.push({
+          name: `${label} capability probe failed`,
+          ok: false,
+          hint: probe.error,
+        });
+        continue;
+      }
+      const failed = probe.checks.filter((check) => !check.ok);
+      checks.push({
+        name: `${label} capability probe (${probe.checks.length - failed.length}/${probe.checks.length} checks passed${probe.source === 'cache' ? ', cached' : ''}${failed.length > 0 ? `; failed: ${failed.map((check) => check.name).join(', ')}` : ''})`,
+        ok: probe.supported,
+        hint: 'Run node scripts/probe-capabilities.mjs --refresh for details; results are cached per engine version in JOURNEY_CAPABILITY_CACHE_DIR or the temp dir.',
+      });
+    }
+
+    engineReport = ENGINE_CAPABILITIES.map((capabilities) => ({
+      ...capabilities,
+      reachable: capabilities.engine === 'chromium' ? chromium.ok : blood.reachable,
+      ...(capabilities.engine === 'chromium'
+        ? {
+            version:
+              probeChromium !== null && !('error' in probeChromium) ? probeChromium.version : null,
+            probe: probeChromium,
+          }
+        : {
+            cdpUrl: blood.cdpUrl,
+            browserVersion: blood.browserVersion ?? null,
+            userAgent: blood.userAgent ?? null,
+            version: blood.browserVersion ?? null,
+            ...(blood.reachable ? {} : { error: blood.error ?? 'Blood Browser is not reachable.' }),
+            probe: probeBlood,
+          }),
+    }));
+    for (const engine of engineReport as Array<{ engine: string; note: string }>) {
+      runtime.info(`Engine ${engine.engine}: ${engine.note}`);
+    }
+  }
 
   // Optional AI configuration: unset is fine, a malformed or insecure endpoint is not.
   const ai = aiProviderFromEnv();
@@ -1250,14 +1919,19 @@ function runDoctor(runtime: CliRuntime, projectFile?: string): void {
   }
 
   const failing = checks.filter((check) => !check.ok).length;
+  const doctorResult = {
+    ...(failing > 0 ? { ok: false } : { ok: true }),
+    checks,
+    ...(engineReport === undefined ? {} : { engines: engineReport }),
+  };
   if (failing > 0) {
     runtime.report('doctor', {
       ok: false,
       error: new Error(`${failing} check(s) failed.`),
-      result: { ok: false, checks },
+      result: doctorResult,
     });
   } else {
-    runtime.report('doctor', { ok: true, result: { ok: true, checks } });
+    runtime.report('doctor', { ok: true, result: doctorResult });
   }
 }
 

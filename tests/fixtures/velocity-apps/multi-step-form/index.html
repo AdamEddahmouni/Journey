@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Request a workspace - Multi-step form</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0f141c;
+        --panel: #171f2b;
+        --line: #2a3748;
+        --text: #e9eef5;
+        --muted: #9db0c5;
+        --accent: #86efac;
+        --error: #fca5a5;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font-family:
+          system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        line-height: 1.5;
+      }
+      main {
+        max-width: 720px;
+        margin: 0 auto;
+        padding: 28px 24px;
+      }
+      h1 {
+        font-size: 2rem;
+        margin: 0 0 8px;
+      }
+      .steps {
+        display: flex;
+        gap: 10px;
+        padding: 0;
+        list-style: none;
+        margin: 18px 0;
+      }
+      .steps li {
+        flex: 1;
+        padding: 8px 10px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        color: var(--muted);
+        font-size: 0.9rem;
+      }
+      .steps li[aria-current='step'] {
+        border-color: var(--accent);
+        color: var(--accent);
+        font-weight: 700;
+      }
+      fieldset {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 18px;
+        margin: 0 0 16px;
+      }
+      legend {
+        font-weight: 700;
+        padding: 0 6px;
+      }
+      label {
+        display: block;
+        font-weight: 600;
+        margin: 12px 0 4px;
+      }
+      input[type='text'],
+      select {
+        width: 100%;
+        padding: 9px 10px;
+        border-radius: 8px;
+        border: 1px solid var(--line);
+        background: #0e141d;
+        color: var(--text);
+        font: inherit;
+      }
+      .check {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        font-weight: 500;
+      }
+      .actions {
+        display: flex;
+        gap: 10px;
+        margin-top: 14px;
+      }
+      button {
+        border: 0;
+        border-radius: 8px;
+        padding: 10px 16px;
+        font-weight: 700;
+        cursor: pointer;
+        background: var(--accent);
+        color: #06210f;
+      }
+      button.secondary {
+        background: transparent;
+        border: 1px solid var(--line);
+        color: var(--text);
+      }
+      .status {
+        min-height: 1.5em;
+        color: var(--accent);
+      }
+      .error {
+        color: var(--error);
+        min-height: 1.4em;
+      }
+      [hidden] {
+        display: none !important;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Request a workspace</h1>
+      <p>
+        Complete three short steps. This fixture uses dummy values and sends no network requests.
+      </p>
+      <ol class="steps" aria-label="Form progress">
+        <li id="progress-1" aria-current="step">1. Details</li>
+        <li id="progress-2">2. Preferences</li>
+        <li id="progress-3">3. Review</li>
+      </ol>
+      <p id="step-status" class="status" role="status">Step 1 of 3</p>
+      <form id="request-form" novalidate>
+        <fieldset id="step-1">
+          <legend>Workspace details</legend>
+          <label for="workspace">Workspace name</label>
+          <input
+            id="workspace"
+            name="workspace"
+            type="text"
+            autocomplete="off"
+            placeholder="Orbit demo"
+          />
+          <label for="team-size">Team size</label>
+          <select id="team-size" name="team-size">
+            <option>1-5 people</option>
+            <option>6-20 people</option>
+            <option>21-100 people</option>
+            <option>101+ people</option>
+          </select>
+          <label class="check" for="updates">
+            <input id="updates" name="updates" type="checkbox" />
+            Notify me about product updates
+          </label>
+          <p id="error-1" class="error" role="alert"></p>
+          <div class="actions">
+            <button type="button" id="continue-1">Continue</button>
+          </div>
+        </fieldset>
+        <fieldset id="step-2" hidden>
+          <legend>Workspace preferences</legend>
+          <label for="plan">Plan</label>
+          <select id="plan" name="plan">
+            <option>Starter</option>
+            <option selected>Team</option>
+            <option>Scale</option>
+          </select>
+          <label for="region">Primary region</label>
+          <select id="region" name="region">
+            <option>Europe</option>
+            <option>North America</option>
+            <option>Asia Pacific</option>
+          </select>
+          <label for="timezone">Reporting timezone</label>
+          <select id="timezone" name="timezone">
+            <option>UTC</option>
+            <option>Central European Time</option>
+            <option>Pacific Time</option>
+          </select>
+          <p id="error-2" class="error" role="alert"></p>
+          <div class="actions">
+            <button type="button" id="back-2" class="secondary">Back</button>
+            <button type="button" id="continue-2">Continue</button>
+          </div>
+        </fieldset>
+        <fieldset id="step-3" hidden>
+          <legend>Review request</legend>
+          <p id="review-summary">Review your workspace details before continuing.</p>
+          <label class="check" for="confirm">
+            <input id="confirm" name="confirm" type="checkbox" />
+            Confirm this request is a demo
+          </label>
+          <p id="error-3" class="error" role="alert"></p>
+          <div class="actions">
+            <button type="button" id="back-3" class="secondary">Back</button>
+            <button type="button" id="submit">Submit request</button>
+          </div>
+        </fieldset>
+      </form>
+      <p id="result" class="status" role="status" hidden></p>
+    </main>
+    <script>
+      const steps = [1, 2, 3];
+      const workspace = document.getElementById('workspace');
+      const teamSize = document.getElementById('team-size');
+      const plan = document.getElementById('plan');
+      const region = document.getElementById('region');
+      const confirm = document.getElementById('confirm');
+      const status = document.getElementById('step-status');
+      let current = 1;
+
+      function paint() {
+        for (const step of steps) {
+          document.getElementById(`step-${step}`).hidden = step !== current;
+          const progress = document.getElementById(`progress-${step}`);
+          if (step === current) progress.setAttribute('aria-current', 'step');
+          else progress.removeAttribute('aria-current');
+        }
+        status.textContent =
+          current === 1 ? 'Step 1 of 3' : current === 2 ? 'Step 2 of 3' : 'Step 3 of 3';
+      }
+
+      document.getElementById('continue-1').addEventListener('click', () => {
+        const error = document.getElementById('error-1');
+        if (workspace.value.trim().length < 3) {
+          error.textContent = 'Enter a workspace name with at least three characters.';
+          return;
+        }
+        error.textContent = '';
+        current = 2;
+        paint();
+      });
+
+      document.getElementById('continue-2').addEventListener('click', () => {
+        document.getElementById('review-summary').textContent =
+          `${workspace.value.trim()} · ${teamSize.value} · ${plan.value} plan · ${region.value}`;
+        current = 3;
+        paint();
+      });
+
+      document.getElementById('back-2').addEventListener('click', () => {
+        current = 1;
+        paint();
+      });
+
+      document.getElementById('back-3').addEventListener('click', () => {
+        current = 2;
+        paint();
+      });
+
+      document.getElementById('submit').addEventListener('click', () => {
+        const error = document.getElementById('error-3');
+        if (!confirm.checked) {
+          error.textContent = 'Confirm this is a demo request before continuing.';
+          return;
+        }
+        error.textContent = '';
+        for (const step of steps) document.getElementById(`step-${step}`).hidden = true;
+        const result = document.getElementById('result');
+        result.hidden = false;
+        result.textContent = 'Request ready for review.';
+        status.textContent = 'Demo request complete';
+      });
+
+      paint();
+    </script>
+  </body>
+</html>

@@ -1,0 +1,5 @@
+Package {
+    name: "journey_frame_index"
+    version: "0.1.0"
+    entry: "journey_frame_index.main"
+}

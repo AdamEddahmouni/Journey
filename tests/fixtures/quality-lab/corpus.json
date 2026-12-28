@@ -1,0 +1,261 @@
+{
+  "schemaVersion": 1,
+  "name": "Journey demonstration quality laboratory",
+  "description": "Fixed ten-category corpus of local synthetic workloads for evaluating capture, planning, presentation and output quality. Each case names its fixture, objective, project/capture/presentation settings and limitations. The evaluator attaches existing qualification metrics where a matching qualification app exists and reports unqualified presentation variants explicitly.",
+  "cases": [
+    {
+      "id": "landing-overview",
+      "category": "product-landing-page",
+      "fixtureId": "static-marketing",
+      "source": "tests/fixtures/velocity-apps/static-marketing",
+      "applicationVersion": "synthetic-1",
+      "objective": "Explore product features and compare pricing plans",
+      "expectedOutcomes": ["Overview tour starts", "Pricing comparison is visible"],
+      "projectSpec": {
+        "project": "artifacts/velocity/applications/projects/chromium-static-marketing.journey.json",
+        "recordingSteps": "Watch overview click + confirmation assertion"
+      },
+      "captureSettings": { "engine": "chromium", "maxPages": 4, "skipExport": true },
+      "presentationSettings": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 30,
+        "theme": "dark",
+        "motion": "smooth"
+      },
+      "engineRequirements": ["Chromium default"],
+      "evaluationMethod": "qualify-applications discovery/planning/capture-only report plus rendered contact sheet inspection",
+      "knownLimitations": [
+        "Synthetic static HTML only",
+        "Contact sheet must be inspected by a human or recorded as not viewed"
+      ]
+    },
+    {
+      "id": "dashboard-operations",
+      "category": "dashboard-demonstration",
+      "fixtureId": "analytics-showcase",
+      "source": "tests/fixtures/velocity-apps/analytics-showcase",
+      "applicationVersion": "synthetic-1",
+      "objective": "Inspect dashboard panels and refresh the analytics overview",
+      "expectedOutcomes": ["Dashboard refresh confirms updated timestamp"],
+      "projectSpec": {
+        "project": "artifacts/velocity/applications/projects/chromium-analytics-showcase.journey.json",
+        "recordingSteps": "Refresh dashboard click + confirmation assertion"
+      },
+      "captureSettings": { "engine": "chromium", "maxPages": 4, "skipExport": true },
+      "presentationSettings": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 30,
+        "theme": "dark",
+        "motion": "smooth"
+      },
+      "engineRequirements": ["Chromium default"],
+      "evaluationMethod": "qualify-applications metrics plus rendered frame review",
+      "knownLimitations": ["Synthetic Grafana-style panels, not real data"]
+    },
+    {
+      "id": "onboarding-questionnaire",
+      "category": "multi-step-onboarding",
+      "fixtureId": "multi-step-form",
+      "source": "tests/fixtures/velocity-apps/multi-step-form",
+      "applicationVersion": "synthetic-1",
+      "objective": "Complete a workspace request with workspace details and preferences",
+      "expectedOutcomes": ["Step 2 of 3 appears after Continue", "Workspace name is accepted"],
+      "projectSpec": {
+        "project": "artifacts/velocity/applications/projects/chromium-multi-step-form.journey.json",
+        "recordingSteps": "Type workspace name, Continue, assert step 2"
+      },
+      "captureSettings": { "engine": "chromium", "maxPages": 4, "skipExport": true },
+      "presentationSettings": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 30,
+        "theme": "dark",
+        "motion": "smooth"
+      },
+      "engineRequirements": ["Chromium default"],
+      "evaluationMethod": "qualify-applications metrics plus rendered frame review",
+      "knownLimitations": ["Synthetic validation only; no real account creation"]
+    },
+    {
+      "id": "form-workspace-request",
+      "category": "form-based-workflow",
+      "fixtureId": "multi-step-form",
+      "source": "tests/fixtures/velocity-apps/multi-step-form",
+      "applicationVersion": "synthetic-1",
+      "objective": "Show validation errors and recover on a form",
+      "expectedOutcomes": ["Validation feedback is visible before a valid continuation"],
+      "projectSpec": {
+        "project": "artifacts/velocity/applications/projects/chromium-multi-step-form.journey.json",
+        "recordingSteps": "Use the deterministic plan's form fields and validation path"
+      },
+      "captureSettings": { "engine": "chromium", "maxPages": 4, "skipExport": true },
+      "presentationSettings": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 30,
+        "theme": "dark",
+        "motion": "smooth"
+      },
+      "engineRequirements": ["Chromium default"],
+      "evaluationMethod": "plan inspection and qualify-applications capture metrics",
+      "knownLimitations": [
+        "Shares the multi-step-form fixture with onboarding; not an independent app yet"
+      ]
+    },
+    {
+      "id": "pricing-comparison",
+      "category": "feature-comparison",
+      "fixtureId": "static-marketing",
+      "source": "tests/fixtures/velocity-apps/static-marketing",
+      "applicationVersion": "synthetic-1",
+      "objective": "Compare pricing plans and feature rows",
+      "expectedOutcomes": ["Pricing page and plan cards are discovered"],
+      "projectSpec": {
+        "project": "artifacts/velocity/applications/projects/chromium-static-marketing.journey.json",
+        "recordingSteps": "Navigate to pricing and inspect comparison content"
+      },
+      "captureSettings": { "engine": "chromium", "maxPages": 4, "skipExport": true },
+      "presentationSettings": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 30,
+        "theme": "dark",
+        "motion": "smooth"
+      },
+      "engineRequirements": ["Chromium default"],
+      "evaluationMethod": "discovery coverage and rendered frame review",
+      "knownLimitations": [
+        "Shares the static-marketing fixture; no dedicated comparison table recording yet"
+      ]
+    },
+    {
+      "id": "portrait-social-clip",
+      "category": "portrait-social-media-clip",
+      "fixtureId": "css-animation",
+      "source": "tests/fixtures/velocity-apps/css-animation",
+      "applicationVersion": "synthetic-1",
+      "objective": "Review the CSS animations and pause them in a short vertical clip",
+      "expectedOutcomes": ["Paused state is visible in a 1080x1920 stage"],
+      "projectSpec": {
+        "project": "presentation variant: 9:16, short duration, selected scenes",
+        "recordingSteps": "Pause animations click + confirmation assertion"
+      },
+      "captureSettings": {
+        "engine": "chromium",
+        "maxPages": 4,
+        "skipExport": false,
+        "stageOverride": { "width": 1080, "height": 1920 }
+      },
+      "presentationSettings": {
+        "width": 1080,
+        "height": 1920,
+        "fps": 30,
+        "theme": "dark",
+        "motion": "smooth"
+      },
+      "engineRequirements": ["Chromium default", "Portrait stage export"],
+      "evaluationMethod": "requires a dedicated portrait export and visual inspection; not yet run by the synthetic qualification harness",
+      "knownLimitations": ["Presentation variant is defined but not captured/rendered yet"]
+    },
+    {
+      "id": "docs-reports-walkthrough",
+      "category": "documentation-walkthrough",
+      "fixtureId": "js-spa",
+      "source": "tests/fixtures/velocity-apps/js-spa",
+      "applicationVersion": "synthetic-1",
+      "objective": "Open the reports view and review deployment reports",
+      "expectedOutcomes": ["Report queue ready is visible after navigating Reports"],
+      "projectSpec": {
+        "project": "artifacts/velocity/applications/projects/chromium-js-spa.journey.json",
+        "recordingSteps": "Open Reports and assert queue ready"
+      },
+      "captureSettings": { "engine": "chromium", "maxPages": 4, "skipExport": true },
+      "presentationSettings": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 30,
+        "theme": "dark",
+        "motion": "smooth"
+      },
+      "engineRequirements": ["Chromium default"],
+      "evaluationMethod": "qualify-applications metrics plus rendered frame review",
+      "knownLimitations": ["Closest synthetic SPA workflow; not a documentation site fixture yet"]
+    },
+    {
+      "id": "modal-invite-dialog",
+      "category": "modal-heavy-application",
+      "fixtureId": "modal-tabs",
+      "source": "tests/fixtures/velocity-apps/modal-tabs",
+      "applicationVersion": "synthetic-1",
+      "objective": "Invite a teammate through the members settings dialog",
+      "expectedOutcomes": ["Invite dialog opens", "Dialog closes and heading is hidden"],
+      "projectSpec": {
+        "project": "artifacts/velocity/applications/projects/chromium-modal-tabs.journey.json",
+        "recordingSteps": "Invite member, assert heading, close dialog, assert hidden"
+      },
+      "captureSettings": { "engine": "chromium", "maxPages": 4, "skipExport": true },
+      "presentationSettings": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 30,
+        "theme": "dark",
+        "motion": "smooth"
+      },
+      "engineRequirements": ["Chromium default"],
+      "evaluationMethod": "qualify-applications metrics plus rendered frame review",
+      "knownLimitations": ["Synthetic tabs and dialog only"]
+    },
+    {
+      "id": "release-notes-scroll",
+      "category": "complex-scrolling-layout",
+      "fixtureId": "nested-scroll",
+      "source": "tests/fixtures/velocity-apps/nested-scroll",
+      "applicationVersion": "synthetic-1",
+      "objective": "Review release highlights and jump to the changelog archive",
+      "expectedOutcomes": ["Jumped to changelog is visible after jumping"],
+      "projectSpec": {
+        "project": "artifacts/velocity/applications/projects/chromium-nested-scroll.journey.json",
+        "recordingSteps": "Jump to changelog click + confirmation assertion"
+      },
+      "captureSettings": { "engine": "chromium", "maxPages": 4, "skipExport": true },
+      "presentationSettings": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 30,
+        "theme": "dark",
+        "motion": "smooth"
+      },
+      "engineRequirements": ["Chromium default"],
+      "evaluationMethod": "qualify-applications metrics plus rendered frame review",
+      "knownLimitations": ["Synthetic nested scroll containers only"]
+    },
+    {
+      "id": "animated-waveform",
+      "category": "rich-visual-animated-application",
+      "fixtureId": "canvas-animation",
+      "source": "tests/fixtures/velocity-apps/canvas-animation",
+      "applicationVersion": "synthetic-1",
+      "objective": "Inspect the canvas waveform and replay it",
+      "expectedOutcomes": ["Waveform replayed confirmation is visible"],
+      "projectSpec": {
+        "project": "artifacts/velocity/applications/projects/chromium-canvas-animation.journey.json",
+        "recordingSteps": "Replay waveform click + confirmation assertion"
+      },
+      "captureSettings": { "engine": "chromium", "maxPages": 4, "skipExport": true },
+      "presentationSettings": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 30,
+        "theme": "dark",
+        "motion": "smooth"
+      },
+      "engineRequirements": ["Chromium default"],
+      "evaluationMethod": "qualify-applications metrics plus rendered frame review",
+      "knownLimitations": [
+        "Canvas animation capture fidelity remains a known deficiency; matches the synthetic qualification limitation"
+      ]
+    }
+  ]
+}

@@ -59,7 +59,7 @@ export function SessionsPanel({
   return (
     <section
       aria-labelledby="sessions-heading"
-      className="grid min-w-0 gap-4 rounded-xl border border-neutral-800 bg-neutral-900/50 p-4 sm:p-5"
+      className="grid min-w-0 grid-cols-1 gap-4 rounded-xl border border-neutral-800 bg-neutral-900/50 p-4 sm:p-5"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2
@@ -70,7 +70,7 @@ export function SessionsPanel({
         </h2>
         <button
           type="button"
-          className="text-xs text-neutral-400 hover:text-neutral-200"
+          className="inline-flex min-h-6 items-center text-xs text-neutral-400 hover:text-neutral-300"
           onClick={() => void load()}
         >
           Refresh

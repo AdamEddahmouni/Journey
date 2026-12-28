@@ -2,6 +2,7 @@ import { projectSchema } from '@journey/protocol';
 import { describe, expect, it } from 'vitest';
 import type { DiscoveredElement, DiscoveredPage, DiscoveryResult } from '../explorer/index.js';
 import {
+  contentReadingHoldMs,
   plan,
   planDeterministic,
   planNarrativeDeterministic,
@@ -402,6 +403,151 @@ describe('demonstration value scoring', () => {
     const silent = element({ role: 'button', name: 'Go', text: '' });
     expect(scoreCandidate(gated).score).toBeLessThan(scoreCandidate(plain).score);
     expect(scoreCandidate(silent).score).toBeLessThan(scoreCandidate(plain).score);
+  });
+
+  it('ranks objective relevance, novelty, label confidence and safety with reasons', () => {
+    const related = element({ role: 'textbox', name: 'Report owner', tag: 'input' });
+    const unrelated = element({ role: 'textbox', name: 'Workspace theme', tag: 'input' });
+    const base = { index: 1, total: 2 };
+    const relatedScore = scoreCandidate(related, { ...base, goal: 'export report' });
+    const unrelatedScore = scoreCandidate(unrelated, { ...base, goal: 'export report' });
+    expect(relatedScore.score).toBeGreaterThan(unrelatedScore.score);
+    expect(relatedScore.reasons).toContain('related to the objective');
+
+    const fresh = element({ role: 'link', name: 'API reference', href: 'http://localhost/api' });
+    const repeated = element({ role: 'link', name: 'Read the guide', href: 'http://localhost/g' });
+    const freshScore = scoreCandidate(fresh, { ...base, shownNames: ['read the guide'] });
+    const repeatedScore = scoreCandidate(repeated, { ...base, shownNames: ['read the guide'] });
+    expect(freshScore.score).toBeGreaterThan(repeatedScore.score);
+    expect(repeatedScore.reasons).toContain('repeated label');
+
+    const complete = element({ role: 'button', name: 'Open workspace settings' });
+    const truncated = element({
+      role: 'button',
+      name: 'Open advanced configuration',
+      nameTruncated: true,
+    });
+    const completeScore = scoreCandidate(complete);
+    const truncatedScore = scoreCandidate(truncated);
+    expect(completeScore.score).toBeGreaterThan(truncatedScore.score);
+    expect(truncatedScore.reasons).toContain('truncated label');
+
+    const destructive = element({ role: 'button', name: 'Delete workspace', sensitive: true });
+    const riskyScore = scoreCandidate(destructive);
+    expect(completeScore.score).toBeGreaterThan(riskyScore.score);
+    expect(riskyScore.reasons).toContain('consequential action');
+  });
+
+  it('adds content-aware reading time to long labels and leaves short ones alone', () => {
+    expect(contentReadingHoldMs(3)).toBe(0);
+    expect(contentReadingHoldMs(7)).toBe(440);
+    expect(contentReadingHoldMs(20)).toBe(770);
+    const app = page({
+      url: 'http://localhost:3000/',
+      elements: [
+        element({
+          role: 'textbox',
+          name: 'Company billing address line one',
+          tag: 'input',
+          top: 100,
+        }),
+        element({ role: 'textbox', name: 'Name', tag: 'input', top: 200 }),
+      ],
+    });
+    const steps = planDeterministic({ startUrl: app.url, pages: [app] });
+    const long = steps.find(
+      (step) =>
+        step.action === 'type' &&
+        step.target.strategy === 'role' &&
+        step.target.name === 'Company billing address line one',
+    );
+    const short = steps.find(
+      (step) =>
+        step.action === 'type' && step.target.strategy === 'role' && step.target.name === 'Name',
+    );
+    // 5 label words + 2 typed words = 7 words: 4 extra words, 440 ms.
+    expect(long?.motion?.durationMs).toBe(890);
+    expect(short?.motion?.durationMs).toBeUndefined();
+  });
+
+  it('avoids repeating a demonstrated link label when a fresh choice reaches the same page', () => {
+    const home = page({
+      url: 'http://localhost:3000/',
+      title: 'Guide Hub',
+      elements: [
+        element({
+          role: 'link',
+          name: 'Read the guide',
+          href: 'http://localhost:3000/basics',
+        }),
+        element({
+          role: 'link',
+          name: 'API reference',
+          href: 'http://localhost:3000/advanced',
+        }),
+      ],
+    });
+    const basics = page({
+      url: 'http://localhost:3000/basics',
+      title: 'Basics',
+      depth: 1,
+      parentUrl: home.url,
+      elements: [
+        element({
+          role: 'link',
+          name: 'Read the guide',
+          href: 'http://localhost:3000/advanced',
+        }),
+        element({
+          role: 'link',
+          name: 'API reference',
+          href: 'http://localhost:3000/advanced',
+        }),
+        element({ role: 'textbox', name: 'Search basics', tag: 'input' }),
+      ],
+    });
+    const advanced = page({
+      url: 'http://localhost:3000/advanced',
+      title: 'Advanced',
+      depth: 1,
+      parentUrl: basics.url,
+      elements: [element({ role: 'searchbox', name: 'Search archive' })],
+    });
+    const steps = planDeterministic({ startUrl: home.url, pages: [home, basics, advanced] }, 16);
+    const links = steps.flatMap((step) =>
+      step.action === 'click' && step.target.strategy === 'role' && step.target.role === 'link'
+        ? [step.target.name]
+        : [],
+    );
+    expect(links).toEqual(['Read the guide', 'API reference']);
+  });
+
+  it('follows the order of a multi-part objective for adjacent fields', () => {
+    const app = page({
+      url: 'http://localhost:3000/app',
+      elements: [
+        element({ role: 'textbox', name: 'Report name', tag: 'input', top: 180 }),
+        element({
+          role: 'textbox',
+          name: 'Owner email',
+          tag: 'input',
+          inputType: 'email',
+          top: 230,
+        }),
+        element({ role: 'textbox', name: 'Filter rows', tag: 'input', top: 280 }),
+      ],
+    });
+    const steps = planDeterministic(
+      { startUrl: app.url, pages: [app] },
+      16,
+      'set the owner email and name the report',
+    );
+    const typed = steps.flatMap((step) =>
+      step.action === 'type' && step.target.strategy === 'role' ? [step.target.name] : [],
+    );
+    expect(typed.indexOf('Owner email')).toBeGreaterThanOrEqual(0);
+    expect(typed.indexOf('Report name')).toBeGreaterThanOrEqual(0);
+    expect(typed.indexOf('Owner email')).toBeLessThan(typed.indexOf('Report name'));
   });
 
   it('follows a coherent chain of up to three pages', () => {

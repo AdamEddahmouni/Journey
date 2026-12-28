@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Parity fixture - Account</title>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        margin: 2rem;
+      }
+      [hidden] {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Atlas Notes Account</h1>
+    </header>
+    <nav aria-label="Primary">
+      <a href="/parity/index.html">Overview</a>
+      <a href="/parity/features/index.html">Features</a>
+      <a href="/parity/pricing/index.html">Pricing</a>
+      <a href="/parity/account/index.html">Account</a>
+    </nav>
+    <main>
+      <section aria-labelledby="signin-heading">
+        <h2 id="signin-heading">Sign in</h2>
+        <form aria-label="Sign in">
+          <label for="account-email">Email</label>
+          <input id="account-email" type="email" name="email" />
+          <label for="account-password">Password</label>
+          <input id="account-password" type="password" name="password" />
+          <label><input type="checkbox" id="remember-device" /> Remember this device</label>
+          <button type="submit" id="sign-in">Sign in</button>
+          <button type="button" id="reset-password">Reset password</button>
+        </form>
+      </section>
+
+      <section aria-labelledby="security-heading">
+        <h2 id="security-heading">Security</h2>
+        <button
+          type="button"
+          id="security-options"
+          aria-expanded="false"
+          aria-controls="security-panel"
+        >
+          Security options
+        </button>
+        <div id="security-panel" hidden>
+          <p>Two-factor authentication is available on every plan.</p>
+          <label for="totp-code">One-time code</label>
+          <input id="totp-code" inputmode="numeric" />
+          <button type="button" id="enable-two-factor">Enable two-factor</button>
+        </div>
+        <details>
+          <summary>How do I recover access?</summary>
+          <p>Use the reset password button and follow the email link.</p>
+        </details>
+      </section>
+
+      <section aria-labelledby="profile-heading">
+        <h2 id="profile-heading">Profile</h2>
+        <form aria-label="Profile details">
+          <label for="display-name">Display name</label>
+          <input id="display-name" type="text" value="Ada" />
+          <label for="time-zone">Time zone</label>
+          <select id="time-zone">
+            <option>UTC</option>
+            <option>Eastern</option>
+            <option>Pacific</option>
+          </select>
+          <button type="button" id="save-profile">Save profile</button>
+        </form>
+      </section>
+    </main>
+    <script>
+      const toggle = document.getElementById('security-options');
+      toggle.addEventListener('click', () => {
+        const expanded = toggle.getAttribute('aria-expanded') === 'true';
+        toggle.setAttribute('aria-expanded', String(!expanded));
+        document.getElementById('security-panel').hidden = expanded;
+      });
+    </script>
+  </body>
+</html>

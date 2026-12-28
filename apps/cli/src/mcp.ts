@@ -12,7 +12,13 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createInterface } from 'node:readline';
-import { exportRun, plan, validateProject, type VideoFormat } from '@journey/core';
+import {
+  exportRun,
+  plan,
+  validateProject,
+  type BrowserEngineSelection,
+  type VideoFormat,
+} from '@journey/core';
 import { CORE_VERSION } from '@journey/core';
 import { parseProject, type JourneyProject } from '@journey/protocol';
 
@@ -60,6 +66,12 @@ export const MCP_TOOLS: McpToolDefinition[] = [
         url: { type: 'string', description: 'Application URL (http or https)' },
         goal: { type: 'string', description: 'Optional demonstration objective' },
         maxSteps: { type: 'integer', minimum: 1, maximum: 100 },
+        engine: {
+          type: 'string',
+          enum: ['chromium', 'auto', 'blood'],
+          description:
+            'Browser engine (experimental, ADR 0011): chromium (default), auto (Blood for headless discovery when reachable) or blood (loopback CDP only)',
+        },
       },
       required: ['url'],
       additionalProperties: false,
@@ -163,6 +175,10 @@ export function createMcpHandler(options: McpServerOptions = {}) {
         ) {
           throw new Error('"maxSteps" must be an integer between 1 and 100.');
         }
+        const engine = args.engine;
+        if (engine !== undefined && !['chromium', 'auto', 'blood'].includes(engine as string)) {
+          throw new Error('"engine" must be one of chromium, auto or blood.');
+        }
         const result = await planFn({
           url: parsed.toString(),
           mode: 'automatic',
@@ -170,8 +186,16 @@ export function createMcpHandler(options: McpServerOptions = {}) {
             ? { goal: args.goal.slice(0, 500) }
             : {}),
           ...(maxSteps === undefined ? {} : { maxSteps: maxSteps as number }),
+          ...(engine === undefined ? {} : { browserEngine: engine as BrowserEngineSelection }),
         });
-        return textResult({ planner: result.planner, steps: result.steps, notes: result.notes });
+        return textResult({
+          planner: result.planner,
+          steps: result.steps,
+          notes: result.notes,
+          browserEngine: result.engine?.engine ?? null,
+          browserEngineRequested: result.engine?.requested ?? null,
+          browserEngineReason: result.engine?.reason ?? null,
+        });
       }
       case 'journey_export_run': {
         if (typeof args.runDir !== 'string') throw new Error('"runDir" must be a string.');

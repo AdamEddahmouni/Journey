@@ -70,9 +70,31 @@ for (const event of timeline.events ?? []) {
   eventCounts[event.type] = (eventCounts[event.type] ?? 0) + 1;
 }
 
+const engine = manifest.browserEngine ?? null;
+const engineRequested = manifest.browserEngineRequested ?? null;
+const engineProbe = manifest.browserEngineProbe ?? null;
+const probeSummary = engineProbe
+  ? {
+      engine: engineProbe.engine ?? engine,
+      version: engineProbe.version ?? null,
+      probeVersion: engineProbe.probeVersion ?? null,
+      probedAt: engineProbe.probedAt ?? null,
+      source: engineProbe.source ?? null,
+      supported: engineProbe.supported ?? null,
+      failedChecks: (engineProbe.checks ?? [])
+        .filter((check) => !check.ok)
+        .map((check) => check.name),
+    }
+  : manifest.browserEngineProbeError
+    ? { error: manifest.browserEngineProbeError }
+    : null;
 const summary = {
   run: manifest.id,
   status: manifest.status,
+  engine,
+  engineRequested,
+  engineReason: manifest.browserEngineReason ?? null,
+  engineProbe: probeSummary,
   codec: stream?.codec_name,
   size: `${stream?.width}x${stream?.height}`,
   fps: stream?.r_frame_rate,
@@ -88,6 +110,15 @@ const summary = {
 };
 
 console.log(JSON.stringify(summary, null, 2));
+if (engine && engineRequested && engineRequested !== 'auto' && engineRequested !== engine) {
+  console.error(
+    `WARNING: run.json requested engine "${engineRequested}" but was recorded with "${engine}".`,
+  );
+} else if (engineRequested === 'auto' && engine === 'chromium') {
+  console.error(
+    `Note: engine "auto" fell back to chromium (${manifest.browserEngineReason ?? 'no reason recorded'}).`,
+  );
+}
 if (summary.distinctSampledFrames < 3) {
   console.error('FAIL: the sampled frames barely change - inspect the recording.');
   process.exitCode = 1;

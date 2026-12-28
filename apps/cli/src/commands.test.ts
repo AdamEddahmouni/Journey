@@ -1,5 +1,13 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -222,9 +230,130 @@ describe('journey CLI', () => {
     // default 30 s budget is tight even though it takes ~5 s alone.
   }, 60_000);
 
+  it('doctor --engines reports the Blood endpoint as unreachable without a server', async () => {
+    vi.stubEnv('JOURNEY_BLOOD_CDP_URL', 'http://127.0.0.1:1');
+    // The --ci document is written with process.stdout.write, not console.log.
+    const written: string[] = [];
+    const stdout = vi.spyOn(process.stdout, 'write').mockImplementation((chunk: unknown) => {
+      written.push(String(chunk));
+      return true;
+    });
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await run(['--ci', 'doctor', '--engines']);
+      expect(process.exitCode).toBe(1);
+      const document = JSON.parse(written.join('')) as {
+        command: string;
+        ok: boolean;
+        result: { engines: Array<{ engine: string; reachable: boolean }> };
+      };
+      expect(document.command).toBe('doctor');
+      expect(document.ok).toBe(false);
+      expect(document.result.engines).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ engine: 'chromium' }),
+          expect.objectContaining({ engine: 'blood', reachable: false }),
+        ]),
+      );
+    } finally {
+      stdout.mockRestore();
+      error.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  }, 60_000);
+
+  it('doctor --engines reports a non-loopback Blood URL as refused', async () => {
+    vi.stubEnv('JOURNEY_BLOOD_CDP_URL', 'http://192.0.2.10:9222');
+    const written: string[] = [];
+    const stdout = vi.spyOn(process.stdout, 'write').mockImplementation((chunk: unknown) => {
+      written.push(String(chunk));
+      return true;
+    });
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await run(['--ci', 'doctor', '--engines']);
+      expect(process.exitCode).toBe(1);
+      const document = JSON.parse(written.join('')) as {
+        ok: boolean;
+        result: {
+          engines: Array<{ engine: string; reachable: boolean; error?: string }>;
+        };
+      };
+      const blood = document.result.engines.find((entry) => entry.engine === 'blood');
+      expect(document.ok).toBe(false);
+      expect(blood?.reachable).toBe(false);
+      expect(blood?.error).toMatch(/loopback/i);
+    } finally {
+      stdout.mockRestore();
+      error.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  }, 60_000);
+
+  it('rejects a non-loopback --blood-cdp-url before discovery starts', async () => {
+    const dir = tempDir();
+    await expect(
+      run([
+        'discover',
+        url,
+        '--engine',
+        'blood',
+        '--blood-cdp-url',
+        'http://10.0.0.5:9222',
+        '--discovery-cache',
+        join(dir, 'cache'),
+      ]),
+    ).rejects.toThrow(/loopback/i);
+  });
+
+  it('rejects an unknown --engine before any browser starts', async () => {
+    await expect(run(['discover', url, '--engine', 'webkit'])).rejects.toThrow(
+      /Unknown browser engine "webkit"/,
+    );
+  });
+
+  it('requires --discovery-cache with --clear-discovery-cache', async () => {
+    await expect(run(['discover', url, '--clear-discovery-cache'])).rejects.toThrow(
+      /requires --discovery-cache/,
+    );
+  });
+
+  it('clears the discovery cache directory before discovery starts', async () => {
+    const dir = tempDir();
+    const cacheDir = join(dir, 'cache');
+    mkdirSync(cacheDir, { recursive: true });
+    writeFileSync(join(cacheDir, 'stale.json'), '{}');
+    await expect(
+      run([
+        'discover',
+        url,
+        '--engine',
+        'blood',
+        '--blood-cdp-url',
+        'http://10.0.0.5:9222',
+        '--clear-discovery-cache',
+        '--discovery-cache',
+        cacheDir,
+      ]),
+    ).rejects.toThrow(/loopback/);
+    expect(existsSync(cacheDir)).toBe(false);
+  });
+
   it('rejects an unknown export format with the supported list', async () => {
     await expect(run(['export', 'missing-run', '--format', 'avi'])).rejects.toThrow(
       /Use mp4, webm or gif/,
+    );
+  });
+
+  it('rejects an invalid composition worker count before touching the run', async () => {
+    await expect(run(['export', 'missing-run', '--workers', '0'])).rejects.toThrow(
+      /--workers must be auto or an integer between 1 and 8/,
+    );
+  });
+
+  it('rejects an unknown encoder before touching the run', async () => {
+    await expect(run(['export', 'missing-run', '--encoder', 'bogus'])).rejects.toThrow(
+      /--encoder must be software, qsv, nvenc or auto/,
     );
   });
 
@@ -552,5 +681,14 @@ describe('journey CLI', () => {
       source: 'desktop',
       status: 'captured',
     });
+  });
+
+  it('rejects unknown objective profiles and presentation variants before browser or run work', async () => {
+    await expect(run(['plan', url, '--objective-profile', 'not-a-profile'])).rejects.toThrow(
+      /objective profile/i,
+    );
+    await expect(
+      run(['export', join(tempDir(), 'missing-run'), '--presentation-variant', 'not-a-variant']),
+    ).rejects.toThrow(/presentation variant|Unknown variant/i);
   });
 });

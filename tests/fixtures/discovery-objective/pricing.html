@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Pricing</title>
+  </head>
+  <body>
+    <main>
+      <h1>Enterprise pricing</h1>
+      <p>Compare plans for teams of every size.</p>
+      <div role="tablist" aria-label="Billing period">
+        <button role="tab" id="monthly-tab" aria-selected="true" aria-controls="monthly-panel">
+          Monthly
+        </button>
+        <button role="tab" id="annual-tab" aria-selected="false" aria-controls="annual-panel">
+          Annual
+        </button>
+      </div>
+      <div role="tabpanel" id="monthly-panel" aria-labelledby="monthly-tab">
+        <h2>Monthly plans</h2>
+        <button type="button">Compare plans</button>
+        <button type="button">Pricing FAQ</button>
+      </div>
+      <div role="tabpanel" id="annual-panel" aria-labelledby="annual-tab" hidden>
+        <h2>Annual plans</h2>
+        <button type="button">Request a quote</button>
+      </div>
+      <p><a href="billing.html">Billing details</a></p>
+    </main>
+  </body>
+</html>

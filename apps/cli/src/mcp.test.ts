@@ -204,6 +204,63 @@ describe('MCP adapter', () => {
     expect(seen).toMatchObject({ goal: 'Show billing', maxSteps: 5, mode: 'automatic' });
   });
 
+  it('forwards the browser engine and reports the selected engine', async () => {
+    let seen: Record<string, unknown> | undefined;
+    const mcp = createMcpHandler({
+      cwd: directory,
+      planFn: (async (request: Record<string, unknown>) => {
+        seen = request;
+        return {
+          steps: [{ id: 'step-001', action: 'wait', durationMs: 1 }],
+          planner: 'automatic' as const,
+          notes: [],
+          engine: {
+            engine: 'blood',
+            requested: 'blood',
+            reason: 'explicitly requested',
+            cdpUrl: 'http://127.0.0.1:9222',
+          },
+        };
+      }) as never,
+    });
+    const reply = await call(mcp, {
+      jsonrpc: '2.0',
+      id: 13,
+      method: 'tools/call',
+      params: {
+        name: 'journey_plan',
+        arguments: { url: 'http://localhost:3000', engine: 'blood' },
+      },
+    });
+    expect(reply.result?.isError).toBeUndefined();
+    expect(seen).toMatchObject({ browserEngine: 'blood', mode: 'automatic' });
+    const payload = JSON.parse(
+      (reply.result?.content as Array<{ text: string }>)[0]!.text,
+    ) as Record<string, unknown>;
+    expect(payload).toMatchObject({
+      browserEngine: 'blood',
+      browserEngineRequested: 'blood',
+      browserEngineReason: 'explicitly requested',
+    });
+  });
+
+  it('refuses an unknown browser engine as a tool error', async () => {
+    const mcp = handler();
+    const reply = await call(mcp, {
+      jsonrpc: '2.0',
+      id: 14,
+      method: 'tools/call',
+      params: {
+        name: 'journey_plan',
+        arguments: { url: 'http://localhost:3000', engine: 'webkit' },
+      },
+    });
+    expect(reply.result?.isError).toBe(true);
+    expect((reply.result?.content as Array<{ text: string }>)[0]!.text).toMatch(
+      /"engine" must be one of chromium, auto or blood/,
+    );
+  });
+
   it('rejects malformed JSON and unknown methods at the protocol level', async () => {
     const mcp = handler();
     expect(JSON.parse((await mcp.handle('{nope')) as string).error.code).toBe(-32700);

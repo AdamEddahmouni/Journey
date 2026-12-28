@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Parity fixture - Pricing</title>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        margin: 2rem;
+      }
+      [hidden] {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Atlas Notes Pricing</h1>
+    </header>
+    <nav aria-label="Primary">
+      <a href="/parity/index.html">Overview</a>
+      <a href="/parity/features/index.html">Features</a>
+      <a href="/parity/pricing/index.html">Pricing</a>
+      <a href="/parity/account/index.html">Account</a>
+    </nav>
+    <main>
+      <section aria-labelledby="plans-heading">
+        <h2 id="plans-heading">Plans</h2>
+        <div role="tablist" aria-label="Billing period">
+          <button role="tab" aria-selected="true" aria-controls="panel-monthly" id="tab-monthly">
+            Monthly
+          </button>
+          <button role="tab" aria-selected="false" aria-controls="panel-annual" id="tab-annual">
+            Annual
+          </button>
+        </div>
+        <section role="tabpanel" id="panel-monthly" aria-labelledby="tab-monthly">
+          <h3>Monthly billing</h3>
+          <table>
+            <thead>
+              <tr>
+                <th>Plan</th>
+                <th>Price</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Starter</td>
+                <td>$6 per member</td>
+              </tr>
+              <tr>
+                <td>Team</td>
+                <td>$12 per member</td>
+              </tr>
+            </tbody>
+          </table>
+          <button type="button" id="choose-starter">Choose Starter</button>
+        </section>
+        <section role="tabpanel" id="panel-annual" aria-labelledby="tab-annual" hidden>
+          <h3>Annual billing</h3>
+          <p>Two months free when billed yearly.</p>
+          <button type="button" id="choose-team">Choose Team</button>
+        </section>
+      </section>
+
+      <section aria-labelledby="sales-heading">
+        <h2 id="sales-heading">Talk to sales</h2>
+        <form aria-label="Sales contact">
+          <label for="sales-name">Name</label>
+          <input id="sales-name" type="text" name="name" />
+          <span id="sales-email-label">Work email</span>
+          <input id="sales-email" type="email" aria-labelledby="sales-email-label" />
+          <label for="company-size">Company size</label>
+          <select id="company-size">
+            <option>1-10</option>
+            <option>11-50</option>
+            <option>51+</option>
+          </select>
+          <label for="sales-message">Message</label>
+          <textarea id="sales-message"></textarea>
+          <label><input type="checkbox" id="sales-consent" /> I agree to be contacted</label>
+          <button type="submit" id="sales-submit">Send request</button>
+        </form>
+      </section>
+
+      <section aria-labelledby="billing-faq-heading">
+        <h2 id="billing-faq-heading">Billing questions</h2>
+        <details>
+          <summary>Can I change plans later?</summary>
+          <p>Change plans at any time; the difference is prorated.</p>
+        </details>
+      </section>
+    </main>
+    <script>
+      const tabs = [...document.querySelectorAll('[role="tab"]')];
+      function select(tab) {
+        for (const candidate of tabs) {
+          const selected = candidate === tab;
+          candidate.setAttribute('aria-selected', String(selected));
+          document.getElementById(candidate.getAttribute('aria-controls')).hidden = !selected;
+        }
+      }
+      for (const tab of tabs) tab.addEventListener('click', () => select(tab));
+    </script>
+  </body>
+</html>

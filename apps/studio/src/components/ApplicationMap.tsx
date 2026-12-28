@@ -69,7 +69,7 @@ export function ApplicationMap({
   const planned = plannedPaths(steps);
 
   return (
-    <section className="grid min-w-0 gap-3" aria-label="Application map">
+    <section className="grid min-w-0 grid-cols-1 gap-3" aria-label="Application map">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-semibold text-neutral-200">Application map</h2>
         <button

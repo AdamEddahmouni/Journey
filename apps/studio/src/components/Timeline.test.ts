@@ -59,6 +59,13 @@ describe('Timeline component', () => {
     expect(markup).toContain('aria-label="Zoom timeline out"');
   });
 
+  it('offers duplicate and remove for the selected step in the inspector', () => {
+    const selected = render(1);
+    expect(selected).toContain('aria-label="Duplicate selected step"');
+    expect(selected).toContain('aria-label="Remove selected step"');
+    expect(render(null)).not.toContain('Duplicate selected step');
+  });
+
   it('shows presentation elements in a second lane', () => {
     const markup = renderToStaticMarkup(
       createElement(Timeline, {

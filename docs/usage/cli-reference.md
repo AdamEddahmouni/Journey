@@ -31,7 +31,11 @@ show whether a flag is active by default.
 | --------------------------- | ---------------------------------------------------------- |
 | `init`                      | Write a minimal draft project                              |
 | `discover <url>`            | Inspect an application and print its map                   |
+| `batch <spec>`              | Export stored runs from a declarative batch specification  |
 | `plan <url>`                | Generate a demonstration sequence into a project file      |
+| `diagnose <project>`        | Presentation geometry, pacing and framing diagnostics      |
+| `assess <project>`          | Read-only scene freshness and regeneration scope report    |
+| `regenerate <plan>`         | Execute an approved plan: recapture changed scenes only    |
 | `validate <file>`           | Validate a project against the protocol and semantic rules |
 | `preview <file>`            | Execute a project in a visible browser without recording   |
 | `record <file>`             | Execute, capture and export a demonstration                |
@@ -47,8 +51,8 @@ show whether a flag is active by default.
 | `session clear <file>`      | Delete a saved session file (does not sign out the app)    |
 | `session project <session>` | Project a recorded desktop session into a v2 project/run   |
 
-The project commands `init`, `plan`, `generate`, `validate`, `preview`, `record`, `present` and
-`doctor [project]` read or write browser schema version 1 only. `session project` writes desktop
+The project commands `init`, `plan`, `assess`, `generate`, `validate`, `preview`, `record`,
+`present` and `doctor [project]` read or write browser schema version 1 only. `session project` writes desktop
 schema version 2. Studio accepts both versions. See
 [Project format](project-format.md#reader-support).
 
@@ -116,22 +120,26 @@ it under `result`:
 
 Result payloads:
 
-| Command           | `result`                                                                                          |
-| ----------------- | ------------------------------------------------------------------------------------------------- |
-| `init`            | `out`, `name`, `steps`                                                                            |
-| `discover`        | The discovery result (`startUrl`, `pages`)                                                        |
-| `plan`            | `out`, `planner`, `steps`, `notes`                                                                |
-| `validate`        | `valid`, `issues`, `project` summary                                                              |
-| `preview`         | `events` (count), `recoveries`, `guard` (when enabled)                                            |
-| `record`          | `runDir`, `videoPath`, `durationMs`, `frameCount`, `output`, `recoveries`, `guard` (when enabled) |
-| `export`          | `output`                                                                                          |
-| `compose`         | `outputPath`, `frames`, `durationMs`                                                              |
-| `generate`        | `plan`, `run` (`null` when nothing was recorded)                                                  |
-| `present`         | `completed`, `executed`, `total`, `stopped`, `failure`                                            |
-| `agent`           | `session` (the `agent.session` document), `out`                                                   |
-| `doctor`          | `ok`, `checks`                                                                                    |
-| `session clear`   | `removed`                                                                                         |
-| `session project` | `runDir`, `project`, `steps`, `frames`, `redaction`, `warnings`                                   |
+| Command           | `result`                                                                                            |
+| ----------------- | --------------------------------------------------------------------------------------------------- |
+| `init`            | `out`, `name`, `steps`                                                                              |
+| `discover`        | The discovery result (`startUrl`, `pages`)                                                          |
+| `batch`           | The batch manifest (`status`, output counts, per-job and per-output results)                        |
+| `plan`            | `out`, `planner`, `steps`, `notes`                                                                  |
+| `diagnose`        | Versioned presentation diagnostics report with summary, findings, evidence and not-evaluated checks |
+| `assess`          | Read-only scene freshness report (provenance, application, dependencies, scenes, summary)           |
+| `regenerate`      | `planDigest`, `outputRunDir`, `outputPath`, reused/recaptured scenes, timeline and validation facts |
+| `validate`        | `valid`, `issues`, `project` summary                                                                |
+| `preview`         | `events` (count), `recoveries`, `guard` (when enabled)                                              |
+| `record`          | `runDir`, `videoPath`, `durationMs`, `frameCount`, `output`, `recoveries`, `guard` (when enabled)   |
+| `export`          | `output`, `compose` (frame counts, reuse, timings, workers; absent on a cache hit)                  |
+| `compose`         | `outputPath`, `frames`, `durationMs`                                                                |
+| `generate`        | `plan`, `run` (`null` when nothing was recorded)                                                    |
+| `present`         | `completed`, `executed`, `total`, `stopped`, `failure`                                              |
+| `agent`           | `session` (the `agent.session` document), `out`                                                     |
+| `doctor`          | `ok`, `checks`                                                                                      |
+| `session clear`   | `removed`                                                                                           |
+| `session project` | `runDir`, `project`, `steps`, `frames`, `redaction`, `warnings`                                     |
 
 Artifact paths (`out`, `runDir`, `videoPath`, `output`, the agent's `out` and `removed`) are
 absolute paths on the machine that ran the command, so an upload step can consume them without
@@ -162,22 +170,43 @@ Runs bounded, read-only discovery and prints pages, headings, element counts (in
 controls), and, when present, views and transitions. It never submits forms or follows links that
 look consequential.
 
-| Option                    | Default | Meaning                                                                |
-| ------------------------- | ------- | ---------------------------------------------------------------------- |
-| `--json`                  | off     | Print the raw discovery result instead of the summary                  |
-| `--probe-states`          | off     | Activate up to four safe view controls per page to observe transitions |
-| `--max-pages <count>`     | `10`    | Maximum pages to discover                                              |
-| `--max-depth <depth>`     | `2`     | Maximum link depth to discover                                         |
-| `--discovery-timeout <s>` | `60`    | Discovery budget in seconds                                            |
-| `--storage-state <file>`  | none    | Authorized session state for a signed-in application                   |
-| `--no-side-effects`       | off     | Block state-changing requests and stop fail-closed (see below)         |
-| `--allow-request <entry>` | none    | Allow one state-changing request (repeatable; see below)               |
+| Option                     | Default                 | Meaning                                                                |
+| -------------------------- | ----------------------- | ---------------------------------------------------------------------- |
+| `--json`                   | off                     | Print the raw discovery result instead of the summary                  |
+| `--goal <goal>`            | none                    | Application objective; orders discovery toward relevant pages          |
+| `--probe-states`           | off                     | Activate up to four safe view controls per page to observe transitions |
+| `--max-pages <count>`      | `10`                    | Maximum pages to discover                                              |
+| `--max-depth <depth>`      | `2`                     | Maximum link depth to discover                                         |
+| `--discovery-timeout <s>`  | `60`                    | Discovery budget in seconds                                            |
+| `--concurrency <count>`    | `1`                     | Parallel read-only pages to read at once (1-4; see below)              |
+| `--navigation-timeout <s>` | `15`                    | Per-page navigation timeout in seconds                                 |
+| `--storage-state <file>`   | none                    | Authorized session state for a signed-in application                   |
+| `--discovery-cache <dir>`  | none                    | Reuse fresh discovered page maps from this local directory             |
+| `--refresh-discovery`      | off                     | Ignore cached pages for this run (fresh pages are still cached)        |
+| `--clear-discovery-cache`  | off                     | Delete the `--discovery-cache` directory before this run               |
+| `--no-side-effects`        | off                     | Block state-changing requests and stop fail-closed (see below)         |
+| `--allow-request <entry>`  | none                    | Allow one state-changing request (repeatable; see below)               |
+| `--engine <engine>`        | `chromium`              | Browser engine (experimental, ADR 0011)                                |
+| `--blood-cdp-url <url>`    | `http://127.0.0.1:9222` | Blood Browser CDP discovery URL                                        |
 
 Discovery is bounded to 10 pages, depth 2 and 60 seconds by default; the three budget options
 lower or raise those bounds for larger or smaller applications. State probing is opt-in:
 without `--probe-states`, views and transitions are read from the DOM (declared), not activated.
 Probing clicks only safe view controls, skips potentially destructive labels, and reloads the page
-to restore its default state afterwards.
+to restore its default state afterwards. `--concurrency` runs passive reads of cache
+misses in 1-4 isolated browser contexts inside one guarded browser and commits results in
+frontier order; `--storage-state`, `--probe-states`, a headed browser, a non-Chromium engine or a
+worker startup failure fall back to the sequential path, and cache v4 entries stay readable and
+writable. `--navigation-timeout` bounds each page on its own clock (a failed or slow page only
+skips that page). See the parallel discovery section in
+[Project Velocity benchmarks](../engineering/project-velocity-benchmarks.md) for methodology and
+limits.
+
+`--goal` makes discovery objective-aware without changing its safety bounds: safe frontier links
+are ranked by transparent term matches in link labels and URL paths, so the page budget is spent
+on relevant pages first. The result reports objective coverage (matched and missing terms) and
+content fingerprints of visited pages; duplicate-content pages are grouped. Discovery never
+parallelizes state-changing actions.
 
 Each discovered page reports its `depth` and `parentUrl`: the page that linked it (null for the
 start page). That hierarchy is what the planner uses to choose a related page.
@@ -190,23 +219,29 @@ journey plan [options] <url>
 
 Discovers the application, plans a sequence and writes a complete project file.
 
-| Option                    | Default                 | Meaning                                                                   |
-| ------------------------- | ----------------------- | ------------------------------------------------------------------------- |
-| `-o, --out <file>`        | `demo.journey.json`     | Output project file                                                       |
-| `--name <name>`           | `Product demonstration` | Project name                                                              |
-| `--goal <goal>`           | none                    | Demonstration objective, e.g. "Show the onboarding flow"                  |
-| `--planner <mode>`        | `automatic`             | `automatic`, `ai` (experimental) or `manual`                              |
-| `--max-steps <count>`     | `16`                    | Maximum generated steps (manual plans keep their own length)              |
-| `--target-duration <s>`   | none                    | Rough demonstration length; scales how much of each page is toured        |
-| `--exclude <target>`      | none                    | Serialized step target to leave out (repeatable; Studio's map makes them) |
-| `--steps <file>`          | none                    | Manual mode: a project file or a JSON array of steps                      |
-| `--max-pages <count>`     | `10`                    | Maximum pages to discover                                                 |
-| `--max-depth <depth>`     | `2`                     | Maximum link depth to discover                                            |
-| `--discovery-timeout <s>` | `60`                    | Discovery budget in seconds                                               |
-| `--storage-state <file>`  | none                    | Authorized session state for a signed-in application                      |
-| `--no-side-effects`       | off                     | Block state-changing requests and stop fail-closed (see below)            |
-| `--allow-request <entry>` | none                    | Allow one state-changing request (repeatable; see below)                  |
-| `--json`                  | off                     | Print the plan, notes and narrative diagnostics as one JSON document      |
+| Option                     | Default                 | Meaning                                                                                      |
+| -------------------------- | ----------------------- | -------------------------------------------------------------------------------------------- |
+| `-o, --out <file>`         | `demo.journey.json`     | Output project file                                                                          |
+| `--name <name>`            | `Product demonstration` | Project name                                                                                 |
+| `--goal <goal>`            | none                    | Demonstration objective, e.g. "Show the onboarding flow"                                     |
+| `--objective-profile <id>` | none                    | Versioned objective profile (see [Objective profiles](../engineering/objective-profiles.md)) |
+| `--planner <mode>`         | `automatic`             | `automatic`, `ai` (experimental) or `manual`                                                 |
+| `--max-steps <count>`      | `16`                    | Maximum generated steps (manual plans keep their own length)                                 |
+| `--target-duration <s>`    | none                    | Rough demonstration length; scales how much of each page is toured                           |
+| `--exclude <target>`       | none                    | Serialized step target to leave out (repeatable; Studio's map makes them)                    |
+| `--steps <file>`           | none                    | Manual mode: a project file or a JSON array of steps                                         |
+| `--max-pages <count>`      | `10`                    | Maximum pages to discover                                                                    |
+| `--max-depth <depth>`      | `2`                     | Maximum link depth to discover                                                               |
+| `--discovery-timeout <s>`  | `60`                    | Discovery budget in seconds                                                                  |
+| `--storage-state <file>`   | none                    | Authorized session state for a signed-in application                                         |
+| `--discovery-cache <dir>`  | none                    | Reuse fresh discovered page maps from this local directory                                   |
+| `--refresh-discovery`      | off                     | Ignore cached pages for this run (fresh pages are still cached)                              |
+| `--clear-discovery-cache`  | off                     | Delete the `--discovery-cache` directory before this run                                     |
+| `--no-side-effects`        | off                     | Block state-changing requests and stop fail-closed (see below)                               |
+| `--allow-request <entry>`  | none                    | Allow one state-changing request (repeatable; see below)                                     |
+| `--engine <engine>`        | `chromium`              | Browser engine (experimental, ADR 0011)                                                      |
+| `--blood-cdp-url <url>`    | `http://127.0.0.1:9222` | Blood Browser CDP discovery URL                                                              |
+| `--json`                   | off                     | Print the plan, notes and narrative diagnostics as one JSON document                         |
 
 Planning modes:
 
@@ -214,7 +249,11 @@ Planning modes:
   planner demonstrates tabs, forms, selects, checkboxes and radios with synthetic values, switches
   one view, walks a coherent narrative through up to three discovered pages, and paces late
   content. It has no minimum length. The narrative is exposed as structured scenes and scoring
-  decisions (`planNarrativeDeterministic`, or `journey plan --json`).
+  decisions (`planNarrativeDeterministic`, or `journey plan --json`). Automatic planning also
+  builds the versioned workflow graph from discovery: safe form fields and one inferred forward
+  control (Continue/Next/Apply/Save and continue) can close a form scene, and selected safe page
+  actions can be clicked. Sensitive, non-targetable and unreachable controls are never planned;
+  `--json` includes a compact `workflow` summary and `narrative.diagnostics.workflow`.
 - **ai** (experimental) - one bounded request to an OpenAI-compatible provider, validated through
   the same plan boundary, with at most one repair request and a deterministic fallback. The CLI
   prints what leaves the machine before planning. Requires `JOURNEY_AI_*` (see below). The
@@ -226,6 +265,104 @@ Planning modes:
 `--max-steps` only applies to generated plans. `--steps` accepts a full project (only its steps are
 used) or a bare JSON array; an invalid step is reported by position. With `--json` the file is
 still written; the JSON document goes to stdout and the file note to stderr.
+
+Automatic planning returns `outcome`: `{ status, requirements, explanation }` (without `--goal`
+the status is `not-requested`). `status` is `not-requested` (no checkable requirement),
+`verified` (each explicit change/select requirement matches a planned action on a discovered
+control - a plan-time match, not post-execution observation), `unverified` (a requirement is
+checkable but not confirmed within the step budget) or `blocked` (the desired value is
+unavailable or ambiguous in bounded discovery). Each requirement records the goal `clause`,
+`subject`, `desiredValue`, status, step ids and observed discovery evidence. Page-opening goals
+("Open/Show/Go to ...") are navigation intent and produce no requirement. When blocked, the
+generated tour opens at most the single most related non-destructive control (never a control
+already naming the desired value as its current state) and stops; it does not claim the outcome
+was reached. The same `outcome` is printed in the `plan` report.
+
+## `diagnose <project>`
+
+```text
+journey diagnose [options] <project>
+```
+
+Runs the pure presentation analyzer (Phase C3) on a validated project. With `--run` it also
+reads the run's `timeline.json` and `frames.json`; without a run, timeline and frame checks are
+listed as not evaluated and the report is `partial`. Findings are separated into measured
+`deterministic-defect` items and model-based `heuristic-recommendation` items. Each item has a
+kind, severity, timestamp and scene when known, evidence and a corrective action. Unknown
+evidence is never reported as a measurement.
+
+| Option        | Default | Meaning                                                       |
+| ------------- | ------- | ------------------------------------------------------------- |
+| `--run <dir>` | none    | Recorded run directory with `timeline.json` and `frames.json` |
+| `--json`      | off     | Print the versioned diagnostics report as one JSON document   |
+
+## `assess <project>`
+
+```text
+journey assess [options] <project>
+```
+
+Read-only scene freshness and regeneration scope assessment (Sprint 3 B3). `<project>` is a
+project file, a recorded run directory, or a run's `demo.journey.json`; the run directory defaults
+to the project file's directory when it contains run artifacts. Assessment compares the project
+and a bounded, passive Chromium observation of the live application against additive
+`provenance.json` metadata and labels every scene `current`, `potentially_stale`, `invalidated`,
+`requires_recapture`, `requires_review` or `unknown`, with reasons, dependencies, frame ranges and
+reusable/re-render/recapture estimates. It never rewrites the project, recording, timeline, frames
+or video, never recaptures automatically, and never represents stale footage as current.
+
+| Option                    | Default     | Meaning                                                               |
+| ------------------------- | ----------- | --------------------------------------------------------------------- |
+| `--run <dir>`             | project dir | Recorded run directory to read `provenance.json` and artifacts from   |
+| `--out <file>`            | none        | Write the assessment JSON report to this file                         |
+| `--plan-out <file>`       | none        | Write a read-only regeneration plan for this assessed project         |
+| `--json`                  | off         | Print the assessment report as one JSON document                      |
+| `--no-live`               | off         | Skip live application inspection; application checks become `unknown` |
+| `--max-pages <count>`     | `10`        | Live discovery page limit                                             |
+| `--max-depth <count>`     | `2`         | Live discovery depth limit                                            |
+| `--timeout <seconds>`     | `60`        | Live discovery timeout in seconds                                     |
+| `--app-version <version>` | none        | Current application version, when known; mismatch requires review     |
+
+`--plan-out <file>` builds a versioned regeneration plan from the assessment and the run's
+`provenance.json`. The plan lists every scene as `reuse`, `recapture`, `review` or `blocked` with
+its reason, source digests and capture ranges. Only scenes that begin with their own same-origin
+navigation can be `recapture`; scenes that depend on earlier state are `blocked`. Potentially
+stale, renamed or unknown scenes are `review`. Writing a plan is read-only and never runs the
+application. Execution requires a separate explicit `journey regenerate <plan> --approve`.
+
+## `regenerate <plan>`
+
+```text
+journey regenerate [options] <plan>
+```
+
+Executes an approved selective regeneration plan (Sprint 3 B2 follow-on). The plan itself stores
+no filesystem paths. `--project`, `--run` and `--out` must point to the original project, the
+original recorded run and a new destination directory. Before any browser starts, the command
+verifies the plan schema, the project digest, the provenance digest, the source timeline and
+frame-manifest digests, scene order and reuse ranges. A changed project, changed source run,
+existing destination or destination inside the source run is refused.
+
+Each `recapture` scene is recorded alone in Chromium in a fresh browser context, with no stored
+session state and no permission for consequential actions. Reused scenes copy their original
+frames; recaptured scene frames and timeline events are inserted in project order with shifted
+times. The assembled run is written to a staging directory and exported there; the original run
+must still match its digests before the new directory is committed. The output directory
+contains `timeline.json`, `frames.json`, `frames/`, `demo.journey.json`, `regeneration.json`,
+the recaptured scene run(s) and the exported video. Plans with any `review` or `blocked` scene
+are refused. Re-encoding recomputes camera transitions across scene boundaries, so output frame
+timing and camera motion can differ slightly from the original export.
+
+| Option                    | Default    | Meaning                                                               |
+| ------------------------- | ---------- | --------------------------------------------------------------------- |
+| `--project <file>`        | required   | Original Journey project file                                         |
+| `--run <dir>`             | required   | Original recorded run directory                                       |
+| `--out <dir>`             | required   | New destination directory for the regenerated run and export          |
+| `--approve`               | off        | Confirm the validated plan may recapture scenes and export the result |
+| `--format <format>`       | `mp4`      | Output format: `mp4`, `webm` or `gif`                                 |
+| `--quality <quality>`     | `balanced` | Encoding effort: `draft`, `balanced` or `high`                        |
+| `--app-version <version>` | none       | Current application version recorded in recaptured scene provenance   |
+| `--json`                  | off        | Print the regeneration result as one JSON document                    |
 
 ## `validate <file>`
 
@@ -248,19 +385,22 @@ journey preview [options] <file>
 
 Executes the project in a browser without capturing anything.
 
-| Option                          | Meaning |
-| ------------------------------- | ------- |
-| Option                          | Default | Meaning                                              |
-| ------------------------------- | ------- | ---------------------------------------------------- |
-| `--headless`                    | off     | Run without a visible browser                        |
-| `--allow-consequential-actions` | off     | Permit clicks the safety policy blocks by default    |
-| `--storage-state <file>`        | none    | Authorized session state for a signed-in application |
-| `--no-side-effects`             | off     | Block state-changing requests and stop fail-closed   |
-| `--allow-request <entry>`       | none    | Allow one state-changing request (repeatable)        |
+| Option                          | Meaning                 |
+| ------------------------------- | ----------------------- |
+| Option                          | Default                 | Meaning                                              |
+| ------------------------------- | -------                 | ---------------------------------------------------- |
+| `--headless`                    | off                     | Run without a visible browser                        |
+| `--allow-consequential-actions` | off                     | Permit clicks the safety policy blocks by default    |
+| `--storage-state <file>`        | none                    | Authorized session state for a signed-in application |
+| `--no-side-effects`             | off                     | Block state-changing requests and stop fail-closed   |
+| `--allow-request <entry>`       | none                    | Allow one state-changing request (repeatable)        |
+| `--engine <engine>`             | `chromium`              | Browser engine (experimental, ADR 0011)              |
+| `--blood-cdp-url <url>`         | `http://127.0.0.1:9222` | Blood Browser CDP discovery URL                      |
 
 An invalid project is refused before a browser starts. With `--no-side-effects`, a blocked
 request exits with code 3 (`error.kind: "safety"`); a successful preview's JSON `result` includes
-the guard report.
+the guard report. The result also reports `browserEngine`, `browserEngineRequested`,
+`browserEngineReason` and `browserEngineProbe` (or `browserEngineProbeError`).
 
 ## `record <file>`
 
@@ -270,17 +410,21 @@ journey record [options] <file>
 
 Executes the project, captures frames and the interaction timeline, and composes a video.
 
-| Option                          | Default          | Meaning                                               |
-| ------------------------------- | ---------------- | ----------------------------------------------------- |
-| `-o, --out <dir>`               | `artifacts/runs` | Runs directory                                        |
-| `--no-export`                   | off              | Capture only; export stays on by default              |
-| `--theme <theme>`               | project theme    | `light` or `dark`                                     |
-| `--pace <pace>`                 | `normal`         | `fast`, `normal` or `slow`                            |
-| `--headed`                      | off              | Show the browser while recording (otherwise headless) |
-| `--allow-consequential-actions` | off              | Permit clicks the safety policy blocks by default     |
-| `--storage-state <file>`        | none             | Authorized session state for a signed-in app          |
-| `--no-side-effects`             | off              | Block state-changing requests and stop fail-closed    |
-| `--allow-request <entry>`       | none             | Allow one state-changing request (repeatable)         |
+| Option                          | Default                 | Meaning                                                                    |
+| ------------------------------- | ----------------------- | -------------------------------------------------------------------------- |
+| `-o, --out <dir>`               | `artifacts/runs`        | Runs directory                                                             |
+| `--no-export`                   | off                     | Capture only; export stays on by default                                   |
+| `--theme <theme>`               | project theme           | `light` or `dark`                                                          |
+| `--pace <pace>`                 | `normal`                | `fast`, `normal` or `slow`                                                 |
+| `--headed`                      | off                     | Show the browser while recording (otherwise headless)                      |
+| `--capture-viewport <WxH>`      | `1920x1080`             | Browser viewport in CSS pixels, e.g. `450x800` for native portrait capture |
+| `--device-scale-factor <n>`     | `2`                     | Browser device scale factor between 1 and 4                                |
+| `--allow-consequential-actions` | off                     | Permit clicks the safety policy blocks by default                          |
+| `--storage-state <file>`        | none                    | Authorized session state for a signed-in app                               |
+| `--no-side-effects`             | off                     | Block state-changing requests and stop fail-closed                         |
+| `--allow-request <entry>`       | none                    | Allow one state-changing request (repeatable)                              |
+| `--engine <engine>`             | `chromium`              | Browser engine (experimental, ADR 0011)                                    |
+| `--blood-cdp-url <url>`         | `http://127.0.0.1:9222` | Blood Browser CDP discovery URL                                            |
 
 The command prints the run directory and video path, plus every target recovery it made. A blocked
 request ends the run fail-closed: the manifest records `status: "failed"`, `failureStage:
@@ -344,6 +488,53 @@ visible label exists, or the control is disabled or hidden from the user, the st
 hidden-control error naming the reason instead of a click timeout. Journey never forces a click on
 an element the user cannot see.
 
+## `batch <spec>`
+
+```text
+journey batch [options] <spec>
+```
+
+Exports stored runs from a declarative JSON batch specification (schema version 1). A spec names
+existing run directories and the outputs to render from their stored frames; it never records a
+browser or repeats browser actions. Paths resolve against the spec directory (`--out` overrides
+the spec `outputDir`), and outputs are confined to the resolved output root. A job may inherit
+`defaults.outputs`; each output sets `name`, `format`, optional `width`/`height`, `quality`,
+`theme`, `pace`, `fps`, `encoder`, `workers` and `gifPalette`. `encoder` (also allowed in
+`defaults`) is `software`, `qsv`, `nvenc` or `auto`; explicit `qsv`/`nvenc` are valid only for
+MP4 outputs. The software default is unchanged; hardware encoding remains opt-in and
+host-dependent, and `auto` may fall back to software before encoding starts.
+
+| Option                  | Default          | Meaning                                                     |
+| ----------------------- | ---------------- | ----------------------------------------------------------- |
+| `-o, --out <dir>`       | none             | Output root directory (overrides the spec output directory) |
+| `--jobs <n>`            | `1`              | Maximum concurrent jobs, 1-4                                |
+| `--memory-budget <MiB>` | host free memory | Available memory budget for scheduling                      |
+| `--resume`              | off              | Reuse outputs already completed with the same identity      |
+| `--json`                | off              | Print the manifest as JSON                                  |
+
+Scheduling is bounded (`--jobs 1-4`) and memory-aware. Before work starts, the scheduler estimates
+one active export at 960 MiB for software encoding, non-MP4 formats and `auto` (which can fall
+back to software), or 600 MiB for explicit `qsv`/`nvenc` MP4, keeps a 512 MiB reserve and caps
+concurrency to available memory unless `--memory-budget` overrides the budget explicitly. One job
+still runs when memory is tight. The manifest records `effectiveConcurrency` and a `scheduling`
+object (`requestedConcurrency`, `effectiveConcurrency`, `freeMemoryMiB`, `memoryBudgetMiB`,
+`totalMemoryMiB`, `reserveMemoryMiB`, `estimatedJobMemoryMiB`, `memoryLimited`, `autoWorkersReduced`
+and `reason`). When more than one job runs at once, outputs with unspecified or `auto` composition
+workers use one worker so concurrent exports do not oversubscribe the CPU. Jobs sharing a run
+directory are serialized so exports cannot race on one run cache. Results stay in spec order. Job
+and output identifiers are restricted to `[A-Za-z0-9][A-Za-z0-9._-]{0,63}`. A lock file
+(`.journey-batch.lock`) prevents two processes from owning the same output root; a lock from a
+dead process is recovered. The manifest (`manifest.json`) is written atomically and lists
+execution identity and per-output fingerprints. Resume reuses an output only when its identity
+matches: run and capture provenance, project and capture digests, effective export settings
+(format, dimensions, quality, theme, pace, fps, encoder, worker mode and GIF palette), resolved
+engine, encoder and compositor configuration, toolchain versions, host facts and batch
+specification version. A corrupt mismatched manifest is re-exported, never trusted. Cancellation
+marks queued work cancelled, aborts running exports, removes incomplete new outputs, writes the
+manifest, and exits non-zero when anything was not completed. Exit codes: `0` when all outputs
+completed, `2` for an invalid or conflicting spec/path, `1` for runtime or incomplete outputs.
+Batch exposes local export only; it is not available through MCP or Studio at this revision.
+
 ## `export <run>`
 
 ```text
@@ -353,17 +544,40 @@ journey export [options] <run>
 Re-composes a recorded run from its stored frames and timeline, without repeating browser
 interactions.
 
-| Option                 | Default      | Meaning                                                 |
-| ---------------------- | ------------ | ------------------------------------------------------- |
-| `--theme <theme>`      | stored theme | `light` or `dark`                                       |
-| `--pace <pace>`        | `normal`     | `fast`, `normal` or `slow`                              |
-| `--size <WxH>`         | stored stage | Output size override, e.g. `1280x720`                   |
-| `--format <format>`    | `mp4`        | `mp4`, `webm` or `gif`                                  |
-| `--fps <fps>`          | stored fps   | Output frame rate override (integer >= 1)               |
-| `--quality <quality>`  | `balanced`   | `draft`, `balanced` or `high`                           |
-| `--gif-palette <mode>` | `auto`       | GIF palette: `auto`, `single-pass` or `two-pass`        |
-| `--no-cache`           | off          | Re-encode instead of reusing an identical cached export |
-| `-o, --out <file>`     | auto-named   | Output video file                                       |
+| Option                        | Default               | Meaning                                                                                                                                                                                        |
+| ----------------------------- | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--theme <theme>`             | stored theme          | `light` or `dark`                                                                                                                                                                              |
+| `--pace <pace>`               | `normal`              | `fast`, `normal` or `slow`                                                                                                                                                                     |
+| `--presentation-variant <id>` | none                  | Reusable look preset: `clean-technical`, `cinematic-showcase`, `release-fast`, `documentation-tutorial`, `minimal-capture` or `portrait-social`; presentation-only re-export, never recaptures |
+| `--size <WxH>`                | stored stage          | Output size override, e.g. `1280x720`                                                                                                                                                          |
+| `--format <format>`           | variant or `mp4`      | `mp4`, `webm` or `gif`; the presentation variant default applies when omitted                                                                                                                  |
+| `--fps <fps>`                 | stored fps            | Output frame rate override (integer >= 1)                                                                                                                                                      |
+| `--quality <quality>`         | variant or `balanced` | `draft`, `balanced` or `high`; the presentation variant default applies when omitted                                                                                                           |
+| `--encoder <encoder>`         | `software`            | Video encoder: `software`, `qsv`, `nvenc` or `auto`                                                                                                                                            |
+| `--gif-palette <mode>`        | `auto`                | GIF palette: `auto`, `single-pass` or `two-pass`                                                                                                                                               |
+| `--no-cache`                  | off                   | Re-encode instead of reusing an identical cached export                                                                                                                                        |
+| `--workers <n>`               | `auto`                | Composition threads: `auto` or 1-8                                                                                                                                                             |
+| `-o, --out <file>`            | auto-named            | Output video file                                                                                                                                                                              |
+
+`--workers` sets how many worker threads compose frames. `auto` (the default) is conservative:
+it uses at most two workers only for MP4 exports of 120 frames or more at up to 1080p with the
+`draft` or `balanced` quality, on a machine with at least four logical CPUs, at least 8 GiB of
+memory, and enough free memory for the estimated worker buffers plus a 1 GiB reserve. Every
+other export stays on the calling thread. `1` to `8` requests that exact count (capped at the
+frame count); a count above 1 needs the compiled worker module and fails loudly if it is absent.
+In every mode the static stage is rendered once and cached, and consecutive frames that are
+pixel-identical (settled camera, cursor and overlays with unchanged source frames) reuse the
+previous composed frame. Worker frames transfer their raw buffer instead of cloning it. In the
+measured CLI workload, two workers cut wall time by about 30% against one worker at roughly
+120 MB more peak process-tree memory; earlier single runs without buffer transfer showed the
+opposite tradeoff. `--workers 1` is the low-memory choice. Output bytes do not depend on the
+value. Under `--ci`, `result.compose` reports output frames, rendered and reused frames, timings
+and the worker count when frames were composed; a cached export reports only `output`.
+`result.format`, `result.quality` and `result.presentationVariant` report the values that were used.
+
+Export precedence is: explicit flags (`--theme`, `--pace`, `--size`, `--fps`, `--format`,
+`--quality`) first, then the `--presentation-variant` defaults, then the CLI defaults
+(`mp4`, `balanced`). A variant never recaptures the browser or edits the stored project.
 
 Without `-o`, the export is written inside the run directory as `export-<timestamp>.<format>`. An
 output extension that conflicts with `--format` is refused. MP4 (H.264) is the primary qualified
@@ -374,6 +588,19 @@ quantizes timing. See [Export formats](#export-formats).
 x264 preset (crf 26) for iteration, `balanced` is the previous default (medium, crf 18) and
 `high` uses the slow preset (crf 16) for the final output. For WebM the same three levels map to
 VP9 crf 38/32/26 and a faster or slower `cpu-used`.
+
+`--encoder` selects the video encoder for MP4. `software` (libx264) stays the qualified default.
+`qsv` (Intel Quick Sync) and `nvenc` (NVIDIA) are optional and host-dependent; explicit values
+check that the FFmpeg build lists the encoder and then rely on FFmpeg's real device initialization,
+failing with guidance rather than silently falling back. `auto` uses the cached capability probe
+to prefer `qsv` on hosts where it initialized before, and falls back to software otherwise. In
+this host's balanced 263-frame qualification, QSV used less CPU and memory (453 MB versus 853 MB
+peak tree memory; earlier run 431 MB versus 846 MB) but was not faster end to end (5,020 ms median
+versus 4,978 ms software; earlier run 5,566 ms versus 5,106 ms), so hardware encoding is
+documented as a resource benefit, not a demonstrated export speedup.
+WebM and GIF always use their software encoders. A failed hardware encode never overwrites an
+existing valid export or a cached artifact; the temporary output is removed and the failure is
+reported.
 
 Exports are content-addressed and cached per run: an identical export (same timeline, frames,
 project presentation, overlays, branding and settings) copies the verified artifact instead of
@@ -409,27 +636,33 @@ journey generate [options] <url>
 
 Plans a demonstration, prints it, asks for confirmation, then records it.
 
-| Option                          | Default                   | Meaning                                                      |
-| ------------------------------- | ------------------------- | ------------------------------------------------------------ |
-| `--goal <goal>`                 | none                      | Demonstration objective, e.g. "Show the onboarding flow"     |
-| `--planner <mode>`              | `automatic`               | `automatic`, `ai` (experimental) or `manual`                 |
-| `--max-steps <count>`           | `16`                      | Maximum generated steps (manual plans keep their own length) |
-| `--target-duration <s>`         | none                      | Rough demonstration length; scales page budgets              |
-| `--exclude <target>`            | none                      | Serialized step target to leave out (repeatable)             |
-| `--steps <file>`                | none                      | Manual mode: a project file or a JSON array of steps         |
-| `--max-pages <count>`           | `10`                      | Maximum pages to discover                                    |
-| `--max-depth <depth>`           | `2`                       | Maximum link depth to discover                               |
-| `--discovery-timeout <s>`       | `60`                      | Discovery budget in seconds                                  |
-| `--no-side-effects`             | off                       | Block state-changing requests and stop fail-closed           |
-| `--allow-request <entry>`       | none                      | Allow one state-changing request (repeatable)                |
-| `--storage-state <file>`        | none                      | Authorized session state for a signed-in application         |
-| `--theme <theme>`               | project theme             | `light` or `dark`                                            |
-| `--pace <pace>`                 | `normal`                  | `fast`, `normal` or `slow`                                   |
-| `--headed`                      | off                       | Show the browser while recording (otherwise headless)        |
-| `--allow-consequential-actions` | off                       | Permit clicks the safety policy blocks by default            |
-| `--name <name>`                 | `Generated demonstration` | Project name                                                 |
-| `-o, --out <dir>`               | `artifacts/runs`          | Runs directory                                               |
-| `--yes`                         | off                       | Record without asking for confirmation                       |
+| Option                          | Default                   | Meaning                                                         |
+| ------------------------------- | ------------------------- | --------------------------------------------------------------- |
+| `--goal <goal>`                 | none                      | Demonstration objective, e.g. "Show the onboarding flow"        |
+| `--objective-profile <id>`      | none                      | Versioned objective profile (same ids as `plan`)                |
+| `--planner <mode>`              | `automatic`               | `automatic`, `ai` (experimental) or `manual`                    |
+| `--max-steps <count>`           | `16`                      | Maximum generated steps (manual plans keep their own length)    |
+| `--target-duration <s>`         | none                      | Rough demonstration length; scales page budgets                 |
+| `--exclude <target>`            | none                      | Serialized step target to leave out (repeatable)                |
+| `--steps <file>`                | none                      | Manual mode: a project file or a JSON array of steps            |
+| `--max-pages <count>`           | `10`                      | Maximum pages to discover                                       |
+| `--max-depth <depth>`           | `2`                       | Maximum link depth to discover                                  |
+| `--discovery-timeout <s>`       | `60`                      | Discovery budget in seconds                                     |
+| `--no-side-effects`             | off                       | Block state-changing requests and stop fail-closed              |
+| `--allow-request <entry>`       | none                      | Allow one state-changing request (repeatable)                   |
+| `--engine <engine>`             | `chromium`                | Browser engine (experimental, ADR 0011)                         |
+| `--blood-cdp-url <url>`         | `http://127.0.0.1:9222`   | Blood Browser CDP discovery URL                                 |
+| `--storage-state <file>`        | none                      | Authorized session state for a signed-in application            |
+| `--discovery-cache <dir>`       | none                      | Reuse new discovered page maps from this local directory        |
+| `--refresh-discovery`           | off                       | Ignore cached pages for this run (fresh pages are still cached) |
+| `--clear-discovery-cache`       | off                       | Delete the `--discovery-cache` directory before the run         |
+| `--theme <theme>`               | project theme             | `light` or `dark`                                               |
+| `--pace <pace>`                 | `normal`                  | `fast`, `normal` or `slow`                                      |
+| `--headed`                      | off                       | Show the browser while recording (otherwise headless)           |
+| `--allow-consequential-actions` | off                       | Permit clicks the safety policy blocks by default               |
+| `--name <name>`                 | `Generated demonstration` | Project name                                                    |
+| `-o, --out <dir>`               | `artifacts/runs`          | Runs directory                                                  |
+| `--yes`                         | off                       | Record without asking for confirmation                          |
 
 It does not accept `--json` or `--no-export`. Under `--ci` it records without asking, exactly like
 `--yes`.
@@ -515,6 +748,37 @@ leaves the machine; a click that no accessibility tree verifies needs confirmati
 when unattended. `--fake --script` exercises the loop and the policy with no model and no real
 desktop. See [agent session documents](../product/compatibility.md).
 
+## Browser engines (experimental)
+
+`discover`, `plan`, `preview`, `record` and `generate` accept `--engine chromium|blood|auto`
+and `--blood-cdp-url <url>` (ADR 0011). Chromium is the qualified default. `blood` attaches to
+a Blood Browser CDP server (`blood-browser serve --cdp`, loopback only; in WSL2 or Docker on
+Windows - the target application must be reachable from that process). `auto` uses Blood only
+for headless discovery/preview when the endpoint answers, and Chromium otherwise. An explicit
+`--engine blood` never falls back silently, and it is refused for headed runs, stored sessions
+(`--storage-state`), the no-side-effects guard (`--no-side-effects` / `--allow-request`), and
+`present`/`session`. Recording with Blood requires the explicit `blood` value and is
+unqualified: its screencast cadence is capped near 25 fps and fails the 30 fps qualification
+check. `auto` resolves ineligible operations (recording, presentation, session, headed, stored
+sessions, mutation guard) to Chromium without contacting the Blood endpoint. Run manifests,
+preview/CI results and discovery/plan results record `browserEngine`,
+`browserEngineRequested` and `browserEngineReason` (Studio and MCP plan results carry the same
+`browserEngine*` fields); `run.json` and record/preview results also include `browserEngineProbe`
+(the cached six-check live capability probe for the engine that ran) or `browserEngineProbeError`
+when the probe failed; the engine is a run-time choice and is never written into a project
+file. `--blood-cdp-url` must be a loopback
+`http(s)` URL without credentials; a non-loopback URL is refused for `blood` and makes `auto`
+select Chromium with the reason recorded. Studio `/api/discover`, `/api/plan` and the MCP
+`journey_plan` tool accept an optional `engine`. See [Browser engines](browser-engines.md) for
+setup, scope, the discovery cache and rollback.
+
+`discover`, `plan` and `generate` accept `--discovery-cache <dir>` to reuse fresh discovered
+page maps from a local directory (bounded, keyed by URL, engine, probe/settle budgets and guard
+settings, validated field by field when read, and bypassed when `--storage-state` is used),
+`--refresh-discovery` to ignore cached pages for one run, and `--clear-discovery-cache` to delete
+the configured cache directory first. Qualification evidence and limits:
+[Blood Next Engine](../engineering/blood-next-engine.md).
+
 ## `doctor [project]`
 
 ```text
@@ -523,10 +787,18 @@ journey doctor [project]
 
 Checks the environment and prints `PASS` or `FAIL` for each item, with a fix hint on failure:
 
+| Option      | Default | Meaning                                                                  |
+| ----------- | ------- | ------------------------------------------------------------------------ |
+| `--engines` | off     | Also probe the Blood Browser CDP endpoint and report engine capabilities |
+
 - Node.js LTS lines only: 22.13+, 24, or 26 (26 recommended).
 - FFmpeg on `PATH`.
 - `ffprobe` on `PATH`.
 - Chromium for Playwright.
+- With `--engines`: a probe of the Blood Browser CDP endpoint (loopback URL, version and
+  user agent when reachable), the engine capability matrix, and a live capability probe for each
+  reachable engine (navigation, role queries, input, route containment, screencast and storage
+  state; cached per engine version).
 - The configured AI endpoint, when `JOURNEY_AI_*` is set (a malformed URL fails).
 - When a project path is given, the project's schema and semantic validation.
 
@@ -644,8 +916,8 @@ need to glob the timestamped directory.
 
 `run.json` records the status (`completed`, `captured`, `failed` or `cancelled`), capture and media
 duration, output size/fps/frame count, stored frame bytes, the failure stage and error when
-relevant, any target recoveries, and the redacted `guard` report when `--no-side-effects` was
-enabled. A run recorded with `--no-export` ends as `captured`;
+relevant, the engine selection and capability probe (`browserEngine*` fields), any target
+recoveries, and the redacted `guard` report when `--no-side-effects` was enabled. A run recorded with `--no-export` ends as `captured`;
 `completed` always means the requested video exists. A failed or cancelled export never replaces
 an earlier valid video.
 
@@ -659,5 +931,7 @@ an earlier valid video.
 
 All exports are silent (no audio). The stage footer carries a small "Made with Journey"
 attribution; no other watermark is added. The stage is the project's
-`presentation` size unless `--size` overrides it; the browser viewport is always 1920x1080 and is
-scaled into the stage.
+`presentation` size unless `--size` overrides it. The browser viewport defaults to 1920x1080
+(scaled into the stage) and can be changed at record time with `--capture-viewport` (for
+example `450x800` for a responsive portrait layout) and `--device-scale-factor`; the
+presentation size and browser viewport are separate settings.

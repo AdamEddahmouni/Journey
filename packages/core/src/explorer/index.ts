@@ -11,7 +11,8 @@
  * Display text is kept separately for humans and prompts.
  */
 
-import { chromium, type Page } from 'playwright';
+import type { BrowserContext, Page } from 'playwright';
+import type { RequestGuardHandle } from '../actor/containment.js';
 import {
   isPotentiallyDestructive,
   isPotentiallyDestructiveUrl,
@@ -22,12 +23,57 @@ import { stripFragment } from '../url.js';
 import { APPLICATION_VIEWPORT } from '../timeline.js';
 import { newJourneyContext, requestGuardFor } from '../browser.js';
 import {
+  launchResolvedBrowser,
+  resolveBrowserEngine,
+  type BrowserEngineSelection,
+  type ResolvedBrowserEngine,
+} from '../browser-engine.js';
+import {
   elementKey,
   landmarkName,
   sectionLabel,
   type LandmarkIdentitySource,
 } from '../identity.js';
 import { parseAriaSnapshot } from './accessible.js';
+import {
+  DiscoveryCache,
+  discoveryCacheKey,
+  type DiscoveredLinkObservation,
+  type DiscoveryCacheHit,
+  type DiscoveryCacheOptions,
+} from './cache.js';
+import {
+  duplicateContentGroups,
+  fingerprintPage,
+  type DuplicateContentGroup,
+  type PageFingerprints,
+} from './fingerprint.js';
+import {
+  evaluateObjective,
+  objectiveTerms,
+  scoreLinkRelevance,
+  type ObjectiveReport,
+} from './objective.js';
+
+export {
+  comparePageFingerprints,
+  duplicateContentGroups,
+  fingerprintContent,
+  fingerprintPage,
+  type DuplicateContentGroup,
+  type PageFingerprintDiff,
+  type PageFingerprints,
+} from './fingerprint.js';
+export {
+  evaluateObjective,
+  normalizeObjectiveTerm,
+  objectiveTerms,
+  scoreElementRelevance,
+  scoreLinkRelevance,
+  type ObjectiveReport,
+  type RelevantObjectiveTarget,
+  type TextRelevance,
+} from './objective.js';
 
 export interface ExplorerOptions {
   /** Maximum number of same-origin pages to visit. */
@@ -48,12 +94,62 @@ export interface ExplorerOptions {
   allowRequests?: readonly string[] | undefined;
   /** Cancels discovery between pages and after the current page settles. */
   signal?: AbortSignal | undefined;
+  /** Browser engine (ADR 0011); Chromium unless explicitly requested. */
+  browserEngine?: BrowserEngineSelection | undefined;
+  /** Blood CDP discovery URL when the Blood engine is selected. */
+  bloodCdpUrl?: string | undefined;
   /**
    * Opt-in bounded state probing: activate at most this many safe view
    * controls per page (tabs, disclosures) to observe what they reveal.
    * Zero (the default) keeps discovery fully passive.
+   *
+   * Probing mutates the page, so it always runs sequentially. Passive page
+   * reads can use `maxConcurrency` isolated contexts (bounded to 4); see the
+   * parallel-discovery notes on that option.
    */
   maxProbesPerPage?: number | undefined;
+  /**
+   * Bounded parallel read-only discovery of cache misses (1-4, default 1).
+   * Each worker owns an isolated browser context and page inside one guarded
+   * browser, so cookies, history and DOM state never overlap. Only passive
+   * reads qualify: state probing, a stored session, a headed browser and
+   * non-Chromium engines always fall back to the sequential path, and worker
+   * startup failure also falls back. The frontier, page ordering, safety
+   * filters, bounds and cache format are unchanged; results are committed in
+   * deterministic frontier order.
+   */
+  maxConcurrency?: number | undefined;
+  /**
+   * Maximum pages loading at once for one origin (default `maxConcurrency`).
+   * Discovery stays on one origin, so this caps the same worker pool today;
+   * it exists so a future multi-origin frontier cannot exceed it.
+   */
+  perOriginConcurrency?: number | undefined;
+  /**
+   * Per-navigation timeout in milliseconds (default 15,000). Each page has
+   * its own timeout; it is still capped by the overall discovery deadline and
+   * a failed or slow page only skips that page.
+   */
+  navigationTimeoutMs?: number | undefined;
+  /**
+   * Persistent local page cache (Phase 4). Disabled when a stored session is
+   * used: authenticated page maps are never read from or written to disk.
+   */
+  discoveryCache?: DiscoveryCacheOptions | undefined;
+  /** Bypass cached pages for this run; freshly read pages are still stored. */
+  refreshDiscovery?: boolean | undefined;
+  /**
+   * Bypass only these cached page URLs (normalised without fragments) for this
+   * run; other cached pages are still reused and refreshed pages are stored.
+   */
+  refreshUrls?: readonly string[] | undefined;
+  /**
+   * Optional demonstration objective for transparent frontier ranking. When
+   * set, queued links are ordered by objective term matches (label weight 2,
+   * URL path word weight 1; ties keep discovery order); safety filters and
+   * page/depth/time bounds are unchanged. Absent keeps the plain crawl order.
+   */
+  objective?: string | undefined;
 }
 
 export const DEFAULT_EXPLORER_OPTIONS: ExplorerOptions = {
@@ -63,6 +159,11 @@ export const DEFAULT_EXPLORER_OPTIONS: ExplorerOptions = {
   headless: true,
   settleMaxMs: 2_500,
 };
+
+/** Hard upper bound for parallel read-only discovery workers. */
+export const MAX_DISCOVERY_CONCURRENCY = 4;
+/** Default per-navigation timeout for one discovered page. */
+export const DEFAULT_DISCOVERY_NAVIGATION_TIMEOUT_MS = 15_000;
 
 // Control identity lives in `identity.ts`; re-exported for existing importers.
 export { elementKey };
@@ -267,6 +368,63 @@ export interface DiscoveryDiagnostics {
   };
   /** Interactions the current model cannot reach, with a reason each. */
   unsupportedInteractions: string[];
+  /** Cache accounting, present when a discovery cache was active. */
+  cache?: DiscoveryCacheDiagnostics | undefined;
+  /** Content and per-view fingerprints for every returned page, keyed by URL. */
+  fingerprints?: Record<string, PageFingerprints> | undefined;
+  /** Groups of pages with identical semantic content under different URLs. */
+  duplicateContent?: DuplicateContentGroup[] | undefined;
+  /** Present when an objective was supplied; explains the ranking outcome. */
+  objective?: ObjectiveReport | undefined;
+  /** Present when `maxConcurrency` was set explicitly, even when it ran sequentially. */
+  parallel?: ParallelDiscoveryDiagnostics | undefined;
+}
+
+/** What the bounded parallel scheduler did, including any sequential fallback. */
+export interface ParallelDiscoveryDiagnostics {
+  /** Concurrency the caller requested (1-4). */
+  requested: number;
+  /** Concurrency actually used for read-only page loads (1 when fallen back). */
+  concurrency: number;
+  /** Per-origin cap in force (all crawls are single-origin today). */
+  perOriginConcurrency: number;
+  /** Isolated browser contexts opened for parallel workers. */
+  workersOpened: number;
+  /** Frontier batches dispatched (a batch holds at most `concurrency` pages). */
+  batches: number;
+  /** Largest number of pages loading at once in one batch. */
+  maxActive: number;
+  /** Why the request ran sequentially instead of in parallel. */
+  fallbackReason?:
+    'engine' | 'state-probing' | 'session-state' | 'headed' | 'worker-startup' | undefined;
+  /** When the first page map was committed, in milliseconds from start. */
+  firstPageMs?: number | undefined;
+  /**
+   * When the first non-start page was committed, in milliseconds from start;
+   * with an objective, the first non-start page matching an objective term.
+   */
+  firstRelevantMs?: number | undefined;
+}
+
+/** Cache accounting and freshness reported when a discovery cache is active. */
+export interface DiscoveryCacheDiagnostics {
+  hits: number;
+  /** Cache did not serve the page (missing, stale, invalid or forcibly refreshed). */
+  misses: number;
+  writes: number;
+  /** Expired entries found and removed. */
+  stale: number;
+  /** Corrupt or mismatched entries found and removed. */
+  invalid: number;
+  /** Pages bypassed on request through `refreshDiscovery` or `refreshUrls`. */
+  refreshed: number;
+  /** Freshness lifetime the cache applies (when a cache was active). */
+  ttlMs?: number | undefined;
+  /** Age range of pages served from cache in this run. */
+  oldestHitAgeMs?: number | undefined;
+  newestHitAgeMs?: number | undefined;
+  /** Earliest time a page served in this run stops being fresh (ISO time). */
+  earliestExpiryAt?: string | undefined;
 }
 
 export interface DiscoveryResult {
@@ -274,6 +432,8 @@ export interface DiscoveryResult {
   pages: DiscoveredPage[];
   /** Bounded-run accounting; optional so older callers keep working. */
   diagnostics?: DiscoveryDiagnostics;
+  /** Which browser engine was selected and why (ADR 0011); additive. */
+  engine?: ResolvedBrowserEngine | undefined;
 }
 
 /** Probe attribute used only while discovery maps one page, then removed. */
@@ -351,6 +511,27 @@ interface PageInfo {
   viewport: { width: number; height: number };
 }
 
+/** One isolated parallel worker: its own context, guarded page and guard handle. */
+interface ParallelWorker {
+  context: BrowserContext;
+  page: Page;
+  guard: RequestGuardHandle | undefined;
+}
+
+/** A live page read, ready to commit in deterministic frontier order. */
+type FreshObservation =
+  | {
+      ok: true;
+      resolvedUrl: string;
+      info: PageInfo;
+      state: StateModel;
+      dynamic: boolean;
+      settleMs: number;
+      /** When the page read finished, before deterministic order commit. */
+      observedAtMs: number;
+    }
+  | { ok: false };
+
 /**
  * Inspect an application starting from `url`, staying on the same origin and
  * within the configured page, depth and time bounds. Never interacts with the
@@ -365,28 +546,98 @@ export async function discover(
   const deadline = Date.now() + options.timeoutMs;
   options.signal?.throwIfAborted();
   parseRequestAllowlist(options.allowRequests ?? []);
-  const browser = await chromium.launch({ headless: options.headless });
+  // Resolve the engine up front (pure, or one loopback probe for `auto`) but
+  // launch/attach only on the first cache miss, so a fully cached discovery
+  // needs no browser at all.
+  const engine = await resolveBrowserEngine({
+    engine: options.browserEngine,
+    bloodCdpUrl: options.bloodCdpUrl,
+    operation: 'discover',
+    headed: !options.headless,
+    storageState: options.storageState,
+    noSideEffects: options.noSideEffects,
+    allowRequests: options.allowRequests,
+  });
+  let browser: Awaited<ReturnType<typeof launchResolvedBrowser>> | null = null;
+  let page: Page | null = null;
+  let workerPool: Array<ParallelWorker | undefined> = [];
+  const abortBrowser = (): void => {
+    void browser?.close().catch(() => {});
+  };
+  options.signal?.addEventListener('abort', abortBrowser, { once: true });
 
   try {
-    const context = await newJourneyContext(browser, {
-      viewport: APPLICATION_VIEWPORT,
-      storageState: options.storageState,
-      // Discovery is read-only and same-origin by contract: a redirect must
-      // not carry the crawl to another origin, and the opt-in side-effect
-      // guard applies to discovery pages too.
-      guard: {
-        approvedOrigins: new Set([origin]),
-        noSideEffects: options.noSideEffects,
-        allowRequests: options.allowRequests,
-      },
-    });
-    const guard = requestGuardFor(context);
-    const page = await context.newPage();
+    // A stored session means authenticated content: such maps are never read
+    // from or written to the local cache.
+    const cache =
+      options.discoveryCache !== undefined && options.storageState === undefined
+        ? new DiscoveryCache(options.discoveryCache)
+        : null;
+    const refreshCache = options.refreshDiscovery === true;
+    const refreshUrls = new Set<string>();
+    for (const entry of options.refreshUrls ?? []) {
+      try {
+        refreshUrls.add(stripFragment(entry));
+      } catch {
+        refreshUrls.add(entry);
+      }
+    }
+    const objectiveText = options.objective?.trim() ?? '';
+    const objectiveQueryTerms = objectiveText.length > 0 ? objectiveTerms(objectiveText) : [];
+    const cacheStats: DiscoveryCacheDiagnostics | undefined = cache
+      ? { hits: 0, misses: 0, writes: 0, stale: 0, invalid: 0, refreshed: 0 }
+      : undefined;
+    const cacheKeyFor = (pageUrl: string): string =>
+      discoveryCacheKey({
+        url: pageUrl,
+        browserEngine: engine.engine,
+        probes: options.maxProbesPerPage ?? 0,
+        noSideEffects: options.noSideEffects === true,
+        settleMaxMs: options.settleMaxMs ?? DEFAULT_EXPLORER_OPTIONS.settleMaxMs,
+        allowRequests: options.allowRequests ?? [],
+      });
+    let guard: ReturnType<typeof requestGuardFor> | undefined;
+    const ensurePage = async (): Promise<Page> => {
+      if (browser === null) browser = await launchResolvedBrowser(engine, options.headless);
+      if (page === null) {
+        const context = await newJourneyContext(browser, {
+          viewport: APPLICATION_VIEWPORT,
+          storageState: options.storageState,
+          // Discovery is read-only and same-origin by contract: a redirect must
+          // not carry the crawl to another origin, and the opt-in side-effect
+          // guard applies to discovery pages too.
+          guard: {
+            approvedOrigins: new Set([origin]),
+            noSideEffects: options.noSideEffects,
+            allowRequests: options.allowRequests,
+          },
+        });
+        guard = requestGuardFor(context);
+        page = await context.newPage();
+      }
+      return page;
+    };
     const seen = new Set<string>();
-    const queue: Array<{ url: string; depth: number; parent: string | null }> = [
-      { url: startUrl, depth: 0, parent: null },
-    ];
+    interface FrontierEntry {
+      url: string;
+      depth: number;
+      parent: string | null;
+      /** Objective relevance of the link that queued this page (0 without objective). */
+      score: number;
+      /** Insertion order: deterministic tie-break for equal scores. */
+      order: number;
+    }
+    let nextOrder = 1;
+    let frontierScored = 0;
+    const queue: FrontierEntry[] = [{ url: startUrl, depth: 0, parent: null, score: 0, order: 0 }];
+    const enqueue = (entry: Omit<FrontierEntry, 'order'>): void => {
+      queue.push({ ...entry, order: nextOrder });
+      nextOrder += 1;
+      linksQueued += 1;
+      if (objectiveQueryTerms.length > 0) frontierScored += 1;
+    };
     const pages: DiscoveredPage[] = [];
+    const fingerprintsByUrl: Record<string, PageFingerprints> = {};
     let pagesSkipped = 0;
     let linksDiscovered = 0;
     let linksQueued = 0;
@@ -395,159 +646,793 @@ export async function discover(
     let inaccessibleHidden = 0;
     let probes: DiscoveryDiagnostics['probes'] | undefined;
     const unsupported = new Set<string>();
+    const linkScore = (name: string, href: string): number =>
+      objectiveQueryTerms.length === 0
+        ? 0
+        : scoreLinkRelevance(name, href, objectiveQueryTerms).score;
 
-    while (queue.length > 0 && pages.length < options.maxPages && Date.now() < deadline) {
-      options.signal?.throwIfAborted();
-      const next = queue.shift();
-      if (!next || seen.has(next.url)) continue;
+    // -----------------------------------------------------------------------
+    // Bounded parallel read-only scheduling
+    // -----------------------------------------------------------------------
+    const startedAt = Date.now();
+    const requestedConcurrency = options.maxConcurrency ?? 1;
+    if (
+      !Number.isInteger(requestedConcurrency) ||
+      requestedConcurrency < 1 ||
+      requestedConcurrency > MAX_DISCOVERY_CONCURRENCY
+    ) {
+      throw new Error(`maxConcurrency must be an integer from 1 to ${MAX_DISCOVERY_CONCURRENCY}.`);
+    }
+    const requestedPerOrigin = options.perOriginConcurrency ?? requestedConcurrency;
+    if (
+      !Number.isInteger(requestedPerOrigin) ||
+      requestedPerOrigin < 1 ||
+      requestedPerOrigin > MAX_DISCOVERY_CONCURRENCY
+    ) {
+      throw new Error(
+        `perOriginConcurrency must be an integer from 1 to ${MAX_DISCOVERY_CONCURRENCY}.`,
+      );
+    }
+    const navigationTimeoutMs =
+      options.navigationTimeoutMs ?? DEFAULT_DISCOVERY_NAVIGATION_TIMEOUT_MS;
+    if (
+      !Number.isInteger(navigationTimeoutMs) ||
+      navigationTimeoutMs < 250 ||
+      navigationTimeoutMs > 120_000
+    ) {
+      throw new Error('navigationTimeoutMs must be an integer from 250 to 120000.');
+    }
+    let concurrency = Math.min(requestedConcurrency, requestedPerOrigin);
+    let parallelFallbackReason: ParallelDiscoveryDiagnostics['fallbackReason'];
+    if (requestedConcurrency > 1) {
+      // Only passive Chromium reads qualify. Probing mutates state, a stored
+      // session is authenticated, a headed browser is visible and Blood is a
+      // separate engine with different context semantics: all stay sequential.
+      if (engine.engine !== 'chromium') {
+        concurrency = 1;
+        parallelFallbackReason = 'engine';
+      } else if ((options.maxProbesPerPage ?? 0) > 0) {
+        concurrency = 1;
+        parallelFallbackReason = 'state-probing';
+      } else if (options.storageState !== undefined) {
+        concurrency = 1;
+        parallelFallbackReason = 'session-state';
+      } else if (options.headless === false) {
+        concurrency = 1;
+        parallelFallbackReason = 'headed';
+      }
+    }
+    const parallelStats: ParallelDiscoveryDiagnostics | undefined =
+      options.maxConcurrency !== undefined
+        ? {
+            requested: requestedConcurrency,
+            concurrency,
+            perOriginConcurrency: requestedPerOrigin,
+            workersOpened: 0,
+            batches: 0,
+            maxActive: 0,
+            ...(parallelFallbackReason === undefined
+              ? {}
+              : { fallbackReason: parallelFallbackReason }),
+          }
+        : undefined;
+    const parallelActive = concurrency > 1;
+
+    const markCommitted = (discovered: DiscoveredPage, observedAtMs?: number): void => {
+      if (!parallelStats) return;
+      const elapsed = observedAtMs ?? Date.now() - startedAt;
+      if (parallelStats.firstPageMs === undefined) parallelStats.firstPageMs = elapsed;
+      if (discovered.url !== startUrl && parallelStats.firstRelevantMs === undefined) {
+        if (objectiveQueryTerms.length === 0) parallelStats.firstRelevantMs = elapsed;
+        else if (evaluateObjective([discovered], objectiveText).matchedTerms.length > 0) {
+          parallelStats.firstRelevantMs = elapsed;
+        }
+      }
+    };
+
+    /** Highest-scoring queued entry; ties keep insertion order. */
+    const takeNextFrontier = (): FrontierEntry | undefined => {
+      if (queue.length === 0) return undefined;
+      if (objectiveQueryTerms.length === 0) return queue.shift();
+      let bestIndex = 0;
+      for (let index = 1; index < queue.length; index += 1) {
+        if (queue[index]!.score > queue[bestIndex]!.score) bestIndex = index;
+      }
+      return queue.splice(bestIndex, 1)[0];
+    };
+
+    /** Commit one fresh cache hit, applying this run's traversal state again. */
+    const commitCachedHit = (cached: DiscoveryCacheHit, next: FrontierEntry): void => {
+      if (!cache || !cacheStats) throw new Error('cache hit without a cache');
       seen.add(next.url);
-
-      try {
-        const response = await page.goto(next.url, {
-          waitUntil: 'domcontentloaded',
-          timeout: Math.max(1_000, Math.min(15_000, deadline - Date.now())),
-        });
-        guard?.throwIfBlocked();
-        if (response && !response.ok()) {
-          pagesSkipped += 1;
+      const unsafeHrefs = new Set(
+        cached.page.elements
+          .filter((element) => element.href && (element.sensitive || element.nameTruncated))
+          .map((element) => element.href as string),
+      );
+      const originLinks: DiscoveredLinkObservation[] = [];
+      for (const link of cached.linkDetails) {
+        let href: string;
+        try {
+          href = stripFragment(link.href);
+          if (new URL(href).origin !== origin) continue;
+        } catch {
           continue;
         }
-        await page.waitForLoadState('networkidle', { timeout: 3_000 }).catch(() => {});
-        guard?.throwIfBlocked();
+        if (isPotentiallyDestructive(link.name) || isPotentiallyDestructiveUrl(href)) continue;
+        if (unsafeHrefs.has(link.href) || unsafeHrefs.has(href)) continue;
+        originLinks.push({ href, name: link.name });
+      }
+      const traversalLinks = originLinks.filter((link) => !seen.has(link.href));
+      const cachedPage: DiscoveredPage = {
+        ...cached.page,
+        parentUrl: next.parent,
+        depth: next.depth,
+        links: [...new Set(traversalLinks.map((link) => link.href))],
+      };
+      seen.add(cachedPage.url);
+      pages.push(cachedPage);
+      fingerprintsByUrl[cachedPage.url] = cached.fingerprints;
+      cacheStats.hits += 1;
+      cacheStats.oldestHitAgeMs =
+        cacheStats.oldestHitAgeMs === undefined
+          ? cached.ageMs
+          : Math.max(cacheStats.oldestHitAgeMs, cached.ageMs);
+      cacheStats.newestHitAgeMs =
+        cacheStats.newestHitAgeMs === undefined
+          ? cached.ageMs
+          : Math.min(cacheStats.newestHitAgeMs, cached.ageMs);
+      if (
+        cacheStats.earliestExpiryAt === undefined ||
+        cached.expiresAt < cacheStats.earliestExpiryAt
+      ) {
+        cacheStats.earliestExpiryAt = cached.expiresAt;
+      }
+      if (cached.linkStats !== undefined) {
+        linksDiscovered += cached.linkStats.discovered;
+        linksFiltered +=
+          cached.linkStats.filtered + (cached.linkDetails.length - traversalLinks.length);
+      } else {
+        linksDiscovered += cached.linkDetails.length;
+        linksFiltered += cached.linkDetails.length - traversalLinks.length;
+      }
+      markCommitted(cachedPage);
+      if (next.depth < options.maxDepth) {
+        const cachedNames = new Map<string, string>();
+        for (const link of originLinks) {
+          if (!cachedNames.has(link.href)) cachedNames.set(link.href, link.name);
+        }
+        for (const link of traversalLinks) {
+          enqueue({
+            url: link.href,
+            depth: next.depth + 1,
+            parent: cachedPage.url,
+            score: linkScore(cachedNames.get(link.href) ?? '', link.href),
+          });
+        }
+      }
+    };
 
+    /** Navigate, settle and extract one passive page read on a guarded page. */
+    const observeOnPage = async (
+      activePage: Page,
+      activeGuard: RequestGuardHandle | undefined,
+      entry: FrontierEntry,
+    ): Promise<FreshObservation> => {
+      try {
+        const response = await activePage.goto(entry.url, {
+          waitUntil: 'domcontentloaded',
+          timeout: Math.max(1_000, Math.min(navigationTimeoutMs, deadline - Date.now())),
+        });
+        activeGuard?.throwIfBlocked();
+        if (response && !response.ok()) return { ok: false };
+        await activePage.waitForLoadState('networkidle', { timeout: 3_000 }).catch(() => {});
+        activeGuard?.throwIfBlocked();
         const settleBudget = Math.min(
           options.settleMaxMs ?? DEFAULT_EXPLORER_OPTIONS.settleMaxMs ?? 0,
           Math.max(0, deadline - Date.now() - 1_000),
         );
-        const { dynamic, settleMs } = await settlePage(page, settleBudget);
-        guard?.throwIfBlocked();
-
-        const resolvedUrl = stripFragment(page.url());
-        // A redirect may have normalised the URL: do not crawl the same
-        // resolved page twice under two spellings.
-        seen.add(resolvedUrl);
-        if (pages.some((candidate) => candidate.url === resolvedUrl)) {
-          pagesSkipped += 1;
-          continue;
-        }
-        const info = await extractPage(page, deadline);
-        guard?.throwIfBlocked();
-        const state = await extractStateModel(page, resolvedUrl, info.elements);
-        guard?.throwIfBlocked();
-
-        for (const view of state.views) {
-          if (view.active || view.control) continue;
-          inaccessibleViews += 1;
-          unsupported.add(`view "${view.name}" is inactive and no control was found`);
-        }
-        for (const element of info.elements) {
-          if (!element.hidden || element.view || element.requires) continue;
-          inaccessibleHidden += 1;
-          unsupported.add(`"${element.role} ${element.name}" is hidden with no known prerequisite`);
-        }
-        for (const transition of state.transitions) {
-          const control = info.elements.find(
-            (element) =>
-              element.role === transition.control.role && element.name === transition.control.name,
-          );
-          if (control && !control.targetable) {
-            unsupported.add(
-              `control "${transition.control.name}" (${transition.control.role}) cannot be resolved as a target`,
-            );
-          }
-        }
-
-        // A link is only followed when every available signal says it is safe:
-        // its full in-page label, its URL, and the resolved element identity.
-        // A truncated accessible name cannot be proven safe, so it is skipped.
-        const unsafeHrefs = new Set(
-          info.elements
-            .filter((element) => element.href && (element.sensitive || element.nameTruncated))
-            .map((element) => element.href as string),
-        );
-        linksDiscovered += info.links.length;
-        const links = info.links
-          .filter(
-            (link) =>
-              !isPotentiallyDestructive(link.name) &&
-              !isPotentiallyDestructiveUrl(link.href) &&
-              !unsafeHrefs.has(link.href),
-          )
-          .map((link) => stripFragment(link.href))
-          .filter((link) => new URL(link).origin === origin && !seen.has(link));
-        linksFiltered += info.links.length - links.length;
-
-        if (options.maxProbesPerPage && options.maxProbesPerPage > 0) {
-          const probing = await probeViews(
-            page,
-            resolvedUrl,
-            state.transitions,
-            options.maxProbesPerPage,
-            deadline,
-            options.signal,
-            info.elements,
-          );
-          guard?.throwIfBlocked();
-          // Probing returns quietly when cancelled; the run as a whole must
-          // still reject instead of handing back a partial map.
-          options.signal?.throwIfAborted();
-          probes ??= { attempted: 0, observed: 0, restored: 0, failedRestore: 0 };
-          probes.attempted += probing.attempted;
-          probes.observed += probing.observed;
-          probes.restored += probing.restored;
-          probes.failedRestore += probing.failedRestore;
-          // Navigation revealed only by safe interaction joins the normal
-          // same-origin queue. Links pass the same label and URL filters.
-          const discovered = [
-            ...probing.revealedLinks.map((link) => ({
-              href: stripFragment(link.href),
-              name: link.name,
-            })),
-            ...(probing.revealedRoute
-              ? [{ href: stripFragment(probing.revealedRoute), name: '' }]
-              : []),
-          ];
-          for (const extra of discovered) {
-            if (new URL(extra.href).origin !== origin) continue;
-            if (isPotentiallyDestructive(extra.name) || isPotentiallyDestructiveUrl(extra.href))
-              continue;
-            if (seen.has(extra.href) || links.includes(extra.href)) continue;
-            links.push(extra.href);
-          }
-        }
-
-        pages.push({
-          url: resolvedUrl,
-          parentUrl: next.parent,
-          depth: next.depth,
-          title: info.title,
-          headings: info.headings,
-          headingDetails: info.headingDetails,
-          landmarks: info.landmarks,
-          elements: info.elements,
-          links: [...new Set(links)],
-          sections: state.sections,
-          views: state.views,
-          transitions: state.transitions,
-          featureGroups: state.featureGroups,
+        const { dynamic, settleMs } = await settlePage(activePage, settleBudget);
+        activeGuard?.throwIfBlocked();
+        const resolvedUrl = stripFragment(activePage.url());
+        const info = await extractPage(activePage, deadline);
+        activeGuard?.throwIfBlocked();
+        const state = await extractStateModel(activePage, resolvedUrl, info.elements);
+        activeGuard?.throwIfBlocked();
+        return {
+          ok: true,
+          resolvedUrl,
+          info,
+          state,
           dynamic,
           settleMs,
-          viewport: info.viewport,
-        });
+          observedAtMs: Math.round(Date.now() - startedAt),
+        };
+      } catch {
+        // A guard block or cancellation is never isolated as a page failure.
+        activeGuard?.throwIfBlocked();
+        options.signal?.throwIfAborted();
+        return { ok: false };
+      }
+    };
 
-        if (next.depth < options.maxDepth) {
-          for (const link of links) {
-            queue.push({ url: link, depth: next.depth + 1, parent: resolvedUrl });
-            linksQueued += 1;
+    /** Commit one live read in deterministic frontier order (same rules as sequential). */
+    const commitObservation = (observation: FreshObservation, next: FrontierEntry): void => {
+      seen.add(next.url);
+      if (!observation.ok) {
+        pagesSkipped += 1;
+        return;
+      }
+      const { resolvedUrl, info, state, dynamic, settleMs } = observation;
+      // A redirect may have normalised the URL: do not crawl the same resolved
+      // page twice under two spellings.
+      seen.add(resolvedUrl);
+      if (pages.some((candidate) => candidate.url === resolvedUrl)) {
+        pagesSkipped += 1;
+        return;
+      }
+      for (const view of state.views) {
+        if (view.active || view.control) continue;
+        inaccessibleViews += 1;
+        unsupported.add(`view "${view.name}" is inactive and no control was found`);
+      }
+      for (const element of info.elements) {
+        if (!element.hidden || element.view || element.requires) continue;
+        inaccessibleHidden += 1;
+        unsupported.add(`"${element.role} ${element.name}" is hidden with no known prerequisite`);
+      }
+      for (const transition of state.transitions) {
+        const control = info.elements.find(
+          (element) =>
+            element.role === transition.control.role && element.name === transition.control.name,
+        );
+        if (control && !control.targetable) {
+          unsupported.add(
+            `control "${transition.control.name}" (${transition.control.role}) cannot be resolved as a target`,
+          );
+        }
+      }
+      const unsafeHrefs = new Set(
+        info.elements
+          .filter((element) => element.href && (element.sensitive || element.nameTruncated))
+          .map((element) => element.href as string),
+      );
+      linksDiscovered += info.links.length;
+      const originLinks: DiscoveredLinkObservation[] = [];
+      for (const link of info.links) {
+        if (isPotentiallyDestructive(link.name) || isPotentiallyDestructiveUrl(link.href)) continue;
+        if (unsafeHrefs.has(link.href)) continue;
+        let href: string;
+        try {
+          href = stripFragment(link.href);
+          if (new URL(href).origin !== origin) continue;
+        } catch {
+          continue;
+        }
+        originLinks.push({ href, name: link.name });
+      }
+      const links = originLinks.map((link) => link.href).filter((href) => !seen.has(href));
+      linksFiltered += info.links.length - links.length;
+      const linkNames = new Map<string, string>();
+      for (const link of originLinks) {
+        if (!linkNames.has(link.href)) linkNames.set(link.href, link.name);
+      }
+      const discoveredPage: DiscoveredPage = {
+        url: resolvedUrl,
+        parentUrl: next.parent,
+        depth: next.depth,
+        title: info.title,
+        headings: info.headings,
+        headingDetails: info.headingDetails,
+        landmarks: info.landmarks,
+        elements: info.elements,
+        links: [...new Set(links)],
+        sections: state.sections,
+        views: state.views,
+        transitions: state.transitions,
+        featureGroups: state.featureGroups,
+        dynamic,
+        settleMs,
+        viewport: info.viewport,
+      };
+      pages.push(discoveredPage);
+      const canonicalPage: DiscoveredPage = {
+        ...discoveredPage,
+        parentUrl: null,
+        depth: 0,
+        links: [...new Set(originLinks.map((link) => link.href))],
+      };
+      fingerprintsByUrl[discoveredPage.url] = fingerprintPage(canonicalPage);
+      if (cache && cacheStats) {
+        cache.put(
+          resolvedUrl,
+          cacheKeyFor(resolvedUrl),
+          canonicalPage,
+          { discovered: info.links.length, filtered: info.links.length - originLinks.length },
+          originLinks,
+        );
+        cacheStats.writes += 1;
+      }
+      markCommitted(discoveredPage, observation.observedAtMs);
+      if (next.depth < options.maxDepth) {
+        for (const link of links) {
+          enqueue({
+            url: link,
+            depth: next.depth + 1,
+            parent: resolvedUrl,
+            score: linkScore(linkNames.get(link) ?? '', link),
+          });
+        }
+      }
+    };
+
+    if (!parallelActive) {
+      while (queue.length > 0 && pages.length < options.maxPages && Date.now() < deadline) {
+        options.signal?.throwIfAborted();
+        if (parallelStats) {
+          parallelStats.batches += 1;
+          parallelStats.maxActive = Math.max(parallelStats.maxActive, 1);
+        }
+        // Without an objective this is a plain FIFO queue. With one, pick the
+        // highest-scoring link (ties keep insertion order) so relevant pages are
+        // reached within the same page, depth and time bounds.
+        let next: FrontierEntry | undefined;
+        if (objectiveQueryTerms.length === 0) {
+          next = queue.shift();
+        } else {
+          let bestIndex = 0;
+          for (let index = 1; index < queue.length; index += 1) {
+            const candidate = queue[index]!;
+            const best = queue[bestIndex]!;
+            if (candidate.score > best.score) bestIndex = index;
+          }
+          [next] = queue.splice(bestIndex, 1);
+        }
+        if (!next || seen.has(next.url)) continue;
+        seen.add(next.url);
+
+        if (cache && cacheStats) {
+          const requestedUrl = stripFragment(next.url);
+          const cacheKey = cacheKeyFor(requestedUrl);
+          const forcedRefresh = refreshCache || refreshUrls.has(requestedUrl);
+          let cached: DiscoveryCacheHit | null = null;
+          if (forcedRefresh) {
+            cacheStats.refreshed += 1;
+          } else {
+            const lookup = cache.lookup(requestedUrl, cacheKey);
+            if (lookup.hit) {
+              cached = lookup.hit;
+            } else if (lookup.reason === 'stale') {
+              cacheStats.stale += 1;
+            } else if (lookup.reason === 'invalid') {
+              cacheStats.invalid += 1;
+            }
+          }
+          if (cached && cached.page.url === requestedUrl) {
+            try {
+              // The cache is local state, not proof of safety: re-apply the
+              // same-origin, destructive-link and unsafe-element filters to
+              // the complete label-bearing observation before following it.
+              const unsafeHrefs = new Set(
+                cached.page.elements
+                  .filter((element) => element.href && (element.sensitive || element.nameTruncated))
+                  .map((element) => element.href as string),
+              );
+              const originLinks: DiscoveredLinkObservation[] = [];
+              for (const link of cached.linkDetails) {
+                let href: string;
+                try {
+                  href = stripFragment(link.href);
+                  if (new URL(href).origin !== origin) continue;
+                } catch {
+                  continue;
+                }
+                if (isPotentiallyDestructive(link.name) || isPotentiallyDestructiveUrl(href)) {
+                  continue;
+                }
+                if (unsafeHrefs.has(link.href) || unsafeHrefs.has(href)) continue;
+                originLinks.push({ href, name: link.name });
+              }
+              // Apply this run's traversal state only now, never in the cache.
+              const traversalLinks = originLinks.filter((link) => !seen.has(link.href));
+              const cachedPage: DiscoveredPage = {
+                ...cached.page,
+                parentUrl: next.parent,
+                depth: next.depth,
+                links: [...new Set(traversalLinks.map((link) => link.href))],
+              };
+              seen.add(cachedPage.url);
+              pages.push(cachedPage);
+              markCommitted(cachedPage);
+              fingerprintsByUrl[cachedPage.url] = cached.fingerprints;
+              cacheStats.hits += 1;
+              cacheStats.oldestHitAgeMs =
+                cacheStats.oldestHitAgeMs === undefined
+                  ? cached.ageMs
+                  : Math.max(cacheStats.oldestHitAgeMs, cached.ageMs);
+              cacheStats.newestHitAgeMs =
+                cacheStats.newestHitAgeMs === undefined
+                  ? cached.ageMs
+                  : Math.min(cacheStats.newestHitAgeMs, cached.ageMs);
+              if (
+                cacheStats.earliestExpiryAt === undefined ||
+                cached.expiresAt < cacheStats.earliestExpiryAt
+              ) {
+                cacheStats.earliestExpiryAt = cached.expiresAt;
+              }
+              if (cached.linkStats !== undefined) {
+                linksDiscovered += cached.linkStats.discovered;
+                linksFiltered +=
+                  cached.linkStats.filtered + (cached.linkDetails.length - traversalLinks.length);
+              } else {
+                linksDiscovered += cached.linkDetails.length;
+                linksFiltered += cached.linkDetails.length - traversalLinks.length;
+              }
+              if (next.depth < options.maxDepth) {
+                const cachedNames = new Map<string, string>();
+                for (const link of originLinks) {
+                  if (!cachedNames.has(link.href)) cachedNames.set(link.href, link.name);
+                }
+                for (const link of traversalLinks) {
+                  enqueue({
+                    url: link.href,
+                    depth: next.depth + 1,
+                    parent: cachedPage.url,
+                    score: linkScore(cachedNames.get(link.href) ?? '', link.href),
+                  });
+                }
+              }
+              continue;
+            } catch {
+              // A corrupt cached entry is a miss, not a discovery failure.
+            }
+          }
+          cacheStats.misses += 1;
+        }
+
+        // Launch/attach only now that a page is actually missing from the cache:
+        // failures here propagate instead of counting as a skipped page.
+        const activePage = await ensurePage();
+        try {
+          const response = await activePage.goto(next.url, {
+            waitUntil: 'domcontentloaded',
+            timeout: Math.max(1_000, Math.min(navigationTimeoutMs, deadline - Date.now())),
+          });
+          guard?.throwIfBlocked();
+          if (response && !response.ok()) {
+            pagesSkipped += 1;
+            continue;
+          }
+          await activePage.waitForLoadState('networkidle', { timeout: 3_000 }).catch(() => {});
+          guard?.throwIfBlocked();
+
+          const settleBudget = Math.min(
+            options.settleMaxMs ?? DEFAULT_EXPLORER_OPTIONS.settleMaxMs ?? 0,
+            Math.max(0, deadline - Date.now() - 1_000),
+          );
+          const { dynamic, settleMs } = await settlePage(activePage, settleBudget);
+          guard?.throwIfBlocked();
+
+          const resolvedUrl = stripFragment(activePage.url());
+          // A redirect may have normalised the URL: do not crawl the same
+          // resolved page twice under two spellings.
+          seen.add(resolvedUrl);
+          if (pages.some((candidate) => candidate.url === resolvedUrl)) {
+            pagesSkipped += 1;
+            continue;
+          }
+          const info = await extractPage(activePage, deadline);
+          guard?.throwIfBlocked();
+          const state = await extractStateModel(activePage, resolvedUrl, info.elements);
+          guard?.throwIfBlocked();
+
+          for (const view of state.views) {
+            if (view.active || view.control) continue;
+            inaccessibleViews += 1;
+            unsupported.add(`view "${view.name}" is inactive and no control was found`);
+          }
+          for (const element of info.elements) {
+            if (!element.hidden || element.view || element.requires) continue;
+            inaccessibleHidden += 1;
+            unsupported.add(
+              `"${element.role} ${element.name}" is hidden with no known prerequisite`,
+            );
+          }
+          for (const transition of state.transitions) {
+            const control = info.elements.find(
+              (element) =>
+                element.role === transition.control.role &&
+                element.name === transition.control.name,
+            );
+            if (control && !control.targetable) {
+              unsupported.add(
+                `control "${transition.control.name}" (${transition.control.role}) cannot be resolved as a target`,
+              );
+            }
+          }
+
+          // A link is only followed when every available signal says it is safe:
+          // its full in-page label, its URL, and the resolved element identity.
+          // A truncated accessible name cannot be proven safe, so it is skipped.
+          const unsafeHrefs = new Set(
+            info.elements
+              .filter((element) => element.href && (element.sensitive || element.nameTruncated))
+              .map((element) => element.href as string),
+          );
+          linksDiscovered += info.links.length;
+          // The complete same-origin observation (with every incoming label and
+          // duplicate) is independent of this run's seen set, so it is what the
+          // cache stores. Traversal filters are applied to a copy below.
+          const originLinks: DiscoveredLinkObservation[] = [];
+          for (const link of info.links) {
+            if (isPotentiallyDestructive(link.name) || isPotentiallyDestructiveUrl(link.href)) {
+              continue;
+            }
+            if (unsafeHrefs.has(link.href)) continue;
+            let href: string;
+            try {
+              href = stripFragment(link.href);
+              if (new URL(href).origin !== origin) continue;
+            } catch {
+              continue;
+            }
+            originLinks.push({ href, name: link.name });
+          }
+          const links = originLinks.map((link) => link.href).filter((href) => !seen.has(href));
+          const linksFilteredThisPage = info.links.length - links.length;
+          linksFiltered += linksFilteredThisPage;
+          // Cold and warm reads rank from the same stored labels.
+          const linkNames = new Map<string, string>();
+          for (const link of originLinks) {
+            if (!linkNames.has(link.href)) linkNames.set(link.href, link.name);
+          }
+
+          if (options.maxProbesPerPage && options.maxProbesPerPage > 0) {
+            const probing = await probeViews(
+              activePage,
+              resolvedUrl,
+              state.transitions,
+              options.maxProbesPerPage,
+              deadline,
+              options.signal,
+              info.elements,
+            );
+            guard?.throwIfBlocked();
+            // Probing returns quietly when cancelled; the run as a whole must
+            // still reject instead of handing back a partial map.
+            options.signal?.throwIfAborted();
+            probes ??= { attempted: 0, observed: 0, restored: 0, failedRestore: 0 };
+            probes.attempted += probing.attempted;
+            probes.observed += probing.observed;
+            probes.restored += probing.restored;
+            probes.failedRestore += probing.failedRestore;
+            // Navigation revealed only by safe interaction joins the normal
+            // same-origin queue. Links pass the same label and URL filters.
+            const discovered = [
+              ...probing.revealedLinks.map((link) => ({
+                href: stripFragment(link.href),
+                name: link.name,
+              })),
+              ...(probing.revealedRoute
+                ? [{ href: stripFragment(probing.revealedRoute), name: '' }]
+                : []),
+            ];
+            for (const extra of discovered) {
+              if (new URL(extra.href).origin !== origin) continue;
+              if (isPotentiallyDestructive(extra.name) || isPotentiallyDestructiveUrl(extra.href))
+                continue;
+              if (seen.has(extra.href) || links.includes(extra.href)) continue;
+              links.push(extra.href);
+              originLinks.push({ href: extra.href, name: extra.name });
+              if (!linkNames.has(extra.href)) linkNames.set(extra.href, extra.name);
+            }
+          }
+
+          const discoveredPage: DiscoveredPage = {
+            url: resolvedUrl,
+            parentUrl: next.parent,
+            depth: next.depth,
+            title: info.title,
+            headings: info.headings,
+            headingDetails: info.headingDetails,
+            landmarks: info.landmarks,
+            elements: info.elements,
+            links: [...new Set(links)],
+            sections: state.sections,
+            views: state.views,
+            transitions: state.transitions,
+            featureGroups: state.featureGroups,
+            dynamic,
+            settleMs,
+            viewport: info.viewport,
+          };
+          pages.push(discoveredPage);
+          markCommitted(discoveredPage);
+          // Fingerprints and the cached page use the traversal-independent
+          // observation (complete safe links), not the seen-pruned returned map.
+          const canonicalPage: DiscoveredPage = {
+            ...discoveredPage,
+            parentUrl: null,
+            depth: 0,
+            links: [...new Set(originLinks.map((link) => link.href))],
+          };
+          fingerprintsByUrl[discoveredPage.url] = fingerprintPage(canonicalPage);
+          if (cache && cacheStats) {
+            cache.put(
+              resolvedUrl,
+              cacheKeyFor(resolvedUrl),
+              canonicalPage,
+              {
+                discovered: info.links.length,
+                filtered: info.links.length - originLinks.length,
+              },
+              originLinks,
+            );
+            cacheStats.writes += 1;
+          }
+
+          if (next.depth < options.maxDepth) {
+            for (const link of links) {
+              enqueue({
+                url: link,
+                depth: next.depth + 1,
+                parent: resolvedUrl,
+                score: linkScore(linkNames.get(link) ?? '', link),
+              });
+            }
+          }
+        } catch {
+          // A guard block or cancellation is not a page failure: it must
+          // propagate instead of returning a partial map that planning would
+          // happily use.
+          guard?.throwIfBlocked();
+          options.signal?.throwIfAborted();
+          pagesSkipped += 1;
+        }
+      }
+    } else {
+      // Parallel batch scheduler: select up to `concurrency` frontier entries
+      // in deterministic priority order, load them in isolated contexts, then
+      // commit results in selection order. Cache hits resolve synchronously so
+      // a warm run never starts a browser and keeps exact sequential priority.
+      const claimed = new Set<string>();
+      interface BatchItem {
+        entry: FrontierEntry;
+        cached: DiscoveryCacheHit | null;
+      }
+      const closeWorkers = async (): Promise<void> => {
+        const workers = workerPool.splice(0);
+        for (const worker of workers) {
+          await worker?.context.close().catch(() => {});
+        }
+      };
+      const openWorker = async (slot: number): Promise<ParallelWorker> => {
+        const existing = workerPool[slot];
+        if (existing) return existing;
+        if (browser === null) browser = await launchResolvedBrowser(engine, options.headless);
+        const context = await newJourneyContext(browser, {
+          viewport: APPLICATION_VIEWPORT,
+          // Same same-origin containment and optional side-effect guard as the
+          // sequential context; isolation is per worker so state never mixes.
+          guard: {
+            approvedOrigins: new Set([origin]),
+            noSideEffects: options.noSideEffects,
+            allowRequests: options.allowRequests,
+          },
+        });
+        const workerGuard = requestGuardFor(context);
+        try {
+          const workerPage = await context.newPage();
+          const created: ParallelWorker = { context, page: workerPage, guard: workerGuard };
+          workerPool[slot] = created;
+          if (parallelStats) parallelStats.workersOpened += 1;
+          return created;
+        } catch (error) {
+          await context.close().catch(() => {});
+          throw error;
+        }
+      };
+
+      while (queue.length > 0 && pages.length < options.maxPages && Date.now() < deadline) {
+        options.signal?.throwIfAborted();
+        const batch: BatchItem[] = [];
+        while (
+          batch.length < concurrency &&
+          queue.length > 0 &&
+          pages.length + batch.length < options.maxPages
+        ) {
+          if (Date.now() >= deadline) break;
+          const next = takeNextFrontier();
+          if (!next) break;
+          if (seen.has(next.url) || claimed.has(next.url)) continue;
+          let cached: DiscoveryCacheHit | null = null;
+          if (cache && cacheStats) {
+            const requestedUrl = stripFragment(next.url);
+            const cacheKey = cacheKeyFor(requestedUrl);
+            const forcedRefresh = refreshCache || refreshUrls.has(requestedUrl);
+            if (forcedRefresh) {
+              cacheStats.refreshed += 1;
+            } else {
+              const lookup = cache.lookup(requestedUrl, cacheKey);
+              if (lookup.hit) {
+                cached = lookup.hit;
+              } else if (lookup.reason === 'stale') {
+                cacheStats.stale += 1;
+              } else if (lookup.reason === 'invalid') {
+                cacheStats.invalid += 1;
+              }
+            }
+            if (cached && cached.page.url !== requestedUrl) cached = null;
+            if (cached === null) cacheStats.misses += 1;
+          }
+          claimed.add(next.url);
+          batch.push({ entry: next, cached });
+        }
+        if (batch.length === 0) continue;
+
+        // Only entries that need a live read can open workers; hits keep their
+        // batch position so ordering stays deterministic and a fully warm
+        // batch never starts a browser.
+        const liveItems = batch.filter((item) => item.cached === null);
+        let liveObservations: FreshObservation[] = [];
+        if (liveItems.length > 0) {
+          if (concurrency > 1) {
+            try {
+              liveObservations = await Promise.all(
+                liveItems.map(async (item, slot) => {
+                  const worker = await openWorker(slot);
+                  return observeOnPage(worker.page, worker.guard, item.entry);
+                }),
+              );
+            } catch {
+              // Safety and cancellation errors propagate. Any other worker
+              // startup failure falls back to the sequential scheduler for the
+              // same entries; nothing is lost or counted twice.
+              options.signal?.throwIfAborted();
+              for (const worker of workerPool) worker?.guard?.throwIfBlocked();
+              await closeWorkers();
+              for (const item of batch) claimed.delete(item.entry.url);
+              if (cacheStats) cacheStats.misses -= liveItems.length;
+              concurrency = 1;
+              parallelFallbackReason = 'worker-startup';
+              if (parallelStats) {
+                parallelStats.concurrency = 1;
+                parallelStats.fallbackReason = parallelFallbackReason;
+              }
+              queue.unshift(...batch.map((item) => item.entry));
+              continue;
+            }
+          } else {
+            // Per-origin cap of 1 (or startup fallback): one entry at a time on
+            // the shared sequential page. No probes run in this path because a
+            // probe request starts with concurrency 1.
+            const activePage = await ensurePage();
+            liveObservations = [await observeOnPage(activePage, guard, liveItems[0]!.entry)];
           }
         }
-      } catch {
-        // A guard block or cancellation is not a page failure: it must
-        // propagate instead of returning a partial map that planning would
-        // happily use.
-        guard?.throwIfBlocked();
+        if (parallelStats) {
+          parallelStats.batches += 1;
+          parallelStats.maxActive = Math.max(
+            parallelStats.maxActive,
+            concurrency > 1 ? liveItems.length : liveItems.length > 0 ? 1 : 0,
+          );
+        }
+        let liveIndex = 0;
+        for (const item of batch) {
+          claimed.delete(item.entry.url);
+          if (item.cached !== null) {
+            try {
+              commitCachedHit(item.cached, item.entry);
+            } catch {
+              // A corrupt cached entry is a miss, not a discovery failure.
+              commitObservation({ ok: false }, item.entry);
+            }
+          } else {
+            commitObservation(liveObservations[liveIndex]!, item.entry);
+            liveIndex += 1;
+          }
+        }
         options.signal?.throwIfAborted();
-        pagesSkipped += 1;
       }
     }
 
@@ -558,9 +1443,13 @@ export async function discover(
         : queue.length > 0 && Date.now() >= deadline
           ? 'timeout'
           : 'queue-empty';
+    const duplicateContent = duplicateContentGroups(pages, fingerprintsByUrl);
+    const objectiveReport =
+      objectiveText.length > 0 ? evaluateObjective(pages, objectiveText) : undefined;
     return {
       startUrl,
       pages,
+      engine,
       diagnostics: {
         elapsedMs: Date.now() - (deadline - options.timeoutMs),
         pagesVisited: pages.length,
@@ -575,10 +1464,20 @@ export async function discover(
           hiddenElementsWithoutPrerequisite: inaccessibleHidden,
         },
         unsupportedInteractions: [...unsupported].slice(0, 40),
+        ...(cacheStats && cache ? { cache: { ...cacheStats, ttlMs: cache.ttlMs } } : {}),
+        ...(Object.keys(fingerprintsByUrl).length > 0 ? { fingerprints: fingerprintsByUrl } : {}),
+        ...(duplicateContent.length > 0 ? { duplicateContent } : {}),
+        ...(objectiveReport ? { objective: { ...objectiveReport, frontierScored } } : {}),
+        ...(parallelStats ? { parallel: { ...parallelStats } } : {}),
       },
     };
   } finally {
-    await browser.close();
+    options.signal?.removeEventListener('abort', abortBrowser);
+    for (const worker of workerPool) {
+      await worker?.context.close().catch(() => {});
+    }
+    workerPool = [];
+    if (browser !== null) await browser.close();
   }
 }
 

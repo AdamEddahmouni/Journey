@@ -29,7 +29,7 @@ export function JobPanel({
   return (
     <section
       aria-labelledby="job-heading"
-      className="grid gap-4 rounded-xl border border-neutral-800 bg-neutral-900/50 p-5"
+      className="grid min-w-0 grid-cols-1 gap-4 rounded-xl border border-neutral-800 bg-neutral-900/50 p-5"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2
@@ -68,7 +68,7 @@ export function JobPanel({
       <div
         aria-live="polite"
         aria-label="Run log"
-        className="grid gap-1 font-mono text-xs text-neutral-400"
+        className="grid min-w-0 grid-cols-1 gap-1 font-mono text-xs text-neutral-400"
       >
         {logLines.length === 0 && <p className="text-neutral-400">Waiting for output…</p>}
         {logLines.map((line, index) => (

@@ -15,25 +15,32 @@ Start with [CONTRIBUTING.md](../../CONTRIBUTING.md) for setup. Agents start with
 
 ## Engineering policy
 
-| Document                                                               | Status  |
-| ---------------------------------------------------------------------- | ------- |
-| [Capture cadence benchmark](capture-benchmark.md)                      | current |
-| [Development workflow](development-workflow.md)                        | current |
-| [Journey Engineering Standard](engineering-standard.md)                | current |
-| [Development procedures](procedures.md)                                | current |
-| [Quality and validation](quality-and-validation.md)                    | current |
-| [Release and maintenance](release-and-maintenance.md)                  | current |
-| [Development and verification resource profiles](resource-profiles.md) | current |
-| [Repository status](status.md)                                         | current |
-| [Tooling](tooling.md)                                                  | current |
+| Document                                                                                    | Status  |
+| ------------------------------------------------------------------------------------------- | ------- |
+| [Blood Next Engine - benchmarks and findings (Phases 2-4)](blood-next-engine-benchmarks.md) | current |
+| [Blood Next Engine - qualification report](blood-next-engine.md)                            | current |
+| [Capture cadence benchmark](capture-benchmark.md)                                           | current |
+| [Development workflow](development-workflow.md)                                             | current |
+| [Journey Engineering Standard](engineering-standard.md)                                     | current |
+| [Development procedures](procedures.md)                                                     | current |
+| [Project Velocity - composition benchmarks and findings](project-velocity-benchmarks.md)    | current |
+| [Qualification status model](qualification-status.md)                                       | current |
+| [Quality and validation](quality-and-validation.md)                                         | current |
+| [Release and maintenance](release-and-maintenance.md)                                       | current |
+| [Development and verification resource profiles](resource-profiles.md)                      | current |
+| [Repository status](status.md)                                                              | current |
+| [Tooling](tooling.md)                                                                       | current |
 
 ## Active engineering work
 
-| Document                                                                | Status  |
-| ----------------------------------------------------------------------- | ------- |
-| [Journey agent implementation roadmap](agent-implementation-roadmap.md) | current |
-| [Agent M1 progress](agent-m1-progress.md)                               | current |
-| [Journey desktop agent master plan](agent-master-plan.md)               | current |
+| Document                                                                           | Status  |
+| ---------------------------------------------------------------------------------- | ------- |
+| [Journey agent implementation roadmap](agent-implementation-roadmap.md)            | current |
+| [Agent M1 progress](agent-m1-progress.md)                                          | current |
+| [Journey desktop agent master plan](agent-master-plan.md)                          | current |
+| [Blood Next Engine - delivery plan (Phases 2-6)](blood-next-engine-plan.md)        | current |
+| [Objective profiles, presentation variants and diagnostics](objective-profiles.md) | current |
+| [Journey Project Velocity - sprint plan and ledger](project-velocity-plan.md)      | current |
 
 ## Engineering records
 
@@ -52,6 +59,7 @@ Start with [CONTRIBUTING.md](../../CONTRIBUTING.md) for setup. Agents start with
 | [J016 qualification - cinematic motion and presentation](j016-qualification.md)                                         | historical |
 | [J017 qualification - media integrity](j017-qualification.md)                                                           | historical |
 | [Linux x64 CLI archive qualification (U07)](linux-cli-qualification.md)                                                 | historical |
+| [Marketing claims manifest](marketing-claims.md)                                                                        | current    |
 | [Before/after run comparison prototype](run-comparison-prototype.md)                                                    | historical |
 | [Flagship demonstrations (v0.2.0)](showcases.md)                                                                        | historical |
 | [v0.2.0 independent final review (R23)](v0.2.0-final-review.md)                                                         | historical |

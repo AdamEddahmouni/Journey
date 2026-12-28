@@ -65,14 +65,14 @@ export function ProjectsPanel({
               <span className="shrink-0 text-xs text-red-300">Delete permanently?</span>
               <button
                 type="button"
-                className="rounded border border-red-700 px-2 py-0.5 text-xs text-red-300 hover:bg-red-950"
+                className="inline-flex min-h-6 items-center rounded border border-red-700 px-2 text-xs text-red-300 hover:bg-red-950"
                 onClick={() => void remove(project.id)}
               >
                 Yes, delete
               </button>
               <button
                 type="button"
-                className="rounded border border-neutral-700 px-2 py-0.5 text-xs text-neutral-300 hover:border-neutral-500"
+                className="inline-flex min-h-6 items-center rounded border border-neutral-700 px-2 text-xs text-neutral-300 hover:border-neutral-500"
                 onClick={() => setConfirmingId(null)}
               >
                 Keep
@@ -82,14 +82,14 @@ export function ProjectsPanel({
             <>
               <button
                 type="button"
-                className="rounded border border-neutral-700 px-2 py-0.5 text-xs hover:border-neutral-500"
+                className="inline-flex min-h-6 items-center rounded border border-neutral-700 px-2 text-xs hover:border-neutral-500"
                 onClick={() => onOpen(project.id)}
               >
                 Open
               </button>
               <button
                 type="button"
-                className="rounded border border-neutral-800 px-2 py-0.5 text-xs text-neutral-400 hover:border-red-800 hover:text-red-300"
+                className="inline-flex min-h-6 items-center rounded border border-neutral-800 px-2 text-xs text-neutral-400 hover:border-red-800 hover:text-red-300"
                 onClick={() => setConfirmingId(project.id)}
               >
                 Delete

@@ -46,10 +46,12 @@ if (!font) {
 }
 const escapedFont = font.replace(/\\/g, '/').replace(/:/g, '\\:');
 
-const videoOf = (run) => {
+const manifestOf = (run) => {
   const manifestPath = join(run, 'run.json');
   if (!existsSync(manifestPath)) throw new Error(`Not a Journey run: ${run}`);
-  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+  return JSON.parse(readFileSync(manifestPath, 'utf8'));
+};
+const videoOf = (run, manifest) => {
   if (!manifest.video) throw new Error(`Run has no exported video: ${run}`);
   return resolve(run, manifest.video);
 };
@@ -71,8 +73,24 @@ const fpsOf = (file) => {
   return numerator > 0 && denominator > 0 ? numerator / denominator : 30;
 };
 
-const videoA = videoOf(resolve(runA));
-const videoB = videoOf(resolve(runB));
+const manifestA = manifestOf(resolve(runA));
+const manifestB = manifestOf(resolve(runB));
+const engineOf = (manifest) => manifest.browserEngine ?? 'chromium';
+const engineInfo = (manifest) => ({
+  engine: engineOf(manifest),
+  requested: manifest.browserEngineRequested ?? null,
+  reason: manifest.browserEngineReason ?? null,
+});
+const engineA = engineInfo(manifestA);
+const engineB = engineInfo(manifestB);
+const engineMismatch = engineA.engine !== engineB.engine;
+if (engineMismatch) {
+  console.error(
+    `Warning: the runs used different browser engines (A: ${engineA.engine}, B: ${engineB.engine}); visual differences may come from the engine, not only the application.`,
+  );
+}
+const videoA = videoOf(resolve(runA), manifestA);
+const videoB = videoOf(resolve(runB), manifestB);
 const durationA = value(videoA, 'format=duration');
 const durationB = value(videoB, 'format=duration');
 if (
@@ -115,6 +133,9 @@ try {
   const report = {
     runA: resolve(runA),
     runB: resolve(runB),
+    engineA,
+    engineB,
+    engineMismatch,
     videoA,
     videoB,
     sampledDurationMs: Math.round(duration * 1000),

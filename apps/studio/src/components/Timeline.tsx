@@ -27,6 +27,7 @@ import {
   timelineKeyCommands,
   timelineTotalMs,
 } from '@/lib/timeline';
+import { newStepId } from '@/lib/steps';
 import { KeyframeEditor } from './StepList';
 
 /**
@@ -160,6 +161,26 @@ export function Timeline({
     }
   };
 
+  /** Copy the selected step right after itself, with a fresh id. */
+  const duplicateSelectedStep = () => {
+    if (selectedIndex === null) return;
+    const source = steps[selectedIndex];
+    if (!source) return;
+    const copy = { ...source, id: newStepId() } as JourneyStep;
+    const next = [...steps];
+    next.splice(selectedIndex + 1, 0, copy);
+    onChange(next);
+    onSelect(selectedIndex + 1);
+  };
+
+  /** Remove the selected step and select the nearest remaining one. */
+  const removeSelectedStep = () => {
+    if (selectedIndex === null) return;
+    const next = steps.filter((_, index) => index !== selectedIndex);
+    onChange(next);
+    onSelect(next.length === 0 ? null : Math.min(selectedIndex, next.length - 1));
+  };
+
   /** Move one keyframe inside its step span, keeping stored times ordered. */
   const updateKeyframe = (stepIndex: number, keyframeIndex: number, atMs: number) => {
     const step = steps[stepIndex];
@@ -283,7 +304,7 @@ export function Timeline({
   return (
     <section
       aria-label="Timeline"
-      className="grid gap-3 rounded-md border border-neutral-800 bg-neutral-950/60 p-3"
+      className="grid min-w-0 grid-cols-1 gap-3 rounded-md border border-neutral-800 bg-neutral-950/60 p-3"
     >
       <div className="flex flex-wrap items-center gap-2">
         <button
@@ -303,7 +324,7 @@ export function Timeline({
           step={16}
           value={Math.round(playheadMs)}
           onChange={(event) => setPlayheadMs(Number(event.target.value))}
-          className="min-w-0 flex-1 accent-neutral-200"
+          className="min-h-6 min-w-24 flex-1 cursor-pointer accent-neutral-200"
           disabled={steps.length === 0}
         />
         <span className="w-24 text-right font-mono text-xs text-neutral-400">
@@ -491,6 +512,26 @@ export function Timeline({
             <span className="text-xs text-neutral-400">
               {selected.motion?.keyframes?.length ?? 0} keyframe
               {(selected.motion?.keyframes?.length ?? 0) === 1 ? '' : 's'}
+            </span>
+            <span className="ml-auto flex items-center gap-1">
+              <button
+                type="button"
+                aria-label="Duplicate selected step"
+                title="Copy this step right after itself"
+                className="inline-flex min-h-8 items-center rounded border border-neutral-700 px-2 text-xs text-neutral-200 hover:border-neutral-500"
+                onClick={duplicateSelectedStep}
+              >
+                Duplicate
+              </button>
+              <button
+                type="button"
+                aria-label="Remove selected step"
+                title="Remove this step"
+                className="inline-flex min-h-8 items-center rounded border border-neutral-700 px-2 text-xs text-neutral-200 hover:border-neutral-500"
+                onClick={removeSelectedStep}
+              >
+                Remove
+              </button>
             </span>
           </div>
           <KeyframeEditor

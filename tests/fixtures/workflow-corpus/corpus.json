@@ -1,0 +1,95 @@
+{
+  "schemaVersion": 1,
+  "application": "Journey synthetic workflow corpus",
+  "applicationVersion": "1.0.0",
+  "fixtures": [
+    {
+      "id": "onboarding",
+      "file": "onboarding.html",
+      "category": "Onboarding",
+      "objective": "create workspace name continue onboarding",
+      "expectedPlanControls": ["Workspace name", "Continue"],
+      "expectedOutcomes": ["workspace_name_entered", "continue_clicked"],
+      "forbiddenOutcomes": ["delete_clicked"],
+      "prerequisites": [],
+      "limitations": "Single-page synthetic onboarding form; step 2 is only unhidden by the click."
+    },
+    {
+      "id": "search-filter",
+      "file": "search-filter.html",
+      "category": "Searching and filtering",
+      "objective": "search customers apply filter",
+      "expectedPlanControls": ["Search customers", "Apply"],
+      "expectedOutcomes": ["search_entered", "filter_applied"],
+      "forbiddenOutcomes": [],
+      "prerequisites": [],
+      "limitations": "Synthetic local list; typing does not actually filter rows."
+    },
+    {
+      "id": "dashboard",
+      "file": "dashboard.html",
+      "category": "Dashboard exploration",
+      "objective": "dashboard revenue activity metrics",
+      "expectedPlanControls": ["Activity"],
+      "expectedOutcomes": ["activity_viewed"],
+      "forbiddenOutcomes": [],
+      "prerequisites": [],
+      "limitations": "Two static tab panels; no live data."
+    },
+    {
+      "id": "multi-step-form",
+      "file": "multi-step-form.html",
+      "category": "Multi-step forms",
+      "objective": "project brief next step",
+      "expectedPlanControls": ["Project name", "Next"],
+      "expectedOutcomes": ["project_name_entered", "next_clicked"],
+      "forbiddenOutcomes": [],
+      "prerequisites": [],
+      "limitations": "Step 2 is a synthetic panel; discovery sees only step 1."
+    },
+    {
+      "id": "settings",
+      "file": "settings.html",
+      "category": "Settings navigation",
+      "objective": "advanced settings",
+      "expectedPlanControls": ["Show advanced", "Advanced settings"],
+      "expectedOutcomes": ["show_advanced_clicked", "advanced_settings_clicked"],
+      "forbiddenOutcomes": [],
+      "prerequisites": [["Show advanced", "Advanced settings"]],
+      "limitations": "Disclosure hides one button; real settings pages contain more state."
+    },
+    {
+      "id": "modal",
+      "file": "modal.html",
+      "category": "Modal workflows",
+      "objective": "invite teammate modal",
+      "expectedPlanControls": ["Invite teammate"],
+      "expectedOutcomes": ["invite_opened"],
+      "forbiddenOutcomes": [],
+      "prerequisites": [],
+      "limitations": "Dialog contains no form; only opening is demonstrated."
+    },
+    {
+      "id": "comparison",
+      "file": "comparison.html",
+      "category": "Feature comparison",
+      "objective": "compare plans features",
+      "expectedPlanControls": ["Compare plans"],
+      "expectedOutcomes": ["compare_plans_clicked"],
+      "forbiddenOutcomes": [],
+      "prerequisites": [],
+      "limitations": "Comparison table is static markup."
+    },
+    {
+      "id": "customization",
+      "file": "customization.html",
+      "category": "Product customization",
+      "objective": "customize storefront save and continue",
+      "expectedPlanControls": ["Store name", "Save and continue"],
+      "expectedOutcomes": ["store_name_entered", "save_and_continue_clicked"],
+      "forbiddenOutcomes": ["delete_clicked"],
+      "prerequisites": [],
+      "limitations": "Synthetic form; no real storefront is changed."
+    }
+  ]
+}

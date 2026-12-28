@@ -170,3 +170,23 @@ moves was observed in the fresh recording.
 The exact commands are in the sections above and in the logs under
 `artifacts/apps/requalification/`. Servers must be running on ports 8125 and 8127 with the saved
 sessions refreshed by `artifacts/apps/login-state.mjs`.
+
+## Synthetic Project Velocity corpus (2026-12-26)
+
+Separate from the third-party records above, Sprint 2 added ten synthetic local fixtures under
+`tests/fixtures/velocity-apps` and `scripts/qualify-applications.mjs`: static marketing pages, a
+pushState SPA, a multi-step form, a chart dashboard, modal/tabs, nested scrolling, SVG-heavy
+content, CSS animation, canvas animation and a local Grafana-style analytics showcase. These are
+Journey-owned test fixtures, **not** third-party applications, and are not counted as independent
+compatibility evidence.
+
+A full Chromium run (`artifacts/velocity/applications/qualification.json`) completed discovery,
+planning and capture-only recording for 10/10 fixtures (16 pages, 79 targetable controls, 114.0 s,
+401.1 MB peak tree memory, zero failures). Narrow security checks passed for zero external source
+references/runtime requests, zero alternate-origin requests or pages, destructive-link refusal in
+discovery and planning, and complete capability-probe provenance (1 live, 9 cached). A run with
+Blood reachable over WSL2 (`qualification-both.json`) exercised discovery, planning and capture
+attempts on all ten fixtures, but Blood recording stays experimental and this does not qualify it.
+Known limitations remain: Blood recording is unqualified, canvas animation capture is deficient,
+multimedia capture limitations remain, upstream Blood security maturity is limited, and a native
+Windows Blood Browser is unavailable. Chromium remains the qualified default.

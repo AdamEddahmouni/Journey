@@ -8,24 +8,28 @@ import {
 } from '@journey/protocol';
 import type {
   CreateRunResponse,
+  ExportQuality,
   ExportResponse,
   HealthResponse,
   JobEvent,
   JobSummary,
   OpenSessionResponse,
   PlanJobResponse,
+  RunDetailResponse,
   RunSummary,
   StoredProjectSummary,
 } from '@shared/types';
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { JobPanel } from '@/components/JobPanel';
 import { ApplicationMap } from '@/components/ApplicationMap';
+import { BatchPanel } from '@/components/BatchPanel';
 import { DesktopProjectEditor } from '@/components/DesktopProjectEditor';
 import { SessionsPanel } from '@/components/SessionsPanel';
 import { ProjectsPanel } from '@/components/ProjectsPanel';
 import { Logo } from '@/components/Logo';
 import { PresentationControls } from '@/components/PresentationControls';
 import { PresentationElements } from '@/components/PresentationElements';
+import { RunIntelligencePanel } from '@/components/RunIntelligencePanel';
 import { RunsPanel } from '@/components/RunsPanel';
 import { SourcePanel, type SourceOptions } from '@/components/SourcePanel';
 import { StepList } from '@/components/StepList';
@@ -33,6 +37,7 @@ import { Timeline } from '@/components/Timeline';
 import { VideoPanel } from '@/components/VideoPanel';
 import { useJobStream } from '@/hooks/useJobStream';
 import { api, postJson } from '@/lib/api';
+import { buildDiagnostics } from '@/lib/diagnostics';
 import { stepsChangeKey } from '@/lib/steps';
 import { errorMessage } from '@/lib/utils';
 
@@ -43,7 +48,7 @@ const secondaryButton =
 const fieldClass =
   'min-h-9 w-full rounded-md border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 placeholder:text-neutral-400 focus:border-neutral-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-neutral-500';
 const cardClass =
-  'grid min-w-0 gap-4 rounded-xl border border-neutral-800 bg-neutral-900/50 p-4 sm:p-5';
+  'grid min-w-0 grid-cols-1 gap-4 rounded-xl border border-neutral-800 bg-neutral-900/50 p-4 sm:p-5';
 
 export default function App() {
   const [source, setSource] = useState<SourceOptions>({
@@ -83,6 +88,11 @@ export default function App() {
   const [events, setEvents] = useState<JobEvent[]>([]);
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [videoFormat, setVideoFormat] = useState<'mp4' | 'webm' | 'gif'>('mp4');
+  /** Temporary draft preview artifact; never the canonical run video. */
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [previewFormat, setPreviewFormat] = useState<'mp4' | 'webm' | 'gif'>('mp4');
+  /** Run detail for diagnostics: engine, probe, frames and output facts. */
+  const [runDetail, setRunDetail] = useState<RunDetailResponse | null>(null);
 
   const [busy, setBusy] = useState<'plan' | 'save' | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -174,6 +184,7 @@ export default function App() {
         setUndoStack([]);
         setRedoStack([]);
         setVideoUrl(null);
+        setPreviewUrl(null);
         setJob(null);
         setJobId(null);
         setEvents([]);
@@ -181,10 +192,19 @@ export default function App() {
         requestAnimationFrame(() => sequenceHeading.current?.focus());
         return;
       }
-      setViewedRunId(null);
       if (event.result?.runId) {
-        setVideoUrl(`/api/runs/${encodeURIComponent(event.result.runId)}/video?t=${Date.now()}`);
-        setVideoFormat(formatFromPath(event.result.videoPath) ?? 'mp4');
+        setViewedRunId(null);
+        if (event.result.preview && event.result.previewUrl) {
+          // Show the preview artifact in its own clearly labelled block. The
+          // canonical exported-video reference and run manifest are untouched.
+          setVideoUrl(null);
+          setPreviewUrl(`${event.result.previewUrl}?t=${Date.now()}`);
+          setPreviewFormat(formatFromPath(event.result.videoPath) ?? 'mp4');
+        } else {
+          setPreviewUrl(null);
+          setVideoUrl(`/api/runs/${encodeURIComponent(event.result.runId)}/video?t=${Date.now()}`);
+          setVideoFormat(formatFromPath(event.result.videoPath) ?? 'mp4');
+        }
       }
       void refreshRuns();
     },
@@ -193,9 +213,31 @@ export default function App() {
 
   useJobStream(jobId, handleJobEvent);
 
+  // Load the shown run's stored facts for diagnostics. A stale response for a
+  // previous run is ignored, and a missing detail never blocks playback.
+  const detailRunId = viewedRunId ?? job?.result?.runId ?? null;
+  useEffect(() => {
+    if (!detailRunId) {
+      setRunDetail(null);
+      return;
+    }
+    let cancelled = false;
+    void api<RunDetailResponse>(`/api/runs/${encodeURIComponent(detailRunId)}`)
+      .then((detail) => {
+        if (!cancelled) setRunDetail(detail);
+      })
+      .catch(() => {
+        if (!cancelled) setRunDetail(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [detailRunId, job?.status, runs]);
+
   const startJob = (kind: JobSummary['kind'], jobIdFromServer: string) => {
     setEvents([]);
     setVideoUrl(null);
+    setPreviewUrl(null);
     setJob({
       id: jobIdFromServer,
       kind,
@@ -260,12 +302,28 @@ export default function App() {
     }
   };
 
-  const startExport = async (runId: string) => {
+  /**
+   * Re-render a stored run from its frames (no browser). `draft` is a fast
+   * preview; `useCurrentStage` applies the open project's stage size so a
+   * presentation-size edit can be previewed against the existing recording.
+   */
+  const startExport = async (
+    runId: string,
+    options: { quality?: ExportQuality; useCurrentStage?: boolean } = {},
+  ) => {
     setError(null);
     try {
       const response = await postJson<ExportResponse>(
         `/api/runs/${encodeURIComponent(runId)}/export`,
-        { theme: source.theme, pace: source.pace, format: exportFormat },
+        {
+          theme: source.theme,
+          pace: source.pace,
+          format: exportFormat,
+          quality: options.quality ?? 'balanced',
+          ...(options.useCurrentStage && project
+            ? { stage: { width: project.presentation.width, height: project.presentation.height } }
+            : {}),
+        },
       );
       startJob('export', response.jobId);
     } catch (cause) {
@@ -302,6 +360,7 @@ export default function App() {
     setJob(null);
     setJobId(null);
     setVideoUrl(null);
+    setPreviewUrl(null);
   };
 
   const activeProject: AnyJourneyProject | null = desktopProject ?? project;
@@ -370,6 +429,7 @@ export default function App() {
     setJob(null);
     setJobId(null);
     setVideoUrl(null);
+    setPreviewUrl(null);
     void refreshRuns();
     setProjectRefresh((value) => value + 1);
   };
@@ -420,6 +480,13 @@ export default function App() {
   const addStep = (step: JourneyStep) => {
     if (!project) return;
     updateSteps([...project.steps, step]);
+  };
+
+  /** Jump the open editor's timeline to the first step of a named scene. */
+  const navigateToScene = (scene: string) => {
+    if (!project) return;
+    const index = project.steps.findIndex((step) => step.scene === scene);
+    if (index >= 0) setSelectedStep(index);
   };
 
   const toggleExcluded = (identity: string) => {
@@ -537,6 +604,38 @@ export default function App() {
   // first (it keeps running with no cancel control). Controls wait instead.
   const jobRunning = job?.status === 'running';
   const viewedRun = viewedRunId ? runs.find((run) => run.id === viewedRunId) : undefined;
+  const activeRunId = viewedRunId ?? job?.result?.runId ?? null;
+  const detailForActiveRun = runDetail?.id === activeRunId ? runDetail : null;
+  // Only the job result for the shown run may annotate it; a previous run's
+  // composition stats must never appear on another video.
+  const jobResultForActiveRun =
+    job?.result && activeRunId && job.result.runId === activeRunId ? job.result : null;
+  const diagnostics = activeRunId
+    ? buildDiagnostics({ jobResult: jobResultForActiveRun, runDetail: detailForActiveRun })
+    : null;
+  const projectScenes = project
+    ? [...new Set(project.steps.flatMap((step) => (step.scene ? [step.scene] : [])))]
+    : [];
+  const previewResult = jobResultForActiveRun?.preview ? jobResultForActiveRun : null;
+  const videoJobResult =
+    jobResultForActiveRun && !jobResultForActiveRun.preview ? jobResultForActiveRun : null;
+  const videoMeta = activeRunId
+    ? {
+        durationMs:
+          detailForActiveRun?.durationMs ?? viewedRun?.durationMs ?? videoJobResult?.durationMs,
+        output: detailForActiveRun?.output ?? videoJobResult?.output,
+        quality: videoJobResult?.quality,
+        cacheHit: videoJobResult?.cacheHit,
+      }
+    : null;
+  const previewMeta = previewResult
+    ? {
+        durationMs: previewResult.durationMs,
+        output: previewResult.output,
+        quality: previewResult.quality,
+        cacheHit: previewResult.cacheHit,
+      }
+    : null;
 
   return (
     <main className="min-h-screen bg-neutral-950 text-neutral-100">
@@ -671,6 +770,7 @@ export default function App() {
                         type="button"
                         className={secondaryButton}
                         disabled={jobRunning}
+                        title="Drive the application in a visible browser without saving a video"
                         onClick={() => void startRun('preview')}
                       >
                         Preview run
@@ -740,19 +840,32 @@ export default function App() {
 
         {job && <JobPanel job={job} logLines={logLines} onCancel={() => void cancelJob()} />}
 
-        {videoUrl && (
+        {(videoUrl || previewUrl) && (
           <VideoPanel
             videoUrl={videoUrl}
             videoFormat={videoFormat}
-            meta={
-              viewedRun
-                ? { durationMs: viewedRun.durationMs ?? undefined }
-                : job?.result
-                  ? { durationMs: job.result.durationMs, output: job.result.output }
-                  : null
+            previewUrl={previewUrl}
+            previewFormat={previewFormat}
+            meta={videoMeta}
+            previewMeta={previewMeta}
+            diagnostics={diagnostics}
+            reExportRunId={activeRunId}
+            busy={jobRunning}
+            onReExport={(runId) => void startExport(runId, { useCurrentStage: true })}
+            onPreviewDraft={(runId) =>
+              void startExport(runId, { quality: 'draft', useCurrentStage: true })
             }
-            reExportRunId={viewedRunId ?? job?.result?.runId ?? null}
-            onReExport={(runId) => void startExport(runId)}
+          />
+        )}
+
+        {activeRunId && (
+          <RunIntelligencePanel
+            key={activeRunId}
+            runId={activeRunId}
+            scenes={projectScenes}
+            busy={jobRunning}
+            onNavigateScene={navigateToScene}
+            onRunUpdated={() => void refreshRuns()}
           />
         )}
 
@@ -772,10 +885,12 @@ export default function App() {
             onRefresh={() => void refreshRuns()}
             onPlay={(run) => {
               setViewedRunId(run.id);
+              setPreviewUrl(null);
               setVideoUrl(`/api/runs/${encodeURIComponent(run.id)}/video?t=${Date.now()}`);
               setVideoFormat(formatFromPath(run.video) ?? 'mp4');
             }}
             onExport={(runId) => void startExport(runId)}
+            onPreviewDraft={(runId) => void startExport(runId, { quality: 'draft' })}
           />
 
           <section aria-labelledby="saved-heading" className={cardClass}>
@@ -796,6 +911,8 @@ export default function App() {
             />
           </section>
         </div>
+
+        <BatchPanel runs={runs} />
       </div>
     </main>
   );
