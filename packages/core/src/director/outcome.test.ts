@@ -60,6 +60,7 @@ function dashboardDiscovery(extra: DiscoveredElement[] = []): DiscoveryResult {
         role: 'button',
         name: 'Time range selected: Last 6 hours',
         state: { expanded: false },
+        ariaHasPopup: 'menu',
         top: 96,
       }),
       element({ role: 'button', name: 'Zoom out time range', top: 96 }),
