@@ -6,12 +6,13 @@ on:
   pull_request:
   workflow_dispatch:
 
-# Least privilege: the workflow only reads the repository. No secrets are used.
-permissions:
-  contents: read
+# Least privilege: workflow default is empty; each job grants only what it needs. No secrets.
+permissions: {}
 
 jobs:
   verify:
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       # The declared floor and the recommended LTS, so a compatibility claim
@@ -56,6 +57,8 @@ jobs:
   # requires the live check, so a runner without an interactive desktop fails
   # instead of passing silently.
   windows-helper:
+    permissions:
+      contents: read
     runs-on: windows-latest
     timeout-minutes: 15
     concurrency:
@@ -79,6 +82,8 @@ jobs:
   # Website qualification: layout at desktop, mobile, zoomed and narrow widths,
   # keyboard order, accessibility invariants and local links.
   site:
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -118,6 +123,8 @@ jobs:
   recording:
     if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
     needs: [verify, windows-helper]
+    permissions:
+      contents: read
     uses: ./.github/workflows/reusable-media-qualification.yml
     with:
       compare_runs: true
