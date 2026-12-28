@@ -18,6 +18,23 @@
           { "id": "step-002", "action": "wait", "durationMs": 1 }
         ]
       }
+    },
+    {
+      "id": "unknown-top-level-keys-stripped",
+      "document": {
+        "schemaVersion": 1,
+        "name": "Extra",
+        "futureField": true,
+        "target": { "url": "https://example.com" },
+        "presentation": {
+          "width": 1280,
+          "height": 720,
+          "fps": 24,
+          "theme": "light",
+          "motion": "none"
+        },
+        "steps": [{ "id": "only-wait", "action": "wait", "durationMs": 100 }]
+      }
     }
   ],
   "reject": [
@@ -27,6 +44,38 @@
         "schemaVersion": 1,
         "name": "Bad",
         "target": { "url": "javascript:alert(1)" },
+        "presentation": {
+          "width": 1920,
+          "height": 1080,
+          "fps": 30,
+          "theme": "dark",
+          "motion": "smooth"
+        },
+        "steps": [{ "id": "s1", "action": "wait", "durationMs": 1 }]
+      }
+    },
+    {
+      "id": "file-scheme-url",
+      "document": {
+        "schemaVersion": 1,
+        "name": "Bad",
+        "target": { "url": "file:///etc/passwd" },
+        "presentation": {
+          "width": 1920,
+          "height": 1080,
+          "fps": 30,
+          "theme": "dark",
+          "motion": "smooth"
+        },
+        "steps": [{ "id": "s1", "action": "wait", "durationMs": 1 }]
+      }
+    },
+    {
+      "id": "ftp-scheme-url",
+      "document": {
+        "schemaVersion": 1,
+        "name": "Bad",
+        "target": { "url": "ftp://example.com/app" },
         "presentation": {
           "width": 1920,
           "height": 1080,
@@ -99,6 +148,22 @@
           "motion": "smooth"
         },
         "steps": [{ "id": "s1", "action": "wait", "durationMs": -1 }]
+      }
+    },
+    {
+      "id": "width-below-min",
+      "document": {
+        "schemaVersion": 1,
+        "name": "Bad",
+        "target": { "url": "http://localhost:3000" },
+        "presentation": {
+          "width": 319,
+          "height": 1080,
+          "fps": 30,
+          "theme": "dark",
+          "motion": "smooth"
+        },
+        "steps": [{ "id": "s1", "action": "wait", "durationMs": 1 }]
       }
     }
   ]
