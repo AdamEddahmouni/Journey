@@ -1,6 +1,14 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 import { afterEach, describe, expect, it } from 'vitest';
@@ -26,6 +34,11 @@ const canCreateSymlinks =
       rmSync(probe, { recursive: true });
       return true;
     } catch {
+      try {
+        rmSync(probe, { recursive: true, force: true });
+      } catch {
+        /* ignore */
+      }
       return false;
     }
   })();
@@ -231,20 +244,70 @@ describe('verifyPackagingDirectory', () => {
   it('skips the CLI deployment tree when walking with a relative packaging directory', () => {
     const workspace = mkdtempSync(join(tmpdir(), 'journey-packaging-root-'));
     roots.push(workspace);
-    const relDir = 'pkg';
+    const absDir = join(workspace, 'pkg');
     const files = packagingFiles();
-    mkdirSync(join(workspace, relDir, 'journey-cli-1.0.0', 'nested'), { recursive: true });
-    writeFileSync(join(workspace, relDir, 'journey-cli-1.0.0', 'nested', 'secret.zip'), 'hidden');
-    fixture(files, join(workspace, relDir));
-    const cwd = process.cwd();
-    process.chdir(workspace);
-    try {
-      const found = walkPackagingFiles(join(workspace, relDir), 'journey-cli-1.0.0');
-      expect(found).not.toContain('journey-cli-1.0.0/nested/secret.zip');
-      expect(verifyPackagingDirectory(relDir, { verifySourceArchive: false })).toEqual([]);
-    } finally {
-      process.chdir(cwd);
-    }
+    mkdirSync(join(absDir, 'journey-cli-1.0.0', 'nested'), { recursive: true });
+    writeFileSync(join(absDir, 'journey-cli-1.0.0', 'nested', 'secret.zip'), 'hidden');
+    fixture(files, absDir);
+    const found = walkPackagingFiles(absDir, 'journey-cli-1.0.0');
+    expect(found).not.toContain('journey-cli-1.0.0/nested/secret.zip');
+    const relDir = relative(process.cwd(), absDir);
+    expect(verifyPackagingDirectory(relDir, { verifySourceArchive: false })).toEqual([]);
+  });
+
+  it('reports missing provenance.json on disk', () => {
+    const dir = fixture(packagingFiles());
+    rmSync(join(dir, 'provenance.json'));
+    const problems = verifyPackagingDirectory(dir, { verifySourceArchive: false });
+    expect(problems).toContain('missing provenance.json');
+  });
+
+  it('rejects invalid provenance gitCommit', () => {
+    const dir = fixture(packagingFiles());
+    writeFileSync(join(dir, 'provenance.json'), JSON.stringify({ version: '1.0.0', gitCommit: 'bad' }));
+    const problems = verifyPackagingDirectory(dir, { verifySourceArchive: false });
+    expect(problems.some((entry) => entry.includes('gitCommit'))).toBe(true);
+  });
+
+  it('compares commit ids case-insensitively', () => {
+    const dir = fixture(
+      packagingFiles({ commit: 'ABCDEFabcdefABCDEFabcdefABCDEFabcdefABCD' }),
+    );
+    const problems = verifyPackagingDirectory(dir, {
+      gitCommit: 'abcdefabcdefabcdefabcdefabcdefabcdefabcd',
+      verifySourceArchive: false,
+    });
+    expect(problems.filter((entry) => entry.includes('does not match expected'))).toEqual([]);
+  });
+
+  it('reports expected commit mismatch', () => {
+    const dir = fixture(packagingFiles());
+    const problems = verifyPackagingDirectory(dir, {
+      gitCommit: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+      verifySourceArchive: false,
+    });
+    expect(problems.some((entry) => entry.includes('does not match expected'))).toBe(true);
+  });
+
+  it('reports inventory hash and size disagreements', () => {
+    const dir = fixture(packagingFiles());
+    const inventory = JSON.parse(readFileSync(join(dir, 'inventory.json'), 'utf8'));
+    inventory.artifacts.find((entry) => entry.file === 'journey-cli-1.0.0.tar.gz').sha256 =
+      'a'.repeat(64);
+    writeFileSync(join(dir, 'inventory.json'), JSON.stringify(inventory));
+    expect(
+      verifyPackagingDirectory(dir, { verifySourceArchive: false }),
+    ).toContain('inventory.json hash for journey-cli-1.0.0.tar.gz disagrees with SHA256SUMS');
+
+    const dir2 = fixture(packagingFiles());
+    const inventory2 = JSON.parse(readFileSync(join(dir2, 'inventory.json'), 'utf8'));
+    inventory2.artifacts.find((entry) => entry.file === 'journey-cli-1.0.0.tar.gz').bytes = 1;
+    writeFileSync(join(dir2, 'inventory.json'), JSON.stringify(inventory2));
+    expect(
+      verifyPackagingDirectory(dir2, { verifySourceArchive: false }).some((entry) =>
+        entry.includes('inventory.json size for journey-cli-1.0.0.tar.gz'),
+      ),
+    ).toBe(true);
   });
 
   it('validates the source archive against a temporary git repository', () => {
@@ -295,21 +358,18 @@ describe('verifyPackagingDirectory', () => {
     expect(problems).toContain('provenance.json must not be a symlink');
   });
 
-  it.runIf(canCreateSymlinks)(
-    'rejects distributable files reached through a symlinked parent directory',
-    () => {
-      const workspace = mkdtempSync(join(tmpdir(), 'journey-symlink-parent-'));
-      roots.push(workspace);
-      const realPkg = join(workspace, 'real');
-      const linkPkg = join(workspace, 'link');
-      mkdirSync(realPkg, { recursive: true });
-      symlinkSync(realPkg, linkPkg);
-      fixture(packagingFiles(), realPkg);
-      writeFileSync(join(realPkg, 'escape.tar.gz'), 'orphan');
-      const problems = verifyPackagingDirectory(linkPkg, { verifySourceArchive: false });
-      expect(problems.length).toBeGreaterThan(0);
-    },
-  );
+  it.runIf(canCreateSymlinks)('rejects workspace tarballs under a symlinked tarballs directory', () => {
+    const dir = fixture(packagingFiles());
+    const external = mkdtempSync(join(tmpdir(), 'journey-external-tarballs-'));
+    roots.push(external);
+  for (const name of ['journey-protocol-1.0.0.tgz', 'journey-core-1.0.0.tgz', 'journey-studio-1.0.0.tgz', 'journey-cli-1.0.0.tgz']) {
+      renameSync(join(dir, 'tarballs', name), join(external, name));
+    }
+    rmSync(join(dir, 'tarballs'), { recursive: true });
+    symlinkSync(external, join(dir, 'tarballs'));
+    const problems = verifyPackagingDirectory(dir, { verifySourceArchive: false });
+    expect(problems).toContain('symlink in artifact path: tarballs/journey-core-1.0.0.tgz');
+  });
 });
 
 describe('verify-package-local.mjs', () => {

@@ -204,10 +204,11 @@ export function verifyPackagingDirectory(packagingDir, options = {}) {
     return problems;
   }
 
-  const expectedCommit = options.gitCommit ?? null;
-  if (expectedCommit && provenance.gitCommit !== expectedCommit) {
+  const expectedCommit = options.gitCommit?.toLowerCase() ?? null;
+  const provenanceCommit = provenance.gitCommit.toLowerCase();
+  if (expectedCommit && provenanceCommit !== expectedCommit) {
     problems.push(
-      `provenance gitCommit ${provenance.gitCommit} does not match expected ${expectedCommit}`,
+      `provenance gitCommit ${provenance.gitCommit} does not match expected ${options.gitCommit}`,
     );
   }
 
@@ -314,8 +315,11 @@ export function verifyPackagingDirectory(packagingDir, options = {}) {
     problems.push('SHA256SUMS does not include provenance.json');
   }
 
-  const sbomPath = join(packagingRoot, 'sbom.cdx.json');
   if (sums.has('sbom.cdx.json')) {
+    const sbomPath = resolveArtifact('sbom.cdx.json');
+    if (!sbomPath) {
+      /* resolveArtifact already reported a problem */
+    } else {
     try {
       const bom = JSON.parse(readFileSync(sbomPath, 'utf8'));
       if (bom.bomFormat !== 'CycloneDX') problems.push('sbom.cdx.json is not CycloneDX');
@@ -330,6 +334,7 @@ export function verifyPackagingDirectory(packagingDir, options = {}) {
       }
     } catch (error) {
       problems.push(`sbom.cdx.json: ${error.message}`);
+    }
     }
   } else {
     problems.push('SHA256SUMS does not include sbom.cdx.json');

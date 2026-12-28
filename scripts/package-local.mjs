@@ -27,6 +27,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
+import { arch, platform } from 'node:os';
 import { join, relative, sep } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
@@ -162,8 +163,39 @@ function installedGraph(nodeModules) {
 }
 
 // Optional native binaries are installed only for the current platform.
-const isForeignOptionalBinary = (entry) =>
-  entry.startsWith('@napi-rs/canvas-') && !entry.startsWith('@napi-rs/canvas-win32-x64-');
+function localCanvasOptionalPrefixes() {
+  const system = platform();
+  const cpu = arch();
+  if (system === 'win32') {
+    return [`@napi-rs/canvas-win32-${cpu === 'arm64' ? 'arm64' : 'x64'}-`];
+  }
+  if (system === 'darwin') {
+    return [`@napi-rs/canvas-darwin-${cpu === 'arm64' ? 'arm64' : 'x64'}`];
+  }
+  if (system === 'linux') {
+    if (cpu === 'x64') {
+      return ['@napi-rs/canvas-linux-x64-gnu', '@napi-rs/canvas-linux-x64-musl'];
+    }
+    if (cpu === 'arm64') {
+      return ['@napi-rs/canvas-linux-arm64-gnu', '@napi-rs/canvas-linux-arm64-musl'];
+    }
+    if (cpu === 'arm') {
+      return ['@napi-rs/canvas-linux-arm-gnueabihf'];
+    }
+    if (cpu === 'riscv64') {
+      return ['@napi-rs/canvas-linux-riscv64-gnu'];
+    }
+  }
+  if (system === 'android') {
+    return ['@napi-rs/canvas-android-arm64'];
+  }
+  return [];
+}
+
+const isForeignOptionalBinary = (entry) => {
+  if (!entry.startsWith('@napi-rs/canvas-')) return false;
+  return !localCanvasOptionalPrefixes().some((prefix) => entry.startsWith(prefix));
+};
 
 const audited = workspaceGraph();
 const deployed = installedGraph(join(cliDir, 'node_modules'));
@@ -192,11 +224,12 @@ if (extraVersions.length > 0 || unexpectedMissing.length > 0) {
 const LICENSE_FILE = /^(licen[cs]e|copying|notice)(\..*)?$/i;
 // Expected gaps, each with a documented source for the text. An unexplained
 // gap fails packaging.
+const canvasPlatformFallback = {
+  fromPackage: '@napi-rs/canvas',
+  reason: 'platform binary of the same project; its tarball ships no license file',
+};
 const licenseFallbacks = {
-  '@napi-rs/canvas-win32-x64-msvc': {
-    fromPackage: '@napi-rs/canvas',
-    reason: 'platform binary of the same project; its tarball ships no license file',
-  },
+  '@napi-rs/canvas-win32-x64-msvc': canvasPlatformFallback,
   'abstract-logging': {
     mitCopyright: 'James Sumners',
     reason: 'tarball ships no license file; MIT declared in package.json',
@@ -231,7 +264,11 @@ const missingLicenses = [];
 for (const [key, { manifest, directory }] of [...deployed.entries()].sort(([a], [b]) =>
   a.localeCompare(b),
 )) {
-  const fallback = licenseFallbacks[manifest.name];
+  const fallback =
+    licenseFallbacks[manifest.name] ??
+    (manifest.name.startsWith('@napi-rs/canvas-') && manifest.name !== '@napi-rs/canvas'
+      ? canvasPlatformFallback
+      : undefined);
   const declared = licenseOf(manifest) ?? 'UNKNOWN';
   const entry = {
     name: manifest.name,
