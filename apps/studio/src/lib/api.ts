@@ -1,5 +1,4 @@
 import {
-  isProxyOrGatewayUnreachable,
   isStudioApiJsonBody,
   isUnreachableStudioApiError,
   studioApiErrorFromNetwork,
