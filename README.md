@@ -64,9 +64,9 @@
 Four studies of a cursor in motion—follow the cyan dots through split type, a red orbit, and a final
 leap across the page. [**Watch the 15-second campaign film**](https://github.com/AdamEddahmouni/Journey/raw/main/site/assets/journey-in-motion.mp4) (silent MP4): saved steps light up as Journey switches between three views of the Signal dashboard.
 
-**Blood Browser** is an experimental engine still in development ([draft integration PR #119](https://github.com/AdamEddahmouni/Journey/pull/119)); it is not part of the current release, which records with **Chromium via Playwright**. **Bloodshot** rendered the film’s opening dotted arc; step highlights and closing typography were finished with Canvas and FFmpeg.
+**Blood Browser** is an experimental engine still in development ([#119](https://github.com/AdamEddahmouni/Journey/pull/119)). It isn't part of the current release, which records with Chromium.
 
-**Film credits:** Journey recorded Signal in Chromium using a manually written project and synthetic data. Campaign artwork was supplied by the project owner—these posters are not Journey browser recordings. The full gallery page is `site/collection.html` in this repository; GitHub Pages is being re-enabled, and `https://adameddahmouni.github.io/Journey/collection.html` still returns 404.
+<sub>Journey recorded Signal in Chromium using a manually written project and synthetic data. Bloodshot rendered the opening dotted arc; the step highlights, typography and closing animation were added with Canvas and FFmpeg. Campaign artwork supplied by the project owner, separate from Journey's browser recordings.</sub>
 
 ## Why Journey
 
