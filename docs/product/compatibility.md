@@ -72,7 +72,7 @@ editors, shadow-DOM component libraries, iframed content, multi-tab flows and au
 production systems have not been qualified beyond the authorized-session support. If an
 application behaves unexpectedly, report it with the compatibility template.
 
-## Sprint 2 additions (unreleased on `feat/blood-next-engine`)
+## Sprint 2 additions (unreleased on `promotion/blood-next-engine`)
 
 - **Discovery cache v4.** Existing local discovery cache files are rejected automatically as
   misses on first read; no manual migration is needed. Cold and warm runs with the same options

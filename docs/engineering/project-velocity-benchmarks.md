@@ -16,7 +16,7 @@ workloads. The sprint scope and the unfinished workstreams are in the
 | Node / pnpm | v22.23.5 / 11.9.0                                                                                |
 | FFmpeg      | 9.0 full build (gyan.dev) with libx264, libvpx-vp9, h264_qsv and h264_nvenc compiled             |
 | Canvas      | `@napi-rs/canvas` 1.2.1 (CPU Skia), Playwright 1.66.1, zod 4.6.7, TypeScript 6.0.3, Vitest 5.1.2 |
-| Base commit | `a5117b0` on `feat/blood-next-engine`, clean worktree before the sprint                          |
+| Base line   | Pre-promotion `promotion/blood-next-engine` lineage, clean checkout before the sprint            |
 
 Measurement boundaries:
 
@@ -147,12 +147,12 @@ Notes:
 
 One run per row after the change, `--no-cache`; the baseline rows above were also single runs.
 
-| Command                    | Wall      | Peak process tree | Summed live-tree CPU | Output SHA-256 (first 12) |
-| -------------------------- | --------- | ----------------- | -------------------- | ------------------------- |
-| Baseline run 1             | 11,611 ms | 918.4 MB          | 21,125 ms            | `fe924cb5220d`            |
-| Baseline run 2             | 13,075 ms | 898.5 MB          | 20,516 ms            | `fe924cb5220d`            |
-| After, default (`auto`, 2) | 4,878 ms  | 1,052.9 MB        | 7,016 ms             | `fe924cb5220d`            |
-| After, `--workers 1`       | 4,494 ms  | 830.6 MB          | 13,141 ms            | `fe924cb5220d`            |
+| Command                    | Wall      | Peak process tree | Summed live-tree CPU | Output SHA-256 (first 12)  |
+| -------------------------- | --------- | ----------------- | -------------------- | -------------------------- |
+| Baseline run 1             | 11,611 ms | 918.4 MB          | 21,125 ms            | a pre-promotion checkpoint |
+| Baseline run 2             | 13,075 ms | 898.5 MB          | 20,516 ms            | a pre-promotion checkpoint |
+| After, default (`auto`, 2) | 4,878 ms  | 1,052.9 MB        | 7,016 ms             | a pre-promotion checkpoint |
+| After, `--workers 1`       | 4,494 ms  | 830.6 MB          | 13,141 ms            | a pre-promotion checkpoint |
 
 The three output files after the change are byte-identical to the baseline output and to each
 other. The single-run CLI wall times are noisier than the in-process medians; the memory and CPU
@@ -214,7 +214,7 @@ memory by about 15-17% over the baseline.
 
 ## Sprint 2 additions (2026-12-26)
 
-This section records the Sprint 2 lanes integrated after checkpoint `e8b50e7`. Evidence lives
+This section records the Sprint 2 lanes integrated after checkpoint a pre-promotion checkpoint. Evidence lives
 under the gitignored `artifacts/velocity/`. Historical cinematic media and raw evaluation
 reports are not included in this public draft; reproduce the fixture evaluation locally before relying on the measurements.
 
@@ -265,7 +265,7 @@ planner and camera functions. `before.json` was captured from the pre-change imp
 Rendered visual evidence: the same synthetic captured run (`artifacts/velocity/composition-workload`,
 150 source frames at 30 fps over 5 s, 1920x1080 dark stage, two clicks and three scrolls, all
 presentation element kinds, 186 output frames) was exported with `--workers 1 --quality balanced
---no-cache` by baseline code `e8b50e7` in a temporary worktree and by the integrated code. Both renders were retained for historical review, but are not included in this public draft:
+--no-cache` by baseline code in a temporary checkout and by the integrated code. Both renders were retained for historical review, but are not included in this public draft:
 
 - `before.mp4` (SHA-256
   `46cad4d3b808562056e38391b86c4afc41db8bd27a88966ed19d7c4615d2569a`, 2,321,933 bytes)
@@ -636,7 +636,7 @@ existing synthetic qualification evidence from
 `artifacts/velocity/applications/qualification.json` without inventing metrics. Current result:
 10 cases, 9 attached as `qualified-synthetic-only`, 1 not yet qualified (portrait variant) ->
 `artifacts/velocity/quality-lab/report.json`. The lower-left callout clipping fix is covered by
-the compositor pixel-edge test (`ba6b09f`). The earlier rendered synthetic workload still shows
+the compositor pixel-edge test (a pre-promotion checkpoint). The earlier rendered synthetic workload still shows
 the pre-fix clipped lower-third/callout fixture; no new contact sheets were rendered after the
 callout fix in this session.
 
@@ -678,7 +678,7 @@ speed comparison was measured yet. No Studio regeneration UI is exposed yet.
 ### Post-audit hardening (P2)
 
 An independent read-only audit reviewed the regeneration executor and Studio batch
-boundary. Confirmed findings were fixed in `a59b5fe`:
+boundary. Confirmed findings were fixed in a pre-promotion checkpoint:
 
 - Independent recapture now requires every earlier scene to contain only read-only actions
   (`navigate`, `wait`, `assert`). Any earlier click, input or select blocks the scene because
@@ -713,7 +713,7 @@ No new media or hardware benchmark was run for these lanes. Unit and integration
 | `packages/core/src/regeneration/regenerate.test.ts`   | 7 tests passed                        | Adds junction parent rejection, concurrent output race (one success), source frame tamper refusal                                           |
 | `apps/studio/server/batches.test.ts`                  | 6 tests passed                        | Adds junction batch-root escape skip                                                                                                        |
 | CLI focused checks                                    | commands 27, CLI help coverage passed | Validation order for unknown profile/variant; built help matches reference; `diagnose` JSON smoke exited 0 with `partial` status and no run |
-| Full `pnpm verify` after `91a52ea`                    | exit 0, 249.23 s                      | 134 test files passed, 11 skipped (145); 1,410 tests passed, 16 skipped (1,426)                                                             |
+| Full `pnpm verify` after a pre-promotion checkpoint   | exit 0, 249.23 s                      | 134 test files passed, 11 skipped (145); 1,410 tests passed, 16 skipped (1,426)                                                             |
 | `pnpm benchmark:capture`                              | exit 0, 53.79 fps                     | 252 frames in 4,685 ms, 0 dropped, p95 gap 17 ms, max gap 34 ms, capture duration 7,530 ms; all seven budgets passed                        |
 | `pnpm replay:fidelity`                                | exit 0                                | 1 test; mean/p95/max absolute frame difference 0; within tolerance; no failures                                                             |
 | `pnpm record:e2e`                                     | exit 0, 3 passed, 7 skipped           | Fresh capability cache under `artifacts/velocity/next-cap-cache`; real Chromium + FFmpeg recording and playable 1080p MP4 export            |
@@ -733,21 +733,21 @@ rerun.
 | Record once, produce many                                     | 6 variants from 1 capture, no recapture                     | 695-1,774 ms per export, 50-898 KB; frames reused 50-110 of 128; in-process Node RSS peak 259.8-300.7 MB (25 ms sampling); portrait-social and 3 dark variants share visual limits                                                                                                                                                                                                                                                                                                       |
 | Grafana OSS 11.5.2 (`node scripts/qualify-real-apps.mjs`)     | exit 0; 1 app, 2/2 objectives recorded and exported         | `artifacts/velocity/real-apps/2026-12-27T01-56-42-455Z/report.json`: discovery 6 pages, 143 elements, 10.8 s, objective coverage 0.7, 12 hidden elements without prerequisite, page-limit stop; auto plan 6 steps executed (103 frames) but outcome not reached; objective exports 1920x1080 and 1080x1920 all decoded; captures 60 and 27 frames, 10.133 s and 7.933 s; landscape inspected (readable, no clipping, blank opening frame; share zoom crops context), portrait unreadable |
 | Studio presentation tests                                     | 6 + 5 + 7 passed                                            | `presentation.test.ts` 6, `presentation-lab.test.ts` 5, `export-diagnostics.test.ts` 7 (`/tmp/studio-lab-tests.log`, `/tmp/studio-lab-tests2.log`)                                                                                                                                                                                                                                                                                                                                       |
-| Full `pnpm verify` after `00f9eb7` and docs                   | exit 0                                                      | 136 test files passed, 11 skipped (147); 1,422 tests passed, 16 skipped (1,438); test duration 247.31 s (`/tmp/verify-next3.log`)                                                                                                                                                                                                                                                                                                                                                        |
+| Full `pnpm verify` after a pre-promotion checkpoint and docs  | exit 0                                                      | 136 test files passed, 11 skipped (147); 1,422 tests passed, 16 skipped (1,438); test duration 247.31 s (`/tmp/verify-next3.log`)                                                                                                                                                                                                                                                                                                                                                        |
 
 The first verify attempt failed lint on the new scripts (unused import/function and browser
 globals inside Playwright evaluate callbacks); that is fixed and the full run above is the
 rerun. `pnpm record:e2e`, `pnpm replay:fidelity`, `pnpm benchmark:capture`, discovery
 concurrency, workflow graph, objective profile, Director, encoder, batch, regeneration and
-Blood benchmarks were not rerun in this window; earlier numbers stay with `9738dc7`.
+Blood benchmarks were not rerun in this window; earlier numbers stay with a pre-promotion checkpoint.
 
-### Audit-fix rerun (`b468953`)
+### Audit-fix rerun (a pre-promotion checkpoint)
 
 | Check                                                  | Result               | Evidence                                                                                                                                                                                                                                                                                                                                                                   |
 | ------------------------------------------------------ | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Studio Playwright harness with presentation lab active | exit 0; 21/21 checks | `/tmp/qualify-studio8.log`; report `artifacts/velocity/studio-qualification/report.json`: 6 widths 0 overflow/0 clipped, contrast 0, target-size 0 at 375/1440 px, keyboard 28/28 distinct stops with visible focus; lab check: clean and partial banners, 1080x1920 preview, 6 comparison rows, canonical export `Export complete. 1920×1080 · 30 fps · balanced quality` |
 | Studio presentation tests after hardening              | 14 passed            | `/tmp/studio-lab-tests3.log`: server 6, view helpers 8                                                                                                                                                                                                                                                                                                                     |
-| Full `pnpm verify` after `b468953`                     | exit 0               | 136 test files passed, 11 skipped (147); 1,425 tests passed, 16 skipped (1,441); test duration 223.80 s (`/tmp/verify-next4.log`)                                                                                                                                                                                                                                          |
+| Full `pnpm verify` after a pre-promotion checkpoint    | exit 0               | 136 test files passed, 11 skipped (147); 1,425 tests passed, 16 skipped (1,441); test duration 223.80 s (`/tmp/verify-next4.log`)                                                                                                                                                                                                                                          |
 
 ## Engineering phase pass 2 (2026-12-27)
 
@@ -815,7 +815,7 @@ Blood benchmarks were not rerun in this window; earlier numbers stay with `9738d
 
 Command: `pnpm benchmark:regeneration`; report
 `artifacts/velocity/regeneration-benchmark/benchmark.json` and `.md` (the script default
-output directory). The report was generated at HEAD `8aa9c39` using the working tree with
+output directory). The report was generated at the then-current pre-promotion head using the working tree with
 the audit fixes to summary checks (checks and rounding only; committed after the run).
 Controlled local three-scene fixture (Overview/Pricing/Reports), seeded run 183 frames
 over 4 pages; one fresh Node worker per measured case; parent samples worker process tree
@@ -899,7 +899,7 @@ beyond seed and per-case fresh process.
 | Discovery concurrency benchmark (pass 2)                 | exit 0; 423.5 s                 | `artifacts/velocity/discovery-parallel-pass2/benchmark.json`; 26 cases across graphs 1/10/50/100, features-30, objective-30, mixed cache and cancel; result equivalence true in every scenario (`/tmp/pass2-discovery.log`)                                                                           |
 | Encoder single-candidate rerun                           | exit 0                          | `artifacts/velocity/encoders-pass2.json`: libx264-medium-crf18 default, 5 s synthetic 1920x1080@30, 3,753 ms wall, 3.28 CPU cores, 5.8 MB, VMAF 98.03 (`/tmp/pass2-encoders.log`)                                                                                                                     |
 | Standalone workflow/Director/batch scheduling benchmarks | not rerun as standalone scripts | Focused Director/workflow tests (53) and outcome tests (7) ran; earlier standalone benchmark numbers remain prior-checkpoint evidence                                                                                                                                                                 |
-| Studio Playwright harness                                | not rerun in pass 2             | Prior 21/21 at `b468953`; Studio UI/server unchanged this pass                                                                                                                                                                                                                                        |
+| Studio Playwright harness                                | not rerun in pass 2             | Prior 21/21 at a pre-promotion checkpoint; Studio UI/server unchanged this pass                                                                                                                                                                                                                       |
 
 The pass-2 full verify was launched before the documentation edits and completed after
 code/test files were final; `pnpm docs:sync`, `pnpm check:docs` and Prettier were run again
@@ -916,7 +916,7 @@ median sample per core case except features-30 with two samples. Wall time c1 / 
 (ms): graph-1 1,045 / 908 / 898; graph-10 6,325 / 4,209 / 2,869; graph-50 30,380 /
 16,449 / 9,295 (0.31x at c4); graph-100 60,176 / 31,136 / 17,111 (0.28x at c4);
 features-30 29,431 / 15,588 / 9,272 (two runs per concurrency share digest
-`a0fac26b794e7957`); objective-30 3,776 / 2,660 / 2,168 with coverage 1, 3 unnecessary
+a pre-promotion checkpoint); objective-30 3,776 / 2,660 / 2,168 with coverage 1, 3 unnecessary
 pages, ~1.37-1.39 s first useful; mixed cache prewarm 18,296 ms, then mixed c1/c2/c4
 9,816 / 9,740 / 5,433 with 15 hits and 15 misses. Peak tree memory rose with concurrency
 (graph-100 388.7 / 545.6 / 771.4 MB; features-30 361 / 488 / 664 MB). Cancellation
