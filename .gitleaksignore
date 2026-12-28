@@ -1,0 +1,4 @@
+# Studio API unit tests use a fixed fake session token (not a live credential).
+# Introduced on promotion/studio-api-diagnostics (#134); tracked for full-ref audits.
+8a4b32733c593be2d5e39afadc0ed53bb64370dc:apps/studio/src/lib/api.test.ts:generic-api-key:36
+8a4b32733c593be2d5e39afadc0ed53bb64370dc:apps/studio/src/lib/api-errors.test.ts:generic-api-key:74
