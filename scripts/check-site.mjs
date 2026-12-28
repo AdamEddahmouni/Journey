@@ -262,12 +262,62 @@ try {
     );
     for (const href of links) {
       if (!href || href.startsWith('#') || /^https?:/i.test(href)) continue;
-      const target = new URL(href, origin).toString();
+      const target = new URL(href, page.url()).toString();
       const answer = await page.request.get(target).catch(() => null);
       if (!answer || !answer.ok()) problems.push(`${name}: link "${href}" does not resolve`);
     }
 
     console.log(JSON.stringify({ viewport: name, loadMs, ...metrics, checkedLinks: links.length }));
+
+    // Follow the visitor's route so project Pages prefixes and redirects are preserved.
+    await page.locator('a[href="collection.html"]').click();
+    await page.locator('.gallery video[controls]').waitFor();
+    const gallery = await page.evaluate(async () => {
+      const posters = [...document.querySelectorAll('.gallery figure img')];
+      const film = document.querySelector('.gallery video');
+      const cover = document.createElement('img');
+      cover.src = film.poster;
+      const errors = [];
+      if (posters.length !== 4) errors.push('expected four posters');
+      for (const image of [...posters, cover]) {
+        image.loading = 'eager';
+        await image.decode().catch(() => errors.push('cannot decode ' + image.src));
+        if (image === cover) continue;
+        if (!image.alt.trim()) errors.push('missing description for ' + image.src);
+        if (image.closest('figure').querySelector('a')?.href !== image.src) {
+          errors.push('incorrect full-size link for ' + image.src);
+        }
+      }
+      if (document.querySelector('.gallery a[download]')?.href !== film.src) {
+        errors.push('film download differs from player source');
+      }
+      if (document.documentElement.scrollWidth > window.innerWidth)
+        errors.push('horizontal overflow');
+      return errors;
+    });
+    for (const error of gallery) problems.push(`${name}: collection: ${error}`);
+    await page.screenshot({ path: join(outDir, `collection-${name}.png`), fullPage: true });
+    if (name === 'desktop') {
+      await page.locator('.gallery video').evaluate((film) => {
+        film.muted = true;
+        film.play().catch((error) => {
+          film.dataset.playbackError = error.message;
+        });
+      });
+      await page
+        .waitForFunction(
+          () => {
+            const film = document.querySelector('.gallery video');
+            if (film.dataset.playbackError) throw new Error(film.dataset.playbackError);
+            return film.videoWidth > 0 && film.currentTime > 0;
+          },
+          null,
+          { timeout: 10_000 },
+        )
+        .catch((error) => problems.push(`collection film did not play: ${error.message}`));
+    }
+    await page.getByRole('link', { name: /Back to Journey/ }).click();
+    await page.locator('.shot video').waitFor();
     await page.close();
   }
 
