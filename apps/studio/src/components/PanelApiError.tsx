@@ -1,5 +1,8 @@
-import { studioApiFailureKind, studioApiRecoveryHint } from '@/lib/api-errors';
-import { errorMessage } from '@/lib/utils';
+import {
+  studioApiFailureKind,
+  studioApiRecoveryHint,
+  studioApiUserMessage,
+} from '@/lib/api-errors';
 
 /** Inline load failure for a sidebar panel, with optional retry. */
 export function PanelApiError({
@@ -11,8 +14,9 @@ export function PanelApiError({
   onRetry?: () => void;
   retryLabel?: string;
 }) {
-  const message = errorMessage(error);
+  const message = studioApiUserMessage(error);
   const hint = studioApiRecoveryHint(studioApiFailureKind(error));
+  const showHint = hint !== null && hint !== message;
 
   return (
     <div
@@ -20,7 +24,7 @@ export function PanelApiError({
       className="grid gap-2 rounded-md border border-red-900/60 bg-red-950/30 px-3 py-2 text-sm text-red-300"
     >
       <p className="break-words">{message}</p>
-      {hint && <p className="text-xs text-red-200/80">{hint}</p>}
+      {showHint && <p className="text-xs text-red-200/80">{hint}</p>}
       {onRetry && (
         <button
           type="button"

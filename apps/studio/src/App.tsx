@@ -37,7 +37,8 @@ import { Timeline } from '@/components/Timeline';
 import { VideoPanel } from '@/components/VideoPanel';
 import { useJobStream } from '@/hooks/useJobStream';
 import { PanelApiError } from '@/components/PanelApiError';
-import { api, postJson } from '@/lib/api';
+import { isUnreachableStudioApiError } from '@/lib/api-errors';
+import { api, postJson, subscribeStudioApiConnectivity } from '@/lib/api';
 import { buildDiagnostics } from '@/lib/diagnostics';
 import { stepsChangeKey } from '@/lib/steps';
 import { errorMessage } from '@/lib/utils';
@@ -152,6 +153,7 @@ export default function App() {
       }
     } catch (cause) {
       if (request !== healthProbeSequence.current) return;
+      if (!isUnreachableStudioApiError(cause)) return;
       previousApiReachability.current = false;
       setAiInfo(null);
       setApiReachable(false);
@@ -159,11 +161,31 @@ export default function App() {
     }
   }, [refreshRuns]);
 
+  useEffect(() => {
+    const unsubscribe = subscribeStudioApiConnectivity((reachable, error) => {
+      const recovered = previousApiReachability.current === false && reachable;
+      previousApiReachability.current = reachable;
+      if (reachable) {
+        setApiReachable(true);
+        setApiReachabilityError(null);
+        if (recovered) {
+          setProjectRefresh((key) => key + 1);
+          void refreshRuns();
+        }
+        return;
+      }
+      if (error !== undefined && isUnreachableStudioApiError(error)) {
+        setAiInfo(null);
+        setApiReachable(false);
+        setApiReachabilityError(error);
+      }
+    });
+    void probeApiHealth();
+    return unsubscribe;
+  }, [probeApiHealth, refreshRuns]);
+
   // What the AI planner would send, and where - shown before anything leaves
   // the machine. The endpoint is an origin; the key never reaches the UI.
-  useEffect(() => {
-    void probeApiHealth();
-  }, [probeApiHealth]);
 
   const handleJobEvent = useCallback(
     (event: JobEvent) => {

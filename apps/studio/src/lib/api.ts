@@ -1,4 +1,5 @@
 import {
+  isUnreachableStudioApiError,
   studioApiErrorFromNetwork,
   studioApiErrorFromResponse,
   StudioApiError,
@@ -6,13 +7,40 @@ import {
 
 let sessionToken: string | null = null;
 
+type ConnectivityListener = (reachable: boolean, error?: unknown) => void;
+const connectivityListeners = new Set<ConnectivityListener>();
+let lastReachable: boolean | null = null;
+
+/** React to API reachability without polling; driven by real requests. */
+export function subscribeStudioApiConnectivity(listener: ConnectivityListener): () => void {
+  connectivityListeners.add(listener);
+  if (lastReachable !== null) listener(lastReachable);
+  return () => connectivityListeners.delete(listener);
+}
+
+function reportConnectivity(reachable: boolean, error?: unknown) {
+  if (reachable && lastReachable === true) return;
+  lastReachable = reachable;
+  for (const listener of connectivityListeners) listener(reachable, error);
+}
+
+function noteApiSuccess() {
+  reportConnectivity(true);
+}
+
+function noteApiFailure(error: unknown) {
+  if (isUnreachableStudioApiError(error)) reportConnectivity(false, error);
+}
+
 async function token(): Promise<string> {
   if (sessionToken) return sessionToken;
   let response: Response;
   try {
     response = await fetch('/api/session');
   } catch (cause) {
-    throw studioApiErrorFromNetwork('/api/session', cause);
+    const error = studioApiErrorFromNetwork('/api/session', cause);
+    noteApiFailure(error);
+    throw error;
   }
   if (!response.ok) {
     const text = await response.text().catch(() => '');
@@ -23,12 +51,15 @@ async function token(): Promise<string> {
     } catch {
       // Keep the raw text.
     }
-    throw studioApiErrorFromResponse(
+    const error = studioApiErrorFromResponse(
       '/api/session',
       response.status,
       message || 'Unable to initialize the Studio session.',
     );
+    noteApiFailure(error);
+    throw error;
   }
+  noteApiSuccess();
   const payload = (await response.json()) as { token: string };
   sessionToken = payload.token;
   return sessionToken;
@@ -42,14 +73,18 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     if (init.method && init.method !== 'GET') headers.set('x-journey-token', await token());
   } catch (cause) {
     if (cause instanceof StudioApiError) throw cause;
-    throw studioApiErrorFromNetwork(path, cause);
+    const error = studioApiErrorFromNetwork(path, cause);
+    noteApiFailure(error);
+    throw error;
   }
 
   let response: Response;
   try {
     response = await fetch(path, { ...init, headers });
   } catch (cause) {
-    throw studioApiErrorFromNetwork(path, cause);
+    const error = studioApiErrorFromNetwork(path, cause);
+    noteApiFailure(error);
+    throw error;
   }
   if (!response.ok) {
     const text = await response.text().catch(() => '');
@@ -61,7 +96,6 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
         issues?: Array<{ path?: string; message?: string }>;
       };
       message = parsed.error ?? parsed.message ?? message;
-      // The server explains exactly which field is wrong; keep that detail.
       if (Array.isArray(parsed.issues) && parsed.issues.length > 0) {
         message += ` ${parsed.issues
           .map((issue) => `${issue.path ? `${issue.path}: ` : ''}${issue.message ?? ''}`.trim())
@@ -70,8 +104,11 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     } catch {
       // Keep the raw text.
     }
-    throw studioApiErrorFromResponse(path, response.status, message);
+    const error = studioApiErrorFromResponse(path, response.status, message);
+    noteApiFailure(error);
+    throw error;
   }
+  noteApiSuccess();
   if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
 }

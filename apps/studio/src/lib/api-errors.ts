@@ -1,6 +1,12 @@
 /** Actionable copy when the Studio UI cannot reach its loopback API. */
 
-export type StudioApiFailureKind = 'unreachable' | 'session' | 'client' | 'server' | 'unknown';
+export type StudioApiFailureKind =
+  | 'unreachable'
+  | 'session'
+  | 'client'
+  | 'server'
+  | 'aborted'
+  | 'unknown';
 
 export class StudioApiError extends Error {
   readonly kind: StudioApiFailureKind;
@@ -19,11 +25,47 @@ export class StudioApiError extends Error {
   }
 }
 
-function classifyStatus(status: number): StudioApiFailureKind {
-  if (status === 401 || status === 403) return 'session';
-  if (status === 502 || status === 503 || status === 504) return 'unreachable';
-  if (status >= 400 && status < 500) return 'client';
+/** Bound and redact untrusted API bodies before showing them in the UI. */
+export function sanitizeApiErrorMessage(raw: string, maxLength = 280): string {
+  let text = raw.trim();
+  if (!text) return '';
+  if (text.includes('<') && text.includes('>')) {
+    text = text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+  text = text.replace(/\b[a-f0-9]{32,}\b/gi, '[redacted]');
+  text = text.replace(/x-journey-token['":\s]+[^\s'"]+/gi, 'session token [redacted]');
+  text = text.replace(/(?:\/[\w.-]+){2,}/g, '[path]');
+  text = text.replace(/[A-Z]:\\[\w\\.-]+/gi, '[path]');
+  if (text.length > maxLength) text = `${text.slice(0, maxLength - 1)}…`;
+  return text;
+}
+
+export function isFetchAbortError(cause: unknown): boolean {
+  if (!cause || typeof cause !== 'object') return false;
+  if (cause instanceof DOMException && cause.name === 'AbortError') return true;
+  return cause instanceof Error && cause.name === 'AbortError';
+}
+
+function isNetworkTypeError(cause: unknown): cause is TypeError {
+  if (!(cause instanceof TypeError)) return false;
+  const lower = cause.message.toLowerCase();
+  return (
+    lower.includes('failed to fetch') ||
+    lower.includes('networkerror') ||
+    lower.includes('load failed')
+  );
+}
+
+function isSessionFailure(status: number, message: string): boolean {
+  if (status === 401) return true;
+  if (status !== 403) return false;
+  return /session token/i.test(message);
+}
+
+function classifyStatus(status: number, message: string): StudioApiFailureKind {
+  if (isSessionFailure(status, message)) return 'session';
   if (status >= 500) return 'server';
+  if (status >= 400) return 'client';
   return 'unknown';
 }
 
@@ -33,37 +75,47 @@ export function studioApiErrorFromResponse(
   status: number,
   bodyMessage: string,
 ): StudioApiError {
-  const kind = classifyStatus(status);
-  let message = bodyMessage || `${status}`;
-  if (kind === 'unreachable') {
-    message =
-      'The Studio API is not reachable. When using the Vite dev UI, start the API with `pnpm journey studio --no-open` (127.0.0.1:4317). When using `pnpm journey studio`, the API and UI are served together.';
-  }
+  const message = sanitizeApiErrorMessage(bodyMessage) || `Request failed (${status}).`;
+  const kind = classifyStatus(status, message);
   return new StudioApiError(message, { kind, statusCode: status, path });
 }
 
 /** Network failures from `fetch` before any HTTP response exists. */
 export function studioApiErrorFromNetwork(path: string, cause: unknown): StudioApiError {
-  const detail = cause instanceof Error ? cause.message : String(cause);
-  return new StudioApiError(
-    `Could not reach the Studio API (${detail}). Start it with \`pnpm journey studio --no-open\` on port 4317, or open Studio via \`pnpm journey studio\` so the API and UI run together.`,
-    { kind: 'unreachable', path },
-  );
+  if (isFetchAbortError(cause)) throw cause;
+  if (isNetworkTypeError(cause)) {
+    return new StudioApiError('Cannot reach the Studio API.', { kind: 'unreachable', path });
+  }
+  if (cause instanceof Error) {
+    const message = sanitizeApiErrorMessage(cause.message);
+    return new StudioApiError(message || 'Request failed.', { kind: 'unknown', path });
+  }
+  return new StudioApiError('Request failed.', { kind: 'unknown', path });
 }
 
 export function studioApiFailureKind(error: unknown): StudioApiFailureKind {
   if (error instanceof StudioApiError) return error.kind;
-  if (error instanceof TypeError) return 'unreachable';
+  if (isFetchAbortError(error)) return 'aborted';
   return 'unknown';
 }
 
 export function studioApiRecoveryHint(kind: StudioApiFailureKind): string | null {
   switch (kind) {
     case 'unreachable':
-      return 'Start the Studio API: `pnpm journey studio --no-open` (dev UI proxy) or `pnpm journey studio` (combined).';
+      return 'Start the API with pnpm journey studio --no-open (default port 4317) when using the Vite dev UI, or run pnpm journey studio to serve the UI and API together.';
     case 'session':
       return 'Reload the page to mint a new local session token.';
     default:
       return null;
   }
+}
+
+export function studioApiUserMessage(error: unknown): string {
+  if (error instanceof StudioApiError) return error.message;
+  if (error instanceof Error) return sanitizeApiErrorMessage(error.message) || error.message;
+  return sanitizeApiErrorMessage(String(error));
+}
+
+export function isUnreachableStudioApiError(error: unknown): boolean {
+  return studioApiFailureKind(error) === 'unreachable';
 }
