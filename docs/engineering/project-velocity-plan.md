@@ -258,16 +258,16 @@ apps/studio/server/export-diagnostics.test.ts` -> 4 files, 39 tests passed (batc
 
 ## 2. Milestone ledger
 
-| Milestone                      | Status         | What is true now                                                                                                                                                                                                        |
-| ------------------------------ | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Milestone                      | Status         | What is true now                                                                                                                                                                                                                  |
+| ------------------------------ | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | V0 - Baseline                  | done           | Branch state verified clean at a pre-promotion checkpoint; host, Node, pnpm, FFmpeg and GPU inspected; architecture map written; pre-change export baseline measured and saved; composition profiling located the per-frame cost. |
-| V1 - Foundation and quick wins | done (scoped)  | Static stage chrome cached; identical output frames reused; composition statistics exposed; CLI `--workers`; nine new tests; ADR 0012; benchmark script; no other workstream foundations started.                       |
-| V2 - Performance engine        | partial        | Composition slice complete and qualified on two workloads. Optional worker pool implemented and proven output-identical. GPU prototype not built; hardware encoding not adopted; dirty-region rendering not attempted.  |
-| V3 - Intelligent exploration   | not started    | Existing per-page discovery cache already reuses unchanged pages and only launches a browser for a miss; no new discovery or graph work was done this session.                                                          |
-| V4 - Cinematic intelligence    | not started    | Existing deterministic planner, narrative scenes, camera planning and scoring are unchanged. No new quality evaluation was run.                                                                                         |
-| V5 - Creator productivity      | not started    | Studio was not modified. The engine's new `onStats` callback and CLI diagnostics are the only new diagnostic surface.                                                                                                   |
-| V6 - Integration               | not applicable | Only one implementation workstream changed; no cross-workstream interface conflicts to resolve.                                                                                                                         |
-| V7 - Independent qualification | partial        | Full `pnpm verify`, focused media and parallel tests, composition benchmarks and documentation were run. Independent security/code review, real third-party applications and WSL2 qualification remain unavailable.     |
+| V1 - Foundation and quick wins | done (scoped)  | Static stage chrome cached; identical output frames reused; composition statistics exposed; CLI `--workers`; nine new tests; ADR 0012; benchmark script; no other workstream foundations started.                                 |
+| V2 - Performance engine        | partial        | Composition slice complete and qualified on two workloads. Optional worker pool implemented and proven output-identical. GPU prototype not built; hardware encoding not adopted; dirty-region rendering not attempted.            |
+| V3 - Intelligent exploration   | not started    | Existing per-page discovery cache already reuses unchanged pages and only launches a browser for a miss; no new discovery or graph work was done this session.                                                                    |
+| V4 - Cinematic intelligence    | not started    | Existing deterministic planner, narrative scenes, camera planning and scoring are unchanged. No new quality evaluation was run.                                                                                                   |
+| V5 - Creator productivity      | not started    | Studio was not modified. The engine's new `onStats` callback and CLI diagnostics are the only new diagnostic surface.                                                                                                             |
+| V6 - Integration               | not applicable | Only one implementation workstream changed; no cross-workstream interface conflicts to resolve.                                                                                                                                   |
+| V7 - Independent qualification | partial        | Full `pnpm verify`, focused media and parallel tests, composition benchmarks and documentation were run. Independent security/code review, real third-party applications and WSL2 qualification remain unavailable.               |
 
 ## 3. Workstream status
 
@@ -476,7 +476,7 @@ tests/integration/compose-parallel.test.ts` - 2 passed.
 
 ## Integration and intelligence checkpoint (2026-12-26)
 
-- Scope:   `promotion/blood-next-engine`, unpushed and unmerged. Latest work: a pre-promotion checkpoint batch panel
+- Scope: `promotion/blood-next-engine`, unpushed and unmerged. Latest work: a pre-promotion checkpoint batch panel
   contrast/overflow fix and lint/format cleanup; a pre-promotion checkpoint narrow selective regeneration
   execution, plan CLI and tests; a pre-promotion checkpoint post-audit hardening.
 - Verification: the full `pnpm verify` after a pre-promotion checkpoint exited 0 in 235.55 s with **130 test files
@@ -512,7 +512,7 @@ tests/integration/compose-parallel.test.ts` - 2 passed.
 
 ## Next engineering phase checkpoint (2026-12-27)
 
-- Scope:   `promotion/blood-next-engine`, unpushed and unmerged. Checkpoint base a pre-promotion checkpoint.
+- Scope: `promotion/blood-next-engine`, unpushed and unmerged. Checkpoint base a pre-promotion checkpoint.
 - Commits in this window: a pre-promotion checkpoint automated junction/symlink containment, concurrent-output
   and source frame-tamper tests; a pre-promotion checkpoint objective profiles, presentation variants,
   presentation diagnostics and CLI integration; a pre-promotion checkpoint capability documentation and open
@@ -592,7 +592,7 @@ tests/integration/compose-parallel.test.ts` - 2 passed.
 
 ## Follow-up qualification pass (2026-12-27, later window)
 
-- Scope unchanged:   `promotion/blood-next-engine`, unpushed and unmerged. Checkpoint base a pre-promotion checkpoint.
+- Scope unchanged: `promotion/blood-next-engine`, unpushed and unmerged. Checkpoint base a pre-promotion checkpoint.
 - Commits in this window: a pre-promotion checkpoint CLI variant default precedence and CI export fields;
   a pre-promotion checkpoint rendered quality-laboratory runner; a pre-promotion checkpoint Studio presentation lab, variant
   exports, UI defect fixes and the Playwright Studio harness; a pre-promotion checkpoint real-app harness,
@@ -730,7 +730,7 @@ tests/integration/compose-parallel.test.ts` - 2 passed.
 
 ## Engineering phase pass 2 - cinematic intelligence, outcome-aware direction and reliability (2026-12-27)
 
-- Scope unchanged:   `promotion/blood-next-engine`, unpushed and unmerged. Base checkpoint a pre-promotion checkpoint.
+- Scope unchanged: `promotion/blood-next-engine`, unpushed and unmerged. Base checkpoint a pre-promotion checkpoint.
 - Implementation commits after a pre-promotion checkpoint:
   - a pre-promotion checkpoint `fix(core): keep interaction context and first frame in composed video`
   - a pre-promotion checkpoint `feat(core): add native portrait capture viewport and qualification runner`
