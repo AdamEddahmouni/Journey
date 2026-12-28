@@ -317,6 +317,10 @@ application that writes state.
 
 The first npm distribution, [`journey-demo@0.3.0`](https://www.npmjs.com/package/journey-demo/v/0.3.0), was published on December 28, 2026 from the qualified December 28 checkout. It includes desktop-agent work added after the December 18 milestone. See the [repository status](docs/engineering/status.md) and [release policy](docs/engineering/release-and-maintenance.md) for separate npm, tag and GitHub Release records.
 
+## Community
+
+Questions, ideas and demos belong in [GitHub Discussions](https://github.com/AdamEddahmouni/Journey/discussions). See [SUPPORT.md](SUPPORT.md) for which category to use and when to open an issue instead.
+
 ## Contributing
 
 Ideas, bug reports, documentation improvements and discussion are welcome. Code contributions

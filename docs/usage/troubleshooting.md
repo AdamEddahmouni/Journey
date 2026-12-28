@@ -93,3 +93,7 @@ On failure the run directory keeps captured frames, the partial timeline and `ru
 error. Include that manifest, the command and your environment when reporting a problem. Bug
 reports go through the issue tracker; security problems go through [SECURITY.md](../../SECURITY.md),
 never a public issue. See [Contributing](../../CONTRIBUTING.md) for the reporting expectations.
+
+## Still stuck?
+
+If these steps do not resolve the problem, ask in [Q&A Discussions](https://github.com/AdamEddahmouni/Journey/discussions/categories/q-a) using the category form (version, install method, platform and full error output). See [SUPPORT.md](../../SUPPORT.md) for when to use an issue instead.
