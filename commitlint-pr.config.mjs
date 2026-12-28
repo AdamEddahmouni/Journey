@@ -1,31 +1,34 @@
 import config from './commitlint.config.mjs';
 
-const SQUASH_PR_SUFFIX = / \(#\d+\)\s*$/;
+// Squash merges append " (#NNNN)" after the PR title lands on main, so PR titles reserve that space.
+const SQUASH_SUFFIX_RESERVE = 8; // ' (#1234)'
+const HEADER_MAX = 100 - SQUASH_SUFFIX_RESERVE;
 
-// PR titles are squash commit subjects. GitHub appends " (#NNNN)" after merge, so length
-// checks ignore that suffix. Dependabot titles like chore(deps): Bump ... stay valid.
 export default {
   ...config,
   defaultIgnores: false,
   plugins: [
     {
       rules: {
-        'header-max-length-squash': ({ header }, _when, max) => {
-          const withoutSuffix = header.replace(SQUASH_PR_SUFFIX, '');
-          const ok = withoutSuffix.length <= max;
-          return [
-            ok,
-            `header must not be longer than ${max} characters (${header.length} with squash suffix, ${withoutSuffix.length} without)`,
-          ];
+        'journey-subject-case': ({ scope, subject }) => {
+          if (scope === 'deps' || scope === 'deps-dev') {
+            return [true, ''];
+          }
+          if (!subject) {
+            return [false, 'subject may not be empty'];
+          }
+          if (subject[0] !== subject[0].toLowerCase()) {
+            return [false, `subject must be lower-case, found ${subject}`];
+          }
+          return [true, ''];
         },
       },
     },
   ],
   rules: {
     ...config.rules,
-    'header-max-length': [0],
-    'header-max-length-squash': [2, 'always', 100],
-    // Dependabot PR titles use sentence case ("Bump ...").
+    'header-max-length': [2, 'always', HEADER_MAX],
     'subject-case': [0],
+    'journey-subject-case': [2, 'always'],
   },
 };

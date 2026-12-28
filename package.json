@@ -50,7 +50,6 @@
     "globals": "^17.15.1",
     "playwright": "^1.66.1",
     "prettier": "^3.10.3",
-    "release-please": "17.13.1",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.77.0",
     "vitest": "^5.1.2"

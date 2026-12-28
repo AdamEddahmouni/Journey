@@ -28,11 +28,11 @@ version; it does not release its internal workspace packages separately.
 - Pull requests opened or updated by the workflow use `GITHUB_TOKEN`. GitHub queues
   `pull_request` workflows on those PRs (`opened`, `synchronize`, `reopened`) in an
   **approval-required** state; a maintainer with write access must choose **Approve workflows to run**
-  on the release PR before branch CI runs. Pushes from the same token do **not** start `push`
-  workflows. The `conventional-title` check uses `pull_request_target` on `main` and still runs for
-  those PRs without that approval. To run every branch check without manual approval, the release PR
-  would need a different credential (for example a GitHub App installation token or PAT) — Journey
-  keeps the built-in token so publication stays approval-gated.
+  on the release PR before branch CI (including `conventional-title`) runs. Pushes from the same token
+  do **not** start `push` workflows. Public repositories now block new `pull_request_target` workflows
+  by default, so `conventional-title` uses `pull_request` like the other checks. To run workflows
+  without manual approval, the release PR would need a different credential (for example a GitHub App
+  installation token or PAT) — Journey keeps the built-in token so publication stays approval-gated.
 - After a release PR merges with `skip-github-release: true`, the workflow relabels merged
   `release-please--branches--main…` pull requests from `autorelease: pending` to `autorelease: tagged`
   so the next Release Please run is not blocked.
@@ -48,7 +48,7 @@ version; it does not release its internal workspace packages separately.
   the maintainer explicitly authorizes the exact qualified commit. The npm trusted publisher stays
   restricted to `publish-npm.yml`.
 
-Require the `conventional-title` check in the main branch ruleset and configure squash merges to use
+Require the `conventional-title` check in **main** branch protection and configure squash merges to use
 the PR title and description. This preserves the commit semantics consumed by Release Please.
 Do not force-merge a draft release PR or automatically publish on every main push.
 

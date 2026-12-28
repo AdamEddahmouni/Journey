@@ -11,6 +11,10 @@ export const RELEASE_PLEASE_BRANCH_PATTERN =
 
 export const ADAPT_COMMIT_SUBJECT = /^docs\(release\): prepare Journey /;
 
+export function adaptCommitMessage(version) {
+  return `docs(release): prepare Journey ${version} candidate`;
+}
+
 export const ALLOWED_GENERATED_FILES = new Set([
   '.release-please-manifest.json',
   'package.json',
@@ -30,9 +34,14 @@ export function isReleasePleaseBranch(branch) {
   return RELEASE_PLEASE_BRANCH_PATTERN.test(branch);
 }
 
-export function isAdaptCommitSubject(subject) {
+export function isAdaptCommitSubject(subject, version) {
+  if (version) {
+    return subject === adaptCommitMessage(version);
+  }
   return ADAPT_COMMIT_SUBJECT.test(subject);
 }
+
+const OPEN_PR_SEARCH_LIMIT = 100;
 
 function gh(args) {
   return execFileSync('gh', args, {
@@ -84,24 +93,94 @@ function listOpenReleasePleasePrs() {
     '--base',
     'main',
     '--limit',
-    '50',
+    String(OPEN_PR_SEARCH_LIMIT),
     '--json',
-    'number,headRefName',
+    'number,headRefName,isCrossRepository',
   ]);
-  return JSON.parse(raw).filter((pr) => isReleasePleaseBranch(pr.headRefName));
+  const candidates = JSON.parse(raw).filter(
+    (pr) => !pr.isCrossRepository && isReleasePleaseBranch(pr.headRefName),
+  );
+  if (candidates.length >= OPEN_PR_SEARCH_LIMIT) {
+    throw new Error(
+      `Found ${OPEN_PR_SEARCH_LIMIT} or more open pull requests on main; narrow the search or paginate before adapting Release Please PRs.`,
+    );
+  }
+  return candidates;
 }
 
-function branchHasAdaptCommit(headRefName) {
+function readPackageVersionAtRef(ref) {
   const repo = repository();
-  const raw = gh(['api', `repos/${repo}/commits?sha=${headRefName}&per_page=30`]);
+  const encoded = encodeURIComponent(ref);
+  const content = gh([
+    'api',
+    `repos/${repo}/contents/package.json?ref=${encoded}`,
+    '--jq',
+    '.content',
+  ]);
+  const json = JSON.parse(Buffer.from(content.replace(/\s/g, ''), 'base64').toString('utf8'));
+  if (!stable.test(json.version)) {
+    throw new Error(`Release Please branch ${ref} has non-stable version ${json.version}`);
+  }
+  return json.version;
+}
+
+function prHasAdaptCommit(prNumber, version) {
+  const repo = repository();
+  const raw = gh(['api', `repos/${repo}/pulls/${prNumber}/commits?per_page=100`]);
   const commits = JSON.parse(raw);
-  return commits.some((entry) =>
-    isAdaptCommitSubject(String(entry.commit?.message ?? '').split('\n')[0]),
+  const expected = adaptCommitMessage(version);
+  return commits.some((entry) => String(entry.commit?.message ?? '').split('\n')[0] === expected);
+}
+
+function ensureAutoreleaseTaggedLabel() {
+  const repo = repository();
+  try {
+    gh([
+      'api',
+      '-X',
+      'POST',
+      `repos/${repo}/labels`,
+      '-f',
+      `name=${TAGGED_LABEL}`,
+      '-f',
+      'color=0E8A16',
+      '-f',
+      'description=Release Please PR merged without GitHub release (skip-github-release)',
+    ]);
+    console.log(`Created label ${TAGGED_LABEL}`);
+  } catch (error) {
+    const message = `${error.stderr ?? ''}${error.stdout ?? ''}${error.message ?? error}`;
+    if (!/already_exists|label already exists|422/.test(message)) {
+      throw error;
+    }
+  }
+}
+
+function viewReleasePleasePr(number) {
+  const repo = repository();
+  const pr = JSON.parse(
+    gh([
+      'pr',
+      'view',
+      String(number),
+      '--repo',
+      repo,
+      '--json',
+      'number,headRefName,isCrossRepository',
+    ]),
   );
+  if (pr.isCrossRepository) {
+    throw new Error(`Refusing cross-repository Release Please pull request #${number}`);
+  }
+  if (!isReleasePleaseBranch(pr.headRefName)) {
+    throw new Error(`Refusing non–Release Please pull request #${number} (${pr.headRefName})`);
+  }
+  return pr;
 }
 
 export function reconcileMergedReleasePleaseLabels() {
   const repo = repository();
+  ensureAutoreleaseTaggedLabel();
   const merged = listMergedPendingReleasePleasePrs();
   for (const pr of merged) {
     gh([
@@ -138,14 +217,9 @@ export function resolveAdaptTarget(releasePrJson) {
   if (number == null) {
     return { adapt: false, prNumber: null, alreadyAdapted: false };
   }
-  const headRefName =
-    releasePrJson?.headRefName ??
-    JSON.parse(gh(['pr', 'view', String(number), '--repo', repository(), '--json', 'headRefName']))
-      .headRefName;
-  if (!isReleasePleaseBranch(headRefName)) {
-    throw new Error(`Refusing to adapt non–Release Please branch ${headRefName}`);
-  }
-  if (branchHasAdaptCommit(headRefName)) {
+  const pr = viewReleasePleasePr(number);
+  const version = readPackageVersionAtRef(pr.headRefName);
+  if (prHasAdaptCommit(number, version)) {
     return { adapt: false, prNumber: number, alreadyAdapted: true };
   }
   return { adapt: true, prNumber: number, alreadyAdapted: false };
@@ -153,7 +227,10 @@ export function resolveAdaptTarget(releasePrJson) {
 
 export function assertOpenReleasePleasePrsAdapted() {
   const open = listOpenReleasePleasePrs();
-  const unadapted = open.filter((pr) => !branchHasAdaptCommit(pr.headRefName));
+  const unadapted = open.filter((pr) => {
+    const version = readPackageVersionAtRef(pr.headRefName);
+    return !prHasAdaptCommit(pr.number, version);
+  });
   if (unadapted.length === 0) return;
   const detail = unadapted.map((pr) => `#${pr.number} (${pr.headRefName})`).join(', ');
   throw new Error(

@@ -253,5 +253,5 @@ the usage guides.
 | [Example demonstration videos](../examples/videos/README.md)                       | current    |
 | [Tests](../tests/README.md)                                                        | current    |
 
-_109 documents listed, generated from [manifest.json](manifest.json). See that file for the 5 explicit exemptions._
+_109 documents listed, generated from [manifest.json](manifest.json). See that file for the 7 explicit exemptions._
 <!-- docs-catalog:end -->

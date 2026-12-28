@@ -1,11 +1,22 @@
 import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
+const require = createRequire(import.meta.url);
+const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
+const commitlintCli = require.resolve('@commitlint/cli/lib/cli.js');
+
 function lintTitle(title) {
-  execFileSync('pnpm', ['exec', 'commitlint', '--config', 'commitlint-pr.config.mjs'], {
-    input: `${title}\n`,
-    stdio: ['pipe', 'pipe', 'pipe'],
-  });
+  execFileSync(
+    process.execPath,
+    [commitlintCli, '--config', join(repoRoot, 'commitlint-pr.config.mjs'), '--cwd', repoRoot],
+    {
+      input: `${title}\n`,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    },
+  );
 }
 
 describe('commitlint-pr.config.mjs', () => {
@@ -15,13 +26,12 @@ describe('commitlint-pr.config.mjs', () => {
     expect(() => lintTitle('chore(deps-dev): Bump vitest from 5.0.0 to 5.1.2')).not.toThrow();
   });
 
-  it('ignores the GitHub squash "(#1234)" suffix for header length', () => {
-    const atLimit = `feat(cli): ${'x'.repeat(89)}`;
-    expect(atLimit.length).toBe(100);
+  it('limits PR title length to reserve the squash merge suffix', () => {
+    const atLimit = `feat(cli): ${'x'.repeat(81)}`;
+    expect(atLimit.length).toBe(92);
     expect(() => lintTitle(atLimit)).not.toThrow();
-    expect(() => lintTitle(`${atLimit} (#1888)`)).not.toThrow();
-    const overLimit = `feat(cli): ${'x'.repeat(90)}`;
-    expect(overLimit.length).toBe(101);
+    const overLimit = `feat(cli): ${'x'.repeat(82)}`;
+    expect(overLimit.length).toBe(93);
     expect(() => lintTitle(overLimit)).toThrow();
   });
 });

@@ -35,6 +35,14 @@
     {
       "path": ".github/PULL_REQUEST_TEMPLATE.md",
       "reason": "Repository pull-request template, not project documentation."
+    },
+    {
+      "path": "tests/fixtures/release-please-17.13.1-patch-history.md",
+      "reason": "Recorded Release Please output for adapter tests, not user-facing documentation."
+    },
+    {
+      "path": "tests/fixtures/release-please-17.13.1-minor-history.md",
+      "reason": "Recorded Release Please output for adapter tests, not user-facing documentation."
     }
   ],
   "documents": [

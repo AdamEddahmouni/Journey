@@ -29,6 +29,7 @@ jobs:
           node-version: 26
           cache: pnpm
       - name: Check published baseline
+        id: baseline
         shell: bash
         run: |
           set -euo pipefail
@@ -39,11 +40,13 @@ jobs:
           test "$(npm view journey-demo version --registry=https://registry.npmjs.org)" = "$version"
           node scripts/release.mjs check
       - name: Reconcile merged Release Please autorelease labels
+        if: steps.baseline.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/prepare-release-please.mjs reconcile-labels
       - name: Propose draft with official Release Please
         id: release
+        if: steps.baseline.outcome == 'success'
         uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
         with:
           target-branch: main
@@ -52,19 +55,21 @@ jobs:
           skip-github-release: true
       - name: Resolve release PR adaptation target
         id: adapt_target
+        if: steps.baseline.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_PR: ${{ steps.release.outputs.pr }}
         shell: bash
         run: |
           set -euo pipefail
+          output=$(node scripts/prepare-release-please.mjs resolve-adapt)
           while IFS= read -r line; do
             key=${line%%=*}
             value=${line#*=}
             echo "${key}=${value}" >> "$GITHUB_OUTPUT"
-          done < <(node scripts/prepare-release-please.mjs resolve-adapt)
+          done <<< "$output"
       - name: Adapt generated PR to Journey release documents
-        if: steps.adapt_target.outputs.adapt == 'true'
+        if: steps.baseline.outcome == 'success' && steps.adapt_target.outputs.adapt == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_PR_NUMBER: ${{ steps.adapt_target.outputs.pr_number }}
@@ -98,10 +103,7 @@ jobs:
           version=$(node -p "require('./package.json').version")
           pnpm exec prettier --write CHANGELOG.md docs/releases.json docs/manifest.json "docs/release/v$version.md" docs/release/conventional-history.md README.md packages/core/src/index.ts .release-please-manifest.json
           node scripts/docs.mjs sync
-          mapfile -t dirty < <(git diff --name-only)
-          if ((${#dirty[@]} > 0)); then
-            git add "${dirty[@]}"
-          fi
+          git add -u
           if ! git diff --quiet; then
             echo "Tracked changes remain unstaged after docs sync:"
             git diff --name-only
@@ -117,12 +119,12 @@ jobs:
           git push origin "HEAD:refs/heads/$branch"
           echo "Draft PR #$number prepared. Review its scope, approve CI, and release only after sign-off."
       - name: Ensure Release Please is not blocked by stale labels
-        if: always()
+        if: steps.baseline.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/prepare-release-please.mjs assert-no-blocked
       - name: Ensure open release PRs are adapted
-        if: always()
+        if: steps.baseline.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/prepare-release-please.mjs assert-open-adapted
