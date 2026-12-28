@@ -84,6 +84,7 @@ the usage guides.
 | [Contributor Covenant Code of Conduct](../CODE_OF_CONDUCT.md) | current |
 | [Contributing to Journey](../CONTRIBUTING.md)                 | current |
 | [Governance](../GOVERNANCE.md)                                | current |
+| [Maintainers](../MAINTAINERS.md)                              | current |
 | [Journey](../README.md)                                       | current |
 | [Security](../SECURITY.md)                                    | current |
 | [Support](../SUPPORT.md)                                      | current |
