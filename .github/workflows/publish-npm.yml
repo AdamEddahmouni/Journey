@@ -89,4 +89,25 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: journey-npm-candidate
-      - run: npm publish ./journey-demo.tgz --access public --ignore-scripts --registry=https://registry.npmjs.org
+      - name: Publish tested artifact
+        shell: bash
+        run: |
+          tag=latest
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then tag=next; fi
+          npm publish ./journey-demo.tgz --tag "$tag" --access public --ignore-scripts --registry=https://registry.npmjs.org
+
+  verify-registry:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: journey-npm-candidate
+      - run: node scripts/verify-npm-registry.mjs ./journey-demo.tgz
