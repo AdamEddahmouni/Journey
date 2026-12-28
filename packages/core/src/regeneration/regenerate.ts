@@ -981,7 +981,9 @@ export async function executeRegeneration(
         const endMs = includeEnd ? recRun.timeline.endedAtMs : sceneStarts[batchIndex + 1]!;
         storeRecapturedScene(scene, recorded, recRun, startMs, endMs, includeEnd);
       }
-      const stored = recaptureIndices.map((planIndex) => recapturedData.get(plan.scenes[planIndex]!.id)!);
+      const stored = recaptureIndices.map((planIndex) =>
+        recapturedData.get(plan.scenes[planIndex]!.id)!,
+      );
       for (let index = 1; index < stored.length; index += 1) {
         const previous = stored[index - 1]!;
         const current = stored[index]!;

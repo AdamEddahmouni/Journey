@@ -821,9 +821,7 @@ describe('selective regeneration', () => {
     const outFrames = JSON.parse(
       readFileSync(join(join(root, 'regenerated-boundary'), 'frames.json'), 'utf8'),
     ) as CapturedFrame[];
-    const boundaryFrames = outFrames.filter((frame) =>
-      frame.file.includes('batched-3.jpg'),
-    );
+    const boundaryFrames = outFrames.filter((frame) => frame.file.includes('batched-3.jpg'));
     expect(boundaryFrames).toHaveLength(1);
     expect(boundaryFrames[0]!.tMs).toBeGreaterThan(500);
   });
