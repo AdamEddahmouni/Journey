@@ -67,6 +67,20 @@ Desktop agent program work from main; not part of the v0.3.0 release candidate.
 - GDI capture was replaced by DXGI (ffmpeg `ddagrab`) with a GDI fallback, per ADR 0008 (second
   capture method for desktop perception).
 
+## [0.3.1] - 2026-12-28
+
+### Changed
+
+- Expand npm installation and onboarding instructions, including the exact Playwright dependency
+  used by each published package and a local-project quick start.
+- Qualify the npm distribution on Windows, Linux and macOS, verify the installed CLI version,
+  and verify registry version, dist-tag and artifact integrity after an authorized publish.
+- Update Studio's Vite and React build plugin and pin release workflow actions.
+
+This patch targets the npm distribution and public documentation; the experimental desktop
+agent and composition work listed under Unreleased is not promoted to the supported release
+surface.
+
 ## [0.3.0] - 2026-12-18
 
 "Instrumented demonstrations": application understanding, editorial planning, a creative timeline and
