@@ -215,6 +215,34 @@ Project files:
 The fixture videos show the whole pipeline; the Grafana showcase shows Journey applied to an
 application it does not own.
 
+## Journey × Blood
+
+Journey ships a small **campaign collection** on GitHub Pages: four posters, a 15-second silent
+film, and credits that separate artwork from browser recordings. Open the
+[collection page](site/collection.html) for the film, download links, and recording notes.
+
+**What “Blood” means here (accurate on `main`):**
+
+- **Journey** is the presentation engine in this repository. Qualified browser recording on `main`
+  uses **Chromium via Playwright**, not an alternate browser.
+- **Blood Browser** is an **experimental**, opt-in browser engine integration still in
+  [draft PR #119](https://github.com/AdamEddahmouni/Journey/pull/119) on the promotion stack. It is
+  **not merged, not shipped, and not qualified** on `main`; do not treat it as a supported engine.
+- **Bloodshot** is separate motion-rendering tooling the project owner used for the campaign film’s
+  opening dotted arc. Step highlights and final assembly used Canvas and FFmpeg, as documented on
+  the collection page. Bloodshot is not a Journey runtime dependency.
+
+Campaign artwork below is creative promotion supplied by the project owner. These JPEGs are **not**
+Journey screen captures and do not demonstrate product qualification.
+
+|                                                                                           |                                                                                           |
+| ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| ![Crossing — Journey and Blood typography with a cyan dotted path](site/assets/title.jpg) | ![Two engines. One journey. — split cyan and red typography](site/assets/two-engines.jpg) |
+| ![Orbit — Journey and Blood around a glowing ring](site/assets/orbit.jpg)                 | ![Make it move. — cyan trail and Journey × Blood lockup](site/assets/move.jpg)            |
+
+[Watch the campaign film (MP4, 15s, silent)](site/assets/journey-in-motion.mp4) ·
+[Poster gallery and credits](site/collection.html)
+
 ## Desktop agent (experimental)
 
 Journey can also drive a desktop application from a natural-language instruction:
