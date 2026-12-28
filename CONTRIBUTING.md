@@ -134,7 +134,8 @@ You never have to reveal private agent conversations or use a particular agent t
 ## Licensing
 
 Journey is licensed under the [Apache License 2.0](LICENSE), with attribution notices in
-[NOTICE](NOTICE). Machine-readable licensing is in [REUSE.toml](REUSE.toml) and [LICENSES/](LICENSES/);
+[NOTICE](NOTICE). Machine-readable licensing is in [REUSE.toml](REUSE.toml) and
+[LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt);
 run `reuse lint` after changing licenses or annotations.
 No CLA or DCO is required: by submitting a contribution you agree it is provided
 under the license (Apache-2.0 section 5), the same terms as the project itself.
