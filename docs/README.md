@@ -9,10 +9,10 @@ Start where you are:
 | Install it and record my first demonstration  | [Quick start](usage/quick-start.md)                              |
 | Look up a command or option                   | [CLI reference](usage/cli-reference.md)                          |
 | Understand browser v1 and desktop v2 projects | [Project format](usage/project-format.md)                        |
-| Use the experimental desktop agent            | [Desktop agent](usage/agent.md) � [Studio](usage/studio.md)      |
+| Use the experimental desktop agent            | [Desktop agent](usage/agent.md) · [Studio](usage/studio.md)      |
 | Use the graphical interface                   | [Studio guide](usage/studio.md)                                  |
 | Present a demonstration live                  | [CLI reference - `present`](usage/cli-reference.md#present-file) |
-| Drive Journey from another program            | [Public API](usage/api.md) � [MCP adapter](usage/mcp.md)         |
+| Drive Journey from another program            | [Public API](usage/api.md) · [MCP adapter](usage/mcp.md)         |
 | Fix something that is not working             | [Troubleshooting](usage/troubleshooting.md)                      |
 | Know what is supported where                  | [Compatibility and migration](product/compatibility.md)          |
 | Know what Journey stores or sends             | [Privacy](product/privacy.md)                                    |
@@ -110,7 +110,7 @@ the usage guides.
 | Document                                                      | Status     |
 | ------------------------------------------------------------- | ---------- |
 | [Compatibility and migration](product/compatibility.md)       | current    |
-| [Journey - Definitive MVP specification](product/mvp-spec.md) | historical |
+| [Journey — Definitive MVP specification](product/mvp-spec.md) | historical |
 | [Positioning](product/positioning.md)                         | current    |
 | [Privacy and data handling](product/privacy.md)               | current    |
 | [Roadmap](product/roadmap.md)                                 | current    |
