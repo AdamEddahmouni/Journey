@@ -24,19 +24,18 @@
       <button type="button" role="menuitem" id="last-24">Last 24 hours</button>
       <button type="button" role="menuitem">Last 7 days</button>
     </div>
-    <p id="range-state" role="status">Range: Last 6 hours</p>
-    <p id="outcome-state">pending</p>
+    <p role="status">Current range: Last 6 hours</p>
     <script>
       const button = document.getElementById('range');
       const menu = document.getElementById('range-menu');
+      const status = document.querySelector('[role="status"]');
       button.addEventListener('click', () => {
         const open = button.getAttribute('aria-expanded') === 'true';
         button.setAttribute('aria-expanded', String(!open));
         menu.hidden = open;
       });
       document.getElementById('last-24').addEventListener('click', () => {
-        document.getElementById('range-state').textContent = 'Range: Last 24 hours';
-        document.getElementById('outcome-state').textContent = 'achieved';
+        status.textContent = 'Current range: Last 24 hours';
         button.textContent = 'Time range selected: Last 24 hours';
         button.setAttribute('aria-expanded', 'false');
         menu.hidden = true;

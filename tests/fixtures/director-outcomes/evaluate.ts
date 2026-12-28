@@ -33,6 +33,7 @@ export const OUTCOME_EVAL_CASES: OutcomeEvalCase[] = [
     goal: 'Review the operations dashboard health and switch the time range to the last 24 hours',
     expectDisposition: 'success',
     expectAchieved: true,
+    probe: true,
   },
   {
     id: 'impossible-unseen-option',

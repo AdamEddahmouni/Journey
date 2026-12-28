@@ -211,6 +211,8 @@ export interface DiscoveredElement {
   hidden?: boolean;
   /** Present when the control sits inside a form element. */
   inForm?: boolean;
+  /** True when activating the control would submit a parent form. */
+  submit?: boolean;
   /** Normalized `aria-haspopup` when the author set one. */
   ariaHasPopup?: string | null;
   /** View this element lives in (tab panel, dialog); absent when always shown. */
@@ -468,6 +470,7 @@ const CANDIDATE_SELECTOR = [
   '[role="slider"]',
   '[role="spinbutton"]',
   '[role="searchbox"]',
+  '[role="status"]',
 ].join(', ');
 
 const MAX_CANDIDATES = 120;
@@ -1799,6 +1802,13 @@ async function extractPage(page: Page, deadline: number): Promise<PageInfo> {
       // once a prerequisite reveals the control, including explicit ARIA roles
       // such as menuitem. Never keep a generic identity when that inference
       // uniquely matches.
+      if (
+        rawElement.explicitRole === 'status' &&
+        rawElement.text &&
+        (!identity || identity.role !== 'status')
+      ) {
+        identity = { role: 'status', name: rawElement.text };
+      }
       if (rawElement.tag !== 'summary') {
         if (!identity) {
           identity = await inferHiddenIdentity(page, rawElement);
@@ -1874,6 +1884,12 @@ export function isSafeProbeTarget(element: DiscoveredElement): boolean {
     popup !== null &&
     popup !== 'false' &&
     PROBE_MENU_HASPOPUP.has(popup)
+  ) {
+    return true;
+  }
+  if (
+    (element.tag === 'button' || element.role === 'button') &&
+    element.state?.expanded !== undefined
   ) {
     return true;
   }
@@ -2189,6 +2205,10 @@ async function extractStateModel(
             popup !== 'false' &&
             (popup === 'menu' || popup === 'listbox' || popup === 'tree')
           ) {
+            return index;
+          }
+          const controls = clean(element.getAttribute('aria-controls'));
+          if (tag === 'button' && controls && element.getAttribute('aria-expanded') !== null) {
             return index;
           }
           return -1;
@@ -2543,7 +2563,10 @@ async function observeOpenedControls(
       continue;
     }
     if (!MENU_ITEM_ROLES.has(candidate.role)) continue;
-    if (popupRootIds.size > 0 && !(await candidateInsidePopupRoots(page, candidate, popupRootIds))) {
+    if (
+      popupRootIds.size > 0 &&
+      !(await candidateInsidePopupRoots(page, candidate, popupRootIds))
+    ) {
       continue;
     }
     const revealed: DiscoveredElement = { ...candidate };
@@ -2555,10 +2578,7 @@ async function observeOpenedControls(
 }
 
 /** Visible menu/dialog roots tied to the opener via aria-controls/owns. */
-async function openedPopupRootIds(
-  page: Page,
-  opener: DiscoveredElement,
-): Promise<Set<string>> {
+async function openedPopupRootIds(page: Page, opener: DiscoveredElement): Promise<Set<string>> {
   const ids = await page
     .evaluate(
       ({ role, name }) => {
@@ -2732,6 +2752,7 @@ function toDiscoveredElement(
     disabled: raw.disabled,
     inViewport: raw.inViewport,
     inForm: raw.inForm,
+    submit: raw.submit,
     ariaHasPopup: raw.ariaHasPopup,
     unique: false,
     targetable: false,

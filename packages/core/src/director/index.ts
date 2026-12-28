@@ -379,6 +379,13 @@ const GENERIC_OUTCOME_VALUES = new Set([
 
 const CURRENT_VALUE_LABEL = /\b(?:selected|current)\b/i;
 
+function isLabeledStatusCurrentValue(element: DiscoveredElement): boolean {
+  if (element.role !== 'status') return false;
+  if (CURRENT_VALUE_LABEL.test(element.name)) return true;
+  const colon = element.name.indexOf(':');
+  return colon > 0 && element.name.slice(colon + 1).trim().length > 0;
+}
+
 function stripLeadingArticle(value: string): string {
   return value
     .trim()
@@ -508,9 +515,7 @@ function prerequisiteIsPlannable(
   if (isPotentiallyDestructive(mapped.name)) return false;
   const viewOpener = (page.views ?? []).some(
     (view) =>
-      !view.active &&
-      view.control?.role === mapped.role &&
-      view.control.name === mapped.name,
+      !view.active && view.control?.role === mapped.role && view.control.name === mapped.name,
   );
   if (!isSafeProbeTarget(mapped) && !viewOpener) return false;
   return mapped.targetable || uniqueNameCount(page, mapped.name) === 1;
@@ -522,6 +527,33 @@ function uniqueNameCount(page: DiscoveredPage, name: string): number {
     (element) => element.name.length > 0 && element.name.toLowerCase().includes(needle),
   ).length;
 }
+
+/** True when passive discovery recorded a safe opener that still lacks observed items. */
+function discoveryHasUnrevealedSafeOpener(discovery: DiscoveryResult): boolean {
+  for (const page of discovery.pages) {
+    for (const element of page.elements) {
+      if (!isSafeProbeTarget(element)) continue;
+      const unrevealed = (page.transitions ?? []).some(
+        (transition) =>
+          transition.control.role === element.role &&
+          transition.control.name === element.name &&
+          !transition.observed,
+      );
+      if (unrevealed) return true;
+    }
+    if (
+      discovery.diagnostics?.unsupportedInteractions.some((entry) =>
+        entry.includes('injected options need bounded state probing'),
+      )
+    ) {
+      return page.elements.some((element) => isSafeProbeTarget(element));
+    }
+  }
+  return false;
+}
+
+const CONSEQUENTIAL_TOGGLE_LABEL =
+  /\b(account|security|billing|notification|password|payment|subscription|upgrade)\b/i;
 
 function optionIsUnlockable(page: DiscoveredPage, element: DiscoveredElement): boolean {
   if (element.sensitive || element.disabled) return false;
@@ -648,6 +680,10 @@ function evaluateOutcomeRequirements(
         if (!namesContainAll(element.name, requirement.desiredTerms) || !isToggleControl(element)) {
           continue;
         }
+        if (CONSEQUENTIAL_TOGGLE_LABEL.test(element.name)) {
+          blocked.push(`${label} (consequential settings toggle)`);
+          continue;
+        }
         const state = toggleState(element);
         if (state === undefined) {
           unknownToggle.push(label);
@@ -709,6 +745,18 @@ function evaluateOutcomeRequirements(
       };
     }
     if (distinctAlready.length > 1) {
+      if (candidates.length === 0 && unlockable.length === 0) {
+        const identity = distinctAlready[0]!;
+        return {
+          ...base,
+          identity,
+          status: 'already-satisfied' as const,
+          evidence: `Several discovered controls consistently show "${requirement.desiredValue}" (${distinctAlready
+            .slice(0, 3)
+            .map(describeIdentity)
+            .join(', ')}); no further selection is required.`,
+        };
+      }
       return {
         ...base,
         status: 'ambiguous' as const,
@@ -1073,6 +1121,8 @@ export interface PlanRequest {
   discoveryCache?: DiscoveryCacheOptions | undefined;
   /** Bypass cached pages for this plan; freshly read pages are still stored. */
   refreshDiscovery?: boolean | undefined;
+  /** Opt-in bounded state probing when passive discovery misses hidden options. */
+  probeStates?: boolean | undefined;
   /**
    * Use the workflow graph to guide deterministic planning (default true).
    * Set false only for comparison with the pre-graph heuristic; inference
@@ -1202,15 +1252,19 @@ export async function plan(request: PlanRequest): Promise<PlanResult> {
   let discovery = request.discovery ?? (await discover(request.url, explorerBase));
   const outcomeRequirementsForProbe = extractOutcomeRequirements(request.goal);
   if (
-    request.discovery === undefined &&
+    request.probeStates === true &&
     outcomeRequirementsForProbe.length > 0 &&
     evaluateOutcomeRequirements(outcomeRequirementsForProbe, discovery).some(
       (entry) => entry.status === 'unavailable',
-    )
+    ) &&
+    discoveryHasUnrevealedSafeOpener(discovery)
   ) {
-    // Passive discovery missed a required option. Bounded probing may open a
-    // safe popup; it still never lets a model drive the browser.
-    discovery = await discover(request.url, { ...explorerBase, maxProbesPerPage: 4 });
+    discovery = await discover(request.url, {
+      ...explorerBase,
+      maxProbesPerPage: 4,
+      noSideEffects: true,
+      refreshDiscovery: true,
+    });
   }
   request.signal?.throwIfAborted();
   const engine = discovery.engine;
@@ -2641,7 +2695,9 @@ function findOutcomeOption(
         if (!namesContainAll(element.name, requirement.desiredTerms) || !isToggleControl(element)) {
           continue;
         }
+        if (CONSEQUENTIAL_TOGGLE_LABEL.test(element.name)) continue;
         if (isCurrentStateEvidence(element, requirement)) continue;
+        if (toggleState(element) === undefined) continue;
         if (element.targetable && !element.hidden) matches.push({ page, element });
         continue;
       }
@@ -2670,10 +2726,16 @@ function findAlreadySatisfiedControl(
       if (isCurrentStateEvidence(element, requirement)) matches.push({ page, element });
     }
   }
+  const pick = (
+    pool: typeof matches,
+  ): { page: DiscoveredPage; element: DiscoveredElement } | null => {
+    const statusEvidence = pool.filter((match) => isLabeledStatusCurrentValue(match.element));
+    if (statusEvidence.length === 1) return statusEvidence[0] ?? null;
+    if (pool.length === 1) return pool[0] ?? null;
+    return null;
+  };
   const onPreferred = matches.filter((match) => match.page.url === preferredUrl);
-  if (onPreferred.length === 1) return onPreferred[0] ?? null;
-  if (matches.length === 1) return matches[0] ?? null;
-  return null;
+  return pick(onPreferred) ?? pick(matches);
 }
 
 function predictedCurrentValueName(
@@ -2681,19 +2743,20 @@ function predictedCurrentValueName(
   requirement: ExtractedOutcome,
   optionName: string,
 ): string | null {
-  const current = page.elements.find(
+  const matches = page.elements.filter(
     (element) =>
-      CURRENT_VALUE_LABEL.test(element.name) &&
+      isLabeledStatusCurrentValue(element) &&
       (requirement.subjectTerms.length === 0 ||
         outcomeTokens(element.name).some((term) => requirement.subjectTerms.includes(term))),
   );
-  if (!current) return null;
-  const replaced = current.name.replace(
-    new RegExp(current.name.split(':').slice(1).join(':').trim() || '$^', 'i'),
-    optionName,
-  );
-  if (replaced !== current.name && replaced.length > 0) return replaced;
-  return `${current.name.split(':')[0]}: ${optionName}`.trim();
+  if (matches.length !== 1) return null;
+  const current = matches[0]!;
+  const colon = current.name.indexOf(':');
+  if (colon < 0) return `${current.name}: ${optionName}`;
+  const prefix = current.name.slice(0, colon + 1);
+  const suffix = current.name.slice(colon + 1).trim();
+  if (suffix.toLowerCase() === optionName.toLowerCase()) return null;
+  return `${prefix} ${optionName}`.trim();
 }
 
 function matchingSelectValue(
@@ -2718,16 +2781,44 @@ function planPendingOutcomes(
 ): void {
   const evaluated = evaluateOutcomeRequirements(requirements, context.discovery);
   for (const requirement of evaluated) {
-    if (requirement.status === 'already-satisfied') {
-      const match = findAlreadySatisfiedControl(requirement, context.discovery, opening.url);
+    if (requirement.polarity !== null) {
+      if (requirement.status !== 'pending') continue;
+      const match = findOutcomeOption(requirement, context.discovery, opening.url);
       if (!match || match.page.url !== opening.url) continue;
-      const target = outcomeTargetFor(match.page, match.element);
+      const { page, element } = match;
+      if (CONSEQUENTIAL_TOGGLE_LABEL.test(element.name)) continue;
+      const stateBefore = toggleState(element);
+      if (stateBefore === undefined) continue;
+      const target = outcomeTargetFor(page, element);
       if (!target) continue;
+      const desiredOn = requirement.polarity === 'enable';
+      if (stateBefore === desiredOn) {
+        push({
+          action: 'assert',
+          target,
+          state: 'visible',
+          text: element.name,
+        });
+        continue;
+      }
+      if (!push({ action: 'click', target })) continue;
+      context.shown.add(elementKey(element));
       push({
         action: 'assert',
         target,
         state: 'visible',
-        text: match.element.name,
+        text: element.name,
+      });
+      continue;
+    }
+    if (requirement.status === 'already-satisfied') {
+      const match = findAlreadySatisfiedControl(requirement, context.discovery, opening.url);
+      if (!match || match.page.url !== opening.url) continue;
+      if (match.element.name.length === 0) continue;
+      push({
+        action: 'assert',
+        target: { strategy: 'text', text: match.element.name },
+        state: 'visible',
       });
       continue;
     }
@@ -2787,24 +2878,24 @@ function planPendingOutcomes(
     }
     context.shown.add(elementKey(element));
     const predicted = predictedCurrentValueName(page, requirement, element.name);
-    if (predicted) {
-      const current = page.elements.find((candidate) => CURRENT_VALUE_LABEL.test(candidate.name));
-      if (current) {
-        push({
-          action: 'assert',
-          target: { strategy: 'role', role: current.role, name: predicted },
-          state: 'visible',
-          text: element.name,
-        });
-        continue;
-      }
+    const status = page.elements.find(
+      (candidate) =>
+        isLabeledStatusCurrentValue(candidate) &&
+        (requirement.subjectTerms.length === 0 ||
+          outcomeTokens(candidate.name).some((term) => requirement.subjectTerms.includes(term))),
+    );
+    const assertName =
+      predicted ??
+      (status && status.name.includes(':')
+        ? `${status.name.split(':')[0]}: ${element.name}`
+        : element.name);
+    if (status) {
+      push({
+        action: 'assert',
+        target: { strategy: 'text', text: assertName },
+        state: 'visible',
+      });
     }
-    push({
-      action: 'assert',
-      target: optionTarget,
-      state: 'visible',
-      text: element.name,
-    });
   }
 }
 

@@ -7,9 +7,11 @@
  */
 
 import type { JourneyStep } from '@journey/protocol';
+import { SideEffectBlockedError } from '../safety/index.js';
 import { Actor } from '../actor/index.js';
 import { newJourneyContext, requestGuardFor } from '../browser.js';
 import { launchResolvedBrowser, resolveBrowserEngine } from '../browser-engine.js';
+import type { BrowserEngineSelection } from '../browser-engine.js';
 import { createRunClock } from '../capture/clock.js';
 import { normalizeName } from '../identity.js';
 import { createSafetyPolicy } from '../safety/index.js';
@@ -30,9 +32,9 @@ export interface ObservedControl {
   name: string;
   text: string;
   hidden: boolean;
-  checked?: boolean;
-  selected?: boolean;
-  pressed?: boolean;
+  checked?: boolean | 'mixed';
+  selected?: boolean | 'mixed';
+  pressed?: boolean | 'mixed';
 }
 
 export interface ExecutedRequirement {
@@ -46,7 +48,7 @@ export interface ExecutedRequirement {
 export interface ExecutedOutcome {
   status: ExecutedOutcomeStatus;
   proof: 'execution' | 'none';
-  executionObserved: true;
+  executionObserved: boolean;
   planned: PlanOutcome | undefined;
   requirements: ExecutedRequirement[];
   explanation: string;
@@ -59,6 +61,12 @@ export interface ObserveExecutedOutcomeOptions {
   planned?: PlanOutcome | undefined;
   headed?: boolean | undefined;
   recoveryBudgetMs?: number | undefined;
+  /** Defaults to true: block state-changing requests during observation. */
+  noSideEffects?: boolean | undefined;
+  allowRequests?: readonly string[] | undefined;
+  signal?: AbortSignal | undefined;
+  browserEngine?: BrowserEngineSelection | undefined;
+  bloodCdpUrl?: string | undefined;
 }
 
 const CURRENT_VALUE_LABEL = /\b(?:selected|current)\b/i;
@@ -130,9 +138,7 @@ async function snapshotLivePage(page: import('playwright').Page): Promise<Observ
           el.textContent,
       ).slice(0, 200);
     const nodes = Array.from(
-      document.querySelectorAll(
-        'button, a[href], input, select, textarea, [role], [aria-live], #outcome-state, #range-state',
-      ),
+      document.querySelectorAll('button, a[href], input, select, textarea, [role], [aria-live]'),
     ).slice(0, 200);
     return nodes.map((el) => {
       const control: ObservedControl = {
@@ -142,17 +148,28 @@ async function snapshotLivePage(page: import('playwright').Page): Promise<Observ
         hidden: isHidden(el),
       };
       const checkedAttr = el.getAttribute('aria-checked');
-      if (checkedAttr) control.checked = checkedAttr === 'true';
+      if (checkedAttr !== null)
+        control.checked = checkedAttr === 'mixed' ? 'mixed' : checkedAttr === 'true';
       if (el instanceof HTMLInputElement && (el.type === 'checkbox' || el.type === 'radio')) {
-        control.checked = el.checked;
+        control.checked = el.indeterminate ? 'mixed' : el.checked;
       }
       const selectedAttr = el.getAttribute('aria-selected');
-      if (selectedAttr) control.selected = selectedAttr === 'true';
+      if (selectedAttr !== null) {
+        control.selected = selectedAttr === 'mixed' ? 'mixed' : selectedAttr === 'true';
+      }
       const pressedAttr = el.getAttribute('aria-pressed');
-      if (pressedAttr) control.pressed = pressedAttr === 'true';
+      if (pressedAttr !== null) {
+        control.pressed = pressedAttr === 'mixed' ? 'mixed' : pressedAttr === 'true';
+      }
       return control;
     });
   });
+}
+
+function toggleObservedOn(control: ObservedControl): boolean | undefined {
+  const value = control.checked ?? control.pressed;
+  if (value === 'mixed' || value === undefined) return undefined;
+  return value;
 }
 
 function observeRequirement(
@@ -179,7 +196,15 @@ function observeRequirement(
       };
     }
     const toggle = toggles[0]!;
-    const on = toggle.checked ?? toggle.pressed ?? false;
+    const on = toggleObservedOn(toggle);
+    if (on === undefined) {
+      return {
+        clause: requirement.clause,
+        desiredValue: requirement.desiredValue,
+        achieved: false,
+        evidence: `Live toggle "${toggle.name}" has unknown (mixed) state; refusing to score success.`,
+      };
+    }
     const achieved = requirement.polarity === 'enable' ? on : !on;
     return {
       clause: requirement.clause,
@@ -193,29 +218,37 @@ function observeRequirement(
   }
 
   const stateMatches = visible.filter((control) => {
-    const text = `${control.name} ${control.text}`;
-    if (!namesContainAll(text, requirement.desiredTerms)) return false;
-    if (CURRENT_VALUE_LABEL.test(control.name) || control.role === 'status') return true;
-    if (control.selected === true || control.checked === true || control.pressed === true)
+    if (!namesContainAll(`${control.name} ${control.text}`, requirement.desiredTerms)) return false;
+    if (control.role === 'status' && CURRENT_VALUE_LABEL.test(`${control.name} ${control.text}`)) {
       return true;
-    if (control.name === 'outcome-state' || control.text === 'achieved') return false;
-    return CURRENT_VALUE_LABEL.test(text);
+    }
+    if (control.role === 'status' && control.text.includes(':')) return true;
+    if (control.selected === true || control.checked === true || control.pressed === true) {
+      return true;
+    }
+    return false;
   });
   const distinct = [
     ...new Map(
       stateMatches.map((control) => [`${control.role}\u0000${control.name}`, control]),
     ).values(),
   ];
-  if (distinct.length >= 1) {
+  if (distinct.length === 1) {
     const match = distinct[0]!;
     return {
       clause: requirement.clause,
       desiredValue: requirement.desiredValue,
       achieved: true,
       identity: { pageUrl, role: match.role, name: match.name },
-      evidence: `Live state ${distinct
-        .map((control) => `${control.role} "${control.name}"`)
-        .join(', ')} shows "${requirement.desiredValue}".`,
+      evidence: `Live state ${match.role} "${match.name}" shows "${requirement.desiredValue}".`,
+    };
+  }
+  if (distinct.length > 1) {
+    return {
+      clause: requirement.clause,
+      desiredValue: requirement.desiredValue,
+      achieved: false,
+      evidence: `Several live controls match "${requirement.desiredValue}"; refusing to attribute success.`,
     };
   }
   return {
@@ -239,18 +272,33 @@ export async function observeExecutedOutcome(
     return {
       status: 'not-requested',
       proof: 'none',
-      executionObserved: true,
+      executionObserved: false,
       planned: options.planned,
       requirements: [],
       explanation:
-        'The objective does not state an explicit change or selection outcome; execution was observed but no completion requirement was requested.',
+        'The objective does not state an explicit change or selection outcome; observation was not scored.',
     };
   }
-  if (options.planned?.disposition === 'review') {
+  if (!options.planned) {
+    return {
+      status: 'blocked',
+      proof: 'none',
+      executionObserved: false,
+      planned: undefined,
+      requirements: requirements.map((requirement) => ({
+        clause: requirement.clause,
+        desiredValue: requirement.desiredValue,
+        achieved: false,
+        evidence: 'Execution observation requires a plan outcome.',
+      })),
+      explanation: 'The plan is missing; live execution was refused.',
+    };
+  }
+  if (options.planned.disposition === 'review') {
     return {
       status: 'review',
       proof: 'none',
-      executionObserved: true,
+      executionObserved: false,
       planned: options.planned,
       requirements: requirements.map((requirement) => ({
         clause: requirement.clause,
@@ -261,19 +309,43 @@ export async function observeExecutedOutcome(
       explanation: options.planned.explanation,
     };
   }
+  if (options.planned.disposition !== 'success') {
+    return {
+      status: 'blocked',
+      proof: 'none',
+      executionObserved: false,
+      planned: options.planned,
+      requirements: requirements.map((requirement) => ({
+        clause: requirement.clause,
+        desiredValue: requirement.desiredValue,
+        achieved: false,
+        evidence: 'Execution observation requires a plan-time success disposition.',
+      })),
+      explanation: options.planned.explanation,
+    };
+  }
 
   assertValidPlan([...options.steps], { targetUrl: options.url });
   const policy = createSafetyPolicy(options.url);
+  const noSideEffects = options.noSideEffects !== false;
   const launchedEngine = await resolveBrowserEngine({
     operation: 'preview',
     headed: options.headed === true,
+    engine: options.browserEngine,
+    bloodCdpUrl: options.bloodCdpUrl,
+    noSideEffects,
+    allowRequests: options.allowRequests,
   });
   const clock = createRunClock();
   const browser = await launchResolvedBrowser(launchedEngine, options.headed !== true);
   try {
     const context = await newJourneyContext(browser, {
       viewport: APPLICATION_VIEWPORT,
-      guard: { approvedOrigins: policy.approvedOrigins },
+      guard: {
+        approvedOrigins: policy.approvedOrigins,
+        noSideEffects,
+        allowRequests: options.allowRequests,
+      },
     });
     const guard = requestGuardFor(context);
     const page = await context.newPage();
@@ -281,15 +353,35 @@ export async function observeExecutedOutcome(
       now: clock.now,
       policy,
       recoveryBudgetMs: options.recoveryBudgetMs ?? 3_000,
-      signal: guard?.signal,
+      signal: guard?.signal ?? options.signal,
     });
+    let executed = false;
     try {
+      options.signal?.throwIfAborted();
       await actor.run([...options.steps]);
+      executed = true;
+      guard?.throwIfBlocked();
     } catch (error) {
+      if (error instanceof SideEffectBlockedError || guard?.error()) {
+        const blocked = guard?.error() ?? (error as SideEffectBlockedError);
+        return {
+          status: 'blocked',
+          proof: 'none',
+          executionObserved: executed,
+          planned: options.planned,
+          requirements: requirements.map((requirement) => ({
+            clause: requirement.clause,
+            desiredValue: requirement.desiredValue,
+            achieved: false,
+            evidence: blocked.message,
+          })),
+          explanation: `Observation stopped on side-effect guard: ${blocked.message}`,
+        };
+      }
       return {
         status: 'not-achieved',
         proof: 'execution',
-        executionObserved: true,
+        executionObserved: executed,
         planned: options.planned,
         requirements: requirements.map((requirement) => ({
           clause: requirement.clause,

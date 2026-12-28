@@ -7,17 +7,16 @@
   <body>
     <h1>Operations dashboard</h1>
     <button id="compact" type="button" role="switch" aria-checked="true">Compact mode</button>
-    <p id="range-state" role="status">Compact mode: on</p>
-    <p id="outcome-state">pending</p>
+    <p role="status">Current setting: Compact mode on</p>
     <script>
       const toggle = document.getElementById('compact');
+      const status = document.querySelector('[role="status"]');
       toggle.addEventListener('click', () => {
         const on = toggle.getAttribute('aria-checked') !== 'true';
         toggle.setAttribute('aria-checked', String(on));
-        document.getElementById('range-state').textContent = on
-          ? 'Compact mode: on'
-          : 'Compact mode: off';
-        document.getElementById('outcome-state').textContent = on ? 'pending' : 'achieved';
+        status.textContent = on
+          ? 'Current setting: Compact mode on'
+          : 'Current setting: Compact mode off';
       });
     </script>
   </body>

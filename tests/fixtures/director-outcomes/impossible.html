@@ -16,11 +16,11 @@
     </button>
     <div id="range-menu"></div>
     <button type="button">Refresh dashboard</button>
-    <p id="range-state" role="status">Range: Last 6 hours</p>
-    <p id="outcome-state">pending</p>
+    <p role="status">Current range: Last 6 hours</p>
     <script>
       const button = document.getElementById('range');
       const menu = document.getElementById('range-menu');
+      const status = document.querySelector('[role="status"]');
       button.addEventListener('click', () => {
         const open = button.getAttribute('aria-expanded') === 'true';
         button.setAttribute('aria-expanded', String(!open));
@@ -34,9 +34,7 @@
           item.setAttribute('role', 'menuitem');
           item.textContent = label;
           item.addEventListener('click', () => {
-            document.getElementById('range-state').textContent = 'Range: ' + label;
-            document.getElementById('outcome-state').textContent =
-              label === 'Last 24 hours' ? 'achieved' : 'pending';
+            status.textContent = 'Current range: ' + label;
             button.textContent = 'Time range selected: ' + label;
             button.setAttribute('aria-expanded', 'false');
             menu.replaceChildren();

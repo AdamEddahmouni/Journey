@@ -6,20 +6,21 @@
   </head>
   <body>
     <!--
-      Visible time-range options. Selecting "Last 24 hours" is the achieved
-      outcome; clicking unrelated controls must not flip #outcome-state.
-    -->
+    Visible time-range options. Selecting "Last 24 hours" is the achieved
+  -->
     <h1>Operations dashboard</h1>
     <p>Health: nominal</p>
     <button type="button">Last 6 hours</button>
-    <button type="button" id="last-24">Last 24 hours</button>
+    <button type="button">Last 24 hours</button>
     <button type="button">Refresh dashboard</button>
-    <p id="range-state" role="status">Range: Last 6 hours</p>
-    <p id="outcome-state">pending</p>
+    <p role="status">Current range: Last 6 hours</p>
     <script>
-      document.getElementById('last-24').addEventListener('click', () => {
-        document.getElementById('range-state').textContent = 'Range: Last 24 hours';
-        document.getElementById('outcome-state').textContent = 'achieved';
+      const status = document.querySelector('[role="status"]');
+      const last24 = [...document.querySelectorAll('button')].find((button) =>
+        button.textContent?.includes('Last 24 hours'),
+      );
+      last24?.addEventListener('click', () => {
+        status.textContent = 'Current range: Last 24 hours';
       });
     </script>
   </body>
