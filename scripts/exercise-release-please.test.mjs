@@ -1,4 +1,4 @@
-import { execFileSync, execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { cpSync, mkdtempSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -7,22 +7,21 @@ import { describe, expect, it } from 'vitest';
 import { ALLOWED_GENERATED_FILES, isReleasePleaseBranch } from './prepare-release-please.mjs';
 import { buildReleasePullRequests } from './lib/release-please-scm.mjs';
 
+function runGit(cwd, args, options = {}) {
+  return execFileSync('git', args, { cwd, ...options });
+}
+
 function initScenario(commitMessage) {
   const parent = mkdtempSync(join(tmpdir(), 'journey-rp-exercise-'));
   const repoRoot = join(parent, 'repo');
   const sourceRoot = process.cwd();
-  execSync(`git clone --local ${sourceRoot} ${repoRoot}`, { stdio: 'ignore' });
-  execSync(
-    'git config user.email exercise@example.com && git config user.name "Release Exercise"',
-    {
-      cwd: repoRoot,
-      shell: true,
-    },
-  );
+  execFileSync('git', ['clone', '--local', sourceRoot, repoRoot], { stdio: 'ignore' });
+  runGit(repoRoot, ['config', 'user.email', 'exercise@example.com']);
+  runGit(repoRoot, ['config', 'user.name', 'Release Exercise']);
   const bootstrap = JSON.parse(
     readFileSync(join(sourceRoot, 'release-please-config.json'), 'utf8'),
   )['bootstrap-sha'];
-  execSync(`git checkout -B main ${bootstrap}`, { cwd: repoRoot });
+  runGit(repoRoot, ['checkout', '-B', 'main', bootstrap]);
   const syncPaths = [
     'package.json',
     '.release-please-manifest.json',
@@ -63,11 +62,10 @@ function initScenario(commitMessage) {
   } catch {
     // reuse node_modules from a parallel run
   }
-  execSync('git add -A && git commit -m "chore: align exercise clone with release state"', {
-    cwd: repoRoot,
-  });
+  runGit(repoRoot, ['add', '-A']);
+  runGit(repoRoot, ['commit', '-m', 'chore: align exercise clone with release state']);
   if (commitMessage) {
-    execSync(`git commit --allow-empty -m "${commitMessage}"`, { cwd: repoRoot });
+    runGit(repoRoot, ['commit', '--allow-empty', '-m', commitMessage]);
   }
   return repoRoot;
 }
@@ -131,7 +129,7 @@ describe('release-please exercise (pinned 17.13.1)', () => {
       const versionPattern = version.replaceAll('.', '\\.');
       expect(history).toMatch(new RegExp(`^## \\[${versionPattern}\\]`, 'm'));
 
-      execSync('node scripts/prepare-release-please.mjs prepare', {
+      execFileSync('node', ['scripts/prepare-release-please.mjs', 'prepare'], {
         cwd: repoRoot,
         stdio: 'ignore',
       });
@@ -152,13 +150,14 @@ describe('release-please exercise (pinned 17.13.1)', () => {
         ],
         { cwd: repoRoot, stdio: 'ignore' },
       );
-      execSync('node scripts/docs.mjs sync', { cwd: repoRoot, stdio: 'ignore' });
-      execSync('node scripts/docs.mjs check', { cwd: repoRoot, stdio: 'ignore' });
+      execFileSync('node', ['scripts/docs.mjs', 'sync'], { cwd: repoRoot, stdio: 'ignore' });
+      execFileSync('node', ['scripts/docs.mjs', 'check'], { cwd: repoRoot, stdio: 'ignore' });
 
-      const dirty = execSync('git diff --name-only', { cwd: repoRoot, encoding: 'utf8' }).trim();
+      const dirty = runGit(repoRoot, ['diff', '--name-only'], { encoding: 'utf8' }).trim();
       expect(dirty).not.toBe('');
-      execSync(`git add ${dirty.split('\n').join(' ')}`, { cwd: repoRoot, shell: true });
-      expect(execSync('git diff --name-only', { cwd: repoRoot, encoding: 'utf8' }).trim()).toBe('');
+      const staged = dirty.split('\n').filter(Boolean);
+      runGit(repoRoot, ['add', ...staged]);
+      expect(runGit(repoRoot, ['diff', '--name-only'], { encoding: 'utf8' }).trim()).toBe('');
     },
   );
 });
