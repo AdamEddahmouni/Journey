@@ -24,6 +24,14 @@ export function resetStudioSession(): void {
   sessionToken = null;
 }
 
+/** Test-only reset of connectivity subscription state. */
+export function resetStudioApiConnectivityForTests(): void {
+  sessionToken = null;
+  lastReachable = null;
+  connectivityEpoch = 0;
+  connectivityListeners.clear();
+}
+
 function reportConnectivity(reachable: boolean, error?: unknown) {
   if (reachable && lastReachable === true) return;
   lastReachable = reachable;
@@ -34,6 +42,11 @@ function markApiUnreachable(error: unknown) {
   if (lastReachable !== false) connectivityEpoch += 1;
   resetStudioSession();
   reportConnectivity(false, error);
+}
+
+function noteNetworkFailure(error: unknown, epoch: number) {
+  if (epoch !== connectivityEpoch) return;
+  if (isUnreachableStudioApiError(error)) markApiUnreachable(error);
 }
 
 function noteStudioApiReachable(epoch: number) {
@@ -59,6 +72,10 @@ type ParsedErrorBody = {
   parsed: unknown;
 };
 
+function apiStringField(value: unknown): string | undefined {
+  return typeof value === 'string' ? value : undefined;
+}
+
 function formatIssues(issues: Array<{ path?: string; message?: string }>): string {
   return issues
     .map((issue) => `${issue.path ? `${issue.path}: ` : ''}${issue.message ?? ''}`.trim())
@@ -72,23 +89,23 @@ async function readFailedResponse(response: Response): Promise<ParsedErrorBody> 
   let issueDetails: string | undefined;
   try {
     parsed = JSON.parse(raw) as {
-      error?: string;
-      message?: string;
+      error?: unknown;
+      message?: unknown;
       issues?: Array<{ path?: string; message?: string }>;
     };
     if (parsed && typeof parsed === 'object') {
       const body = parsed as {
-        error?: string;
-        message?: string;
+        error?: unknown;
+        message?: unknown;
         issues?: Array<{ path?: string; message?: string }>;
       };
-      message = body.error ?? body.message ?? message;
+      message = apiStringField(body.error) ?? apiStringField(body.message) ?? '';
       if (Array.isArray(body.issues) && body.issues.length > 0) {
         issueDetails = formatIssues(body.issues);
       }
     }
   } catch {
-    // Keep the raw text.
+    message = raw;
   }
   const studioApiJson = isStudioApiJsonBody(parsed);
   return {
@@ -124,7 +141,7 @@ async function token(epoch: number): Promise<string> {
     response = await fetch('/api/session');
   } catch (cause) {
     const error = studioApiErrorFromNetwork('/api/session', cause);
-    if (epoch === connectivityEpoch) markApiUnreachable(error);
+    noteNetworkFailure(error, epoch);
     throw error;
   }
   if (!response.ok) {
@@ -149,7 +166,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   } catch (cause) {
     if (cause instanceof StudioApiError) throw cause;
     const error = studioApiErrorFromNetwork(path, cause);
-    if (epoch === connectivityEpoch) markApiUnreachable(error);
+    noteNetworkFailure(error, epoch);
     throw error;
   }
 
@@ -158,7 +175,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     response = await fetch(path, { ...init, headers });
   } catch (cause) {
     const error = studioApiErrorFromNetwork(path, cause);
-    if (epoch === connectivityEpoch) markApiUnreachable(error);
+    noteNetworkFailure(error, epoch);
     throw error;
   }
 

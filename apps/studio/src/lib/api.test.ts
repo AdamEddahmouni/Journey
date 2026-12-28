@@ -1,10 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { api, resetStudioSession, subscribeStudioApiConnectivity } from './api.js';
+import {
+  api,
+  resetStudioApiConnectivityForTests,
+  subscribeStudioApiConnectivity,
+} from './api.js';
 
 describe('studio API connectivity', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
-    resetStudioSession();
+    resetStudioApiConnectivityForTests();
   });
 
   it('marks unreachable on proxy 502 without treating it as a server response', async () => {
@@ -23,8 +27,20 @@ describe('studio API connectivity', () => {
     unsubscribe();
   });
 
+  it('does not mark unreachable for unknown network error classes', async () => {
+    const events: boolean[] = [];
+    const unsubscribe = subscribeStudioApiConnectivity((reachable) => {
+      events.push(reachable);
+    });
+
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('foo is not a function')));
+
+    await expect(api('/api/projects')).rejects.toMatchObject({ kind: 'unknown' });
+    expect(events.filter((reachable) => reachable === false)).toHaveLength(0);
+    unsubscribe();
+  });
+
   it('treats JSON errors from the API as reachable and clears stale session tokens', async () => {
-    resetStudioSession();
     const events: boolean[] = [];
     const unsubscribe = subscribeStudioApiConnectivity((reachable) => {
       events.push(reachable);
@@ -54,9 +70,10 @@ describe('studio API connectivity', () => {
     await expect(api('/api/plan', { method: 'POST', body: '{}' })).rejects.toMatchObject({
       kind: 'session',
     });
-    expect(fetchMock.mock.calls.some((call) => String(call[0]).endsWith('/api/session'))).toBe(
-      true,
+    const sessionCalls = fetchMock.mock.calls.filter((call) =>
+      String(call[0]).endsWith('/api/session'),
     );
+    expect(sessionCalls).toHaveLength(2);
     unsubscribe();
   });
 });

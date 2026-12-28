@@ -3,6 +3,13 @@
 export type StudioApiFailureKind =
   'unreachable' | 'session' | 'client' | 'server' | 'aborted' | 'unknown';
 
+/** Recorded with Vite 8.4.5 dev proxy and loopback Studio API stopped. */
+export const VITE_DEV_PROXY_API_DOWN = {
+  status: 502,
+  body: '',
+  contentType: 'text/plain',
+} as const;
+
 export class StudioApiError extends Error {
   readonly kind: StudioApiFailureKind;
   readonly statusCode: number | undefined;
@@ -23,6 +30,25 @@ export class StudioApiError extends Error {
 const UUID_PATTERN =
   /\b[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\b/gi;
 
+const URL_PLACEHOLDER = '\uE000';
+const URL_PLACEHOLDER_END = '\uE001';
+
+function protectUrls(text: string): { text: string; urls: string[] } {
+  const urls: string[] = [];
+  const protectedText = text.replace(/https?:\/\/[^\s<>"']+/g, (url) => {
+    urls.push(url);
+    return `${URL_PLACEHOLDER}${urls.length - 1}${URL_PLACEHOLDER_END}`;
+  });
+  return { text: protectedText, urls };
+}
+
+function restoreUrls(text: string, urls: string[]): string {
+  return text.replace(
+    new RegExp(`${URL_PLACEHOLDER}(\\d+)${URL_PLACEHOLDER_END}`, 'g'),
+    (_, index) => urls[Number(index)] ?? '',
+  );
+}
+
 /** True when the body looks like an HTML document rather than incidental angle brackets. */
 export function looksLikeHtmlDocument(raw: string): boolean {
   const start = raw.trimStart().slice(0, 256).toLowerCase();
@@ -40,13 +66,14 @@ function redactSensitiveTokens(text: string): string {
 }
 
 function redactFilesystemPaths(text: string): string {
-  return text
+  const { text: protectedText, urls } = protectUrls(text);
+  const redacted = protectedText
     .replace(/\/(?:Users|home|var|tmp|opt|etc|agent|root)(?:\/[\w.-]+)+/gi, '[path]')
     .replace(/\b[A-Za-z]:\\(?:[\w.-]+\\)+[\w.-]*/g, '[path]');
+  return restoreUrls(redacted, urls);
 }
 
-/** Bound and redact untrusted API bodies before showing them in the UI. */
-export function sanitizeApiErrorMessage(raw: string, maxLength = 280): string {
+function sanitizeCore(raw: string, maxLength: number | null): string {
   let text = raw.trim();
   if (!text) return '';
   if (looksLikeHtmlDocument(text)) {
@@ -57,16 +84,35 @@ export function sanitizeApiErrorMessage(raw: string, maxLength = 280): string {
   }
   text = redactSensitiveTokens(text);
   text = redactFilesystemPaths(text);
-  if (text.length > maxLength) text = `${text.slice(0, maxLength - 1)}…`;
+  if (maxLength !== null && text.length > maxLength) {
+    text = `${text.slice(0, maxLength - 1)}…`;
+  }
   return text;
 }
 
+/** Bound and redact untrusted non-JSON API bodies before showing them in the UI. */
+export function sanitizeApiErrorMessage(raw: string, maxLength = 280): string {
+  return sanitizeCore(raw, maxLength);
+}
+
+/** Redact Studio API JSON messages without truncating trusted field detail. */
+export function sanitizeStudioApiJsonMessage(raw: string): string {
+  return sanitizeCore(raw, null);
+}
+
 /** Validation issue lists from the API can be long; do not truncate them. */
-export function formatStudioApiErrorMessage(primary: string, issueDetails?: string): string {
-  const head = sanitizeApiErrorMessage(primary);
-  if (!issueDetails?.trim()) return head || primary.trim();
-  const issues = redactFilesystemPaths(redactSensitiveTokens(issueDetails.trim()));
-  return head ? `${head} ${issues}` : issues;
+export function formatStudioApiErrorMessage(
+  primary: string,
+  issueDetails?: string,
+  options?: { studioApiJson?: boolean },
+): string {
+  const sanitizePrimary = options?.studioApiJson
+    ? sanitizeStudioApiJsonMessage
+    : sanitizeApiErrorMessage;
+  const head = sanitizePrimary(primary.trim()) || 'Request failed.';
+  if (!issueDetails?.trim()) return head;
+  const issues = sanitizeStudioApiJsonMessage(issueDetails.trim());
+  return issues ? `${head} ${issues}` : head;
 }
 
 export function isStudioApiJsonBody(parsed: unknown): boolean {
@@ -142,7 +188,7 @@ export function studioApiErrorFromResponse(
   const rawBody = context?.rawBody ?? bodyMessage;
   const studioApiJson = context?.studioApiJson ?? false;
   const message =
-    formatStudioApiErrorMessage(bodyMessage, context?.issueDetails) ||
+    formatStudioApiErrorMessage(bodyMessage, context?.issueDetails, { studioApiJson }) ||
     `Request failed (${status}).`;
   const kind = classifyStatus(status, message, { studioApiJson, rawBody });
   return new StudioApiError(message, { kind, statusCode: status, path });
@@ -170,7 +216,7 @@ export function studioApiFailureKind(error: unknown): StudioApiFailureKind {
 export function studioApiRecoveryHint(kind: StudioApiFailureKind): string | null {
   switch (kind) {
     case 'unreachable':
-      return 'Start the API with pnpm journey studio --no-open (default port 4317) when using the Vite dev UI, or run pnpm journey studio to serve the UI and API together.';
+      return 'Start the API with journey studio --no-open (or pnpm journey studio --no-open; default port 4317) when using the Vite dev UI, or run journey studio (or pnpm journey studio) to serve the UI and API together.';
     case 'session':
       return 'Reload the page to mint a new local session token.';
     default:
@@ -180,8 +226,10 @@ export function studioApiRecoveryHint(kind: StudioApiFailureKind): string | null
 
 export function studioApiUserMessage(error: unknown): string {
   if (error instanceof StudioApiError) return error.message;
-  if (error instanceof Error) return sanitizeApiErrorMessage(error.message) || error.message;
-  return sanitizeApiErrorMessage(String(error));
+  if (error instanceof Error) {
+    return sanitizeApiErrorMessage(error.message) || 'Request failed.';
+  }
+  return sanitizeApiErrorMessage(String(error)) || 'Request failed.';
 }
 
 export function isUnreachableStudioApiError(error: unknown): boolean {

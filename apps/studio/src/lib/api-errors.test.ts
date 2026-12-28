@@ -6,11 +6,13 @@ import {
   isStudioApiJsonBody,
   looksLikeHtmlDocument,
   sanitizeApiErrorMessage,
+  sanitizeStudioApiJsonMessage,
   studioApiErrorFromNetwork,
   studioApiErrorFromResponse,
   studioApiFailureKind,
   studioApiRecoveryHint,
   studioApiUserMessage,
+  VITE_DEV_PROXY_API_DOWN,
 } from './api-errors.js';
 
 describe('studio API errors', () => {
@@ -30,10 +32,16 @@ describe('studio API errors', () => {
     expect(server.message).toBe('Planner failed.');
   });
 
-  it('treats empty Vite proxy 502 as unreachable', () => {
-    expect(isProxyOrGatewayUnreachable(502, '', false)).toBe(true);
-    const error = studioApiErrorFromResponse('/api/health', 502, '', {
-      rawBody: '',
+  it('classifies recorded Vite dev proxy outage as unreachable', () => {
+    expect(
+      isProxyOrGatewayUnreachable(
+        VITE_DEV_PROXY_API_DOWN.status,
+        VITE_DEV_PROXY_API_DOWN.body,
+        false,
+      ),
+    ).toBe(true);
+    const error = studioApiErrorFromResponse('/api/health', VITE_DEV_PROXY_API_DOWN.status, '', {
+      rawBody: VITE_DEV_PROXY_API_DOWN.body,
       studioApiJson: false,
     });
     expect(error.kind).toBe('unreachable');
@@ -70,12 +78,35 @@ describe('studio API errors', () => {
     expect(other.kind).toBe('unknown');
   });
 
+  it('does not truncate Studio API JSON messages', () => {
+    const long = 'x'.repeat(400);
+    expect(sanitizeStudioApiJsonMessage(long).length).toBe(400);
+    const formatted = formatStudioApiErrorMessage(long, undefined, { studioApiJson: true });
+    expect(formatted.length).toBeGreaterThan(280);
+  });
+
+  it('still bounds untrusted non-JSON bodies at 280 characters', () => {
+    expect(sanitizeApiErrorMessage('y'.repeat(400)).length).toBeLessThanOrEqual(280);
+  });
+
+  it('never falls back to unsanitized primary text', () => {
+    const redactedOnly = sanitizeApiErrorMessage('/home/runner/secret-path');
+    expect(formatStudioApiErrorMessage('/home/runner/secret-path')).toBe(redactedOnly);
+    expect(studioApiUserMessage(new Error('/home/runner/secret-path'))).toBe(redactedOnly);
+    expect(formatStudioApiErrorMessage('   ', 'field: bad', { studioApiJson: true })).toBe(
+      'Request failed. field: bad',
+    );
+  });
+
   it('redacts UUID session tokens and leaves URLs and API routes intact', () => {
     const token = crypto.randomUUID();
     const sanitized = sanitizeApiErrorMessage(`token ${token} seen`);
     expect(sanitized).toBe('token [redacted] seen');
     expect(sanitized).not.toContain(token);
     expect(sanitizeApiErrorMessage('https://example.com/a/b')).toBe('https://example.com/a/b');
+    expect(sanitizeApiErrorMessage('https://example.com/home/foo')).toBe(
+      'https://example.com/home/foo',
+    );
     expect(sanitizeApiErrorMessage('/api/projects/123')).toBe('/api/projects/123');
     expect(sanitizeApiErrorMessage('/home/runner/work/Journey/file')).toBe('[path]');
   });
@@ -87,7 +118,9 @@ describe('studio API errors', () => {
 
   it('keeps long validation issue text', () => {
     const issues = Array.from({ length: 20 }, (_, index) => `field${index}: invalid`).join('; ');
-    const formatted = formatStudioApiErrorMessage('Validation failed', issues);
+    const formatted = formatStudioApiErrorMessage('Validation failed', issues, {
+      studioApiJson: true,
+    });
     expect(formatted.length).toBeGreaterThan(280);
     expect(formatted).toContain('field19');
   });
@@ -98,11 +131,11 @@ describe('studio API errors', () => {
     expect(isStudioApiJsonBody('<html>')).toBe(false);
   });
 
-  it('avoids duplicating recovery hints in panel copy', () => {
+  it('mentions installed CLI and pnpm in recovery hint', () => {
     const unreachable = studioApiErrorFromNetwork('/api/runs', new TypeError('Failed to fetch'));
     const hint = studioApiRecoveryHint(unreachable.kind);
-    expect(hint).toMatch(/4317/);
-    expect(hint).toMatch(/--no-open/);
+    expect(hint).toMatch(/journey studio --no-open/);
+    expect(hint).toMatch(/pnpm journey studio/);
     expect(studioApiUserMessage(unreachable)).not.toBe(hint);
   });
 });
