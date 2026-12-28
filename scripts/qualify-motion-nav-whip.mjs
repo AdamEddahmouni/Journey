@@ -56,9 +56,13 @@ if (!video) throw new Error('no video');
 const stamped = join(outDir, 'nav-whip.mp4');
 spawnSync('ffmpeg', ['-y', '-i', video, '-c', 'copy', stamped], { stdio: 'inherit' });
 const timeline = JSON.parse(
-  await import('node:fs').then((fs) => fs.readFileSync(join(recorded.runDir, 'timeline.json'), 'utf8')),
+  await import('node:fs').then((fs) =>
+    fs.readFileSync(join(recorded.runDir, 'timeline.json'), 'utf8'),
+  ),
 );
-const navAt = (timeline.events ?? []).find((e) => e.type === 'navigate' && e.url?.includes('reports'));
+const navAt = (timeline.events ?? []).find(
+  (e) => e.type === 'navigate' && e.url?.includes('reports'),
+);
 const clickAt = (timeline.events ?? []).find((e) => e.type === 'click');
 for (const [label, event] of [
   ['click', clickAt],
@@ -83,6 +87,9 @@ for (const [label, event] of [
     { stdio: 'inherit' },
   );
 }
-writeFileSync(join(outDir, 'meta.json'), `${JSON.stringify({ video: stamped, timeline }, null, 2)}\n`);
+writeFileSync(
+  join(outDir, 'meta.json'),
+  `${JSON.stringify({ video: stamped, timeline }, null, 2)}\n`,
+);
 server.close();
 console.log(`nav whip evidence -> ${stamped}`);
