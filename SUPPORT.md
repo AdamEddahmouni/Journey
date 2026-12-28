@@ -26,7 +26,7 @@ Journey is pre-1.0 and maintained by a small team. This page says where to ask a
 | You want feedback on an idea before scoped work exists       | You are requesting a concrete feature or documentation fix with acceptance criteria |
 | You want to show a public demo or workflow you built         | You are ready to track implementation work in the issue tracker                     |
 
-Category forms in [Q&A](https://github.com/AdamEddahmouni/Journey/discussions/categories/q-a), [Ideas](https://github.com/AdamEddahmouni/Journey/discussions/categories/ideas), and [Show and tell](https://github.com/AdamEddahmouni/Journey/discussions/categories/show-and-tell) ask for the details maintainers need. Examples of seeded threads: [Show & Tell #101](https://github.com/AdamEddahmouni/Journey/discussions/101) and [Ideas #102](https://github.com/AdamEddahmouni/Journey/discussions/102).
+Category forms in [Q&A](https://github.com/AdamEddahmouni/Journey/discussions/categories/q-a), [Ideas](https://github.com/AdamEddahmouni/Journey/discussions/categories/ideas), and [Show and tell](https://github.com/AdamEddahmouni/Journey/discussions/categories/show-and-tell) ask for the details maintainers need. Recent threads include [Show & Tell #101](https://github.com/AdamEddahmouni/Journey/discussions/101) and [Ideas #102](https://github.com/AdamEddahmouni/Journey/discussions/102).
 
 ## What to expect
 

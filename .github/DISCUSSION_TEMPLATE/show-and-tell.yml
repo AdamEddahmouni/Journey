@@ -1,4 +1,3 @@
-title: '[Show & Tell] '
 body:
   - type: markdown
     attributes:
@@ -20,11 +19,10 @@ body:
       description: CLI vs Studio, notable project settings, or pacing choices.
     validations:
       required: true
-  - type: input
+  - type: textarea
     id: media
     attributes:
-      label: Link to video or artifacts
-      description: Hosted MP4, GIF, or a public repo path—not attachments with secrets.
-      placeholder: https://...
+      label: Recording or media link
+      description: Paste a hosted MP4/GIF link, or note what you attached to this discussion. Redact anything private.
     validations:
-      required: true
+      required: false
