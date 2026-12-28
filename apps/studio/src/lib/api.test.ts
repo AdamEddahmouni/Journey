@@ -1,9 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import {
-  api,
-  resetStudioApiConnectivityForTests,
-  subscribeStudioApiConnectivity,
-} from './api.js';
+import { api, resetStudioApiConnectivityForTests, subscribeStudioApiConnectivity } from './api.js';
 
 describe('studio API connectivity', () => {
   afterEach(() => {
