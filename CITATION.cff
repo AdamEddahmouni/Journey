@@ -1,0 +1,12 @@
+cff-version: 1.2.0
+title: Journey
+message: If you use this software, please cite it as below.
+type: software
+authors:
+  - family-names: Eddahmouni
+    given-names: Adam
+repository-code: 'https://github.com/AdamEddahmouni/Journey'
+license: Apache-2.0
+abstract: >-
+  An intelligent, local-first presentation engine that transforms real websites
+  and web applications into cinematic, repeatable product demonstrations.
