@@ -1,98 +1,27 @@
 <div align="center">
 
-<img src=".github/assets/readme-hero.png" alt="Journey - product demos that look directed" width="860" />
+<img src=".github/assets/readme-hero.png" alt="Journey — Product demos as code" width="860" />
 
-Journey turns real websites and web applications into cinematic, repeatable product demonstrations - intelligent planning, real browser interactions and automatic camera direction.
+**Record a real browser walkthrough. Save the steps. Replay it when your app changes.**
 
-<sub>Deterministic planning needs no AI model; Chromium-only; Windows 11 and WSL2 qualified; experimental desktop agent is Windows-only; scripted input qualified on one Windows 11 desktop, model grounding unqualified; installs from source.</sub>
+[Website](https://adameddahmouni.github.io/Journey/) · [Set up and run](#get-started) · [Studio](#create-with-studio) · [CLI](#automate-with-the-cli) · [Documentation](#documentation)
 
-[![Version](https://img.shields.io/badge/version-v0.3.0-65D6E8?labelColor=0B0F14)](CHANGELOG.md) [![Node LTS](https://img.shields.io/badge/Node-22.13%20%7C%2024%20%7C%2026-5FA04E?logo=node.js&logoColor=white&labelColor=0B0F14)](https://nodejs.org) [![Platform](https://img.shields.io/badge/platform-Windows%2011%20%2B%20WSL2%20Linux-0078D4?labelColor=0B0F14)](docs/product/compatibility.md) [![Local-first](https://img.shields.io/badge/local--first-no%20cloud%20rendering-65D6E8?labelColor=0B0F14)](docs/product/privacy.md) [![License](https://img.shields.io/badge/license-Apache--2.0-65D6E8?labelColor=0B0F14)](LICENSE)
+[![Signal dashboard switching between 7, 30 and 90 days](.github/assets/signal.gif)](site/assets/demo.mp4)
 
-[Try it](#try-it) · [What it does](#what-it-does) · [Why Journey](#why-journey) · [Get started](#get-started) · [Studio](#create-with-studio) · [CLI](#automate-with-the-cli) · [How it works](#how-it-works) · [Documentation](#documentation)
+<sub>Signal · Manually authored steps · Synthetic data · Recorded in Chromium with Journey · Opening load trimmed</sub>
+
+[Watch MP4](site/assets/demo.mp4) · [Inspect the project](site/signal/demo.journey.json) · [Open the sample app](https://adameddahmouni.github.io/Journey/signal/)
 
 </div>
 
-<!-- Launch video: after the 15-second clip is uploaded to GitHub user-attachments, replace the next image line with this one line, pasting the URL GitHub copies for that attachment: <video src="PASTE_GITHUB_USER_ATTACHMENT_URL" controls></video> -->
-
-![Grafana OSS analytics dashboard being demonstrated by Journey](.github/assets/grafana-highlight.gif)
-
-<p align="center"><sub>Grafana OSS analytics highlight - manually authored steps, recorded and composed locally by Journey.</sub></p>
-
-## Try it
-
-Requires **Node.js 22.13+, 24 or 26** (LTS lines only; 26 recommended), **pnpm 11+**, **Chromium
-via Playwright** and **FFmpeg** on `PATH`. Full setup is in [Get started](#get-started).
-
-```sh
-git clone https://github.com/AdamEddahmouni/Journey
-cd Journey
-pnpm install
-pnpm build
-pnpm --filter @journey/core exec playwright install chromium
-pnpm journey generate http://localhost:3000 --yes
-```
-
-## What it does
-
-Give Journey a URL - deployed or `localhost` - and optionally an objective like
-_"show how customers customize a piece of jewelry"_. Journey inspects the running application,
-plans an ordered sequence of meaningful interactions, records them in a real browser with eased
-cursor movement, smooth scrolling, click emphasis and camera zoom, then exports video plus a
-reusable project file.
-
-- **Directed, not just recorded.** Journey plans the story: which sections matter, in what order,
-  where the camera should look and when to slow down.
-- **Real, not reconstructed.** Every frame comes from the actual browser rendering.
-- **Local-first.** No account, no subscription, no cloud rendering, and nothing is uploaded to
-  Journey's authors. Optional browser AI-assisted planning sends the objective and the discovered
-  application map to the provider you configure - see [Privacy](docs/product/privacy.md).
-- **AI is optional and experimental.** Deterministic planning works with no model at all; an
-  OpenAI-compatible provider can improve the story when configured. Provider integration,
-  validation, one repair attempt and deterministic fallback are qualified. Local Qwen2.5 7B is
-  qualified on one fixture app only (6/6 valid plans on the landing fixture, one recorded);
-  smaller 0.5B and 1.5B models did not qualify. See
-  [AI qualification](docs/engineering/ai-qualification.md).
-- **Safe by default.** A closed action protocol, approved origins for top-level navigation, and
-  purchase or destructive actions blocked by default. The containment limits are documented in
-  [SECURITY.md](SECURITY.md#containment-boundaries).
-
-## Desktop agent (experimental)
-
-Journey can also drive a desktop application from a natural-language instruction:
-
-```sh
-pnpm journey agent "<instruction>"
-```
-
-The agent plans and runs desktop steps - pointer, keyboard, window and wait-for actions - under a
-safety policy: consequential actions ask for confirmation first, unattended runs refuse them, and
-Ctrl+C stops a run. The CLI constructs a Windows adapter. Scripted input passed live
-qualification on one Windows 11 desktop, but model grounding is unqualified. macOS and Linux
-adapters exist in the engine but are not wired up in the CLI. See the
-[desktop agent guide](docs/usage/agent.md) and the
-[CLI reference](docs/usage/cli-reference.md) for `journey agent` and its options.
-
-Live model runs require a configured OpenAI-compatible endpoint. They send the instruction,
-window application names and titles, action outcomes and desktop screenshots unless `--no-frames`
-is passed. `--script` runs without a model. The desktop shell sends frames with no shell toggle;
-use the CLI with `--no-frames` when the screen is sensitive. See
-[Privacy](docs/product/privacy.md) for details.
-
 ## Why Journey
 
-Most tooling for product demos stops at screen recording. Journey goes further:
+- **Record what changed.** Keep a walkthrough in your repository, rerun it against a new build and review steps that need a new target.
+- **Adjust the edit.** Reuse the captured frames to change the theme or pace and export MP4, WebM or GIF locally.
+- **Choose who plans.** Use default planning without a model, author steps yourself, or connect an optional experimental AI provider.
 
-- **Story.** Bounded discovery of the running app, then a deterministic, goal-focused plan - or
-  AI-assisted planning, or fully manual steps.
-- **Direction.** Camera framing, eased cursor travel, smooth scroll, click ripples and highlights,
-  intelligent zoom, dark or light stage.
-- **Repeatability.** A versioned project file, re-export in MP4, WebM or GIF, and a replay path that
-  recovers conservatively from delayed targets.
-
-It is a presentation engine, not a general browser automation framework: it never executes
-arbitrary JavaScript or shell commands. Browser runs use the closed browser action protocol. The
-experimental desktop agent uses a separate closed, typed action set under the policy engine
-([ADR 0007](docs/decisions/0007-desktop-agent-os-automation.md)).
+Install from source. Browser recording uses Chromium on [tested Windows 11 and WSL2 environments](docs/product/compatibility.md).
+See [milestone and release status](docs/engineering/status.md) and the [Apache 2.0 license](LICENSE).
 
 ## Get started
 
@@ -100,8 +29,7 @@ Requires **Node.js 22.13+, 24 or 26** (LTS lines only; 26 recommended), **pnpm 1
 via Playwright** and **FFmpeg** (with `ffprobe`) on `PATH`.
 
 ```sh
-git clone https://github.com/AdamEddahmouni/Journey
-cd Journey
+# From the root of this checkout or extracted source archive
 pnpm install
 pnpm build
 pnpm --filter @journey/core exec playwright install chromium
@@ -111,7 +39,26 @@ pnpm journey doctor
 `journey doctor` checks Node.js, Chromium, FFmpeg, `ffprobe` and the optional AI endpoint before you
 record anything.
 
-### Record your first demonstration
+## Try it
+
+After setup, serve the bundled Signal dashboard from the repository root in terminal one.
+
+```sh
+node scripts/serve-fixtures.mjs site 4173
+```
+
+In a second terminal at the same repository root, record the eight saved steps.
+
+```sh
+pnpm journey record site/signal/demo.journey.json --pace fast
+```
+
+Open the newest folder in `artifacts/runs/` and check the audience chart as the range switches from 7 to 30 to 90 days and back. Stop the server with Ctrl+C.
+The recording above used the same HTML supplied directly to Chromium in an offline test harness. Its initial loading frames were trimmed.
+
+### Record your own application
+
+Replace the example URL below with an app you control. Use disposable data and review the proposed actions before recording.
 
 ```sh
 # Inspect, plan and save a project
@@ -137,8 +84,7 @@ pnpm journey studio     # http://127.0.0.1:4317
 
 ![Journey Studio](.github/assets/studio.png)
 
-Studio is Journey's local graphical interface - a React UI over a loopback Fastify API that never
-leaves your machine. In Studio you can:
+Studio is Journey's local graphical interface - a React UI served by a loopback Fastify API. Optional AI planning can send data to your configured provider. In Studio you can:
 
 - Plan from a URL, inspect the application map, exclude targets, and edit the plan as steps or
   scenes.
@@ -181,6 +127,30 @@ The `journey` command is the complete interface. The most useful commands:
 
 See the [CLI reference](docs/usage/cli-reference.md) for every command and option.
 
+## What it does
+
+Give Journey a URL - deployed or `localhost` - and optionally an objective like
+_"show how customers customize a piece of jewelry"_. Journey inspects the running application,
+plans an ordered sequence of meaningful interactions, records them in a real browser with eased
+cursor movement, smooth scrolling, click emphasis and camera zoom, then exports video plus a
+reusable project file.
+
+- **Directed, not just recorded.** Journey plans the story: which sections matter, in what order,
+  where the camera should look and when to slow down.
+- **Real, not reconstructed.** Every frame comes from the actual browser rendering.
+- **Local-first.** No account, no subscription, no cloud rendering, and nothing is uploaded to
+  Journey's authors. Optional browser AI-assisted planning sends the objective and the discovered
+  application map to the provider you configure - see [Privacy](docs/product/privacy.md).
+- **AI is optional and experimental.** Deterministic planning works with no model at all; an
+  OpenAI-compatible provider can improve the story when configured. Provider integration,
+  validation, one repair attempt and deterministic fallback are qualified. Local Qwen2.5 7B is
+  qualified on one fixture app only (6/6 valid plans on the landing fixture, one recorded);
+  smaller 0.5B and 1.5B models did not qualify. See
+  [AI qualification](docs/engineering/ai-qualification.md).
+- **Execution safeguards.** A closed action protocol, approved origins for top-level navigation, and
+  purchase or destructive actions blocked by default. The containment limits are documented in
+  [SECURITY.md](SECURITY.md#containment-boundaries).
+
 ## How it works
 
 ```mermaid
@@ -203,9 +173,9 @@ module breakdown.
 
 Three kinds of demonstration, three ways to make one:
 
-- **Automatic planning** - the goal-directed tour of the Journey website below. One objective, a deterministic plan, no model.
+- **Automatic planning** - the goal-directed tour of an earlier Journey website below. One objective, a deterministic plan, no model.
 - **Editing** - the Studio screenshot above: steps and scenes edited by hand.
-- **Manually authored** - the Grafana highlight at the top, a hand-written 10-step sequence against a third-party dashboard.
+- **Manually authored** - [the Grafana highlight](.github/assets/grafana-highlight.gif), a hand-written 10-step sequence against a third-party dashboard.
 
 ![A goal-directed automatic tour of the Journey website](.github/assets/demo.gif)
 
@@ -222,6 +192,28 @@ Project files:
 
 The fixture videos show the whole pipeline; the Grafana showcase shows Journey applied to an
 application it does not own.
+
+## Desktop agent (experimental)
+
+Journey can also drive a desktop application from a natural-language instruction:
+
+```sh
+pnpm journey agent "<instruction>"
+```
+
+The agent plans and runs desktop steps - pointer, keyboard, window and wait-for actions - under a
+safety policy: consequential actions ask for confirmation first, unattended runs refuse them, and
+Ctrl+C stops a run. The CLI constructs a Windows adapter. Scripted input passed live
+qualification on one Windows 11 desktop, but model grounding is unqualified. macOS and Linux
+adapters exist in the engine but are not wired up in the CLI. See the
+[desktop agent guide](docs/usage/agent.md) and the
+[CLI reference](docs/usage/cli-reference.md) for `journey agent` and its options.
+
+Live model runs require a configured OpenAI-compatible endpoint. They send the instruction,
+window application names and titles, action outcomes and desktop screenshots unless `--no-frames`
+is passed. `--script` runs without a model. The desktop shell sends frames with no shell toggle;
+use the CLI with `--no-frames` when the screen is sensitive. See
+[Privacy](docs/product/privacy.md) for details.
 
 ## Documentation
 
