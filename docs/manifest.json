@@ -45,6 +45,7 @@
     { "path": "README.md", "section": "entry-points", "status": "current" },
     { "path": "CONTRIBUTING.md", "section": "entry-points", "status": "current" },
     { "path": "GOVERNANCE.md", "section": "entry-points", "status": "current" },
+    { "path": "MAINTAINERS.md", "section": "entry-points", "status": "current" },
     { "path": "SECURITY.md", "section": "entry-points", "status": "current" },
     { "path": "SUPPORT.md", "section": "entry-points", "status": "current" },
     { "path": "CODE_OF_CONDUCT.md", "section": "entry-points", "status": "current" },
