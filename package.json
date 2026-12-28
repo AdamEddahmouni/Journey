@@ -34,6 +34,8 @@
     "release:check": "node scripts/release.mjs check",
     "release:set": "node scripts/release.mjs set",
     "release:cut": "node scripts/release.mjs cut",
+    "package:local": "node scripts/package-local.mjs",
+    "package:verify": "node scripts/verify-package-local.mjs",
     "hooks:install": "git config core.hooksPath .githooks",
     "verify": "pnpm build && pnpm lint && pnpm format:check && pnpm check:docs && pnpm typecheck && pnpm test",
     "journey": "node apps/cli/dist/bin.js",
