@@ -391,8 +391,13 @@ async function runWorker(casePath, resultPath) {
       return;
     }
 
-    if (approach === 'selective') {
-      const outputDir = join(workRoot, `${condition}-selective-${repetition}`);
+    if (
+      approach === 'selective' ||
+      approach === 'selective-batched' ||
+      approach === 'selective-separate'
+    ) {
+      const batched = approach === 'selective' || approach === 'selective-batched';
+      const outputDir = join(workRoot, `${condition}-${approach}-${repetition}`);
       let captureMs = 0;
       let exportMs = 0;
       const executeStarted = now();
@@ -403,6 +408,7 @@ async function runWorker(casePath, resultPath) {
         approve: true,
         format: 'mp4',
         quality: 'draft',
+        batchIndependentRecaptures: batched,
         recorder: async (subproject, options) => {
           const tick = now();
           const recorded = await core.recordProject(subproject, options);
@@ -452,6 +458,11 @@ async function runWorker(casePath, resultPath) {
       result.output = measureOutput(regenerated.outputPath, outputDir);
       result.frames.output = result.output.decodedFrames ?? regenerated.timeline.frames;
       result.outcome = 'regenerated';
+      result.timings.wallMs = Math.round(now() - started);
+      result.sourcePreservation.after = sourceDigest();
+      result.sourcePreservation.unchanged = result.sourcePreservation.after === beforeDigest;
+      writeFileSync(resultPath, `${JSON.stringify(result, null, 2)}\n`);
+      return;
     }
     result.timings.wallMs = Math.round(now() - started);
     result.sourcePreservation.after = sourceDigest();
@@ -642,13 +653,13 @@ async function runParent() {
     const caseDefinitions = [
       {
         condition: 'one-changed-scene',
-        approaches: ['selective', 'full'],
+        approaches: ['selective-batched', 'selective-separate', 'full'],
         state: STATES.one,
         project: projects.oneChanged,
       },
       {
         condition: 'multiple-changed-scenes',
-        approaches: ['selective', 'full'],
+        approaches: ['selective-batched', 'selective-separate', 'full'],
         state: STATES.multiple,
         project: projects.multipleChanged,
       },
@@ -856,12 +867,39 @@ function buildReport({ generatedAt, commit, repeats, baseUrl, originalRunDir, re
       })),
     });
   }
+  const batchComparisons = [];
+  for (const condition of ['one-changed-scene', 'multiple-changed-scenes']) {
+    const batched = summaries.find(
+      (entry) => entry.condition === condition && entry.approach === 'selective-batched',
+    );
+    const separate = summaries.find(
+      (entry) => entry.condition === condition && entry.approach === 'selective-separate',
+    );
+    if (!batched || !separate) continue;
+    const batchedWall = batched.median.wallMs?.median ?? null;
+    const separateWall = separate.median.wallMs?.median ?? null;
+    batchComparisons.push({
+      condition,
+      batchedWallMedianMs: batchedWall,
+      separateWallMedianMs: separateWall,
+      savedMs:
+        batchedWall !== null && separateWall !== null ? round(separateWall - batchedWall) : null,
+      savedPct:
+        batchedWall !== null && separateWall !== null && separateWall > 0
+          ? round(((separateWall - batchedWall) / separateWall) * 100)
+          : null,
+      batchedCaptureMedianMs: batched.median.captureMs?.median ?? null,
+      separateCaptureMedianMs: separate.median.captureMs?.median ?? null,
+    });
+  }
   const comparison = [];
   for (const condition of ['one-changed-scene', 'multiple-changed-scenes', 'unchanged']) {
     const selective = summaries.find(
       (entry) =>
         entry.condition === condition &&
-        (entry.approach === 'selective' || entry.approach === 'plan-only'),
+        (entry.approach === 'selective-batched' ||
+          entry.approach === 'selective' ||
+          entry.approach === 'plan-only'),
     );
     const full = summaries.find(
       (entry) => entry.condition === condition && entry.approach === 'full',
@@ -906,6 +944,7 @@ function buildReport({ generatedAt, commit, repeats, baseUrl, originalRunDir, re
     },
     cases: summaries,
     comparison,
+    batchComparisons,
     individual: results,
     limits: [
       'One synthetic local fixture on one host; results are not a general speed claim for arbitrary applications.',
@@ -915,6 +954,7 @@ function buildReport({ generatedAt, commit, repeats, baseUrl, originalRunDir, re
       'Peak process-tree memory includes the worker Node process, Chromium and FFmpeg; Windows working-set accounting counts shared pages per process. Very short precondition workers can exit before the first snapshot, so their memory is reported as null rather than zero.',
       'Missing and invalid provenance are expected precondition rejections, not product crashes; they are reported separately from runtime failures.',
       'Preview cache is disabled (default draft export writes a new output); repeated runs do not reuse a previous export.',
+      'Selective-batched cases opt in to shared-context batching only; selective-separate uses the default separate recaptures. Neither path overrides recorder pace (normal default). Compare batched vs separate medians in batchComparisons, not against historical runs that used fast pace.',
     ],
   };
 }
