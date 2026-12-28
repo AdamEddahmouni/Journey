@@ -1,9 +1,174 @@
 /** Adapt genuine Release Please output to Journey's curated release registry. */
+import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const stable = /^\d+\.\d+\.\d+$/;
+
+export const RELEASE_PLEASE_BRANCH_PATTERN =
+  /^release-please--branches--main(--components--[a-z0-9._-]+)?$/;
+
+export const ADAPT_COMMIT_SUBJECT = /^docs\(release\): prepare Journey /;
+
+export const ALLOWED_GENERATED_FILES = new Set([
+  '.release-please-manifest.json',
+  'package.json',
+  'apps/cli/package.json',
+  'apps/desktop/package.json',
+  'apps/studio/package.json',
+  'packages/core/package.json',
+  'packages/protocol/package.json',
+  'packages/core/src/index.ts',
+  'docs/release/conventional-history.md',
+]);
+
+const PENDING_LABEL = 'autorelease: pending';
+const TAGGED_LABEL = 'autorelease: tagged';
+
+export function isReleasePleaseBranch(branch) {
+  return RELEASE_PLEASE_BRANCH_PATTERN.test(branch);
+}
+
+export function isAdaptCommitSubject(subject) {
+  return ADAPT_COMMIT_SUBJECT.test(subject);
+}
+
+function gh(args) {
+  return execFileSync('gh', args, {
+    encoding: 'utf8',
+    env: process.env,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  }).trim();
+}
+
+function repository() {
+  const fromEnv = process.env.GITHUB_REPOSITORY;
+  if (fromEnv) return fromEnv;
+  const url = execFileSync('git', ['config', '--get', 'remote.origin.url'], {
+    encoding: 'utf8',
+  }).trim();
+  const match = /github\.com[:/]([^/]+)\/([^/.]+)/.exec(url);
+  if (!match) throw new Error('Unable to determine GitHub repository for gh');
+  return `${match[1]}/${match[2]}`;
+}
+
+function listMergedPendingReleasePleasePrs() {
+  const repo = repository();
+  const raw = gh([
+    'pr',
+    'list',
+    '--repo',
+    repo,
+    '--state',
+    'merged',
+    '--label',
+    PENDING_LABEL,
+    '--limit',
+    '100',
+    '--json',
+    'number,headRefName',
+  ]);
+  return JSON.parse(raw).filter((pr) => isReleasePleaseBranch(pr.headRefName));
+}
+
+function listOpenReleasePleasePrs() {
+  const repo = repository();
+  const raw = gh([
+    'pr',
+    'list',
+    '--repo',
+    repo,
+    '--state',
+    'open',
+    '--base',
+    'main',
+    '--limit',
+    '50',
+    '--json',
+    'number,headRefName',
+  ]);
+  return JSON.parse(raw).filter((pr) => isReleasePleaseBranch(pr.headRefName));
+}
+
+function branchHasAdaptCommit(headRefName) {
+  const repo = repository();
+  const raw = gh(['api', `repos/${repo}/commits?sha=${headRefName}&per_page=30`]);
+  const commits = JSON.parse(raw);
+  return commits.some((entry) =>
+    isAdaptCommitSubject(String(entry.commit?.message ?? '').split('\n')[0]),
+  );
+}
+
+export function reconcileMergedReleasePleaseLabels() {
+  const repo = repository();
+  const merged = listMergedPendingReleasePleasePrs();
+  for (const pr of merged) {
+    gh([
+      'pr',
+      'edit',
+      String(pr.number),
+      '--repo',
+      repo,
+      '--remove-label',
+      PENDING_LABEL,
+      '--add-label',
+      TAGGED_LABEL,
+    ]);
+    console.log(
+      `Relabeled merged release PR #${pr.number} (${pr.headRefName}) from ${PENDING_LABEL} to ${TAGGED_LABEL}`,
+    );
+  }
+  if (merged.length === 0) {
+    console.log('No merged release Please PRs with stale pending autorelease label.');
+  }
+}
+
+export function resolveAdaptTarget(releasePrJson) {
+  let number = releasePrJson?.number;
+  const open = listOpenReleasePleasePrs();
+  if (number == null) {
+    if (open.length > 1) {
+      throw new Error(
+        `Multiple open Release Please pull requests need adaptation: ${open.map((pr) => `#${pr.number}`).join(', ')}`,
+      );
+    }
+    if (open.length === 1) number = open[0].number;
+  }
+  if (number == null) {
+    return { adapt: false, prNumber: null, alreadyAdapted: false };
+  }
+  const headRefName =
+    releasePrJson?.headRefName ??
+    JSON.parse(gh(['pr', 'view', String(number), '--repo', repository(), '--json', 'headRefName']))
+      .headRefName;
+  if (!isReleasePleaseBranch(headRefName)) {
+    throw new Error(`Refusing to adapt non–Release Please branch ${headRefName}`);
+  }
+  if (branchHasAdaptCommit(headRefName)) {
+    return { adapt: false, prNumber: number, alreadyAdapted: true };
+  }
+  return { adapt: true, prNumber: number, alreadyAdapted: false };
+}
+
+export function assertOpenReleasePleasePrsAdapted() {
+  const open = listOpenReleasePleasePrs();
+  const unadapted = open.filter((pr) => !branchHasAdaptCommit(pr.headRefName));
+  if (unadapted.length === 0) return;
+  const detail = unadapted.map((pr) => `#${pr.number} (${pr.headRefName})`).join(', ');
+  throw new Error(
+    `Open Release Please pull request(s) are still unadapted: ${detail}. Re-run the Release Please workflow after fixing the adapt step.`,
+  );
+}
+
+export function assertNoBlockedMergedPending() {
+  const merged = listMergedPendingReleasePleasePrs();
+  if (merged.length === 0) return;
+  const detail = merged.map((pr) => `#${pr.number} (${pr.headRefName})`).join(', ');
+  throw new Error(
+    `Merged release Please PR(s) still labeled ${PENDING_LABEL}: ${detail}. Run reconcile-labels or relabel manually.`,
+  );
+}
 
 export function prepareCandidate(version, history, changelog, registry, manifest) {
   if (!stable.test(version) || !stable.test(registry.currentVersion)) {
@@ -123,7 +288,29 @@ function run() {
     console.log(entry.npmRelease.sourceCommit);
     return;
   }
-  if (process.argv[2] !== 'prepare') throw new Error('Use check-base or prepare');
+  const command = process.argv[2];
+  if (command === 'reconcile-labels') {
+    reconcileMergedReleasePleaseLabels();
+    return;
+  }
+  if (command === 'resolve-adapt') {
+    const releasePrJson = process.env.RELEASE_PR ? JSON.parse(process.env.RELEASE_PR) : null;
+    const target = resolveAdaptTarget(releasePrJson);
+    console.log(`adapt=${target.adapt}`);
+    console.log(`pr_number=${target.prNumber ?? ''}`);
+    console.log(`already_adapted=${target.alreadyAdapted}`);
+    return;
+  }
+  if (command === 'assert-open-adapted') {
+    assertOpenReleasePleasePrsAdapted();
+    return;
+  }
+  if (command === 'assert-no-blocked') {
+    assertNoBlockedMergedPending();
+    return;
+  }
+  if (command !== 'prepare')
+    throw new Error('Use check-base, prepare, reconcile-labels, or resolve-adapt');
   const result = prepareCandidate(
     version,
     read('docs/release/conventional-history.md'),

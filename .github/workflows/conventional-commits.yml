@@ -18,13 +18,12 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.base.sha }}
           persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Install commitlint
+        run: npm install --no-save @commitlint/cli@21.3.0 @commitlint/config-conventional@21.3.0
       - name: Validate squash commit title
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
-        run: printf '%s\n' "$PR_TITLE" | pnpm exec commitlint --config commitlint-pr.config.mjs --verbose
+        run: printf '%s\n' "$PR_TITLE" | npx commitlint --config commitlint-pr.config.mjs --verbose

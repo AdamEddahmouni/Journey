@@ -23,9 +23,19 @@ version; it does not release its internal workspace packages separately.
 
 - The [Release Please workflow](https://github.com/AdamEddahmouni/Journey/actions/workflows/release-please.yml)
   is manually dispatched on main. It proposes a release PR, not a tag or an npm upload.
-- It uses the built-in GitHub token. In repository **Settings → Actions → General**, enable
+- It uses the built-in `GITHUB_TOKEN`. In repository **Settings → Actions → General**, enable
   **Allow GitHub Actions to create and approve pull requests** if needed. Do not grant auto-approval.
-  GitHub may require a maintainer to approve workflow runs on the generated PR.
+- Pull requests opened or updated by the workflow use `GITHUB_TOKEN`. GitHub queues
+  `pull_request` workflows on those PRs (`opened`, `synchronize`, `reopened`) in an
+  **approval-required** state; a maintainer with write access must choose **Approve workflows to run**
+  on the release PR before branch CI runs. Pushes from the same token do **not** start `push`
+  workflows. The `conventional-title` check uses `pull_request_target` on `main` and still runs for
+  those PRs without that approval. To run every branch check without manual approval, the release PR
+  would need a different credential (for example a GitHub App installation token or PAT) — Journey
+  keeps the built-in token so publication stays approval-gated.
+- After a release PR merges with `skip-github-release: true`, the workflow relabels merged
+  `release-please--branches--main…` pull requests from `autorelease: pending` to `autorelease: tagged`
+  so the next Release Please run is not blocked.
 - It starts only from a tagged, publicly published stable version whose source record, workspace
   version and manifest agree. For an existing manually prepared candidate, finish that release
   before running Release Please. Never fabricate a tag or a publication record to bootstrap it.

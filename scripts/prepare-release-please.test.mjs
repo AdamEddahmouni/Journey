@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { prepareCandidate } from './prepare-release-please.mjs';
+import {
+  isAdaptCommitSubject,
+  isReleasePleaseBranch,
+  prepareCandidate,
+} from './prepare-release-please.mjs';
 
 const history =
   '# Changelog\n\n## [0.4.0](https://example.com/compare/v0.3.0...v0.4.0) (2026-12-28)\n\n### Features\n';
@@ -8,6 +12,16 @@ const changelog =
   '# Changelog\n\n## [Unreleased]\n\nExperimental work.\n\n## [0.3.0] - 2026-12-18\n';
 const registry = { currentVersion: '0.3.0', releases: [{ version: '0.3.0' }] };
 const manifest = { documents: [] };
+
+describe('Release Please branch helpers', () => {
+  it('recognizes official branch names and adapt commits', () => {
+    expect(isReleasePleaseBranch('release-please--branches--main')).toBe(true);
+    expect(isReleasePleaseBranch('release-please--branches--main--components--journey')).toBe(true);
+    expect(isReleasePleaseBranch('promotion/blood-next-engine')).toBe(false);
+    expect(isAdaptCommitSubject('docs(release): prepare Journey 0.4.0 candidate')).toBe(true);
+    expect(isAdaptCommitSubject('ci(release): integrate Release Please')).toBe(false);
+  });
+});
 
 describe('Release Please release preparation', () => {
   it('records a draft, preserves unreleased work and classifies the notes', () => {

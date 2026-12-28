@@ -45,10 +45,6 @@
           "hidden": false
         },
         {
-          "type": "deps",
-          "section": "Dependencies"
-        },
-        {
           "type": "ci",
           "section": "CI",
           "hidden": true
