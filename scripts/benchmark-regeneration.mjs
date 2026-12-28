@@ -458,6 +458,11 @@ async function runWorker(casePath, resultPath) {
       result.output = measureOutput(regenerated.outputPath, outputDir);
       result.frames.output = result.output.decodedFrames ?? regenerated.timeline.frames;
       result.outcome = 'regenerated';
+      result.timings.wallMs = Math.round(now() - started);
+      result.sourcePreservation.after = sourceDigest();
+      result.sourcePreservation.unchanged = result.sourcePreservation.after === beforeDigest;
+      writeFileSync(resultPath, `${JSON.stringify(result, null, 2)}\n`);
+      return;
     }
     result.timings.wallMs = Math.round(now() - started);
     result.sourcePreservation.after = sourceDigest();
