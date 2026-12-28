@@ -15,7 +15,7 @@ Governance roles and merges are in [GOVERNANCE.md](../../GOVERNANCE.md). The ADR
 | Feature idea or UX change                                                  | Issue (feature template) or [Discussions](https://github.com/AdamEddahmouni/Journey/discussions) before large implementation |
 | Design with trade-offs, multiple valid approaches, or cross-package impact | **RFC** in an issue (or Discussion) before substantial code                                                                  |
 | Accepted direction that should outlive the PR thread                       | **ADR** in `docs/decisions/`                                                                                                 |
-| Security-sensitive behavior                                                | Private report per [SECURITY.md](../../SECURITY.md); ADR when fixed if the model changes                                     |
+| Security-sensitive behavior                                                | Report vulnerabilities via private reporting in [SECURITY.md](../../SECURITY.md); use an **RFC** (issue or Discussion) for planned security or design changes before large implementation; ADR when the threat model or boundary is accepted |
 
 Lazy consensus applies: if maintainers do not object after a reasonable discussion window and
 someone will own the work, implementation can proceed (see [GOVERNANCE.md](../../GOVERNANCE.md)).
@@ -47,8 +47,8 @@ ADRs are the durable record of **accepted** (or explicitly rejected) direction.
 2. Assign the next four-digit number and a short file name: `NNNN-short-title.md`.
 3. Set status to `proposed` while discussion is open; move to `accepted` when the lead maintainer
    agrees (significant changes always need lead maintainer approval).
-4. Run `pnpm docs:sync` so the decisions index in `docs/decisions/README.md` updates.
-5. Register the document in `docs/manifest.json` and run `pnpm check:docs`.
+4. Register the document in `docs/manifest.json`.
+5. Run `pnpm docs:sync` so the decisions index in `docs/decisions/README.md` updates, then `pnpm check:docs`.
 
 Accepted ADRs are **not rewritten**. If direction changes, add a new ADR that supersedes the old
 one and mark the previous record `superseded` with a link.

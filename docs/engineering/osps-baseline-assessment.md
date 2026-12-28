@@ -7,11 +7,13 @@ against the [Open Source Project Security (OSPS) Baseline](https://baseline.open
 release tag). This is not a certification or an OpenSSF Best Practices Badge submission.
 
 **Assessment date:** 2026-12-28  
-**Assessed repository revision (exact):** `945dfb9141b4d38a01f1c8ad6bda2c9fc0485564` (`main` at assessment time)  
+**Assessed repository revision (exact):** `171dc9a51ad0f07de51a5aae06429f65825e53ff`  
 **Verified outside the tree (2026-12-28):** private vulnerability reporting enabled; Discussions
 enabled; classic branch protection on `main` with required checks Media qualification, verify
-(22.13), verify (24), verify (26), site, windows-helper; secret scanning, push protection, and
-Dependabot security updates enabled.
+(22.13), verify (24), verify (26), site, windows-helper; ruleset protecting `v*` tags; release
+immutability enabled; default `GITHUB_TOKEN` read-only in workflows; fork pull request workflows from
+all external contributors require maintainer approval before first run; secret scanning, push
+protection, and Dependabot security updates enabled.
 
 ## How to read this table
 
@@ -29,30 +31,30 @@ Control IDs and requirement IDs match the published YAML under
 
 | Requirement ID | Control    | Result  | Evidence / gap                                                                                                                                                                                  |
 | -------------- | ---------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| OSPS-AC-01.01  | OSPS-AC-01 | Partial | GitHub MFA for sensitive actions is an **account/org** control; not provable from the repo. Maintainers must use MFA on GitHub.                                                                 |
-| OSPS-AC-02.01  | OSPS-AC-02 | Partial | Public repo: outside collaborators default to read; write access is manual. Only the lead maintainer is listed in [MAINTAINERS.md](../../MAINTAINERS.md).                                       |
-| OSPS-AC-03.01  | OSPS-AC-03 | Partial | Classic branch protection on `main` with required CI (verified). Whether **direct commits** to `main` are blocked is not visible to this assessment; merges are expected via PR + green checks. |
-| OSPS-AC-03.02  | OSPS-AC-03 | Partial | Primary-branch deletion protection is a **repository setting**; not readable from git content.                                                                                                  |
-| OSPS-BR-01.01  | OSPS-BR-01 | Met     | Workflows use `pull_request` / `push` on trusted refs; no `pull_request_target` executing untrusted code (`.github/workflows/`).                                                                |
-| OSPS-BR-01.02  | OSPS-BR-01 | N/A     | Retired in [ossf/security-baseline#443](https://github.com/ossf/security-baseline/pull/443).                                                                                                    |
-| OSPS-BR-01.03  | OSPS-BR-01 | Met     | CI checks out the PR merge commit / branch tip via `actions/checkout`; standard GitHub Actions model for fork PRs.                                                                              |
-| OSPS-BR-03.01  | OSPS-BR-03 | Met     | Official channels use HTTPS (GitHub, npm registry URLs in docs and `docs/releases.json`).                                                                                                       |
-| OSPS-BR-03.02  | OSPS-BR-03 | Met     | Published npm package `journey-demo@0.3.0` documented in [`docs/releases.json`](../releases.json); install via `https://registry.npmjs.org`.                                                    |
-| OSPS-BR-07.01  | OSPS-BR-07 | Met     | Gitleaks workflow (`.github/workflows/gitleaks.yml`); secret scanning + push protection enabled (verified). `artifacts/` gitignored.                                                            |
-| OSPS-DO-01.01  | OSPS-DO-01 | Met     | Release `0.3.0` npm publication + [docs/usage/quick-start.md](../usage/quick-start.md), [SUPPORT.md](../../SUPPORT.md).                                                                         |
-| OSPS-DO-02.01  | OSPS-DO-02 | Met     | Issue templates; [SECURITY.md](../../SECURITY.md) for vulnerabilities.                                                                                                                          |
+| OSPS-AC-01.01  | OSPS-AC-01 | Partial | **Text:** sensitive platform accounts should use MFA. **Evidence:** not provable from git; maintainers must use MFA on GitHub. |
+| OSPS-AC-02.01  | OSPS-AC-02 | Partial | **Text:** outside collaborators must not receive more access than required. **Evidence:** public repo; write is manual; [MAINTAINERS.md](../../MAINTAINERS.md) lists the lead maintainer. |
+| OSPS-AC-03.01  | OSPS-AC-03 | Partial | **Text:** only authorized users may commit to the primary branch. **Evidence:** classic protection requires green checks (verified); whether direct pushes to `main` are blocked is not visible from the repository. |
+| OSPS-AC-03.02  | OSPS-AC-03 | Partial | **Text:** primary-branch deletion must be restricted. **Evidence:** repository setting; not readable from git content. |
+| OSPS-BR-01.01  | OSPS-BR-01 | Met     | **Text:** CI/CD must run on trusted version-control events. **Evidence:** workflows use `pull_request` / `push` on trusted refs; no `pull_request_target` executing untrusted code (`.github/workflows/`). |
+| OSPS-BR-01.02  | OSPS-BR-01 | N/A     | Retired in [ossf/security-baseline#443](https://github.com/ossf/security-baseline/pull/443). |
+| OSPS-BR-01.03  | OSPS-BR-01 | Met     | **Text:** CI must run against the proposed change (PR merge commit). **Evidence:** `actions/checkout` on PR events; fork workflow runs require maintainer approval (verified). |
+| OSPS-BR-03.01  | OSPS-BR-03 | Met     | **Text:** official channels must use integrity-protected transports. **Evidence:** HTTPS for GitHub and `https://registry.npmjs.org` in docs and [`docs/releases.json`](../releases.json). |
+| OSPS-BR-03.02  | OSPS-BR-03 | Met     | **Text:** released assets only from official channels. **Evidence:** `journey-demo@0.3.0` in `docs/releases.json`; npm install in [quick-start](../usage/quick-start.md). |
+| OSPS-BR-07.01  | OSPS-BR-07 | Met     | **Text:** VCS must not contain secrets. **Evidence:** Gitleaks workflow; secret scanning + push protection (verified); `artifacts/` gitignored. |
+| OSPS-DO-01.01  | OSPS-DO-01 | Met     | **Text:** website describes how to obtain the software. **Evidence:** [quick-start](../usage/quick-start.md), [SUPPORT.md](../../SUPPORT.md), npm instructions. |
+| OSPS-DO-02.01  | OSPS-DO-02 | Met     | **Text:** vulnerability reporting channel published. **Evidence:** [SECURITY.md](../../SECURITY.md); private vulnerability reporting enabled (verified). |
 | OSPS-GV-02.01  | OSPS-GV-02 | Met     | Discussions enabled (verified); linked from [SUPPORT.md](../../SUPPORT.md) and issue `config.yml`.                                                                                              |
 | OSPS-GV-03.01  | OSPS-GV-03 | Met     | [CONTRIBUTING.md](../../CONTRIBUTING.md), [GOVERNANCE.md](../../GOVERNANCE.md), [contributor progression](contributor-progression.md).                                                          |
-| OSPS-LE-02.01  | OSPS-LE-02 | Met     | [LICENSE](../../LICENSE) is Apache-2.0 (OSI-approved).                                                                                                                                          |
-| OSPS-LE-02.02  | OSPS-LE-02 | Met     | npm `journey-demo` ships under the same license per packaging docs; no separate non-OSS license on release assets documented.                                                                   |
-| OSPS-LE-03.01  | OSPS-LE-03 | Met     | `LICENSE` at repository root; [NOTICE](../../NOTICE).                                                                                                                                           |
-| OSPS-LE-03.02  | OSPS-LE-03 | Met     | SPDX/REUSE packaging in [#186](https://github.com/AdamEddahmouni/Journey/pull/186); npm package includes license metadata from staging scripts.                                                 |
+| OSPS-LE-02.01  | OSPS-LE-02 | Met     | **Text:** source license OSI/FSF-approved. **Evidence:** [LICENSE](../../LICENSE) is Apache-2.0. |
+| OSPS-LE-02.02  | OSPS-LE-02 | Met     | **Text:** released software license OSI/FSF-approved. **Evidence:** `journey-demo@0.3.0` tarball includes root `LICENSE` (Apache-2.0 full text) and `package.json` `license: Apache-2.0` (verified 2026-12-28 via `npm pack journey-demo@0.3.0`). |
+| OSPS-LE-03.01  | OSPS-LE-03 | Met     | **Text:** source license in LICENSE / LICENSES. **Evidence:** root `LICENSE`, [NOTICE](../../NOTICE). |
+| OSPS-LE-03.02  | OSPS-LE-03 | Met     | **Text:** released asset license ships with the release. **Evidence:** published `journey-demo@0.3.0` tarball contains `LICENSE` and `NOTICE` at package root (same verification as LE-02.02). |
 | OSPS-QA-01.01  | OSPS-QA-01 | Met     | Public GitHub repository.                                                                                                                                                                       |
 | OSPS-QA-01.02  | OSPS-QA-01 | Met     | Full git history on GitHub.                                                                                                                                                                     |
 | OSPS-QA-02.01  | OSPS-QA-02 | Met     | `pnpm-lock.yaml` at root; `packageManager` pinned in root `package.json`.                                                                                                                       |
 | OSPS-QA-04.01  | OSPS-QA-04 | N/A     | Single cohesive monorepo; no separate undocumented codebases.                                                                                                                                   |
-| OSPS-QA-05.01  | OSPS-QA-05 | Partial | No generated binaries committed; **binary media** (PNG/GIF/MP4 under `site/`, `.github/assets/`, `examples/videos/`) are intentional demo assets, not build executables.                        |
-| OSPS-QA-05.02  | OSPS-QA-05 | Met     | Source is TypeScript/Markdown; changes go through PR review.                                                                                                                                    |
+| OSPS-QA-05.01  | OSPS-QA-05 | Met     | **Text:** VCS must not contain generated executable artifacts. **Evidence:** no checked-in application binaries; demo media (PNG/GIF/MP4) are not executables (baseline recommendation excludes graphical assets). |
+| OSPS-QA-05.02  | OSPS-QA-05 | Met     | **Text:** VCS must not contain unreviewable binary artifacts. **Evidence:** baseline recommendation excludes graphical/audio assets; committed media is intentional demo content, not libraries; source remains reviewable TypeScript/Markdown in PRs. |
 | OSPS-VM-02.01  | OSPS-VM-02 | Met     | [SECURITY.md](../../SECURITY.md); private vulnerability reporting enabled (verified).                                                                                                           |
 
 No maturity-1 assessment-requirements in tag `v2026.08.28` are defined under `OSPS-SA` in the published YAML; higher levels add security-assessment controls.
@@ -66,8 +68,7 @@ No maturity-1 assessment-requirements in tag `v2026.08.28` are defined under `OS
 | npm provenance   | Partial | [publish-npm.yml](../../.github/workflows/publish-npm.yml) sets `id-token: write` but `npm publish` does not pass `--provenance`; attestations not claimed. |
 | OpenSSF Badge    | Partial | Optional registration; use this assessment as input only.                                                                                                   |
 | DCO              | N/A     | Documented project choice: Apache-2.0 §5, no DCO ([CONTRIBUTING.md](../../CONTRIBUTING.md)).                                                                |
-| All Contributors | N/A     | Credit via [MAINTAINERS.md](../../MAINTAINERS.md) and release notes.                                                                                        |
-| Funding metadata | Met     | [.github/FUNDING.yml](../../.github/FUNDING.yml) on `main`.                                                                                                 |
+| All Contributors | N/A     | Credit via [MAINTAINERS.md](../../MAINTAINERS.md) and release notes. |
 
 ## Maintenance
 
