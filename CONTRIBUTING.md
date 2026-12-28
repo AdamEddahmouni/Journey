@@ -15,12 +15,13 @@ never a public issue.
 
 - Report a bug with the issue template (include version, environment, steps, logs).
 - Propose a feature, or improve the docs, examples or website.
-- Pick a `good first issue` or a `help wanted` issue.
+- Pick a `good first issue` or a `help wanted` issue ([contributor progression](docs/engineering/contributor-progression.md)).
 - Improve a demonstration, add a fixture, or write tests.
 - Review a pull request.
 
 For anything larger than a small fix, **open an issue first**. It saves you from building something the
-project will not merge. `main` is at **v0.3.0**, a qualified milestone that is not tagged or
+project will not merge. Significant design work should follow the
+[RFC and ADR process](docs/engineering/rfc-and-adr-process.md). `main` is at **v0.3.0**, a qualified milestone that is not tagged or
 published; `v0.1.0` is the only tag. Current status and open items are in
 [repository status](docs/engineering/status.md), the [roadmap](docs/product/roadmap.md),
 [CHANGELOG.md](CHANGELOG.md) and the issue tracker. The
