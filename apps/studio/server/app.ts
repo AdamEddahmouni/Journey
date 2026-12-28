@@ -85,6 +85,11 @@ export interface StudioServerOptions {
   uiDir?: string | undefined;
   logger?: boolean | undefined;
   openBrowser?: boolean | undefined;
+  /**
+   * When false, preview jobs run headless (for CI and harnesses without a display).
+   * The interactive Studio default is a visible browser (`true`).
+   */
+  previewHeaded?: boolean | undefined;
 }
 
 export interface StudioServerHandle {
@@ -208,6 +213,7 @@ export async function createStudioServer(
     if (!drained) app.server.closeAllConnections();
   });
   const projects = new ProjectStore(projectsDir);
+  const previewHeaded = options.previewHeaded !== false;
   const sessionToken = randomUUID();
   // An ephemeral port (0) is only known after listen, so it is not pinned.
   const expectedPort = options.port === 0 ? null : (options.port ?? 4317);
@@ -584,7 +590,7 @@ export async function createStudioServer(
     }
 
     const job = jobs.create(body.kind);
-    jobs.track(job, executeRun(job, body, body.project, { jobs, runsDir }));
+    jobs.track(job, executeRun(job, body, body.project, { jobs, runsDir, previewHeaded }));
     const response: CreateRunResponse = { jobId: job.id };
     return reply.code(202).send(response);
   });
@@ -913,6 +919,7 @@ export function isLoopbackHost(host: string): boolean {
 interface RunContext {
   jobs: JobManager;
   runsDir: string;
+  previewHeaded: boolean;
 }
 
 async function executeRun(
@@ -923,9 +930,13 @@ async function executeRun(
 ): Promise<void> {
   try {
     if (request.kind === 'preview') {
-      context.jobs.emit(job, { type: 'log', message: 'Opening a visible browser' });
+      const headed = context.previewHeaded;
+      context.jobs.emit(job, {
+        type: 'log',
+        message: headed ? 'Opening a visible browser' : 'Running preview headless',
+      });
       await previewProject(project, {
-        headed: true,
+        headed,
         pace: request.pace,
         allowConsequentialActions: request.allowConsequentialActions,
         signal: job.controller.signal,
