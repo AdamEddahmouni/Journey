@@ -33,8 +33,9 @@ jobs:
       - run: pnpm --filter @journey/core exec playwright install chromium
       - run: pnpm verify
       # Produces tarballs, the CLI deployment archive, the source archive,
-      # SHA256SUMS and the inventory under artifacts/packaging/.
+      # SHA256SUMS, provenance.json and the inventory under artifacts/packaging/.
       - run: node scripts/package-local.mjs
+      - run: node scripts/verify-package-local.mjs --commit ${{ github.sha }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: journey-local-candidates

@@ -8,6 +8,7 @@
  * - journey-<version>-source.tar.gz tracked source only (git archive)
  * - sbom.cdx.json                  CycloneDX SBOM of the actual deployment graph
  * - package-contents.json          inspected file list for every tarball
+ * - provenance.json                git commit, version and build environment
  * - SHA256SUMS                     checksums for every produced artifact
  * - inventory.json                 name, size and hash of every artifact
  *
@@ -26,6 +27,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
+import { arch, platform } from 'node:os';
 import { join, relative, sep } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
@@ -161,8 +163,46 @@ function installedGraph(nodeModules) {
 }
 
 // Optional native binaries are installed only for the current platform.
-const isForeignOptionalBinary = (entry) =>
-  entry.startsWith('@napi-rs/canvas-') && !entry.startsWith('@napi-rs/canvas-win32-x64-');
+function isMuslLinux() {
+  const result = spawnSync('ldd', ['--version'], { encoding: 'utf8' });
+  const text = `${result.stdout ?? ''}${result.stderr ?? ''}`;
+  return text.includes('musl');
+}
+
+function localCanvasOptionalPrefixes() {
+  const system = platform();
+  const cpu = arch();
+  if (system === 'win32') {
+    return [`@napi-rs/canvas-win32-${cpu === 'arm64' ? 'arm64' : 'x64'}-`];
+  }
+  if (system === 'darwin') {
+    return [`@napi-rs/canvas-darwin-${cpu === 'arm64' ? 'arm64' : 'x64'}`];
+  }
+  if (system === 'linux') {
+    const libc = isMuslLinux() ? 'musl' : 'gnu';
+    if (cpu === 'x64') {
+      return [`@napi-rs/canvas-linux-x64-${libc}`];
+    }
+    if (cpu === 'arm64') {
+      return [`@napi-rs/canvas-linux-arm64-${libc}`];
+    }
+    if (cpu === 'arm') {
+      return ['@napi-rs/canvas-linux-arm-gnueabihf'];
+    }
+    if (cpu === 'riscv64') {
+      return ['@napi-rs/canvas-linux-riscv64-gnu'];
+    }
+  }
+  if (system === 'android') {
+    return ['@napi-rs/canvas-android-arm64'];
+  }
+  return [];
+}
+
+const isForeignOptionalBinary = (entry) => {
+  if (!entry.startsWith('@napi-rs/canvas-')) return false;
+  return !localCanvasOptionalPrefixes().some((prefix) => entry.startsWith(prefix));
+};
 
 const audited = workspaceGraph();
 const deployed = installedGraph(join(cliDir, 'node_modules'));
@@ -191,11 +231,12 @@ if (extraVersions.length > 0 || unexpectedMissing.length > 0) {
 const LICENSE_FILE = /^(licen[cs]e|copying|notice)(\..*)?$/i;
 // Expected gaps, each with a documented source for the text. An unexplained
 // gap fails packaging.
+const canvasPlatformFallback = {
+  fromPackage: '@napi-rs/canvas',
+  reason: 'platform binary of the same project; its tarball ships no license file',
+};
 const licenseFallbacks = {
-  '@napi-rs/canvas-win32-x64-msvc': {
-    fromPackage: '@napi-rs/canvas',
-    reason: 'platform binary of the same project; its tarball ships no license file',
-  },
+  '@napi-rs/canvas-win32-x64-msvc': canvasPlatformFallback,
   'abstract-logging': {
     mitCopyright: 'James Sumners',
     reason: 'tarball ships no license file; MIT declared in package.json',
@@ -230,7 +271,11 @@ const missingLicenses = [];
 for (const [key, { manifest, directory }] of [...deployed.entries()].sort(([a], [b]) =>
   a.localeCompare(b),
 )) {
-  const fallback = licenseFallbacks[manifest.name];
+  const fallback =
+    licenseFallbacks[manifest.name] ??
+    (manifest.name.startsWith('@napi-rs/canvas-') && manifest.name !== '@napi-rs/canvas'
+      ? canvasPlatformFallback
+      : undefined);
   const declared = licenseOf(manifest) ?? 'UNKNOWN';
   const entry = {
     name: manifest.name,
@@ -425,7 +470,25 @@ for (const file of readdirSync(join(root, '.github', 'assets'))) {
   }
 }
 
-// 7. SBOM of the actual deployed graph (not of a stale root install).
+// 7a. Revision record for reviewers (included in SHA256SUMS below).
+const gitCommit = capture('git', ['rev-parse', 'HEAD']).trim();
+writeFileSync(
+  join(out, 'provenance.json'),
+  `${JSON.stringify(
+    {
+      version,
+      gitCommit,
+      builtAt: new Date().toISOString(),
+      nodeVersion: process.version,
+      platform: `${process.platform}-${process.arch}`,
+      packagingScript: 'scripts/package-local.mjs',
+    },
+    null,
+    2,
+  )}\n`,
+);
+
+// 7b. SBOM of the actual deployed graph (not of a stale root install).
 function licenseOf(manifest) {
   const value = manifest.license;
   if (typeof value === 'string') return value;
@@ -507,7 +570,8 @@ const artifacts = walk(out).filter(
       path.endsWith('.zip') ||
       path.endsWith('.mp4') ||
       path.endsWith('.png') ||
-      path.endsWith('sbom.cdx.json')),
+      path.endsWith('sbom.cdx.json') ||
+      path.endsWith('provenance.json')),
 );
 const inventory = artifacts.sort().map((path) => ({
   file: relative(out, path).split('\\').join('/'),
