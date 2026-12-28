@@ -2,6 +2,7 @@
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -34,6 +35,11 @@ try {
   if (!existsSync(bin)) throw new Error('npm did not create the journey binary');
   run('npm', ['exec', '--offline', '--', 'journey', '--version']);
   run('npm', ['exec', '--offline', '--', 'journey', '--help']);
+  run('npm', ['exec', '--offline', '--', 'journey', 'init']);
+  run('npm', ['exec', '--offline', '--', 'journey', 'validate', 'demo.journey.json']);
+  const require = createRequire(join(installed, 'package.json'));
+  const { createCanvas } = require('@napi-rs/canvas');
+  if (!createCanvas(2, 2).toBuffer('image/png').length) throw new Error('Native canvas failed');
   process.chdir(temp);
   const { startStudioServer } = await import(
     pathToFileURL(join(installed, 'studio/dist-server/server/app.js')).href

@@ -15,12 +15,8 @@ permissions:
   contents: read
 
 jobs:
-  qualify:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+  pack:
+    runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -50,14 +46,33 @@ jobs:
           cd artifacts/npm-release
           npm pack ./package --ignore-scripts
           mv journey-demo-*.tgz journey-demo.tgz
-      - run: node scripts/smoke-npm.mjs artifacts/npm-release/journey-demo.tgz
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: runner.os == 'Linux'
         with:
           name: journey-npm-candidate
           path: artifacts/npm-release/journey-demo.tgz
           if-no-files-found: error
           retention-days: 7
+
+  qualify:
+    needs: pack
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: journey-npm-candidate
+          path: artifacts/npm-release
+      - run: node scripts/smoke-npm.mjs artifacts/npm-release/journey-demo.tgz
 
   publish:
     if: github.event_name == 'workflow_dispatch' && inputs.confirm == 'publish' && github.ref_type == 'tag'
