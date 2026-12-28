@@ -470,13 +470,30 @@ function validateDecode(videoPath) {
 }
 
 /** Representative stills plus a 3x2 contact sheet; returns paths relative to root. */
-function renderReviewImages(videoPath, probe, prefix) {
+function renderReviewImages(videoPath, probe, prefix, options = {}) {
   const duration = Math.max(probe.durationSeconds, 0.2);
   const frames = [];
   const fractions = [0.1, 0.5, 0.9];
+  const markerSeconds = Array.isArray(options.markers) ? options.markers : [];
   fractions.forEach((fraction, index) => {
     const timestamp = Math.min(duration - 0.05, Math.max(0, duration * fraction));
     const output = join(prefix, `frame-${String(index + 1).padStart(2, '0')}.jpg`);
+    runFfmpeg([
+      '-ss',
+      timestamp.toFixed(3),
+      '-i',
+      videoPath,
+      '-frames:v',
+      '1',
+      '-q:v',
+      '2',
+      output,
+    ]);
+    frames.push(rel(output));
+  });
+  markerSeconds.forEach((marker, index) => {
+    const timestamp = Math.min(duration - 0.05, Math.max(0.05, marker));
+    const output = join(prefix, `frame-event-${String(index + 1).padStart(2, '0')}.jpg`);
     runFfmpeg([
       '-ss',
       timestamp.toFixed(3),
@@ -685,7 +702,11 @@ for (const entry of cases) {
     const exportWallMs = Date.now() - exportStart;
     const probe = probeVideo(videoPath);
     const decodeValidation = validateDecode(videoPath);
-    const images = renderReviewImages(videoPath, probe, caseDir);
+    const timeline = JSON.parse(readFileSync(join(recorded.runDir, 'timeline.json'), 'utf8'));
+    const markers = (timeline.events ?? [])
+      .filter((event) => event.type === 'click' || event.type === 'navigate')
+      .map((event) => event.tMs / 1_000 + 0.35);
+    const images = renderReviewImages(videoPath, probe, caseDir, { markers });
     const expectedLandscape = entry.presentationSettings;
     const dimensionsMatch =
       probe.width === expectedLandscape.width && probe.height === expectedLandscape.height;
