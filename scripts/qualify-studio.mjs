@@ -11,8 +11,10 @@
  *
  * Evidence (gitignored): artifacts/velocity/studio-qualification/.
  * Usage: node scripts/qualify-studio.mjs [--out <dir>] [--no-trace]
- * Requires `pnpm build` first. Preview runs open a visible browser, as the
- * Studio preview intentionally does; run on an interactive desktop.
+ * Requires `pnpm build` first. Seeds a second run from a local capture-benchmark
+ * artifact when present; otherwise materializes a minimal bundled source so
+ * fresh clones pass without gitignored artifacts/. The harness uses headless
+ * previews (`previewHeaded: false`) so CI and cloud VMs without a display pass.
  */
 import { execFileSync } from 'node:child_process';
 import {
@@ -25,8 +27,9 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { createServer } from 'node:http';
-import { dirname, extname, join, normalize, resolve, sep } from 'node:path';
+import { basename, dirname, extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { deflateSync } from 'node:zlib';
 import { chromium } from 'playwright';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -132,17 +135,138 @@ const closeFixture = () =>
     fixtureServer.closeAllConnections?.();
   });
 
-// Seed one real, longer recording from the capture benchmark when available.
-// This runs after the empty-state phase so the fresh workspace is untouched.
+// Seed one captured run for batch and lab checks. Prefer a local capture-benchmark
+// artifact when present; otherwise materialize a minimal bundled source so fresh
+// clones and Cloud VMs do not depend on gitignored artifacts/.
 let seededRunId = null;
-const seededSource = join(
+const benchmarkSeededSource = join(
   root,
   'artifacts',
   'capture-benchmark',
   'runs',
   '2026-12-27T00-33-53-633-capture-cadence-benchmark',
 );
-function seedRealRecording() {
+const bundledSeededSource = join(workspace, '_qualification-seed-source');
+
+const CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n += 1) {
+    let c = n;
+    for (let k = 0; k < 8; k += 1) c = (c & 1) === 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    table[n] = c >>> 0;
+  }
+  return table;
+})();
+
+function crc32(data) {
+  let c = 0xffffffff;
+  for (const byte of data) {
+    c = CRC_TABLE[(c ^ byte) & 0xff] ^ (c >>> 8);
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function pngChunk(type, data) {
+  const length = Buffer.alloc(4);
+  length.writeUInt32BE(data.length, 0);
+  const typed = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(typed), 0);
+  return Buffer.concat([length, typed, crc]);
+}
+
+function qualificationPng(red, green, blue) {
+  const width = 320;
+  const height = 200;
+  const raw = Buffer.alloc((width * 3 + 1) * height);
+  for (let y = 0; y < height; y += 1) {
+    const row = y * (width * 3 + 1);
+    raw[row] = 0;
+    for (let x = 0; x < width; x += 1) {
+      const offset = row + 1 + x * 3;
+      raw[offset] = red;
+      raw[offset + 1] = green;
+      raw[offset + 2] = blue;
+    }
+  }
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = 8;
+  header[9] = 2;
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    pngChunk('IHDR', header),
+    pngChunk('IDAT', deflateSync(raw)),
+    pngChunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+function materializeBundledSeededSource(targetDir, project) {
+  rmSync(targetDir, { recursive: true, force: true });
+  mkdirSync(join(targetDir, 'frames'), { recursive: true });
+  const frame = qualificationPng(22, 33, 44);
+  writeFileSync(join(targetDir, 'frames', '00001.png'), frame);
+  writeFileSync(join(targetDir, 'demo.journey.json'), `${JSON.stringify(project, null, 2)}\n`);
+  writeFileSync(
+    join(targetDir, 'frames.json'),
+    `${JSON.stringify([{ file: '00001.png', tMs: 0, presentedAtMs: 0 }], null, 2)}\n`,
+  );
+  writeFileSync(
+    join(targetDir, 'timeline.json'),
+    `${JSON.stringify(
+      {
+        viewport: { width: 1920, height: 1080 },
+        endedAtMs: 4000,
+        events: [
+          {
+            type: 'click',
+            tMs: 1000,
+            x: 960,
+            y: 540,
+            box: { x: 900, y: 510, width: 120, height: 60 },
+            label: 'Watch overview',
+          },
+        ],
+      },
+      null,
+      2,
+    )}\n`,
+  );
+  writeFileSync(
+    join(targetDir, 'run.json'),
+    `${JSON.stringify(
+      {
+        schemaVersion: 1,
+        id: 'bundled-cadence-source',
+        createdAt: '2026-12-27T12:00:00.000Z',
+        status: 'captured',
+        project: 'demo.journey.json',
+        video: null,
+        durationMs: null,
+        frames: 1,
+        viewport: { width: 1920, height: 1080 },
+        captureDurationMs: 100,
+        framesBytes: frame.length,
+        browserEngine: 'chromium',
+      },
+      null,
+      2,
+    )}\n`,
+  );
+}
+
+function resolveSeededSource(project) {
+  if (existsSync(join(benchmarkSeededSource, 'run.json'))) return benchmarkSeededSource;
+  if (!existsSync(join(bundledSeededSource, 'run.json'))) {
+    materializeBundledSeededSource(bundledSeededSource, project);
+    console.log('materialized bundled qualification seed (no capture-benchmark artifact)');
+  }
+  return bundledSeededSource;
+}
+
+function seedRealRecording(project) {
+  const seededSource = resolveSeededSource(project);
   if (seededRunId || !existsSync(join(seededSource, 'run.json'))) return seededRunId;
   const id = 'seeded-landing-cadence';
   const target = join(runsDir, id);
@@ -176,6 +300,8 @@ const app = await createStudioServer({
   runsDir,
   projectsDir,
   uiDir: join(root, 'apps', 'studio', 'dist'),
+  // Cloud agents and CI have no display; interactive Studio still previews headed.
+  previewHeaded: false,
 });
 const baseUrl = await app.listen({ port: 0, host: '127.0.0.1' });
 
@@ -258,10 +384,18 @@ const waitJob = (prefix, status, timeout = 120_000) =>
       // The heading is CSS-uppercased, so innerText returns upper-case text.
       const text = await headingText();
       const normalized = text.toLowerCase();
-      return normalized.startsWith(prefix.toLowerCase()) &&
-        normalized.includes(`· ${status.toLowerCase()}`)
-        ? text
-        : null;
+      if (!normalized.startsWith(prefix.toLowerCase())) return null;
+      if (normalized.includes('· failed') && status.toLowerCase() !== 'failed') {
+        const detail = await page
+          .locator('section[aria-labelledby="job-heading"] [role="alert"]')
+          .first()
+          .textContent()
+          .catch(() => null);
+        throw new Error(
+          `Job failed while waiting for "${prefix} · ${status}"${detail ? `: ${detail.trim()}` : ''}`,
+        );
+      }
+      return normalized.includes(`· ${status.toLowerCase()}`) ? text : null;
     },
     { timeout, label: `job "${prefix} · ${status}"` },
   );
@@ -744,7 +878,7 @@ await step('preview:execute-and-isolate', 'preview', async () => {
 });
 
 let recordedRunId = null;
-seedRealRecording();
+seedRealRecording(validProject);
 await step('record:through-ui-and-playback', 'record', async () => {
   await page.getByRole('button', { name: /^Record 1920×1080$/ }).click();
   await waitJob('Recording', 'running', 30_000);
@@ -884,12 +1018,17 @@ await step('lab:diagnostics-variants-preview-compare', 'intelligence', async () 
   // A run with a stored project and a playable video but no timeline/frames
   // must show a partial evaluation instead of a clean result.
   const partialId = 'partial-evidence';
-  assert(
-    existsSync(join(seededSource, 'demo.journey.json')),
-    'seeded source project missing for the partial evidence run',
-  );
   const recordedDir = join(runsDir, recordedRunId);
   const recordedManifest = JSON.parse(readFileSync(join(recordedDir, 'run.json'), 'utf8'));
+  const projectName =
+    typeof recordedManifest.project === 'string' && recordedManifest.project
+      ? recordedManifest.project
+      : 'demo.journey.json';
+  const recordedProjectPath = join(recordedDir, projectName);
+  assert(
+    existsSync(recordedProjectPath),
+    `recorded run project missing for the partial evidence run (${projectName})`,
+  );
   const videoName = recordedManifest.video;
   assert(
     typeof videoName === 'string' && existsSync(join(recordedDir, videoName)),
@@ -898,7 +1037,7 @@ await step('lab:diagnostics-variants-preview-compare', 'intelligence', async () 
   const partialDir = join(runsDir, partialId);
   rmSync(partialDir, { recursive: true, force: true });
   mkdirSync(partialDir, { recursive: true });
-  copyFileSync(join(seededSource, 'demo.journey.json'), join(partialDir, 'demo.journey.json'));
+  copyFileSync(recordedProjectPath, join(partialDir, basename(projectName)));
   copyFileSync(join(recordedDir, videoName), join(partialDir, videoName));
   writeFileSync(
     join(partialDir, 'run.json'),
@@ -908,7 +1047,7 @@ await step('lab:diagnostics-variants-preview-compare', 'intelligence', async () 
         id: partialId,
         createdAt: new Date().toISOString(),
         status: 'completed',
-        project: 'demo.journey.json',
+        project: basename(projectName),
         video: videoName,
         durationMs: recordedManifest.durationMs ?? null,
         frames: recordedManifest.frames ?? 0,
