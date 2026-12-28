@@ -1,0 +1,58 @@
+title: '[Q&A] '
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this category for **how-to** and **troubleshooting** questions about Journey.
+
+        Before posting:
+        - Run `journey doctor` and include the output in the form below.
+        - Read [Troubleshooting](https://github.com/AdamEddahmouni/Journey/blob/main/docs/usage/troubleshooting.md).
+        - **Do not** post secrets, session files, `.env` values, customer data, or private URLs.
+        - **Security vulnerabilities** must be reported privately via [SECURITY.md](https://github.com/AdamEddahmouni/Journey/blob/main/SECURITY.md), not here.
+  - type: textarea
+    id: goal
+    attributes:
+      label: What are you trying to do?
+      description: The workflow or command you need help with.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Journey version
+      description: Output of `journey --version` or the commit you built from.
+      placeholder: journey-demo@0.3.0 or git SHA
+    validations:
+      required: true
+  - type: dropdown
+    id: install-method
+    attributes:
+      label: How did you install Journey?
+      options:
+        - npm (global `journey-demo`)
+        - npm (`npx journey-demo`)
+        - Source (pnpm build in this repository)
+        - Other / not sure
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - Windows 11 (x64)
+        - Linux (x64)
+        - WSL2 Ubuntu
+        - macOS
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Commands, errors and relevant output
+      description: Paste the full command line and error text. Redact secrets first.
+      render: shell
+    validations:
+      required: true

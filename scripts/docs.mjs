@@ -23,6 +23,7 @@ import {
   extractLinkTargets,
   markdownFiles,
   validateAdrFiles,
+  validateDiscussionTemplates,
   validateManifest,
   validateReleases,
 } from './lib/docs.mjs';
@@ -431,6 +432,7 @@ async function check() {
     problem(message);
   }
   for (const message of validateAdrFiles(root, markdown)) problem(message);
+  for (const message of validateDiscussionTemplates(root)) problem(message);
   for (const message of cliDocumentationProblems(
     read('apps/cli/src/commands.ts'),
     read('docs/usage/cli-reference.md'),

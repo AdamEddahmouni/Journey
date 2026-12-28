@@ -5,7 +5,13 @@ import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { cliDocumentationProblems, readNumericConstants } from './lib/cli-docs.mjs';
-import { checkLinks, validateAdrFiles, validateManifest, validateReleases } from './lib/docs.mjs';
+import {
+  checkLinks,
+  validateAdrFiles,
+  validateDiscussionTemplates,
+  validateManifest,
+  validateReleases,
+} from './lib/docs.mjs';
 
 const roots = [];
 
@@ -738,6 +744,38 @@ describe('CLI reference coverage', () => {
     const drifted = reference.replace('### `session save <url>`\n', '');
     const problems = cliDocumentationProblems(source, drifted);
     expect(problems.some((message) => message.includes('need a command subheading'))).toBe(true);
+  });
+});
+
+describe('discussion category forms', () => {
+  it('accepts valid repository templates', () => {
+    const problems = validateDiscussionTemplates(process.cwd());
+    expect(problems).toEqual([]);
+  });
+
+  it('rejects missing body, duplicate ids and bad blob links', () => {
+    const root = fixture({
+      '.github/DISCUSSION_TEMPLATE/q-a.yml': [
+        'title: bad',
+        'body:',
+        '  - type: markdown',
+        '    attributes:',
+        '      value: |',
+        '        See https://github.com/AdamEddahmouni/Journey/blob/main/missing.md',
+        '  - type: input',
+        '    id: same',
+        '    attributes:',
+        '      label: One',
+        '  - type: input',
+        '    id: same',
+        '    attributes:',
+        '      label: Two',
+      ].join('\n'),
+    });
+    const problems = validateDiscussionTemplates(root);
+    expect(problems.some((message) => message.includes('missing template'))).toBe(true);
+    expect(problems.some((message) => message.includes('duplicate field id'))).toBe(true);
+    expect(problems.some((message) => message.includes('missing file missing.md'))).toBe(true);
   });
 });
 
