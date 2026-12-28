@@ -20,8 +20,11 @@ export function assertSafeArtifactPath(file) {
   if (file.includes('\\')) throw new Error(`invalid artifact path: ${file}`);
   if (file.startsWith('/')) throw new Error(`absolute artifact path: ${file}`);
   if (/^[a-zA-Z]:/.test(file)) throw new Error(`absolute artifact path: ${file}`);
-  if (file.split('/').some((segment) => segment === '..')) {
-    throw new Error(`path traversal in artifact path: ${file}`);
+  for (const segment of file.split('/')) {
+    if (segment === '..') throw new Error(`path traversal in artifact path: ${file}`);
+    if (segment === '' || segment === '.') {
+      throw new Error(`invalid artifact path: ${file}`);
+    }
   }
 }
 

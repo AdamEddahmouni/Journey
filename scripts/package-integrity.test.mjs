@@ -56,6 +56,8 @@ describe('assertSafeArtifactPath', () => {
     expect(() => assertSafeArtifactPath('../outside.tar.gz')).toThrow(/traversal/);
     expect(() => assertSafeArtifactPath('nested/../../x')).toThrow(/traversal/);
     expect(() => assertSafeArtifactPath('C:\\temp\\x')).toThrow(/invalid/);
+    expect(() => assertSafeArtifactPath('./artifact.txt')).toThrow(/invalid/);
+    expect(() => assertSafeArtifactPath('artifact//file.txt')).toThrow(/invalid/);
   });
 });
 
@@ -151,5 +153,82 @@ describe('verifyPackagingDirectory', () => {
     });
     const problems = verifyPackagingDirectory(dir, { verifySourceArchive: false });
     expect(problems.some((entry) => entry.includes('traversal'))).toBe(true);
+  });
+
+  it('reports missing provenance and packaged artifacts', () => {
+    const hash = sha256Buffer('x');
+    const withoutProvenance = fixture({
+      'a.txt': 'x',
+      SHA256SUMS: `${hash}  a.txt\n`,
+      'inventory.json': JSON.stringify({
+        version: '0.0.0',
+        artifacts: [{ file: 'a.txt', bytes: 1, sha256: hash }],
+      }),
+    });
+    expect(
+      verifyPackagingDirectory(withoutProvenance, { verifySourceArchive: false }).some((entry) =>
+        entry.includes('provenance.json'),
+      ),
+    ).toBe(true);
+
+    const missingFile = fixture({
+      SHA256SUMS: `${hash}  gone.txt\n`,
+      'inventory.json': JSON.stringify({
+        version: '0.0.0',
+        artifacts: [{ file: 'gone.txt', bytes: 1, sha256: hash }],
+      }),
+      'provenance.json': JSON.stringify({ version: '0.0.0', gitCommit: COMMIT }),
+      'sbom.cdx.json': JSON.stringify({
+        bomFormat: 'CycloneDX',
+        components: [{}],
+        metadata: { component: { version: '0.0.0' } },
+      }),
+    });
+    const missingProblems = verifyPackagingDirectory(missingFile, { verifySourceArchive: false });
+    expect(missingProblems.some((entry) => entry.includes('missing artifact'))).toBe(true);
+  });
+
+  it('reports incomplete inventory manifests and commit mismatches', () => {
+    const hash = sha256Buffer('x');
+    const badInventory = fixture({
+      'a.txt': 'x',
+      SHA256SUMS: `${hash}  a.txt\n`,
+      'inventory.json': JSON.stringify({ version: '0.0.0' }),
+      'provenance.json': JSON.stringify({ version: '0.0.0', gitCommit: COMMIT }),
+    });
+    expect(
+      verifyPackagingDirectory(badInventory, { verifySourceArchive: false }).some((entry) =>
+        entry.includes('inventory.json'),
+      ),
+    ).toBe(true);
+
+    const provenance = JSON.stringify({ version: '0.0.0', gitCommit: COMMIT });
+    const provenanceHash = sha256Buffer(provenance);
+    const sbom = JSON.stringify({
+      bomFormat: 'CycloneDX',
+      components: [{}],
+      metadata: { component: { version: '0.0.0' } },
+    });
+    const sbomHash = sha256Buffer(sbom);
+    const dir = fixture({
+      'a.txt': 'x',
+      SHA256SUMS: `${hash}  a.txt\n${sbomHash}  sbom.cdx.json\n${provenanceHash}  provenance.json\n`,
+      'inventory.json': JSON.stringify({
+        version: '0.0.0',
+        artifacts: [
+          { file: 'a.txt', bytes: 1, sha256: hash },
+          { file: 'sbom.cdx.json', bytes: Buffer.byteLength(sbom), sha256: sbomHash },
+          { file: 'provenance.json', bytes: Buffer.byteLength(provenance), sha256: provenanceHash },
+        ],
+      }),
+      'provenance.json': provenance,
+      'sbom.cdx.json': sbom,
+    });
+    const wrongCommit = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+    const mismatch = verifyPackagingDirectory(dir, {
+      gitCommit: wrongCommit,
+      verifySourceArchive: false,
+    });
+    expect(mismatch.some((entry) => entry.includes('does not match expected'))).toBe(true);
   });
 });
