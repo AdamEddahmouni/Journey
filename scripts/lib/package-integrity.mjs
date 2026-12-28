@@ -320,21 +320,21 @@ export function verifyPackagingDirectory(packagingDir, options = {}) {
     if (!sbomPath) {
       /* resolveArtifact already reported a problem */
     } else {
-    try {
-      const bom = JSON.parse(readFileSync(sbomPath, 'utf8'));
-      if (bom.bomFormat !== 'CycloneDX') problems.push('sbom.cdx.json is not CycloneDX');
-      if (!Array.isArray(bom.components) || bom.components.length === 0) {
-        problems.push('sbom.cdx.json has no components');
+      try {
+        const bom = JSON.parse(readFileSync(sbomPath, 'utf8'));
+        if (bom.bomFormat !== 'CycloneDX') problems.push('sbom.cdx.json is not CycloneDX');
+        if (!Array.isArray(bom.components) || bom.components.length === 0) {
+          problems.push('sbom.cdx.json has no components');
+        }
+        const cliVersion = bom.metadata?.component?.version;
+        if (cliVersion && cliVersion !== provenance.version) {
+          problems.push(
+            `SBOM CLI version ${cliVersion} disagrees with provenance ${provenance.version}`,
+          );
+        }
+      } catch (error) {
+        problems.push(`sbom.cdx.json: ${error.message}`);
       }
-      const cliVersion = bom.metadata?.component?.version;
-      if (cliVersion && cliVersion !== provenance.version) {
-        problems.push(
-          `SBOM CLI version ${cliVersion} disagrees with provenance ${provenance.version}`,
-        );
-      }
-    } catch (error) {
-      problems.push(`sbom.cdx.json: ${error.message}`);
-    }
     }
   } else {
     problems.push('SHA256SUMS does not include sbom.cdx.json');
