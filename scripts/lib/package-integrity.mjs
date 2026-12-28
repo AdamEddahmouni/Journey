@@ -279,7 +279,9 @@ export function verifyPackagingDirectory(packagingDir, options = {}) {
     problems.push(`SHA256SUMS does not include source archive ${sourceArchive}`);
   }
 
-  const tarballEntries = [...sums.keys()].filter((name) => name.startsWith('tarballs/') && name.endsWith('.tgz'));
+  const tarballEntries = [...sums.keys()].filter(
+    (name) => name.startsWith('tarballs/') && name.endsWith('.tgz'),
+  );
   if (tarballEntries.length === 0) {
     problems.push('SHA256SUMS does not include any tarballs/*.tgz package');
   }

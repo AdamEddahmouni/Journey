@@ -1,11 +1,4 @@
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -147,7 +140,9 @@ describe('verifyPackagingDirectory', () => {
     });
     const dir = fixture(files);
     const problems = verifyPackagingDirectory(dir, { verifySourceArchive: false });
-    expect(problems).toContain('SHA256SUMS lists journey-1.0.0-source.tar.gz but inventory.json does not');
+    expect(problems).toContain(
+      'SHA256SUMS lists journey-1.0.0-source.tar.gz but inventory.json does not',
+    );
   });
 
   it('rejects invalid provenance commit ids', () => {
@@ -226,17 +221,18 @@ describe('verifyPackagingDirectory', () => {
     const dir = fixture(packagingFiles());
     writeFileSync(join(dir, 'extra-release.tar.gz'), 'orphan');
     const problems = verifyPackagingDirectory(dir, { verifySourceArchive: false });
-    expect(problems).toContain('distributable file extra-release.tar.gz is not listed in SHA256SUMS');
+    expect(problems).toContain(
+      'distributable file extra-release.tar.gz is not listed in SHA256SUMS',
+    );
   });
 
   it('validates the source archive against a temporary git repository', () => {
     const { repo, commit, version } = initGitRepo();
     const prefix = `journey-${version}/`;
-    const archive = spawnSync(
-      'git',
-      ['archive', '--format=tar.gz', `--prefix=${prefix}`, commit],
-      { cwd: repo, encoding: 'buffer' },
-    ).stdout;
+    const archive = spawnSync('git', ['archive', '--format=tar.gz', `--prefix=${prefix}`, commit], {
+      cwd: repo,
+      encoding: 'buffer',
+    }).stdout;
     const archiveHash = sha256Buffer(archive);
     const dir = fixture(
       packagingFiles({
@@ -247,16 +243,11 @@ describe('verifyPackagingDirectory', () => {
         tarball: 'tgz',
       }),
     );
-    expect(
-      verifyPackagingDirectory(dir, { gitDir: repo, verifySourceArchive: true }),
-    ).toEqual([]);
+    expect(verifyPackagingDirectory(dir, { gitDir: repo, verifySourceArchive: true })).toEqual([]);
 
     writeFileSync(join(dir, `journey-${version}-source.tar.gz`), 'wrong bytes');
     const sums = readFileSync(join(dir, 'SHA256SUMS'), 'utf8');
-    writeFileSync(
-      join(dir, 'SHA256SUMS'),
-      sums.replace(archiveHash, 'f'.repeat(64)),
-    );
+    writeFileSync(join(dir, 'SHA256SUMS'), sums.replace(archiveHash, 'f'.repeat(64)));
     const problems = verifyPackagingDirectory(dir, { gitDir: repo, verifySourceArchive: true });
     expect(problems.some((entry) => entry.includes('source archive hash does not match'))).toBe(
       true,
@@ -273,11 +264,9 @@ describe('verify-package-local.mjs', () => {
     expect(missing.status).not.toBe(0);
     expect(missing.stderr).toMatch(/--commit requires/);
 
-    const invalid = spawnSync(
-      process.execPath,
-      [script, '--dir', tmpdir(), '--commit', 'short'],
-      { encoding: 'utf8' },
-    );
+    const invalid = spawnSync(process.execPath, [script, '--dir', tmpdir(), '--commit', 'short'], {
+      encoding: 'utf8',
+    });
     expect(invalid.status).not.toBe(0);
     expect(invalid.stderr).toMatch(/invalid --commit/);
   });
