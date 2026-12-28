@@ -1,0 +1,37 @@
+name: Setup Playwright Chromium
+description: >
+  Cache Playwright Chromium browser binaries between CI runs. OS libraries from
+  install-deps are still applied each job on a fresh runner; only the browser
+  download is skipped on a cache hit.
+
+inputs:
+  with-deps:
+    description: Run playwright install-deps chromium before installing the browser.
+    required: false
+    default: 'true'
+
+runs:
+  using: composite
+  steps:
+    - name: Cache Playwright browser binaries
+      id: playwright-cache
+      uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+      with:
+        path: .playwright-browsers
+        key: journey-playwright-chromium-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+
+    - name: Install Playwright Chromium
+      shell: bash
+      env:
+        PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.playwright-browsers
+      run: |
+        set -euo pipefail
+        if [ "${{ inputs.with-deps }}" = "true" ]; then
+          pnpm --filter @journey/core exec playwright install-deps chromium
+        fi
+        pnpm --filter @journey/core exec playwright install chromium
+        if [ "${{ steps.playwright-cache.outputs.cache-hit }}" = "true" ]; then
+          echo "Playwright browser cache hit; install step refreshed links only."
+        else
+          echo "Playwright browsers installed and cached for future runs."
+        fi
