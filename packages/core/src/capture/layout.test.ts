@@ -8,12 +8,25 @@ describe('stage layout', () => {
     const layout = stageLayout({ width: 1_920, height: 1_080 }, viewport);
     expect(layout.page).toEqual({ x: 64, y: 36, width: 1_792, height: 1_008 });
     expect(layout.scale).toBe(1);
+    expect(layout.overlayScale).toBe(1);
+    expect(layout.captionFontPx).toBe(16);
     expect(layout.captionY).toBe(1_062);
+  });
+
+  it('keeps native portrait and square stages readable for chrome overlays', () => {
+    const portrait = stageLayout({ width: 1_080, height: 1_920 }, { width: 450, height: 800 });
+    expect(portrait.scale).toBeCloseTo(0.5625, 4);
+    expect(portrait.overlayScale).toBe(1);
+    expect(portrait.captionFontPx).toBe(16);
+    const square = stageLayout({ width: 1_080, height: 1_080 }, { width: 800, height: 800 });
+    expect(square.overlayScale).toBe(1);
+    expect(square.captionFontPx).toBe(16);
   });
 
   it('scales uniformly for a 1280x720 stage', () => {
     const layout = stageLayout({ width: 1_280, height: 720 }, viewport);
     expect(layout.scale).toBeCloseTo(2 / 3, 6);
+    expect(layout.overlayScale).toBeCloseTo(2 / 3, 6);
     // Same 16:9 page, proportional margins, no stretch.
     expect(layout.page.width / layout.page.height).toBeCloseTo(16 / 9, 2);
     expect(layout.page.x).toBeGreaterThan(40);

@@ -24,6 +24,11 @@ export interface StageLayout {
   page: Box;
   /** Uniform design scale relative to the reference stage. */
   scale: number;
+  /**
+   * Scale for cursor, captions and chrome on native non-landscape stages. Matches
+   * {@link scale} on the reference 1920x1080 stage so landscape exports stay unchanged.
+   */
+  overlayScale: number;
   cornerRadius: number;
   captionY: number;
   captionFontPx: number;
@@ -41,6 +46,41 @@ const REFERENCE_MARGIN = { x: 64, y: 36 } as const;
  */
 export const MAX_STAGE: StageSize = { width: 3_840, height: 2_160 };
 export const MIN_STAGE: StageSize = { width: 320, height: 240 };
+
+const NARROW_STAGE_REFERENCE_WIDTH = 1_080;
+const ASPECT_TOLERANCE = 0.02;
+
+function aspectsMatch(
+  left: ViewportSize,
+  right: ViewportSize,
+  tolerance = ASPECT_TOLERANCE,
+): boolean {
+  const a = left.width / left.height;
+  const b = right.width / right.height;
+  if (!(a > 0) || !(b > 0) || !Number.isFinite(a) || !Number.isFinite(b)) return false;
+  return Math.abs(a - b) / Math.max(a, b) <= tolerance;
+}
+
+/**
+ * Readable overlay scale for native portrait, square and 4:5 stages. The minimum
+ * of width/height against the 1920x1080 reference shrinks captions and cursors
+ * on 1080px-wide stages; keep those overlays at the narrow-stage reference width.
+ */
+export function overlayDesignScale(
+  stage: StageSize,
+  layout: Pick<StageLayout, 'scale'>,
+  viewport: ViewportSize,
+): number {
+  if (stage.width === REFERENCE_STAGE.width && stage.height === REFERENCE_STAGE.height) {
+    return layout.scale;
+  }
+  // Native matching-aspect captures (viewport fits the stage width) keep readable
+  // chrome; downscaled 16:9 exports (viewport wider than the stage) stay proportional.
+  if (aspectsMatch(stage, viewport) && viewport.width <= stage.width) {
+    return Math.max(layout.scale, stage.width / NARROW_STAGE_REFERENCE_WIDTH);
+  }
+  return layout.scale;
+}
 
 /**
  * Validate an output stage. H.264 in a yuv420p MP4 needs even dimensions, so
@@ -91,6 +131,7 @@ export function stageLayout(
     pageWidth = pageHeight * aspect;
   }
 
+  const overlayScale = overlayDesignScale(stage, { scale }, viewport);
   return {
     stage,
     page: {
@@ -100,11 +141,12 @@ export function stageLayout(
       height: Math.round(pageHeight),
     },
     scale,
+    overlayScale,
     cornerRadius:
       options.radius === undefined
         ? Math.max(2, Math.round(16 * scale))
         : Math.max(0, Math.round(options.radius * scale)),
-    captionY: Math.round(stage.height - 18 * scale),
-    captionFontPx: Math.max(8, Math.round(16 * scale)),
+    captionY: Math.round(stage.height - 18 * overlayScale),
+    captionFontPx: Math.max(8, Math.round(16 * overlayScale)),
   };
 }

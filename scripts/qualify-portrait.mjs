@@ -2,12 +2,13 @@
 /**
  * Portrait and multi-format qualification (lane B).
  *
- * Records responsive local fixture workflows through a native portrait capture
- * path (mobile-sized CSS viewport, 9:16 presentation stage) and exports
- * 1080x1920 H.264 MP4 files. Every case is decoded with FFmpeg, measured with
+ * Records responsive local fixture workflows through native capture paths:
+ * 9:16 (450x800 -> 1080x1920), 1:1 (800x800 -> 1080x1080) and 4:5
+ * (720x900 -> 1080x1350). Each case is decoded with FFmpeg, measured with
  * ffprobe, and saved as stills, a phone-scale still (390 px wide) and a
  * contact sheet. A dense desktop-style dashboard is recorded as a difficult
- * case, not assumed to be a good portrait demonstration.
+ * case, not assumed to be a good demonstration. Landscape captures are not
+ * letterboxed into these stages.
  *
  * Visual quality is NOT inferred from metrics: each case stays
  * `visualReview: null` until a reviewer writes a review file and runs this
@@ -44,11 +45,8 @@ if (!reviewOnly && !existsSync(corePath)) {
   process.exit(2);
 }
 
-const CAPTURE = {
-  viewport: { width: 450, height: 800 },
-  deviceScaleFactor: 2,
-  presentation: { width: 1080, height: 1920, fps: 30, theme: 'dark', motion: 'smooth' },
-};
+const FORMAT_IDS = ['9:16', '1:1', '4:5'];
+const PRESENTATION_LOOK = { fps: 30, theme: 'dark', motion: 'smooth' };
 
 const WORKLOADS = [
   {
@@ -231,6 +229,12 @@ function validateDecode(videoPath) {
   return { ok: result.status === 0 && errors.length === 0, exitCode: result.status, errors };
 }
 
+function contactTile(probe) {
+  if (probe.width === probe.height) return { width: 360, height: 360 };
+  if (probe.height / probe.width > 1.4) return { width: 270, height: 480 };
+  return { width: 288, height: 360 };
+}
+
 function renderReviewImages(videoPath, probe, prefix) {
   const duration = Math.max(probe.durationSeconds, 0.2);
   const frames = [];
@@ -267,11 +271,12 @@ function renderReviewImages(videoPath, probe, prefix) {
   ]);
   const contactSheet = join(prefix, 'contact-sheet.jpg');
   const fps = Math.min(30, Math.max(0.5, 6 / duration));
+  const tile = contactTile(probe);
   runFfmpeg([
     '-i',
     videoPath,
     '-vf',
-    `fps=${fps.toFixed(3)},scale=270:480:flags=lanczos,tile=3x2`,
+    `fps=${fps.toFixed(3)},scale=${tile.width}:${tile.height}:flags=lanczos,tile=3x2`,
     '-frames:v',
     '1',
     '-q:v',
@@ -285,31 +290,98 @@ function renderReviewImages(videoPath, probe, prefix) {
   };
 }
 
-function formatMatrix(entry) {
+function sameDimensions(actual, expected) {
+  return (
+    expected?.width > 0 &&
+    expected?.height > 0 &&
+    actual?.width === expected.width &&
+    actual?.height === expected.height
+  );
+}
+
+function evidenceValid(format, preset) {
+  const probe = format?.export?.ffprobe;
+  const decode = format?.export?.decode;
+  return (
+    (format?.status === 'recorded-exported' || format?.status === 'visually-reviewed') &&
+    sameDimensions(format.capture?.viewport, preset?.viewport) &&
+    sameDimensions(format.capture?.timelineViewport, preset?.viewport) &&
+    sameDimensions(probe, preset?.presentation) &&
+    Number.isInteger(format.capture?.frames) &&
+    format.capture.frames > 0 &&
+    Number.isInteger(probe?.decodedFrames) &&
+    probe.decodedFrames > 0 &&
+    Number.isFinite(probe.durationSeconds) &&
+    probe.durationSeconds > 0 &&
+    decode?.ok === true &&
+    decode.exitCode === 0 &&
+    Array.isArray(decode.errors) &&
+    decode.errors.length === 0 &&
+    typeof format.export?.video === 'string' &&
+    format.export.video.length > 0 &&
+    typeof format.media?.contactSheet === 'string' &&
+    format.media.contactSheet.length > 0
+  );
+}
+
+function nativeStatus(entry, formatId, presets) {
+  const format = entry.formats?.[formatId];
+  if (!format) return `Unsupported (no native ${formatId} capture)`;
+  if (!evidenceValid(format, presets?.[formatId]))
+    return 'Unsupported (capture failed or evidence invalid)';
+  if (format.visualReview) {
+    if (entry.workload === 'dashboard-dense') {
+      return `Review required (dense dashboard; native ${formatId} reflow was recorded)`;
+    }
+    if (/^pass\b/i.test(format.visualReview.verdict)) {
+      return `Recapture required (native ${format.capture?.viewport?.width}x${format.capture?.viewport?.height} ${formatId} capture qualified; intelligent reframing not supported)`;
+    }
+    return 'Review required (attached visual review did not pass)';
+  }
+  if (format.status === 'recorded-exported' || format.status === 'visually-reviewed') {
+    return 'Review required (export decoded; visual review pending)';
+  }
+  return 'Unsupported (capture failed)';
+}
+
+function formatMatrix(entry, presets) {
   // Capability vocabulary: Presentation-only reuse, Intelligent reframing
   // supported, Recapture required, Unsupported, Review required.
-  let portraitStatus;
-  if (entry.visualReview) {
-    if (entry.workload === 'dashboard-dense') {
-      portraitStatus =
-        'Review required (dense dashboard; native portrait reflow was recorded and passed scoped review)';
-    } else if (/^pass\b/i.test(entry.visualReview.verdict)) {
-      portraitStatus =
-        'Recapture required (native 450x800 portrait capture qualified; intelligent reframing not supported)';
-    } else {
-      portraitStatus = 'Review required (attached visual review did not pass)';
-    }
-  } else if (entry.status === 'recorded-exported') {
-    portraitStatus = 'Review required (export decoded; visual review pending)';
-  } else {
-    portraitStatus = 'Unsupported (capture failed)';
-  }
   return {
     '16:9': 'supported: native 1920x1080 landscape capture (see quality-lab evidence)',
-    '9:16': portraitStatus,
-    '1:1': 'Review required: no native square capture or reframe was qualified',
-    '4:5': 'Review required: no native 4:5 capture or reframe was qualified',
+    '9:16': nativeStatus(entry, '9:16', presets),
+    '1:1': nativeStatus(entry, '1:1', presets),
+    '4:5': nativeStatus(entry, '4:5', presets),
   };
+}
+
+function summarize(report) {
+  const presets = report.capture?.formats;
+  const cases = report.workloads.flatMap((entry) =>
+    FORMAT_IDS.map((id) => ({ format: entry.formats?.[id], preset: presets?.[id] })),
+  );
+  const valid = cases.filter(({ format, preset }) => evidenceValid(format, preset));
+  return {
+    workloads: report.workloads.length,
+    formatCases: cases.length,
+    recordedExported: valid.length,
+    failed: cases.length - valid.length,
+    visuallyReviewed: valid.filter(
+      ({ format }) => format.status === 'visually-reviewed' && format.visualReview,
+    ).length,
+    matrix: Object.fromEntries(
+      report.workloads.map((entry) => [entry.id, formatMatrix(entry, presets)]),
+    ),
+  };
+}
+
+function aggregateStatus(entry, presets) {
+  if (!FORMAT_IDS.every((id) => evidenceValid(entry.formats?.[id], presets?.[id]))) return 'failed';
+  return FORMAT_IDS.every(
+    (id) => entry.formats[id].status === 'visually-reviewed' && entry.formats[id].visualReview,
+  )
+    ? 'visually-reviewed'
+    : 'recorded-exported';
 }
 
 function writeMarkdown(report) {
@@ -321,39 +393,47 @@ function writeMarkdown(report) {
     'Rendered evidence, not a release qualification. Visual findings are attached only from a',
     'written review file; a case without one stays marked `visualReview: null`.',
     '',
-    `Capture viewport: ${report.capture.viewport.width}×${report.capture.viewport.height} CSS px, device scale ${report.capture.deviceScaleFactor}; presentation stage ${report.capture.presentation.width}×${report.capture.presentation.height} at ${report.capture.presentation.fps} fps.`,
+    'Native capture records a matching CSS viewport, then scales that capture into the presentation stage. Landscape letterboxing is not used.',
     '',
-    '| Workload | Category | Status | Video | Duration | Dimensions | Decoded frames | Overflow | Contact sheet | Visual review |',
-    '| -------- | -------- | ------ | ----- | -------- | ---------- | -------------- | -------- | ------------- | ------------- |',
+    '| Workload | Format | Status | Video | Duration | Dimensions | Capture | Decoded frames | Overflow | Contact sheet | Visual review |',
+    '| -------- | ------ | ------ | ----- | -------- | ---------- | ------- | -------------- | -------- | ------------- | ------------- |',
   ];
   for (const entry of report.workloads) {
-    const probe = entry.export?.ffprobe;
-    lines.push(
-      `| ${entry.id} | ${entry.category} | ${entry.status} | ${
-        entry.export?.video ? `\`${entry.export.video}\`` : '–'
-      } | ${probe ? `${probe.durationSeconds} s` : '–'} | ${
-        probe ? `${probe.width}×${probe.height}` : '–'
-      } | ${probe?.decodedFrames ?? '–'} | ${entry.layout?.horizontalOverflowPx ?? '–'} px | ${
-        entry.media?.contactSheet ? `\`${entry.media.contactSheet}\`` : '–'
-      } | ${entry.visualReview ? `${entry.visualReview.verdict} (${entry.visualReview.reviewer})` : 'not reviewed'} |`,
-    );
+    for (const formatId of FORMAT_IDS) {
+      const format = entry.formats?.[formatId];
+      const probe = format?.export?.ffprobe;
+      const viewport = format?.capture?.viewport;
+      lines.push(
+        `| ${entry.id} | ${formatId} | ${format?.status ?? 'missing'} | ${
+          format?.export?.video ? `\`${format.export.video}\`` : '–'
+        } | ${probe ? `${probe.durationSeconds} s` : '–'} | ${
+          probe ? `${probe.width}×${probe.height}` : '–'
+        } | ${viewport ? `${viewport.width}×${viewport.height}` : '–'} | ${probe?.decodedFrames ?? '–'} | ${format?.layout?.horizontalOverflowPx ?? '–'} px | ${
+          format?.media?.contactSheet ? `\`${format.media.contactSheet}\`` : '–'
+        } | ${format?.visualReview ? `${format.visualReview.verdict} (${format.visualReview.reviewer})` : 'not reviewed'} |`,
+      );
+    }
   }
   lines.push('', '## Multi-format capability matrix', '');
   lines.push('| Workload | 16:9 | 9:16 | 1:1 | 4:5 |', '| -------- | ---- | ---- | --- | --- |');
   for (const entry of report.workloads) {
-    const matrix = formatMatrix(entry);
+    const matrix = formatMatrix(entry, report.capture?.formats);
     lines.push(
       `| ${entry.id} | ${matrix['16:9']} | ${matrix['9:16']} | ${matrix['1:1']} | ${matrix['4:5']} |`,
     );
   }
-  if (report.workloads.some((entry) => entry.visualReview)) {
+  const reviewed = report.workloads.flatMap((entry) =>
+    FORMAT_IDS.flatMap((formatId) => {
+      const format = entry.formats?.[formatId];
+      return format?.visualReview ? [{ entry, formatId, review: format.visualReview }] : [];
+    }),
+  );
+  if (reviewed.length > 0) {
     lines.push('', '## Visual findings', '');
-    for (const entry of report.workloads) {
-      if (!entry.visualReview) continue;
-      lines.push(`### ${entry.id} — ${entry.visualReview.verdict}`, '');
-      for (const strength of entry.visualReview.strengths ?? [])
-        lines.push(`- Strength: ${strength}`);
-      for (const finding of entry.visualReview.findings ?? []) {
+    for (const item of reviewed) {
+      lines.push(`### ${item.entry.id} ${item.formatId} — ${item.review.verdict}`, '');
+      for (const strength of item.review.strengths ?? []) lines.push(`- Strength: ${strength}`);
+      for (const finding of item.review.findings ?? []) {
         lines.push(`- Finding (${finding.severity}): ${finding.issue}`);
       }
       lines.push('');
@@ -377,37 +457,60 @@ if (reviewOnly) {
   const report = JSON.parse(readFileSync(reportPath, 'utf8'));
   const review = JSON.parse(readFileSync(reviewPath, 'utf8'));
   const reviews = review.workloads ?? {};
+  const formatReviews = review.formats ?? {};
   for (const entry of report.workloads) {
-    const caseReview = reviews[entry.id];
-    if (caseReview) {
-      entry.visualReview = {
+    for (const formatId of FORMAT_IDS) {
+      const format = entry.formats?.[formatId];
+      if (!format) continue;
+      if (!evidenceValid(format, report.capture?.formats?.[formatId])) {
+        format.status = 'failed';
+        format.visualReview = null;
+        continue;
+      }
+      const caseReview =
+        formatReviews[formatId]?.[entry.id] ??
+        reviews[`${entry.id}:${formatId}`] ??
+        (formatId === '9:16' ? reviews[entry.id] : undefined);
+      if (!caseReview || typeof caseReview.verdict !== 'string' || !caseReview.verdict.trim())
+        continue;
+      format.visualReview = {
         ...caseReview,
         reviewer: review.reviewer ?? 'reviewing agent',
         reviewedAt: review.reviewedAt ?? new Date().toISOString(),
-        sheet: entry.media?.contactSheet ?? null,
+        sheet: format.media?.contactSheet ?? null,
       };
-      if (entry.status === 'recorded-exported') entry.status = 'visually-reviewed';
+      if (format.status === 'recorded-exported') format.status = 'visually-reviewed';
     }
+    const portrait = entry.formats?.['9:16'];
+    if (portrait) {
+      // Keep the legacy portrait fields without using them as aggregate status.
+      entry.visualReview = portrait.visualReview ?? null;
+      entry.capture = portrait.capture;
+      entry.export = portrait.export;
+      entry.media = portrait.media;
+    }
+    entry.status = aggregateStatus(entry, report.capture?.formats);
   }
   report.reviewedAt = new Date().toISOString();
-  report.summary.visuallyReviewed = report.workloads.filter((entry) => entry.visualReview).length;
-  report.summary.matrix = Object.fromEntries(
-    report.workloads.map((entry) => [entry.id, formatMatrix(entry)]),
-  );
+  report.summary = { ...report.summary, ...summarize(report) };
   writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`);
   writeMarkdown(report);
   console.log(
-    `Attached portrait visual review for ${report.summary.visuallyReviewed}/${report.workloads.length} workloads -> ${reportPath}`,
+    `Attached portrait visual review for ${report.summary.visuallyReviewed} format cases -> ${reportPath}`,
   );
-  process.exit(0);
+  process.exit(report.summary.failed > 0 ? 1 : 0);
 }
 
 for (const directory of [outDir, mediaDir, runsDir]) mkdirSync(directory, { recursive: true });
 
 const core = await import(pathToFileURL(corePath).href);
-const { recordProject } = core;
+const { recordProject, CAPTURE_FORMATS, assertNativeCaptureForStage } = core;
 if (typeof recordProject !== 'function') {
   console.error('Core export recordProject is missing; rebuild the repository.');
+  process.exit(2);
+}
+if (!CAPTURE_FORMATS || typeof assertNativeCaptureForStage !== 'function') {
+  console.error('Core native capture formats are missing; rebuild the repository.');
   process.exit(2);
 }
 const require = (await import('node:module')).createRequire(join(root, 'package.json'));
@@ -444,18 +547,28 @@ const report = {
     host: 'local development machine (see docs/engineering/project-velocity-benchmarks.md)',
   },
   capture: {
-    ...CAPTURE,
-    note: 'Chromium screencast frames are CSS viewport pixels (measured: Playwright 1.66.1 does not upscale frames above the viewport); the compositor scales the 450x800 capture into the 1080x1920 stage.',
+    formats: Object.fromEntries(
+      FORMAT_IDS.map((id) => [
+        id,
+        {
+          viewport: CAPTURE_FORMATS[id].viewport,
+          presentation: CAPTURE_FORMATS[id].presentation,
+          deviceScaleFactor: CAPTURE_FORMATS[id].deviceScaleFactor,
+        },
+      ]),
+    ),
+    note: 'Chromium screencast frames are CSS viewport pixels (measured: Playwright 1.66.1 does not upscale frames above the viewport); the compositor scales the native capture into the matching presentation stage.',
   },
   workloads: [],
   summary: {},
   limits: [
     'All workloads are local responsive fixtures under tests/fixtures/velocity-apps; no third-party application was recorded in this run.',
-    'The 9:16 path is native portrait capture (mobile-sized 450x800 CSS viewport), not intelligent reframing of a landscape capture. Existing landscape recordings are still letterboxed when exported with the portrait-social variant.',
-    'Chromium screencast frames are CSS viewport pixels; the 450x800 capture is scaled into the 1080x1920 stage, so fine detail is softer than a native 1080-wide capture.',
-    'Square (1:1) and 4:5 presentations were not captured or visually qualified in this run; they stay review required.',
-    'A decoded 1080x1920 MP4 is not proof of a usable presentation: verdicts come only from the attached visual review, sampled stills and contact sheets, not full-motion playback.',
+    'The 9:16, 1:1 and 4:5 paths are native matching-viewport captures, not intelligent reframing of a landscape capture. Existing landscape recordings are still letterboxed when exported with the portrait-social variant.',
+    'Chromium screencast frames are CSS viewport pixels; captures are scaled into the presentation stage, so fine detail is softer than a native stage-resolution capture.',
+    'A decoded MP4 is not proof of a usable presentation: verdicts come only from the attached visual review, sampled stills and contact sheets, not full-motion playback.',
     'Only the recorded workloads are qualified; responsive behavior of other applications must be assessed per application.',
+    'Studio preview/record, present, discovery and batch preview still use 1920x1080. Device scale factor is persisted on run.json; provenance still records viewport only.',
+    'Pending motion changes are not included in this qualification; this uses the current integration-base camera.',
   ],
 };
 
@@ -463,53 +576,6 @@ const preflightBrowser = await chromium.launch();
 try {
   for (const workload of WORKLOADS) {
     const pageUrl = `${fixtureOrigin}/velocity-apps/${workload.fixture}/${workload.path ?? ''}`;
-    const context = await preflightBrowser.newContext({
-      viewport: CAPTURE.viewport,
-      deviceScaleFactor: 1,
-    });
-    const page = await context.newPage();
-    await page.goto(pageUrl, { waitUntil: 'load' });
-    const metrics = await page.evaluate(() => ({
-      innerWidth: window.innerWidth,
-      innerHeight: window.innerHeight,
-      scrollWidth: document.documentElement.scrollWidth,
-      scrollHeight: document.documentElement.scrollHeight,
-    }));
-    await context.close();
-    const layout = {
-      viewport: CAPTURE.viewport,
-      innerWidth: metrics.innerWidth,
-      innerHeight: metrics.innerHeight,
-      scrollWidth: metrics.scrollWidth,
-      scrollHeight: metrics.scrollHeight,
-      horizontalOverflowPx: Math.max(0, metrics.scrollWidth - metrics.innerWidth),
-      responsiveReflow: metrics.scrollWidth <= metrics.innerWidth,
-    };
-    console.log(
-      `portrait ${workload.id}: layout overflow ${layout.horizontalOverflowPx} px, scroll height ${layout.scrollHeight} px`,
-    );
-
-    const caseDir = join(mediaDir, workload.id);
-    rmSync(caseDir, { recursive: true, force: true });
-    mkdirSync(caseDir, { recursive: true });
-    const project = {
-      schemaVersion: 1,
-      name: `Portrait qualification: ${workload.id}`,
-      target: { url: pageUrl },
-      presentation: { ...CAPTURE.presentation },
-      steps: [
-        { id: 'step-001', action: 'navigate', url: pageUrl },
-        ...workload.steps.map((step, index) => ({
-          id: `step-${String(index + 2).padStart(3, '0')}`,
-          ...step,
-        })),
-        {
-          id: `step-${String(workload.steps.length + 2).padStart(3, '0')}`,
-          action: 'wait',
-          durationMs: 400,
-        },
-      ],
-    };
     const entry = {
       id: workload.id,
       workload: workload.id,
@@ -519,68 +585,152 @@ try {
       objective: workload.objective,
       expected: workload.expected,
       status: 'failed',
-      layout,
+      formats: {},
+      layout: null,
       capture: null,
       export: null,
       media: null,
       visualReview: null,
     };
     report.workloads.push(entry);
-    try {
-      const started = Date.now();
-      const run = await recordProject(project, {
-        outputDir: join(runsDir, workload.id),
-        capture: {
-          viewport: CAPTURE.viewport,
-          deviceScaleFactor: CAPTURE.deviceScaleFactor,
-        },
+
+    for (const formatId of FORMAT_IDS) {
+      const preset = CAPTURE_FORMATS[formatId];
+      const context = await preflightBrowser.newContext({
+        viewport: preset.viewport,
+        deviceScaleFactor: 1,
       });
-      const wallMs = Date.now() - started;
-      const manifest = JSON.parse(readFileSync(join(run.runDir, 'run.json'), 'utf8'));
-      const timeline = JSON.parse(readFileSync(join(run.runDir, 'timeline.json'), 'utf8'));
-      entry.capture = {
-        runDir: rel(run.runDir),
-        frames: run.frameCount,
-        durationMs: manifest.durationMs,
-        captureDurationMs: manifest.captureDurationMs,
-        viewport: manifest.viewport,
-        deviceScaleFactor: manifest.deviceScaleFactor,
-        timelineViewport: timeline.viewport,
-        wallMs,
+      const page = await context.newPage();
+      await page.goto(pageUrl, { waitUntil: 'load' });
+      const metrics = await page.evaluate(() => ({
+        innerWidth: window.innerWidth,
+        innerHeight: window.innerHeight,
+        scrollWidth: document.documentElement.scrollWidth,
+        scrollHeight: document.documentElement.scrollHeight,
+      }));
+      await context.close();
+      const layout = {
+        viewport: preset.viewport,
+        innerWidth: metrics.innerWidth,
+        innerHeight: metrics.innerHeight,
+        scrollWidth: metrics.scrollWidth,
+        scrollHeight: metrics.scrollHeight,
+        horizontalOverflowPx: Math.max(0, metrics.scrollWidth - metrics.innerWidth),
+        responsiveReflow: metrics.scrollWidth <= metrics.innerWidth,
       };
-      if (!run.videoPath) throw new Error('recordProject returned no video path');
-      const videoPath = join(caseDir, 'portrait-1080x1920.mp4');
-      const result = spawnSync(
-        'ffmpeg',
-        ['-v', 'error', '-y', '-i', run.videoPath, '-c', 'copy', videoPath],
-        {
-          encoding: 'utf8',
-        },
-      );
-      if (result.status !== 0) throw new Error(`copying export failed: ${result.stderr}`);
-      const probe = probeVideo(videoPath);
-      const decode = validateDecode(videoPath);
-      entry.export = {
-        video: rel(videoPath),
-        sourceVideo: rel(run.videoPath),
-        bytes: statSync(videoPath).size,
-        ffprobe: probe,
-        decode,
-      };
-      entry.media = renderReviewImages(videoPath, probe, caseDir);
-      const dimensionsMatch = probe.width === 1080 && probe.height === 1920;
-      entry.status = decode.ok ? 'recorded-exported' : 'failed';
-      entry.notes = dimensionsMatch
-        ? '1080x1920 export decoded cleanly; visual review is separate.'
-        : `Unexpected output dimensions ${probe.width}x${probe.height}.`;
       console.log(
-        `portrait ${workload.id}: ${probe.width}x${probe.height}, ${probe.durationSeconds}s, ${probe.decodedFrames} decoded, decode ${decode.ok ? 'ok' : 'FAILED'}, capture ${captureDuration(manifest)} ms, wall ${wallMs} ms`,
+        `portrait ${workload.id} ${formatId}: layout overflow ${layout.horizontalOverflowPx} px, scroll height ${layout.scrollHeight} px`,
       );
-    } catch (error) {
-      entry.status = 'failed';
-      entry.notes = error instanceof Error ? error.message : String(error);
-      console.error(`portrait ${workload.id}: FAILED — ${entry.notes}`);
+
+      const caseDir = join(mediaDir, workload.id, formatId.replace(':', 'x'));
+      rmSync(caseDir, { recursive: true, force: true });
+      mkdirSync(caseDir, { recursive: true });
+      const project = {
+        schemaVersion: 1,
+        name: `Portrait qualification: ${workload.id} ${formatId}`,
+        target: { url: pageUrl },
+        presentation: { ...preset.presentation, ...PRESENTATION_LOOK },
+        steps: [
+          { id: 'step-001', action: 'navigate', url: pageUrl },
+          ...workload.steps.map((step, index) => ({
+            id: `step-${String(index + 2).padStart(3, '0')}`,
+            ...step,
+          })),
+          {
+            id: `step-${String(workload.steps.length + 2).padStart(3, '0')}`,
+            action: 'wait',
+            durationMs: 400,
+          },
+        ],
+      };
+      const formatEntry = {
+        id: formatId,
+        status: 'failed',
+        layout,
+        capture: null,
+        export: null,
+        media: null,
+        visualReview: null,
+      };
+      entry.formats[formatId] = formatEntry;
+      try {
+        const started = Date.now();
+        const run = await recordProject(project, {
+          outputDir: join(runsDir, workload.id, formatId.replace(':', 'x')),
+          capture: {
+            viewport: preset.viewport,
+            deviceScaleFactor: preset.deviceScaleFactor,
+          },
+        });
+        const wallMs = Date.now() - started;
+        const manifest = JSON.parse(readFileSync(join(run.runDir, 'run.json'), 'utf8'));
+        const timeline = JSON.parse(readFileSync(join(run.runDir, 'timeline.json'), 'utf8'));
+        assertNativeCaptureForStage(manifest.viewport, preset.presentation);
+        if (
+          manifest.viewport.width !== preset.viewport.width ||
+          manifest.viewport.height !== preset.viewport.height
+        ) {
+          throw new Error(
+            `recorded viewport ${manifest.viewport.width}x${manifest.viewport.height} did not preserve ${preset.viewport.width}x${preset.viewport.height}`,
+          );
+        }
+        formatEntry.capture = {
+          runDir: rel(run.runDir),
+          frames: run.frameCount,
+          durationMs: manifest.durationMs,
+          captureDurationMs: manifest.captureDurationMs,
+          viewport: manifest.viewport,
+          deviceScaleFactor: manifest.deviceScaleFactor,
+          timelineViewport: timeline.viewport,
+          wallMs,
+        };
+        if (!run.videoPath) throw new Error('recordProject returned no video path');
+        const videoPath = join(
+          caseDir,
+          `native-${preset.presentation.width}x${preset.presentation.height}.mp4`,
+        );
+        const result = spawnSync(
+          'ffmpeg',
+          ['-v', 'error', '-y', '-i', run.videoPath, '-c', 'copy', videoPath],
+          {
+            encoding: 'utf8',
+          },
+        );
+        if (result.status !== 0) throw new Error(`copying export failed: ${result.stderr}`);
+        const probe = probeVideo(videoPath);
+        const decode = validateDecode(videoPath);
+        formatEntry.export = {
+          video: rel(videoPath),
+          sourceVideo: rel(run.videoPath),
+          bytes: statSync(videoPath).size,
+          ffprobe: probe,
+          decode,
+        };
+        formatEntry.media = renderReviewImages(videoPath, probe, caseDir);
+        formatEntry.status = 'recorded-exported';
+        if (!evidenceValid(formatEntry, preset)) {
+          formatEntry.status = 'failed';
+          formatEntry.notes =
+            'Capture or export evidence failed validation (viewport, dimensions, frames, duration, decode or media).';
+        } else {
+          formatEntry.notes = `${preset.presentation.width}x${preset.presentation.height} export decoded cleanly; visual review is separate.`;
+        }
+        console.log(
+          `portrait ${workload.id} ${formatId}: ${probe.width}x${probe.height}, ${probe.durationSeconds}s, ${probe.decodedFrames} decoded, decode ${decode.ok ? 'ok' : 'FAILED'}, capture ${captureDuration(manifest)} ms, wall ${wallMs} ms`,
+        );
+      } catch (error) {
+        formatEntry.status = 'failed';
+        formatEntry.notes = error instanceof Error ? error.message : String(error);
+        console.error(`portrait ${workload.id} ${formatId}: FAILED — ${formatEntry.notes}`);
+      }
     }
+
+    const portrait = entry.formats['9:16'];
+    entry.status = aggregateStatus(entry, report.capture.formats);
+    entry.layout = portrait?.layout ?? null;
+    entry.capture = portrait?.capture ?? null;
+    entry.export = portrait?.export ?? null;
+    entry.media = portrait?.media ?? null;
   }
 } finally {
   await preflightBrowser.close();
@@ -588,12 +738,8 @@ try {
 }
 
 report.summary = {
-  workloads: report.workloads.length,
-  recordedExported: report.workloads.filter((entry) => entry.status === 'recorded-exported').length,
-  failed: report.workloads.filter((entry) => entry.status === 'failed').length,
-  visuallyReviewed: 0,
-  matrix: Object.fromEntries(report.workloads.map((entry) => [entry.id, formatMatrix(entry)])),
-  note: 'Status recorded-exported means native portrait Chromium recording, composed 1080x1920 MP4, FFmpeg full-decode validation, ffprobe metadata, stills, a phone-scale still and a contact sheet exist. It does not mean the film was visually approved.',
+  ...summarize(report),
+  note: 'Status recorded-exported means native matching-viewport Chromium recording, composed MP4 at the format stage, FFmpeg full-decode validation, ffprobe metadata, stills, a phone-scale still and a contact sheet exist. It does not mean the film was visually approved.',
 };
 
 function captureDuration(manifest) {
@@ -603,6 +749,6 @@ function captureDuration(manifest) {
 writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`);
 writeMarkdown(report);
 console.log(
-  `\nportrait qualification: ${report.summary.recordedExported}/${report.summary.workloads} recorded and exported, ${report.summary.failed} failed -> ${reportPath}`,
+  `\nportrait qualification: ${report.summary.recordedExported}/${report.summary.formatCases} format cases recorded and exported, ${report.summary.failed} failed -> ${reportPath}`,
 );
 process.exitCode = report.summary.failed > 0 ? 1 : 0;
