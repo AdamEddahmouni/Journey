@@ -22,15 +22,33 @@
 - **Adjust the edit.** Reuse the captured frames to change the theme or pace and export MP4, WebM or GIF locally.
 - **Choose who plans.** Use default planning without a model, author steps yourself, or connect an optional experimental AI provider.
 
-Install from source. Browser recording uses Chromium on [tested Windows 11 and WSL2 environments](docs/product/compatibility.md).
+Available from [npm](https://www.npmjs.com/package/journey-demo/v/0.3.0) or from source. Browser recording uses Chromium on [tested Windows 11 and WSL2 environments](docs/product/compatibility.md).
 See [milestone and release status](docs/engineering/status.md) and the [Apache 2.0 license](LICENSE).
 
 ## Get started
 
 Source milestone [![Version](https://img.shields.io/badge/version-v0.3.0-65D6E8?labelColor=0B0F14)](docs/engineering/status.md)
 
-Requires **Node.js 22.13+, 24 or 26** (LTS lines only; 26 recommended), **pnpm 11+**, **Chromium
-via Playwright** and **FFmpeg** (with `ffprobe`) on `PATH`.
+Requires **Node.js 22.13+, 24 or 26** (26 recommended), **Chromium via Playwright** and **FFmpeg** (with `ffprobe`) on `PATH` for recording and video export.
+
+### Install from npm
+
+[![npm version](https://img.shields.io/badge/npm-0.3.0-65D6E8?labelColor=0B0F14)](https://www.npmjs.com/package/journey-demo/v/0.3.0)
+
+```sh
+npm install -g journey-demo@0.3.0
+npx --yes playwright@1.66.1 install chromium
+journey doctor
+journey studio
+```
+
+Try the CLI without a global installation using `npx journey-demo@0.3.0 --help`. The npm
+package includes Studio. Package installation and Studio smoke tests [passed on Windows, Linux and macOS](https://github.com/AdamEddahmouni/Journey/actions/runs/52242814507). Full recording compatibility is documented separately.
+
+### Build from source
+
+Requires **pnpm 11+**. The commands below use the repository checkout. With the npm installation,
+replace `pnpm journey` with `journey`. The bundled Signal sample requires the checkout.
 
 ```sh
 # From the root of this checkout or extracted source archive
@@ -235,7 +253,7 @@ use the CLI with `--no-frames` when the screen is sensitive. See
 
 ## Compatibility and limitations
 
-Requires **Node.js 22.13+, 24 or 26** (LTS lines only; 26 recommended) and **pnpm 11+**.
+Requires **Node.js 22.13+, 24 or 26** (26 recommended). Source builds also need **pnpm 11+**.
 Qualified: **Windows 11 (x64)**, and **Linux (x64, WSL2 Ubuntu)** when FFmpeg is available.
 macOS, ARM64 and native Linux are not qualified. Browser automation is Chromium-only via
 Playwright. Journey demonstrates web applications it can reach over HTTP(S); it is not a hardened
@@ -245,11 +263,7 @@ Read [Compatibility](docs/product/compatibility.md) and the
 [containment boundaries](SECURITY.md#containment-boundaries) before demonstrating against an
 application that writes state.
 
-This is **v0.3.0** on `main`. v0.2.0 and v0.3.0 are qualified milestones; neither is tagged or
-published. The only git tag is `v0.1.0`, and no npm package or GitHub Release has been published
-for Journey. Install from source. Unreleased desktop-agent work is on `main` after v0.3.0. The
-official release still requires founder approval; see [repository status](docs/engineering/status.md)
-and the [release policy](docs/engineering/release-and-maintenance.md).
+The first npm distribution, [`journey-demo@0.3.0`](https://www.npmjs.com/package/journey-demo/v/0.3.0), was published on December 28, 2026 from the qualified December 28 checkout. It includes desktop-agent work added after the December 18 milestone. See the [repository status](docs/engineering/status.md) and [release policy](docs/engineering/release-and-maintenance.md) for separate npm, tag and GitHub Release records.
 
 ## Contributing
 
