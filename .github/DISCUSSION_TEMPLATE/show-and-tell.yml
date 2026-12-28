@@ -1,0 +1,28 @@
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Show something you recorded or built with Journey—demos, workflows, or lessons learned.
+
+        **Do not** include private customer data, credentials, session storage, or URLs that require authentication. Prefer a public sample app or a redacted recording.
+  - type: input
+    id: app
+    attributes:
+      label: Application or site demonstrated
+      placeholder: Public URL or a short description of the target
+    validations:
+      required: true
+  - type: textarea
+    id: approach
+    attributes:
+      label: How you recorded it
+      description: CLI vs Studio, notable project settings, or pacing choices.
+    validations:
+      required: true
+  - type: textarea
+    id: media
+    attributes:
+      label: Recording or media link
+      description: Paste a hosted MP4/GIF link, or note what you attached to this discussion. Redact anything private.
+    validations:
+      required: false
