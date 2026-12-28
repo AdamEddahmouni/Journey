@@ -40,9 +40,9 @@ project file or client is critical.
 
 ## 3. Branches
 
-- Work on a short-lived branch from `main`: `<type>/<short-slug>` such as `fix/scroll-target` or
-  `docs/contributing-guide`.
-- One branch, one purpose. Rebase on `main` rather than merging `main` into the branch when possible.
+- Work on a short-lived branch from `main`, or a declared public integration base for stacked PRs:
+  `<type>/<short-slug>` such as `fix/scroll-target` or `docs/contributing-guide`.
+- One branch, one purpose. Rebase on the actual PR base rather than merging it into the branch when possible.
 - Delete the branch after merge.
 - Never rewrite `main` or a shared branch. Force-push only your own feature branch, and never while someone
   else is reviewing it without telling them.
