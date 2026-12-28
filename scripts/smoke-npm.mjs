@@ -1,0 +1,58 @@
+/** Qualify the actual npm tarball in a directory outside the repository. */
+import { spawnSync } from 'node:child_process';
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const tarball = resolve(process.argv[2]);
+const temp = mkdtempSync(join(tmpdir(), 'journey-npm-smoke-'));
+function run(command, args) {
+  const result = spawnSync(command, args, {
+    cwd: temp,
+    stdio: 'inherit',
+    shell: process.platform === 'win32',
+  });
+  if (result.status !== 0) throw new Error(command + ' failed');
+}
+try {
+  copyFileSync(tarball, join(temp, 'journey-demo.tgz'));
+  run('npm', ['install', './journey-demo.tgz', '--no-audit', '--no-fund']);
+  const installed = join(temp, 'node_modules/journey-demo');
+  const manifest = JSON.parse(readFileSync(join(installed, 'package.json'), 'utf8'));
+  if (
+    manifest.name !== 'journey-demo' ||
+    Object.keys(manifest.dependencies).some((name) => name.startsWith('@journey/'))
+  ) {
+    throw new Error('Invalid public manifest');
+  }
+  const bin = join(
+    temp,
+    'node_modules/.bin',
+    process.platform === 'win32' ? 'journey.cmd' : 'journey',
+  );
+  if (!existsSync(bin)) throw new Error('npm did not create the journey binary');
+  run('npm', ['exec', '--offline', '--', 'journey', '--version']);
+  run('npm', ['exec', '--offline', '--', 'journey', '--help']);
+  process.chdir(temp);
+  const { startStudioServer } = await import(
+    pathToFileURL(join(installed, 'studio/dist-server/server/app.js')).href
+  );
+  const handle = await startStudioServer({ port: 0, openBrowser: false });
+  try {
+    const health = await fetch(new URL('/api/health', handle.url));
+    if (!health.ok || !(await health.json()).ok) throw new Error('Studio health failed');
+    const home = await fetch(handle.url);
+    const html = await home.text();
+    if (!home.ok || !html.includes('<script')) throw new Error('Studio UI is missing');
+    const asset = html.match(/<script[^>]+src="([^"]+)"/)?.[1];
+    if (!asset || !(await fetch(new URL(asset, handle.url))).ok)
+      throw new Error('Studio JS asset is missing');
+  } finally {
+    await handle.close();
+  }
+  console.log('Installed CLI and Studio passed.');
+} finally {
+  process.chdir(tmpdir());
+  rmSync(temp, { recursive: true, force: true });
+}
