@@ -62,7 +62,7 @@
 </table>
 
 Four studies of a cursor in motion—follow the cyan dots through split type, a red orbit, and a final
-leap across the page. [**Watch the 15-second campaign film**](https://github.com/AdamEddahmouni/Journey/raw/main/site/assets/journey-in-motion.mp4) (silent MP4): saved steps light up as Journey switches between three views of the Signal dashboard.
+leap across the page. [**Watch the 15-second campaign film in the collection**](https://adameddahmouni.github.io/Journey/collection.html) (silent MP4): saved steps light up as Journey switches between three views of the Signal dashboard.
 
 **Blood Browser** is an experimental engine still in development ([#119](https://github.com/AdamEddahmouni/Journey/pull/119)). It isn't part of the current release, which records with Chromium.
 
