@@ -110,7 +110,8 @@ fix(protocol)!: rename the step timeout field
 ## Pull request expectations
 
 - CI must be green; a red PR is not ready for review.
-- The PR title follows the commit convention - it becomes the squash commit message.
+- The PR title follows the commit convention - it becomes the squash commit message. CI runs the same
+  commitlint rules on pull request titles (Dependabot PRs are exempt).
 - Explain how you tested it - real command output, not a description of intent.
 - New protocol actions or fields start in `packages/protocol` with validation and tests.
 - Update docs when behavior or commands change.

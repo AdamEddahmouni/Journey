@@ -57,7 +57,8 @@ The final adoption test: does it remove a real class of mistake, or would it jus
 This section is the reference for CI triggers, artifacts and required checks.
 
 `pnpm verify` (build → lint → format check → docs check → typecheck → tests) on pushes to `main` and on
-pull requests. The Windows helper tests (`packages/core/src/desktop/windows.test.ts`, including the live
+pull requests. On pull requests (except Dependabot), the `pr-title` job validates the PR title with
+commitlint so squash-merge subjects stay Conventional Commits–compatible. The Windows helper tests (`packages/core/src/desktop/windows.test.ts`, including the live
 GDI capture check) run on `windows-latest` on every pull request, on pushes to `main` and on dispatch,
 because the embedded PowerShell helper only runs on Windows; the job fails if the live check cannot run.
 Media qualification setup and commands live in one reusable workflow,
@@ -75,7 +76,7 @@ qualification scripts, tests or fixtures, or the CI and qualification workflow f
 workflow starts on every pull request and a `Media qualification` gate job reports success when no
 media path changed, so the required check is never left pending. It can also be dispatched manually
 and uploads `media-recording-qualification` and `media-capture-benchmark`. The required checks on
-`main` are `Media qualification`, `verify (22.13)`, `verify (24)`, `verify (26)`, `site` and
+`main` are `Media qualification`, `pr-title`, `verify (22.13)`, `verify (24)`, `verify (26)`, `site` and
 `windows-helper`; the `recording` job runs only on pushes to `main` and manual dispatch, so it is
 not a pull-request required check. The website check (`pnpm check:site`) runs in its own job on
 pushes to `main`, pull requests and dispatch; it checks layout, keyboard order, accessibility
