@@ -350,6 +350,33 @@ try {
   if (reduced.video !== 'none') problems.push('reduced motion still shows the demo video');
   if (reduced.toggle !== 'none') problems.push('reduced motion still shows the video control');
 
+  // Compare each displayed action to the downloadable project, then run those
+  // actions on the bundled dashboard. Keep the check independent of the engine.
+  const project = JSON.parse(readFileSync(join(siteDir, 'signal/demo.journey.json'), 'utf8'));
+  const clicks = project.steps.filter((step) => step.action === 'click');
+  const buttons = page.locator('.ranges button');
+  if ((await buttons.count()) !== clicks.length) problems.push('sample click count differs');
+  for (const [index, step] of clicks.entries()) {
+    await buttons.nth(index).press('Enter');
+    const shown = JSON.parse(await page.locator('.inspect code').innerText());
+    if (JSON.stringify(shown) !== JSON.stringify(step)) {
+      problems.push(`incorrect walkthrough step ${step.id}`);
+    }
+    await page.locator('#result').evaluate((image) => image.decode());
+  }
+  await page.goto(new URL('signal/index.html', page.url()).href);
+  for (const step of clicks) {
+    const before = await page.locator('output').innerText();
+    const button = page.getByRole('button', { name: step.target.name, exact: true });
+    await button.click();
+    if (
+      (await button.getAttribute('aria-pressed')) !== 'true' ||
+      (await page.locator('output').innerText()) === before
+    ) {
+      problems.push(`sample did not update on ${step.id}`);
+    }
+  }
+
   await page.close();
 } finally {
   await browser.close();
