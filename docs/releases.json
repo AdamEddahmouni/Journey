@@ -9,7 +9,12 @@
       "tag": null,
       "githubRelease": false,
       "notes": "docs/release/v0.3.0.md",
-      "evidence": "docs/engineering/v0.3.0-checkpoint-5.md"
+      "evidence": "docs/engineering/v0.3.0-checkpoint-5.md",
+      "npmRelease": {
+        "name": "journey-demo",
+        "date": "2026-12-28",
+        "sourceCommit": "547e6520c5fe3b53097094f61f03e5f08ab1f524"
+      }
     },
     {
       "version": "0.2.0",
