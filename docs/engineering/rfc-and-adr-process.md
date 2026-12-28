@@ -9,12 +9,12 @@ Governance roles and merges are in [GOVERNANCE.md](../../GOVERNANCE.md). The ADR
 
 ## Choose the right venue
 
-| Situation                                                                  | Venue                                                                                                                        |
-| -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| Bug, small fix, docs typo, test gap                                        | Issue (bug template) or direct PR if trivial                                                                                 |
-| Feature idea or UX change                                                  | Issue (feature template) or [Discussions](https://github.com/AdamEddahmouni/Journey/discussions) before large implementation |
-| Design with trade-offs, multiple valid approaches, or cross-package impact | **RFC** in an issue (or Discussion) before substantial code                                                                  |
-| Accepted direction that should outlive the PR thread                       | **ADR** in `docs/decisions/`                                                                                                 |
+| Situation                                                                  | Venue                                                                                                                                                                                                                                        |
+| -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Bug, small fix, docs typo, test gap                                        | Issue (bug template) or direct PR if trivial                                                                                                                                                                                                 |
+| Feature idea or UX change                                                  | Issue (feature template) or [Discussions](https://github.com/AdamEddahmouni/Journey/discussions) before large implementation                                                                                                                 |
+| Design with trade-offs, multiple valid approaches, or cross-package impact | **RFC** in an issue (or Discussion) before substantial code                                                                                                                                                                                  |
+| Accepted direction that should outlive the PR thread                       | **ADR** in `docs/decisions/`                                                                                                                                                                                                                 |
 | Security-sensitive behavior                                                | Report vulnerabilities via private reporting in [SECURITY.md](../../SECURITY.md); use an **RFC** (issue or Discussion) for planned security or design changes before large implementation; ADR when the threat model or boundary is accepted |
 
 Lazy consensus applies: if maintainers do not object after a reasonable discussion window and
