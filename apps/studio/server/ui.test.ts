@@ -149,6 +149,26 @@ describe.skipIf(!hasUi)('Studio UI', () => {
     }
   }, 120_000);
 
+  it('reflects API outages in the banner and recovers when the server returns', async () => {
+    const port = Number(new URL(baseUrl).port);
+    await page.goto(baseUrl);
+    await poll(() => page.getByText('Loading saved projects…').count()).toBe(0);
+
+    await app.close();
+    await page.getByRole('button', { name: 'Refresh' }).first().click();
+    await poll(() => page.getByText('Cannot reach the Studio API.').count()).toBeGreaterThan(0);
+
+    app = await createStudioServer({
+      port,
+      runsDir: join(directory, 'runs'),
+      projectsDir: join(directory, 'projects'),
+      uiDir,
+    });
+    await app.listen({ port, host: '127.0.0.1' });
+    await page.getByRole('button', { name: 'Check API again' }).click();
+    await poll(() => page.getByText('Cannot reach the Studio API.').count()).toBe(0);
+  }, 120_000);
+
   it('operates primary controls from the keyboard', async () => {
     await page.goto(baseUrl);
     await importProject();

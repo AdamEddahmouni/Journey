@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { OpenSessionResponse, SessionSummary } from '@shared/types';
+import { PanelApiError } from '@/components/PanelApiError';
 import { api, postJson } from '@/lib/api';
 import { errorMessage } from '@/lib/utils';
 
@@ -21,15 +22,19 @@ export function SessionsPanel({
 }) {
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [opening, setOpening] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
+    setLoading(true);
     try {
       const payload = await api<{ sessions: SessionSummary[] }>('/api/sessions');
       setSessions(payload.sessions);
       setError(null);
     } catch (cause) {
-      setError(errorMessage(cause));
+      setError(cause);
+    } finally {
+      setLoading(false);
     }
   }, []);
 
@@ -49,7 +54,7 @@ export function SessionsPanel({
       await load();
     } catch (cause) {
       const message = errorMessage(cause);
-      setError(message);
+      setError(cause);
       onError(message);
     } finally {
       setOpening(null);
@@ -72,21 +77,23 @@ export function SessionsPanel({
           type="button"
           className="inline-flex min-h-6 items-center text-xs text-neutral-400 hover:text-neutral-300"
           onClick={() => void load()}
+          disabled={loading}
         >
-          Refresh
+          {loading ? 'Loading…' : 'Refresh'}
         </button>
       </div>
-      {error && (
-        <p role="alert" className="text-sm text-red-400">
-          {error}
-        </p>
+      {error !== null && (
+        <PanelApiError error={error} onRetry={() => void load()} retryLabel="Retry load" />
       )}
-      {sessions.length === 0 ? (
+      {loading && error === null && (
+        <p className="text-sm text-neutral-400">Loading agent sessions…</p>
+      )}
+      {!loading && error === null && sessions.length === 0 ? (
         <p className="text-sm text-neutral-400">
           No recorded desktop sessions yet. Record one with <code>journey agent --record</code> and
           it appears here.
         </p>
-      ) : (
+      ) : sessions.length > 0 ? (
         <ul className="grid min-w-0 gap-2">
           {sessions.map((session) => (
             <li
@@ -113,7 +120,7 @@ export function SessionsPanel({
             </li>
           ))}
         </ul>
-      )}
+      ) : null}
     </section>
   );
 }

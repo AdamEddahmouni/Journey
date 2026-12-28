@@ -36,7 +36,9 @@ import { StepList } from '@/components/StepList';
 import { Timeline } from '@/components/Timeline';
 import { VideoPanel } from '@/components/VideoPanel';
 import { useJobStream } from '@/hooks/useJobStream';
-import { api, postJson } from '@/lib/api';
+import { PanelApiError } from '@/components/PanelApiError';
+import { isUnreachableStudioApiError } from '@/lib/api-errors';
+import { api, postJson, subscribeStudioApiConnectivity } from '@/lib/api';
 import { buildDiagnostics } from '@/lib/diagnostics';
 import { stepsChangeKey } from '@/lib/steps';
 import { errorMessage } from '@/lib/utils';
@@ -99,6 +101,11 @@ export default function App() {
   const [runs, setRuns] = useState<RunSummary[]>([]);
   const [projectRefresh, setProjectRefresh] = useState(0);
   const [aiInfo, setAiInfo] = useState<HealthResponse['ai'] | null>(null);
+  /** Null until the first health probe finishes. */
+  const [apiReachable, setApiReachable] = useState<boolean | null>(null);
+  const [apiReachabilityError, setApiReachabilityError] = useState<unknown>(null);
+  const previousApiReachability = useRef<boolean | null>(null);
+  const healthProbeSequence = useRef(0);
   const [undoStack, setUndoStack] = useState<JourneyProject[]>([]);
   const [redoStack, setRedoStack] = useState<JourneyProject[]>([]);
   /** The last continuous edit, so its changes share one undo entry. */
@@ -129,18 +136,54 @@ export default function App() {
     void refreshRuns();
   }, [refreshRuns]);
 
-  // What the AI planner would send, and where - shown before anything leaves
-  // the machine. The endpoint is an origin; the key never reaches the UI.
-  useEffect(() => {
-    void (async () => {
-      try {
-        const health = await api<HealthResponse>('/api/health');
-        setAiInfo(health.ai ?? null);
-      } catch {
-        // Generic disclosure wording is used if health is unavailable.
+  const probeApiHealth = useCallback(async () => {
+    const request = ++healthProbeSequence.current;
+    try {
+      const health = await api<HealthResponse>('/api/health');
+      if (request !== healthProbeSequence.current) return;
+      const recovered = previousApiReachability.current === false;
+      previousApiReachability.current = true;
+      setAiInfo(health.ai ?? null);
+      setApiReachable(true);
+      setApiReachabilityError(null);
+      if (recovered) {
+        // Keep effects outside React's state updater, which must stay pure.
+        setProjectRefresh((key) => key + 1);
+        void refreshRuns();
       }
-    })();
-  }, []);
+    } catch (cause) {
+      if (request !== healthProbeSequence.current) return;
+      if (!isUnreachableStudioApiError(cause)) return;
+      previousApiReachability.current = false;
+      setAiInfo(null);
+      setApiReachable(false);
+      setApiReachabilityError(cause);
+    }
+  }, [refreshRuns]);
+
+  useEffect(() => {
+    const unsubscribe = subscribeStudioApiConnectivity((reachable, error) => {
+      const recovered = previousApiReachability.current === false && reachable;
+      previousApiReachability.current = reachable;
+      if (reachable) {
+        setApiReachable(true);
+        setApiReachabilityError(null);
+        if (recovered) {
+          void probeApiHealth();
+          setProjectRefresh((key) => key + 1);
+          void refreshRuns();
+        }
+        return;
+      }
+      if (error !== undefined && isUnreachableStudioApiError(error)) {
+        setAiInfo(null);
+        setApiReachable(false);
+        setApiReachabilityError(error);
+      }
+    });
+    void probeApiHealth();
+    return unsubscribe;
+  }, [probeApiHealth, refreshRuns]);
 
   const handleJobEvent = useCallback(
     (event: JobEvent) => {
@@ -652,6 +695,14 @@ export default function App() {
           </span>
         </header>
 
+        {apiReachable === false && (
+          <PanelApiError
+            error={apiReachabilityError}
+            onRetry={() => void probeApiHealth()}
+            retryLabel="Check API again"
+          />
+        )}
+
         {error && (
           <div
             role="alert"
@@ -673,6 +724,8 @@ export default function App() {
         ) : (
           <>
             <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[1.1fr_1fr]">
+              {/* What the AI planner would send, and where - shown before anything leaves
+                  the machine. The endpoint is an origin; the key never reaches the UI. */}
               <SourcePanel
                 options={source}
                 onChange={(patch) => setSource((current) => ({ ...current, ...patch }))}
