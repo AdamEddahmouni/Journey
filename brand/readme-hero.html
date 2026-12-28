@@ -1,129 +1,67 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <title>Journey README hero</title>
-    <style>
-      * {
-        box-sizing: border-box;
-      }
-      html,
-      body {
-        margin: 0;
-        width: 1280px;
-        height: 420px;
-        overflow: hidden;
-      }
-      body {
-        position: relative;
-        display: flex;
-        align-items: center;
-        gap: 44px;
-        padding: 0 58px;
-        background: #070b10;
-        color: #f3f5f7;
-        font-family: 'Segoe UI', ui-sans-serif, system-ui, sans-serif;
-      }
-      .grid {
-        position: absolute;
-        inset: 0;
-        background-image: radial-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px);
-        background-size: 24px 24px;
-        mask-image: radial-gradient(80% 90% at 30% 50%, #000 20%, transparent 100%);
-      }
-      .glow {
-        position: absolute;
-        inset: -60% -10%;
-        background:
-          radial-gradient(40% 50% at 18% 30%, rgba(101, 214, 232, 0.14), transparent 70%),
-          radial-gradient(36% 50% at 90% 90%, rgba(43, 127, 146, 0.14), transparent 70%);
-      }
-      .mark {
-        position: relative;
-        width: 132px;
-        height: 132px;
-        flex: none;
-      }
-      .copy {
-        position: relative;
-        display: grid;
-        flex: 1;
-        min-width: 0;
-        gap: 12px;
-      }
-      h1 {
-        margin: 0;
-        font-size: 58px;
-        font-weight: 650;
-        letter-spacing: -0.03em;
-        line-height: 1;
-      }
-      p {
-        margin: 0;
-        font-size: 24px;
-        color: #c6ced8;
-        letter-spacing: -0.01em;
-      }
-      .meta {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 16px;
-        font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
-        font-size: 14px;
-        color: #7c8794;
-      }
-      .meta span::before {
-        content: '·';
-        margin-right: 16px;
-        color: #2b7f92;
-      }
-      .meta span:first-child::before {
-        content: none;
-      }
-      .shot {
-        position: relative;
-        margin: 0;
-        width: 430px;
-        flex: none;
-        border: 1px solid rgba(255, 255, 255, 0.13);
-        border-radius: 12px;
-        overflow: hidden;
-        background: #0f141b;
-        box-shadow: 0 26px 70px rgba(0, 0, 0, 0.55);
-        transform: rotate(1.1deg);
-      }
-      .shot img {
-        display: block;
-        width: 100%;
-        height: auto;
-      }
-      .shot figcaption {
-        padding: 8px 12px;
-        border-top: 1px solid rgba(255, 255, 255, 0.08);
-        font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
-        font-size: 11px;
-        letter-spacing: 0.08em;
-        text-transform: uppercase;
-        color: #7c8794;
-      }
-    </style>
-  </head>
-  <body>
-    <div class="glow"></div>
-    <div class="grid"></div>
-    <img class="mark" src="journey-mark.svg" alt="" />
-    <div class="copy">
-      <h1>Journey</h1>
-      <p>Product demos that look directed.</p>
-      <div class="meta">
-        <span>local-first</span>
-        <span>deterministic planning</span>
-        <span>MP4 · WebM · GIF</span>
-      </div>
-    </div>
-    <figure class="shot">
-      <img src="frames/grafana.png" alt="A frame from a Journey-recorded demonstration" />
-      <figcaption>recorded with Journey · 1080p stage</figcaption>
-    </figure>
-  </body>
+  <meta charset="utf-8" /><title>Journey</title
+  ><style>
+    body {
+      margin: 0;
+      background: #101214;
+      color: #f8f5ed;
+      font-family: Georgia, serif;
+      overflow: hidden;
+    }
+    svg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+    h1 {
+      margin: 0;
+      font-weight: 400;
+      letter-spacing: -0.072em;
+    }
+    p {
+      margin: 0;
+      color: #76dbea;
+      font-style: italic;
+      letter-spacing: -0.05em;
+    }
+    small {
+      font:
+        700 20px Consolas,
+        monospace;
+      letter-spacing: 3px;
+      text-transform: uppercase;
+    }
+    h1 {
+      font-size: 198px;
+      line-height: 1.12;
+    }
+    p {
+      font-size: 68px;
+    }
+    main {
+      margin: 47px 0 0 64px;
+    }
+  </style>
+  <main>
+    <small>Open source &nbsp; / &nbsp; Local rendering</small>
+    <h1>Journey</h1>
+    <p>Product demos as code.</p>
+  </main>
+  <svg viewBox="0 0 1280 420" aria-hidden="true">
+    <path
+      d="M760 330 C925 350 890 86 1130 110"
+      fill="none"
+      stroke="#76dbea"
+      stroke-linecap="round"
+      stroke-width="12"
+      stroke-dasharray="1 25"
+    />
+    <path
+      transform="translate(1135 77) rotate(-13)"
+      d="M0 0 V101 L28 79 L48 122 L70 111 L48 69 H89 Z"
+      fill="#f8f5ed"
+    />
+  </svg>
 </html>
