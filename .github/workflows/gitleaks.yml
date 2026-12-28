@@ -37,4 +37,4 @@ jobs:
           tar -xzf "${archive}"
           sudo install -m 0755 gitleaks /usr/local/bin/gitleaks
       - name: Run Gitleaks
-        run: gitleaks detect --source . --redact=100
+        run: gitleaks detect --source . --log-opts=HEAD --redact=100 --verbose
