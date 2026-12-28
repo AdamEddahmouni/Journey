@@ -475,8 +475,9 @@ status, and whether Blood or Bloodshot contributed directly.
   sources (C2, C3)."
 - Source evidence: C2, C3, C10; Studio preset controls in `docs/usage/studio.md`; qualification
   vocabulary in `docs/engineering/qualification-status.md`.
-- Source commit: presentation and portrait work through `7c60bbc` / `d2eabd0`; claims alignment
-  the experimental integration candidate at `3b0941a`.
+- Source commit: portrait and presentation-preset evidence on the public integration squash
+  `304149bd39020e813e3a2ea5be998860bca1dcb7` (`promotion/blood-next-engine`); C14 text alignment
+  only (no new measurement in this entry).
 - Baseline: marketing copy treated all listed presets as interchangeable 'stage-sized clips'.
 - Current result: presets are configuration; evidence-backed qualification is per aspect and case.
 - Units: presets, pixels, cases.
