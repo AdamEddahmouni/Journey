@@ -5,6 +5,8 @@ decides what - enough to be predictable, not a corporate charter.
 
 ## Roles
 
+The current people in each role are listed in [MAINTAINERS.md](MAINTAINERS.md).
+
 - **Founder / lead maintainer** - owns the project direction, the roadmap, releases, repository settings and
   the final decision on licensing. Currently Adam Eddahmouni.
 - **Maintainers** - review and merge changes, triage issues, steward releases. Added when someone has shown
