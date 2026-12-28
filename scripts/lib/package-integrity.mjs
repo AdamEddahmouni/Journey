@@ -1,10 +1,19 @@
 import { createHash } from 'node:crypto';
-import { createReadStream } from 'node:fs';
-import { readFileSync, statSync } from 'node:fs';
-import { join, resolve, sep } from 'node:path';
+import { readFileSync, readdirSync, statSync, lstatSync, realpathSync } from 'node:fs';
+import { join, resolve, relative, sep } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 const SHA256SUMS_LINE = /^([a-f0-9]{64})\s{2}(.+)$/;
+
+const DISTRIBUTABLE_SUFFIXES = [
+  '.tar.gz',
+  '.tgz',
+  '.zip',
+  '.mp4',
+  '.png',
+  'sbom.cdx.json',
+  'provenance.json',
+];
 
 export function sha256Buffer(buffer) {
   return createHash('sha256').update(buffer).digest('hex');
@@ -65,6 +74,37 @@ export function readProvenance(packagingDir) {
     throw new Error('provenance.json is missing version');
   }
   return document;
+}
+
+function isDistributableArtifactPath(relativePath) {
+  return DISTRIBUTABLE_SUFFIXES.some((suffix) => relativePath.endsWith(suffix));
+}
+
+function walkPackagingFiles(packagingDir, cliPrefix) {
+  const found = [];
+  const walk = (directory) => {
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      const path = join(directory, entry.name);
+      if (entry.isDirectory()) {
+        if (path.startsWith(cliPrefix + sep) || path === cliPrefix) continue;
+        walk(path);
+        continue;
+      }
+      if (!entry.isFile() && !entry.isSymbolicLink()) continue;
+      const rel = relative(packagingDir, path).split('\\').join('/');
+      if (isDistributableArtifactPath(rel)) found.push(rel);
+    }
+  };
+  walk(packagingDir);
+  return found.sort();
+}
+
+function resolveWithinRoot(packagingRoot, file) {
+  const path = resolve(packagingRoot, file);
+  if (path !== packagingRoot && !path.startsWith(packagingRoot + sep)) {
+    return { ok: false, path: null };
+  }
+  return { ok: true, path };
 }
 
 /**
@@ -129,9 +169,12 @@ export function verifyPackagingDirectory(packagingDir, options = {}) {
   }
 
   const packagingRoot = resolve(packagingDir);
+  const cliDirName = `journey-cli-${provenance.version}`;
+  const cliPrefix = join(packagingRoot, cliDirName);
+
   const resolveArtifact = (file) => {
-    const path = resolve(packagingRoot, file);
-    if (path !== packagingRoot && !path.startsWith(packagingRoot + sep)) {
+    const { ok, path } = resolveWithinRoot(packagingRoot, file);
+    if (!ok) {
       problems.push(`artifact path escapes packaging directory: ${file}`);
       return null;
     }
@@ -154,6 +197,26 @@ export function verifyPackagingDirectory(packagingDir, options = {}) {
   for (const [file, expected] of sums) {
     const path = resolveArtifact(file);
     if (!path) continue;
+    let stat;
+    try {
+      stat = lstatSync(path);
+    } catch {
+      problems.push(`missing artifact file ${file}`);
+      continue;
+    }
+    if (stat.isSymbolicLink()) {
+      let resolved;
+      try {
+        resolved = realpathSync(path);
+      } catch {
+        problems.push(`broken symlink artifact: ${file}`);
+        continue;
+      }
+      if (resolved !== packagingRoot && !resolved.startsWith(packagingRoot + sep)) {
+        problems.push(`symlinked artifact escapes packaging directory: ${file}`);
+        continue;
+      }
+    }
     try {
       const onDisk = sha256File(path);
       if (onDisk !== expected) {
@@ -181,6 +244,10 @@ export function verifyPackagingDirectory(packagingDir, options = {}) {
     }
   }
 
+  if (!sums.has('provenance.json')) {
+    problems.push('SHA256SUMS does not include provenance.json');
+  }
+
   const sbomPath = join(packagingDir, 'sbom.cdx.json');
   if (sums.has('sbom.cdx.json')) {
     try {
@@ -202,18 +269,30 @@ export function verifyPackagingDirectory(packagingDir, options = {}) {
     problems.push('SHA256SUMS does not include sbom.cdx.json');
   }
 
+  const cliArchive = `journey-cli-${provenance.version}.tar.gz`;
+  if (!sums.has(cliArchive)) {
+    problems.push(`SHA256SUMS does not include CLI archive ${cliArchive}`);
+  }
+
+  const sourceArchive = `journey-${provenance.version}-source.tar.gz`;
+  if (!sums.has(sourceArchive)) {
+    problems.push(`SHA256SUMS does not include source archive ${sourceArchive}`);
+  }
+
+  const tarballEntries = [...sums.keys()].filter((name) => name.startsWith('tarballs/') && name.endsWith('.tgz'));
+  if (tarballEntries.length === 0) {
+    problems.push('SHA256SUMS does not include any tarballs/*.tgz package');
+  }
+
+  for (const onDisk of walkPackagingFiles(packagingDir, cliPrefix)) {
+    if (!sums.has(onDisk)) {
+      problems.push(`distributable file ${onDisk} is not listed in SHA256SUMS`);
+    }
+  }
+
   if (options.verifySourceArchive !== false) {
-    const sourceEntry = [...sums.keys()].find((name) => /-source\.tar\.gz$/.test(name));
-    if (!sourceEntry) {
-      problems.push('no journey-*-source.tar.gz artifact in SHA256SUMS');
-    } else if (options.gitDir) {
-      const match = /^journey-(.+)-source\.tar\.gz$/.exec(sourceEntry);
-      const archiveVersion = match?.[1];
-      if (archiveVersion && archiveVersion !== provenance.version) {
-        problems.push(
-          `source archive version ${archiveVersion} disagrees with provenance ${provenance.version}`,
-        );
-      }
+    const sourceEntry = sums.has(sourceArchive) ? sourceArchive : null;
+    if (sourceEntry && options.gitDir) {
       const prefix = `journey-${provenance.version}/`;
       const archiveHash = gitArchiveSha256(options.gitDir, provenance.gitCommit, prefix);
       if (archiveHash === null) {
@@ -240,15 +319,4 @@ function gitArchiveSha256(cwd, commit, prefix) {
   });
   if (result.status !== 0 || !result.stdout) return null;
   return sha256Buffer(result.stdout);
-}
-
-/** Stream a file hash (for large archives) without loading entirely into memory. */
-export function sha256FileStream(path) {
-  return new Promise((resolve, reject) => {
-    const hash = createHash('sha256');
-    const stream = createReadStream(path);
-    stream.on('data', (chunk) => hash.update(chunk));
-    stream.on('end', () => resolve(hash.digest('hex')));
-    stream.on('error', reject);
-  });
 }

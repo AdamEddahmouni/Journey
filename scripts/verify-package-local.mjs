@@ -22,7 +22,21 @@ function flag(name) {
 }
 
 const packagingDir = flag('--dir') ?? join(root, 'artifacts', 'packaging');
-const expectedCommit = flag('--commit');
+
+const commitFlagIndex = args.indexOf('--commit');
+let expectedCommit;
+if (commitFlagIndex >= 0) {
+  const value = args[commitFlagIndex + 1];
+  if (value === undefined || value.startsWith('--')) {
+    console.error('verify-package: --commit requires a full 40-character git commit id');
+    process.exit(1);
+  }
+  if (!/^[0-9a-f]{40}$/i.test(value)) {
+    console.error(`verify-package: invalid --commit value (expected 40 hex chars): ${value}`);
+    process.exit(1);
+  }
+  expectedCommit = value;
+}
 
 if (!existsSync(packagingDir)) {
   console.error(`verify-package: directory not found: ${packagingDir}`);
