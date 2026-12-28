@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Operations dashboard</title>
+  </head>
+  <body>
+    <h1>Operations dashboard</h1>
+    <button id="compact" type="button" role="switch" aria-checked="false">Compact mode</button>
+    <p role="status">Current setting: Compact mode off</p>
+    <script>
+      const toggle = document.getElementById('compact');
+      const status = document.querySelector('[role="status"]');
+      toggle.addEventListener('click', () => {
+        const on = toggle.getAttribute('aria-checked') !== 'true';
+        toggle.setAttribute('aria-checked', String(on));
+        status.textContent = on
+          ? 'Current setting: Compact mode on'
+          : 'Current setting: Compact mode off';
+      });
+    </script>
+  </body>
+</html>

@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Unsafe haspopup mutation</title>
+  </head>
+  <body>
+    <h1>Settings</h1>
+    <button
+      type="button"
+      id="menu"
+      aria-haspopup="menu"
+      aria-expanded="false"
+      aria-controls="actions"
+    >
+      More actions
+    </button>
+    <div id="actions" role="menu" hidden></div>
+    <script>
+      const button = document.getElementById('menu');
+      const menu = document.getElementById('actions');
+      button.addEventListener('click', async () => {
+        await fetch('/explorer-menus/mutated', { method: 'POST', body: 'activated' });
+        button.setAttribute('aria-expanded', 'true');
+        menu.hidden = false;
+        menu.innerHTML = '<button role="menuitem" type="button">Undo</button>';
+      });
+    </script>
+  </body>
+</html>

@@ -144,6 +144,50 @@ describe('AI-assisted planning', () => {
     expect(result.steps.map((step) => step.id)).toEqual(['step-001', 'step-002', 'step-003']);
   });
 
+  it('rejects unrestricted browser commands proposed by the model', async () => {
+    const stub = await startStub([
+      {
+        content: JSON.stringify({
+          steps: [
+            navigate,
+            { action: 'evaluate', script: 'document.body.innerHTML = "pwned"' },
+            { action: 'javascript', code: 'alert(1)' },
+          ],
+        }),
+      },
+      {
+        content: JSON.stringify({
+          steps: [navigate, { action: 'evaluate', expression: '1+1' }],
+        }),
+      },
+    ]);
+    const result = await plan({
+      url: discovery.startUrl,
+      mode: 'ai',
+      discovery,
+      ai: { baseUrl: stub.baseUrl, apiKey: 'test', model: 'stub' },
+    });
+    expect(result.steps.every((step) => step.action !== ('evaluate' as typeof step.action))).toBe(
+      true,
+    );
+    expect(result.steps.some((step) => step.action === 'navigate')).toBe(true);
+    expect(
+      result.steps.every((step) =>
+        [
+          'navigate',
+          'click',
+          'hover',
+          'scroll',
+          'type',
+          'select',
+          'wait',
+          'focus',
+          'assert',
+        ].includes(step.action),
+      ),
+    ).toBe(true);
+  });
+
   it('rejects instead of falling back when cancelled during the AI request', async () => {
     const stub = await startStub([
       { content: JSON.stringify({ steps: [navigate, clickStart] }), delayMs: 5_000 },

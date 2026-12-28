@@ -52,7 +52,7 @@ import type {
 import { fingerprintPage, type PageFingerprints } from './fingerprint.js';
 
 /** Bump when the cached page shape or key inputs change. */
-export const DISCOVERY_CACHE_VERSION = 4;
+export const DISCOVERY_CACHE_VERSION = 5;
 
 /** Entries older than this are stale. */
 export const DEFAULT_DISCOVERY_CACHE_TTL_MS = 15 * 60 * 1_000;
@@ -303,6 +303,18 @@ function parseElement(value: unknown): DiscoveredElement | null {
       return null;
     }
     element.targetStrategy = value.targetStrategy as 'role' | 'text';
+  }
+  if (value.inForm !== undefined) {
+    if (typeof value.inForm !== 'boolean') return null;
+    element.inForm = value.inForm;
+  }
+  if (value.submit !== undefined) {
+    if (typeof value.submit !== 'boolean') return null;
+    element.submit = value.submit;
+  }
+  if (value.ariaHasPopup !== undefined) {
+    if (value.ariaHasPopup !== null && typeof value.ariaHasPopup !== 'string') return null;
+    element.ariaHasPopup = value.ariaHasPopup;
   }
   return element;
 }

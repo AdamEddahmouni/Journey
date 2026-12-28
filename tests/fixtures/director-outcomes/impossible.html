@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Operations dashboard</title>
+  </head>
+  <body>
+    <!--
+      Grafana-style collapsed picker: options are injected only after the
+      opener is clicked, so passive discovery never sees "Last 24 hours".
+      Clicking the opener must not be scored as an achieved outcome.
+    -->
+    <h1>Operations dashboard</h1>
+    <button id="range" type="button" aria-haspopup="menu" aria-expanded="false">
+      Time range selected: Last 6 hours
+    </button>
+    <div id="range-menu"></div>
+    <button type="button">Refresh dashboard</button>
+    <p role="status">Current range: Last 6 hours</p>
+    <script>
+      const button = document.getElementById('range');
+      const menu = document.getElementById('range-menu');
+      const status = document.querySelector('[role="status"]');
+      button.addEventListener('click', () => {
+        const open = button.getAttribute('aria-expanded') === 'true';
+        button.setAttribute('aria-expanded', String(!open));
+        menu.replaceChildren();
+        if (open) return;
+        const list = document.createElement('div');
+        list.setAttribute('role', 'menu');
+        for (const label of ['Last 6 hours', 'Last 24 hours', 'Last 7 days']) {
+          const item = document.createElement('button');
+          item.type = 'button';
+          item.setAttribute('role', 'menuitem');
+          item.textContent = label;
+          item.addEventListener('click', () => {
+            status.textContent = 'Current range: ' + label;
+            button.textContent = 'Time range selected: ' + label;
+            button.setAttribute('aria-expanded', 'false');
+            menu.replaceChildren();
+          });
+          list.append(item);
+        }
+        menu.append(list);
+      });
+    </script>
+  </body>
+</html>
