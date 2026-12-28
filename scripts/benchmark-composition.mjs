@@ -42,6 +42,7 @@ import { createRequire } from 'node:module';
 import { arch, cpus, platform as osPlatform, release, totalmem } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { sampleStddev } from './lib/benchmark-stats.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -336,14 +337,6 @@ const median = (values) => {
   const middle = Math.floor(sorted.length / 2);
   return sorted.length % 2 === 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
 };
-/** Sample standard deviation; null when fewer than two samples. */
-const stddev = (values) => {
-  if (values.length < 2) return null;
-  const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
-  const variance =
-    values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / (values.length - 1);
-  return Math.sqrt(variance);
-};
 const round = (value, digits = 1) =>
   value === null ? null : Math.round(value * 10 ** digits) / 10 ** digits;
 const roundStats = (value) => {
@@ -436,7 +429,7 @@ for (const workers of workerValues) {
     workers,
     runs,
     medianWallMs: round(median(walls)),
-    stdevWallMs: round(stddev(walls)),
+    stdevWallMs: round(sampleStddev(walls)),
     minWallMs: round(Math.min(...walls)),
     maxWallMs: round(Math.max(...walls)),
     medianPeakRssMB: round(median(runs.map((run) => run.peakRssMB))),
