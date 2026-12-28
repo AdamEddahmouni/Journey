@@ -12,9 +12,61 @@
 
 <sub>Signal · Manually authored steps · Synthetic data · Recorded in Chromium with Journey · Opening load trimmed</sub>
 
-[Watch MP4](site/assets/demo.mp4) · [Inspect the project](site/signal/demo.journey.json) · [Open the sample app](https://adameddahmouni.github.io/Journey/signal/)
+[Watch MP4](site/assets/demo.mp4) · [Inspect the project](site/signal/demo.journey.json) · [Open the sample app](https://adameddahmouni.github.io/Journey/signal/) · [Journey × Blood](#journey--blood)
 
 </div>
+
+## Journey × Blood
+
+<table>
+  <tr>
+    <td width="50%">
+      <a href="site/assets/title.jpg"
+        ><img
+          src="site/assets/title.jpg"
+          alt="Cream Journey lettering over bold black Blood type, separated by a cyan dotted path."
+          width="400"
+      /></a><br />
+      <sub><strong>01 / Crossing</strong></sub>
+    </td>
+    <td width="50%">
+      <a href="site/assets/two-engines.jpg"
+        ><img
+          src="site/assets/two-engines.jpg"
+          alt="Tall black letters on cyan and red letters on black read Two engines. One journey."
+          width="400"
+      /></a><br />
+      <sub><strong>02 / Two engines. One journey.</strong></sub>
+    </td>
+  </tr>
+  <tr>
+    <td>
+      <a href="site/assets/orbit.jpg"
+        ><img
+          src="site/assets/orbit.jpg"
+          alt="Cyan Journey and red Blood flank a glowing ring with a white X."
+          width="400"
+      /></a><br />
+      <sub><strong>03 / Orbit</strong></sub>
+    </td>
+    <td>
+      <a href="site/assets/move.jpg"
+        ><img
+          src="site/assets/move.jpg"
+          alt="A curved cyan trail crosses a black and red field and ends at a white cursor above Journey × Blood."
+          width="400"
+      /></a><br />
+      <sub><strong>04 / Make it move.</strong></sub>
+    </td>
+  </tr>
+</table>
+
+Four studies of a cursor in motion—follow the cyan dots through split type, a red orbit, and a final
+leap across the page. [**Watch the 15-second campaign film**](https://github.com/AdamEddahmouni/Journey/raw/main/site/assets/journey-in-motion.mp4) (silent MP4): saved steps light up as Journey switches between three views of the Signal dashboard.
+
+**Blood Browser** is an experimental engine still in development ([draft integration PR #119](https://github.com/AdamEddahmouni/Journey/pull/119)); it is not part of the current release, which records with **Chromium via Playwright**. **Bloodshot** rendered the film’s opening dotted arc; step highlights and closing typography were finished with Canvas and FFmpeg.
+
+**Film credits:** Journey recorded Signal in Chromium using a manually written project and synthetic data. Campaign artwork was supplied by the project owner—these posters are not Journey browser recordings. The full gallery page is `site/collection.html` in this repository; GitHub Pages is being re-enabled, and `https://adameddahmouni.github.io/Journey/collection.html` still returns 404.
 
 ## Why Journey
 
@@ -214,34 +266,6 @@ Project files:
 
 The fixture videos show the whole pipeline; the Grafana showcase shows Journey applied to an
 application it does not own.
-
-## Journey × Blood
-
-Journey ships a small **campaign collection** on GitHub Pages: four posters, a 15-second silent
-film, and credits that separate artwork from browser recordings. Open the
-[collection page](site/collection.html) for the film, download links, and recording notes.
-
-**What “Blood” means here (accurate on `main`):**
-
-- **Journey** is the presentation engine in this repository. Qualified browser recording on `main`
-  uses **Chromium via Playwright**, not an alternate browser.
-- **Blood Browser** is an **experimental**, opt-in browser engine integration still in
-  [draft PR #119](https://github.com/AdamEddahmouni/Journey/pull/119) on the promotion stack. It is
-  **not merged, not shipped, and not qualified** on `main`; do not treat it as a supported engine.
-- **Bloodshot** is separate motion-rendering tooling the project owner used for the campaign film’s
-  opening dotted arc. Step highlights and final assembly used Canvas and FFmpeg, as documented on
-  the collection page. Bloodshot is not a Journey runtime dependency.
-
-Campaign artwork below is creative promotion supplied by the project owner. These JPEGs are **not**
-Journey screen captures and do not demonstrate product qualification.
-
-|                                                                                           |                                                                                           |
-| ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| ![Crossing — Journey and Blood typography with a cyan dotted path](site/assets/title.jpg) | ![Two engines. One journey. — split cyan and red typography](site/assets/two-engines.jpg) |
-| ![Orbit — Journey and Blood around a glowing ring](site/assets/orbit.jpg)                 | ![Make it move. — cyan trail and Journey × Blood lockup](site/assets/move.jpg)            |
-
-[Watch the campaign film (MP4, 15s, silent)](site/assets/journey-in-motion.mp4) ·
-[Poster gallery and credits](site/collection.html)
 
 ## Desktop agent (experimental)
 
