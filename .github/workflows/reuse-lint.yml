@@ -1,0 +1,24 @@
+name: REUSE lint
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  reuse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@54aeb468619bb037511f9fff39bef3595dcf759 # v6.3.0
+        with:
+          python-version: '3.12'
+      - name: Install REUSE
+        run: pip install reuse==6.2.0
+      - run: reuse lint

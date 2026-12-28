@@ -1,19 +1,29 @@
-# REUSE 3.x machine-readable licensing metadata for the Journey repository.
-# https://reuse.software/spec-3.3/
+# REUSE 3.x — https://reuse.software/spec-3.3/
 version = 1
 SPDX-PackageName = "Journey"
 SPDX-PackageSupplier = "Person: Adam Eddahmouni"
 SPDX-PackageDownloadLocation = "https://github.com/AdamEddahmouni/Journey"
-SPDX-PackageLicenseDeclared = "Apache-2.0"
 
 [[annotations]]
-path = "LICENSE"
-precedence = "aggregate"
+path = "docs/release/license-candidates/MIT.txt"
+precedence = "override"
+SPDX-FileCopyrightText = "2026 Adam Eddahmouni"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = "docs/release/license-candidates/APACHE-2.0.txt"
+precedence = "override"
 SPDX-FileCopyrightText = "2026 Adam Eddahmouni"
 SPDX-License-Identifier = "Apache-2.0"
 
 [[annotations]]
-path = "NOTICE"
+path = "docs/release/license-candidates/NOTICE"
+precedence = "override"
+SPDX-FileCopyrightText = "2026 Adam Eddahmouni"
+SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = "**"
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 Adam Eddahmouni"
 SPDX-License-Identifier = "Apache-2.0"
