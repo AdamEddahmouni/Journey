@@ -803,7 +803,7 @@ describe('selective regeneration', () => {
         outputDir,
         approve: true,
         batchIndependentRecaptures: true,
-        recorder: async (_recProject, options) => {
+        recorder: async (_recProject, _options) => {
           throw new Error('batched recorder failed');
         },
       }),
