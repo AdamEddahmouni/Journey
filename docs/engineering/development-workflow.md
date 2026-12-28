@@ -110,3 +110,15 @@ reference may be closed without detailed review.
 - If a browser, encoder or platform is unavailable, say so and mark the item unverified.
 - A skipped test is a skipped test: report it, do not count it as passing.
 - Simulations are labeled as simulations.
+
+## Parallel work on an integration candidate
+
+Use short-lived branches and narrowly scoped draft PRs. Establish a reviewed integration base before
+assigning dependent features, and target the declared integration branch until its own upstream PR
+is ready. Independent dependency and maintenance updates can still target `main` directly.
+
+Recommended independent lanes include outcome planning, cinematography, regeneration, Studio,
+performance, CI, qualification fixtures and documentation. Keep experimental browser and external
+rendering research separate from production defaults. Each lane owns its changed files, tests and
+exact-head evidence; the integrator owns merge order and combined verification. Do not count a lane
+as qualified when its external dependency or fresh-run evidence is missing.
