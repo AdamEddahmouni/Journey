@@ -123,21 +123,31 @@
           <div class="split">
             <div>
               <h3 class="sub">One project.<br />Three time ranges.</h3>
-              <p>
-                Inspect the exact steps behind the video. Each click targets a named button in the
-                sample app.
-              </p>
+              <p>Pick a time range to see the saved action and the frame it produced.</p>
               <a class="line" href="signal/demo.journey.json" download>Download the project ↓</a>
             </div>
-            <div class="file">
-              <div class="bar">demo.journey.json <small>Step 03 / 08</small></div>
+            <div class="file inspect">
+              <div class="bar">demo.journey.json <small id="step-count">Step 03 / 08</small></div>
+              <div class="ranges" role="group" aria-label="Inspect recorded clicks">
+                <button type="button" aria-pressed="true" data-step="03">30 days</button>
+                <button type="button" aria-pressed="false" data-step="05">90 days</button>
+                <button type="button" aria-pressed="false" data-step="07">7 days</button>
+              </div>
+              <img
+                id="result"
+                src="assets/step-03.jpg"
+                alt="Signal chart after selecting 30 days"
+                width="960"
+                height="540"
+                loading="lazy"
+              />
               <pre><code>{
-  "id": "step-003",
+  "id": "step-0<span id="step-id">03</span>",
   "action": <i>"click"</i>,
   "target": {
     "strategy": "role",
     "role": "button",
-    "name": <i>"30 days"</i>
+    "name": <i id="step-name">"30 days"</i>
   }
 }</code></pre>
             </div>
@@ -240,9 +250,9 @@ node scripts/serve-fixtures.mjs site 4173</code></pre>
             alt="Journey × Blood. Make it move."
           />
           <div>
-            <div class="eyebrow">Poster collection &nbsp; / &nbsp; 04 works</div>
+            <div class="eyebrow">One film &nbsp; / &nbsp; Four posters</div>
             <h2>Journey × Blood</h2>
-            <span class="line">View the artwork ↗</span>
+            <span class="line">Watch the film ↗</span>
           </div></a
         >
       </aside>
@@ -276,6 +286,21 @@ node scripts/serve-fixtures.mjs site 4173</code></pre>
       };
       motion.addEventListener('change', adapt);
       adapt();
+      const ranges = document.querySelectorAll('.ranges button');
+      for (const button of ranges) {
+        button.onclick = () => {
+          const id = button.dataset.step;
+          const name = button.textContent.trim();
+          for (const option of ranges)
+            option.setAttribute('aria-pressed', String(option === button));
+          document.querySelector('#step-count').textContent = 'Step ' + id + ' / 08';
+          document.querySelector('#step-id').textContent = id;
+          document.querySelector('#step-name').textContent = JSON.stringify(name);
+          const result = document.querySelector('#result');
+          result.src = 'assets/step-' + id + '.jpg';
+          result.alt = 'Signal chart after selecting ' + name;
+        };
+      }
       for (const button of document.querySelectorAll('.copy'))
         button.onclick = async () => {
           const el = button.closest('.file').querySelector('code');

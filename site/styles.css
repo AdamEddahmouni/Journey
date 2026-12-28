@@ -497,6 +497,26 @@ footer {
     gap: 6px;
   }
 }
+.ranges {
+  padding: 14px 0;
+  display: flex;
+  justify-content: center;
+  gap: 5px;
+}
+.ranges button[aria-pressed='true'] {
+  color: #101214;
+  background: var(--cyan);
+}
+#result {
+  width: 100%;
+  display: block;
+  height: auto;
+}
+.inspect pre {
+  margin: 0;
+  font-size: clamp(13px, 1vw, 16px);
+  padding: 14px 22px;
+}
 .setup {
   padding: 18px 24px 0;
   font-size: 16px;
