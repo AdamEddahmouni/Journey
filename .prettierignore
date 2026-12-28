@@ -5,5 +5,6 @@ coverage/
 artifacts/
 playwright-report/
 test-results/
+.playwright-browsers/
 pnpm-lock.yaml
 docs/product/mvp-spec.md
