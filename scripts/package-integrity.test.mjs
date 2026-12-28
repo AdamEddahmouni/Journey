@@ -6,10 +6,13 @@ import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
+  assertSafeArtifactPath,
   parseSha256Sums,
   sha256Buffer,
   verifyPackagingDirectory,
 } from './lib/package-integrity.mjs';
+
+const COMMIT = 'deadbeefdeadbeefdeadbeefdeadbeefdeadbeef';
 
 const roots = [];
 
@@ -39,6 +42,21 @@ describe('parseSha256Sums', () => {
     const digest = 'b'.repeat(64);
     expect(() => parseSha256Sums(`${digest} file.tar.gz\n`)).toThrow(/invalid SHA256SUMS/);
   });
+
+  it('rejects duplicate artifact lines', () => {
+    const digest = 'c'.repeat(64);
+    const body = `${digest}  same.tar.gz\n${digest}  same.tar.gz\n`;
+    expect(() => parseSha256Sums(body)).toThrow(/duplicate SHA256SUMS/);
+  });
+});
+
+describe('assertSafeArtifactPath', () => {
+  it('rejects absolute and traversal paths', () => {
+    expect(() => assertSafeArtifactPath('/etc/passwd')).toThrow(/absolute/);
+    expect(() => assertSafeArtifactPath('../outside.tar.gz')).toThrow(/traversal/);
+    expect(() => assertSafeArtifactPath('nested/../../x')).toThrow(/traversal/);
+    expect(() => assertSafeArtifactPath('C:\\temp\\x')).toThrow(/invalid/);
+  });
 });
 
 describe('verifyPackagingDirectory', () => {
@@ -51,7 +69,7 @@ describe('verifyPackagingDirectory', () => {
       metadata: { component: { version: '1.0.0' } },
     });
     const sbomHash = createHash('sha256').update(sbom).digest('hex');
-    const provenance = JSON.stringify({ version: '1.0.0', gitCommit: 'deadbeef' });
+    const provenance = JSON.stringify({ version: '1.0.0', gitCommit: COMMIT });
     const provenanceHash = createHash('sha256').update(provenance).digest('hex');
     const dir = fixture({
       'artifact.txt': content,
@@ -89,7 +107,7 @@ describe('verifyPackagingDirectory', () => {
         version: '0.0.0',
         artifacts: [{ file: 'b.txt', bytes: 1, sha256: hash }],
       }),
-      'provenance.json': JSON.stringify({ version: '0.0.0', gitCommit: 'cafe' }),
+      'provenance.json': JSON.stringify({ version: '0.0.0', gitCommit: COMMIT }),
       'sbom.cdx.json': JSON.stringify({
         bomFormat: 'CycloneDX',
         components: [{}],
@@ -98,5 +116,40 @@ describe('verifyPackagingDirectory', () => {
     });
     const problems = verifyPackagingDirectory(dir, { verifySourceArchive: false });
     expect(problems.length).toBeGreaterThan(0);
+  });
+
+  it('rejects invalid provenance commit ids', () => {
+    const hash = sha256Buffer('x');
+    const dir = fixture({
+      'a.txt': 'x',
+      SHA256SUMS: `${hash}  a.txt\n`,
+      'inventory.json': JSON.stringify({
+        version: '0.0.0',
+        artifacts: [{ file: 'a.txt', bytes: 1, sha256: hash }],
+      }),
+      'provenance.json': JSON.stringify({ version: '0.0.0', gitCommit: 'not-a-commit' }),
+    });
+    const problems = verifyPackagingDirectory(dir, { verifySourceArchive: false });
+    expect(problems.some((entry) => entry.includes('gitCommit'))).toBe(true);
+  });
+
+  it('rejects unsafe inventory paths', () => {
+    const hash = sha256Buffer('x');
+    const dir = fixture({
+      'a.txt': 'x',
+      SHA256SUMS: `${hash}  a.txt\n`,
+      'inventory.json': JSON.stringify({
+        version: '0.0.0',
+        artifacts: [{ file: '../escape.txt', bytes: 1, sha256: hash }],
+      }),
+      'provenance.json': JSON.stringify({ version: '0.0.0', gitCommit: COMMIT }),
+      'sbom.cdx.json': JSON.stringify({
+        bomFormat: 'CycloneDX',
+        components: [{}],
+        metadata: { component: { version: '0.0.0' } },
+      }),
+    });
+    const problems = verifyPackagingDirectory(dir, { verifySourceArchive: false });
+    expect(problems.some((entry) => entry.includes('traversal'))).toBe(true);
   });
 });

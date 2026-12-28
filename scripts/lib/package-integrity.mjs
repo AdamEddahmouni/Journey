@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 const SHA256SUMS_LINE = /^([a-f0-9]{64})\s{2}(.+)$/;
@@ -14,6 +14,17 @@ export function sha256File(path) {
   return sha256Buffer(readFileSync(path));
 }
 
+/** Relative artifact paths only; rejects traversal and absolute paths. */
+export function assertSafeArtifactPath(file) {
+  if (!file || typeof file !== 'string') throw new Error('invalid artifact path');
+  if (file.includes('\\')) throw new Error(`invalid artifact path: ${file}`);
+  if (file.startsWith('/')) throw new Error(`absolute artifact path: ${file}`);
+  if (/^[a-zA-Z]:/.test(file)) throw new Error(`absolute artifact path: ${file}`);
+  if (file.split('/').some((segment) => segment === '..')) {
+    throw new Error(`path traversal in artifact path: ${file}`);
+  }
+}
+
 /** Parse GNU-style `SHA256SUMS` (two spaces before the filename). */
 export function parseSha256Sums(text) {
   const entries = new Map();
@@ -22,6 +33,8 @@ export function parseSha256Sums(text) {
     if (!trimmed) continue;
     const match = SHA256SUMS_LINE.exec(line);
     if (!match) throw new Error(`invalid SHA256SUMS line: ${line}`);
+    assertSafeArtifactPath(match[2]);
+    if (entries.has(match[2])) throw new Error(`duplicate SHA256SUMS entry: ${match[2]}`);
     entries.set(match[2], match[1]);
   }
   return entries;
@@ -41,6 +54,9 @@ export function readProvenance(packagingDir) {
   const document = JSON.parse(readFileSync(path, 'utf8'));
   if (!document?.gitCommit || typeof document.gitCommit !== 'string') {
     throw new Error('provenance.json is missing gitCommit');
+  }
+  if (!/^[0-9a-f]{40}$/i.test(document.gitCommit)) {
+    throw new Error('provenance.json gitCommit is not a full commit id');
   }
   if (!document?.version || typeof document.version !== 'string') {
     throw new Error('provenance.json is missing version');
@@ -90,10 +106,34 @@ export function verifyPackagingDirectory(packagingDir, options = {}) {
     );
   }
 
-  const inventoryByFile = new Map(inventory.artifacts.map((entry) => [entry.file, entry]));
-  if (inventoryByFile.size !== inventory.artifacts.length) {
-    problems.push('inventory.json lists duplicate artifact paths');
+  const inventoryByFile = new Map();
+  for (const entry of inventory.artifacts) {
+    if (!entry?.file || typeof entry.file !== 'string') {
+      problems.push('inventory.json artifact is missing file');
+      continue;
+    }
+    try {
+      assertSafeArtifactPath(entry.file);
+    } catch (error) {
+      problems.push(`inventory.json: ${error.message}`);
+      continue;
+    }
+    if (inventoryByFile.has(entry.file)) {
+      problems.push(`inventory.json lists duplicate artifact path ${entry.file}`);
+    } else {
+      inventoryByFile.set(entry.file, entry);
+    }
   }
+
+  const packagingRoot = resolve(packagingDir);
+  const resolveArtifact = (file) => {
+    const path = resolve(packagingRoot, file);
+    if (path !== packagingRoot && !path.startsWith(packagingRoot + sep)) {
+      problems.push(`artifact path escapes packaging directory: ${file}`);
+      return null;
+    }
+    return path;
+  };
 
   const sumFiles = new Set(sums.keys());
   const inventoryFiles = new Set(inventoryByFile.keys());
@@ -109,7 +149,8 @@ export function verifyPackagingDirectory(packagingDir, options = {}) {
   }
 
   for (const [file, expected] of sums) {
-    const path = join(packagingDir, file);
+    const path = resolveArtifact(file);
+    if (!path) continue;
     try {
       const onDisk = sha256File(path);
       if (onDisk !== expected) {
@@ -124,7 +165,6 @@ export function verifyPackagingDirectory(packagingDir, options = {}) {
       problems.push(`inventory.json hash for ${file} disagrees with SHA256SUMS`);
     }
     if (recorded) {
-      const path = join(packagingDir, file);
       try {
         const bytes = statSync(path).size;
         if (recorded.bytes !== bytes) {
