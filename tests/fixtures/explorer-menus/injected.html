@@ -10,7 +10,13 @@
       cannot see "Last 24 hours"; bounded probing may observe them, then reload.
     -->
     <h1>Operations dashboard</h1>
-    <button id="range" type="button" aria-haspopup="menu" aria-expanded="false">
+    <button
+      id="range"
+      type="button"
+      aria-haspopup="menu"
+      aria-controls="range-menu"
+      aria-expanded="false"
+    >
       Time range selected: Last 6 hours
     </button>
     <div id="range-menu"></div>
