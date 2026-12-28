@@ -63,6 +63,13 @@ for (const [, dest] of workspaces) rewrite(join(stage, dest));
 for (const target of Object.values(imports)) {
   if (!existsSync(join(stage, target))) throw new Error('Missing build output: ' + target);
 }
+const exactVersion = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/;
+for (const [name, resolved] of Object.entries(dependencies)) {
+  if (!exactVersion.test(resolved)) {
+    throw new Error('Dependency ' + name + ' must be an exact version, got ' + resolved);
+  }
+}
+if (!dependencies.playwright) throw new Error('playwright must be included in staged dependencies');
 for (const name of ['LICENSE', 'NOTICE']) cpSync(join(root, name), join(stage, name));
 writeFileSync(
   join(stage, 'README.md'),

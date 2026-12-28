@@ -49,7 +49,9 @@ async function main() {
     if (attempt < 9) await delay(10_000);
   }
   throw new Error(
-    'Publication is not verified: ' + reason + ' Check npm Staged Packages and registry status before retrying.',
+    'Publication is not verified: ' +
+      reason +
+      ' Check npm Staged Packages and registry status before retrying.',
   );
 }
 
