@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Operations dashboard</title>
+  </head>
+  <body>
+    <!--
+      A lookalike control contains the desired words but does not change
+      application state. Clicking it must not be scored as achievement.
+    -->
+    <h1>Operations dashboard</h1>
+    <button type="button" id="decoy">Last 24 hours preview</button>
+    <button type="button" id="range" aria-haspopup="menu" aria-expanded="false">
+      Time range selected: Last 6 hours
+    </button>
+    <p role="status">Current range: Last 6 hours</p>
+    <script>
+      document.getElementById('decoy').addEventListener('click', () => {});
+    </script>
+  </body>
+</html>

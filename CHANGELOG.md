@@ -41,6 +41,15 @@ Desktop agent program work from main; not part of the v0.3.0 release candidate.
 
 ### Added
 
+- Director outcome planning: hidden options discovered behind a safe prerequisite are opened,
+  asserted visible and selected; plan results now report `disposition` (`success` / `failure` /
+  `review` / `not-requested`) and keep `verified` as a plan-time match with
+  `executionObserved: false`. Fixture evaluation scores achieved application state, not clicks.
+- Fail-closed outcome reliability: planned outcomes stay plan-time; `observeExecutedOutcome`
+  independently reads live state after Actor execution. Already-satisfied goals assert without
+  clicking; enable/disable use observed toggle state; ambiguous or unstable identities go to
+  review. Hidden menu items keep a stable identity, and bounded probing can observe injected
+  options when a required outcome is otherwise unseen. Completed clicks are not achievement.
 - Studio preview scheduling (Sprint 3): draft preview requests use a bounded queue with one
   active render, up to eight waiting and superseding of older queued/active previews for the same
   run (obsolete jobs are aborted and partial outputs cleaned up). Prepared previews are reused by

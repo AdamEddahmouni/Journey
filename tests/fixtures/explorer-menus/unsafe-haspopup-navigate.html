@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Unsafe haspopup navigation</title>
+  </head>
+  <body>
+    <h1>Navigation trap</h1>
+    <button type="button" id="nav" aria-haspopup="dialog" aria-expanded="false">
+      Open destinations
+    </button>
+    <script>
+      document.getElementById('nav').addEventListener('click', () => {
+        window.location.href = '/explorer-menus/navigated.html';
+      });
+    </script>
+  </body>
+</html>
