@@ -50,7 +50,11 @@ export const MIN_STAGE: StageSize = { width: 320, height: 240 };
 const NARROW_STAGE_REFERENCE_WIDTH = 1_080;
 const ASPECT_TOLERANCE = 0.02;
 
-function aspectsMatch(left: ViewportSize, right: ViewportSize, tolerance = ASPECT_TOLERANCE): boolean {
+function aspectsMatch(
+  left: ViewportSize,
+  right: ViewportSize,
+  tolerance = ASPECT_TOLERANCE,
+): boolean {
   const a = left.width / left.height;
   const b = right.width / right.height;
   if (!(a > 0) || !(b > 0) || !Number.isFinite(a) || !Number.isFinite(b)) return false;
