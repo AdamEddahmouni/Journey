@@ -1,0 +1,93 @@
+name: Release Please
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: journey-release-please-main
+  cancel-in-progress: false
+
+jobs:
+  propose:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: pnpm
+      - name: Check published baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./package.json').version")
+          source=$(node scripts/prepare-release-please.mjs check-base)
+          test "$(git rev-parse "v$version^{commit}")" = "$source"
+          git merge-base --is-ancestor "$source" HEAD
+          test "$(npm view journey-demo version --registry=https://registry.npmjs.org)" = "$version"
+          node scripts/release.mjs check
+      - name: Propose draft with official Release Please
+        id: release
+        uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
+        with:
+          target-branch: main
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+          skip-github-release: true
+      - name: Adapt generated PR to Journey release documents
+        if: steps.release.outputs.prs_created == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_PR: ${{ steps.release.outputs.pr }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          number=$(jq -er '.number | select(type == "number")' <<< "$RELEASE_PR")
+          info=$(gh pr view "$number" --json headRefName,headRefOid,baseRefName,isCrossRepository)
+          test "$(jq -r .baseRefName <<< "$info")" = main
+          test "$(jq -r .isCrossRepository <<< "$info")" = false
+          branch=$(jq -er .headRefName <<< "$info")
+          sha=$(jq -er .headRefOid <<< "$info")
+          [[ "$branch" =~ ^release-please--branches--main(--components--[a-z0-9._-]+)?$ ]]
+          [[ "$sha" =~ ^[a-f0-9]{40}$ ]]
+          base=$(git rev-parse HEAD)
+          git fetch origin "refs/heads/$branch"
+          test "$(git rev-parse FETCH_HEAD)" = "$sha"
+          git merge-base --is-ancestor "$base" "$sha"
+          # Never execute an edited release branch with the workflow's write token.
+          while IFS= read -r -d '' file; do
+            case "$file" in
+              .release-please-manifest.json|package.json|apps/cli/package.json|apps/desktop/package.json|apps/studio/package.json|packages/core/package.json|packages/protocol/package.json|packages/core/src/index.ts|docs/release/conventional-history.md) ;;
+              *) echo "Refusing unexpected generated change: $file"; exit 1 ;;
+            esac
+          done < <(git diff --name-only -z "$base" "$sha")
+          git switch --detach "$sha"
+          # Install from the frozen lockfile without executing package lifecycle scripts.
+          pnpm install --frozen-lockfile --ignore-scripts
+          node --input-type=module -e "import { productVersion, setReadmeVersion } from './scripts/lib/repo.mjs'; setReadmeVersion(productVersion())"
+          node scripts/release.mjs check
+          node scripts/prepare-release-please.mjs prepare
+          version=$(node -p "require('./package.json').version")
+          pnpm exec prettier --write CHANGELOG.md docs/releases.json docs/manifest.json "docs/release/v$version.md" docs/release/conventional-history.md README.md packages/core/src/index.ts .release-please-manifest.json
+          node scripts/docs.mjs sync
+          node scripts/docs.mjs check
+          node scripts/release.mjs check
+          git add CHANGELOG.md docs/releases.json docs/manifest.json "docs/release/v$version.md" docs/release/conventional-history.md docs/README.md docs/engineering/status.md README.md packages/core/src/index.ts .release-please-manifest.json
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "docs(release): prepare Journey $version candidate"
+          gh auth setup-git
+          git push origin "HEAD:refs/heads/$branch"
+          echo "Draft PR #$number prepared. Review its scope, approve CI, and release only after sign-off."
