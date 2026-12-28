@@ -977,9 +977,24 @@ export async function executeRegeneration(
           );
         }
         const includeEnd = batchIndex === batchSceneGroups.length - 1;
-        const startMs = batchIndex === 0 ? 0 : sceneStarts[batchIndex]!;
+        const startMs = sceneStarts[batchIndex]!;
         const endMs = includeEnd ? recRun.timeline.endedAtMs : sceneStarts[batchIndex + 1]!;
         storeRecapturedScene(scene, recorded, recRun, startMs, endMs, includeEnd);
+      }
+      const stored = recaptureIndices.map((planIndex) => recapturedData.get(plan.scenes[planIndex]!.id)!);
+      for (let index = 1; index < stored.length; index += 1) {
+        const previous = stored[index - 1]!;
+        const current = stored[index]!;
+        if (previous.segmentEnd !== current.segmentStart) {
+          throw new RegenerationExecutionError(
+            'Batched recapture scene ranges must meet at navigation boundaries without overlap.',
+          );
+        }
+        if (previous.includeEnd) {
+          throw new RegenerationExecutionError(
+            'Intermediate batched recapture scenes must exclude their closing boundary.',
+          );
+        }
       }
     }
 
