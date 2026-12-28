@@ -1,3 +1,5 @@
+# Journey
+
 <div align="center">
 
 <img src=".github/assets/readme-hero.png" alt="Journey — Product demos as code" width="860" />
@@ -24,6 +26,8 @@ Install from source. Browser recording uses Chromium on [tested Windows 11 and W
 See [milestone and release status](docs/engineering/status.md) and the [Apache 2.0 license](LICENSE).
 
 ## Get started
+
+Source milestone [![Version](https://img.shields.io/badge/version-v0.3.0-65D6E8?labelColor=0B0F14)](docs/engineering/status.md)
 
 Requires **Node.js 22.13+, 24 or 26** (LTS lines only; 26 recommended), **pnpm 11+**, **Chromium
 via Playwright** and **FFmpeg** (with `ffprobe`) on `PATH`.
