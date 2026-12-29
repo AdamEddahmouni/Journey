@@ -19,6 +19,7 @@ const browserSuites = [
   'apps/studio/server/ui.test.ts',
   'apps/studio/server/ui-interactions.test.ts',
   'apps/studio/server/ui-start-screen.test.ts',
+  'apps/studio/server/ui-appearance.test.ts',
   'tests/integration/browser-context.test.ts',
   'tests/integration/navigation-containment.test.ts',
 ];

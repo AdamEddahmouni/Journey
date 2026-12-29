@@ -4,13 +4,13 @@ import { ProjectsPanel } from '@/components/ProjectsPanel';
 import type { MapSnapshot } from '@/lib/app-map';
 
 const cardClass =
-  'grid min-w-0 content-start gap-4 rounded-xl border border-neutral-800 bg-neutral-900/50 p-4 sm:p-5';
+  'grid min-w-0 content-start gap-4 rounded-xl border border-line bg-surface p-4 sm:p-5';
 const primaryButton =
-  'inline-flex min-h-9 items-center justify-center rounded-md bg-neutral-100 px-4 py-2 text-sm font-medium text-neutral-950 hover:bg-white disabled:cursor-not-allowed disabled:opacity-40';
+  'inline-flex min-h-9 items-center justify-center rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-ink hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-40';
 const secondaryButton =
-  'inline-flex min-h-9 items-center justify-center rounded-md border border-neutral-700 px-3 py-1.5 text-sm font-medium text-neutral-200 hover:border-neutral-500 disabled:cursor-not-allowed disabled:opacity-40';
+  'inline-flex min-h-9 items-center justify-center rounded-md border border-line-strong px-3 py-1.5 text-sm font-medium text-strong hover:border-line-hover disabled:cursor-not-allowed disabled:opacity-40';
 const fieldClass =
-  'min-h-9 w-full rounded-md border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 placeholder:text-neutral-400 focus:border-neutral-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-neutral-500';
+  'min-h-9 w-full rounded-md border border-line-strong bg-input px-3 py-2 text-sm text-ink placeholder:text-muted focus:border-line-focus focus:outline-none focus-visible:ring-2 focus-visible:ring-line-focus';
 
 const jobLabel: Record<JobSummary['kind'], string> = {
   plan: 'Planning',
@@ -87,13 +87,10 @@ export function StartScreen({
   return (
     <section aria-labelledby="start-heading" className="grid min-w-0 gap-4">
       <div className="grid gap-1">
-        <h2
-          id="start-heading"
-          className="text-sm font-semibold uppercase tracking-wide text-neutral-400"
-        >
+        <h2 id="start-heading" className="text-sm font-semibold uppercase tracking-wide text-muted">
           Start a demonstration
         </h2>
-        <p className="text-sm text-neutral-300">
+        <p className="text-sm text-secondary">
           Open an existing project, try the bundled Signal sample, or record an application from a
           URL.
         </p>
@@ -103,7 +100,7 @@ export function StartScreen({
         <div
           role="status"
           aria-labelledby="capability-warning-heading"
-          className="grid gap-2 rounded-md border border-amber-900/60 bg-amber-950/30 px-4 py-3 text-sm text-amber-200"
+          className="grid gap-2 rounded-md border border-warning-border bg-warning-soft px-4 py-3 text-sm text-warning"
         >
           <h3 id="capability-warning-heading" className="font-semibold">
             Environment warnings
@@ -119,10 +116,10 @@ export function StartScreen({
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <article aria-labelledby="start-url-heading" className={cardClass}>
           <div className="grid gap-1">
-            <h3 id="start-url-heading" className="text-base font-semibold text-neutral-100">
+            <h3 id="start-url-heading" className="text-base font-semibold text-ink">
               Record from URL
             </h3>
-            <p className="text-sm text-neutral-300">
+            <p className="text-sm text-secondary">
               Enter an application URL. Journey plans a short tour, then records it with the current
               theme and pace.
             </p>
@@ -158,7 +155,7 @@ export function StartScreen({
               </button>
             </div>
             {!canRecord && capabilities && (
-              <p id="record-url-warning" className="text-xs text-amber-200">
+              <p id="record-url-warning" className="text-xs text-warning">
                 Recording needs the missing tools listed above. You can still load a project and
                 edit it.
               </p>
@@ -168,10 +165,10 @@ export function StartScreen({
 
         <article aria-labelledby="start-signal-heading" className={cardClass}>
           <div className="grid gap-1">
-            <h3 id="start-signal-heading" className="text-base font-semibold text-neutral-100">
+            <h3 id="start-signal-heading" className="text-base font-semibold text-ink">
               Try Signal
             </h3>
-            <p className="text-sm text-neutral-300">
+            <p className="text-sm text-secondary">
               Load the bundled Signal dashboard and its ready project. It needs no URL or external
               network.
             </p>
@@ -190,10 +187,10 @@ export function StartScreen({
 
         <article aria-labelledby="start-open-heading" className={cardClass}>
           <div className="grid gap-1">
-            <h3 id="start-open-heading" className="text-base font-semibold text-neutral-100">
+            <h3 id="start-open-heading" className="text-base font-semibold text-ink">
               Open a project
             </h3>
-            <p className="text-sm text-neutral-300">
+            <p className="text-sm text-secondary">
               Choose a project JSON file, open a saved project, or open an agent session below.
             </p>
           </div>
@@ -203,7 +200,7 @@ export function StartScreen({
             </button>
           </div>
           <div className="grid gap-2">
-            <h4 className="text-xs font-semibold uppercase tracking-wide text-neutral-400">
+            <h4 className="text-xs font-semibold uppercase tracking-wide text-muted">
               Saved projects
             </h4>
             <ProjectsPanel
@@ -216,17 +213,17 @@ export function StartScreen({
 
         <article aria-labelledby="start-resume-heading" className={cardClass}>
           <div className="grid gap-1">
-            <h3 id="start-resume-heading" className="text-base font-semibold text-neutral-100">
+            <h3 id="start-resume-heading" className="text-base font-semibold text-ink">
               Resume run
             </h3>
-            <p className="text-sm text-neutral-300">
+            <p className="text-sm text-secondary">
               Reconnect to a job still running on this Studio server, or finish exporting a run
               whose capture completed.
             </p>
           </div>
           {runningJob && (
-            <div className="grid gap-2 rounded-md border border-neutral-800 px-3 py-2 text-sm">
-              <p className="text-neutral-200">
+            <div className="grid gap-2 rounded-md border border-line px-3 py-2 text-sm">
+              <p className="text-strong">
                 {jobLabel[runningJob.kind]} is still running
                 {runningJob.message ? `: ${runningJob.message}` : '.'}
               </p>
@@ -247,12 +244,12 @@ export function StartScreen({
               {recoverableRuns.map((run) => (
                 <li
                   key={run.id}
-                  className="flex flex-wrap items-center gap-2 rounded-md border border-neutral-800 px-3 py-2 text-sm"
+                  className="flex flex-wrap items-center gap-2 rounded-md border border-line px-3 py-2 text-sm"
                 >
-                  <span className="min-w-0 flex-1 truncate font-mono text-xs text-neutral-400">
+                  <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted">
                     {run.id}
                   </span>
-                  <span className="shrink-0 text-xs text-neutral-400">
+                  <span className="shrink-0 text-xs text-muted">
                     {run.status === 'captured' ? 'capture only' : 'export stopped'}
                   </span>
                   <button
@@ -269,7 +266,7 @@ export function StartScreen({
             </ul>
           )}
           {!runningJob && recoverableRuns.length === 0 && (
-            <p className="text-sm text-neutral-400">
+            <p className="text-sm text-muted">
               No run is waiting to resume. An active job or a capture-only run appears here.
             </p>
           )}
