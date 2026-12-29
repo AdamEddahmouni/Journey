@@ -630,6 +630,65 @@ describe('AI provider configuration', () => {
   });
 });
 
+describe('Anthropic provider protocol', () => {
+  it('sends the system prompt separately, uses Bearer auth and reads text blocks', async () => {
+    const requests: Array<{
+      url?: string;
+      headers: Record<string, string | string[] | undefined>;
+      body: Record<string, unknown>;
+    }> = [];
+    const server = createServer((request, response) => {
+      let raw = '';
+      request.on('data', (chunk: Buffer) => {
+        raw += chunk.toString();
+      });
+      request.on('end', () => {
+        requests.push({
+          url: request.url,
+          headers: request.headers,
+          body: JSON.parse(raw) as Record<string, unknown>,
+        });
+        response.writeHead(200, { 'content-type': 'application/json' }).end(
+          JSON.stringify({
+            content: [{ type: 'text', text: JSON.stringify({ steps: [navigate, clickStart] }) }],
+            usage: { input_tokens: 11, output_tokens: 7 },
+          }),
+        );
+      });
+    });
+    servers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    if (address === null || typeof address === 'string') throw new Error('No server address.');
+    const result = await plan({
+      url: discovery.startUrl,
+      mode: 'ai',
+      discovery,
+      ai: {
+        provider: 'anthropic',
+        baseUrl: `http://127.0.0.1:${address.port}/v1`,
+        apiKey: 'anthropic-secret-key',
+        model: 'claude-test',
+      },
+    });
+    expect(result.planner).toBe('ai');
+    expect(result.steps.map((step) => step.action)).toEqual(['navigate', 'click']);
+    expect(requests).toHaveLength(1);
+    const request = requests[0]!;
+    expect(request.url).toBe('/v1/messages');
+    expect(request.headers.authorization).toBe('Bearer anthropic-secret-key');
+    expect(request.headers['x-api-key']).toBeUndefined();
+    expect(request.headers['anthropic-version']).toBe('2026-10-21');
+    expect(request.body.model).toBe('claude-test');
+    expect(request.body.max_tokens).toBe(2_000);
+    expect(request.body.response_format).toBeUndefined();
+    expect(String(request.body.system)).toMatch(/You are the Journey Director/);
+    const messages = request.body.messages as Array<{ role: string; content: unknown }>;
+    expect(messages.map((message) => message.role)).toEqual(['user']);
+    expect(JSON.stringify(messages)).not.toContain('You are the Journey Director');
+  });
+});
+
 describe('AI provider registry', () => {
   it('keeps provider ids, aliases and defaults consistent', () => {
     const ids = AI_PROVIDER_SPECS.map((spec) => spec.id);
