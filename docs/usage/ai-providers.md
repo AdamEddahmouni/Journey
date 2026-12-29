@@ -55,9 +55,10 @@ Rules that apply to every provider:
 
 ## Supported providers
 
-| Provider id         | Service                | Standard API key variable | Default endpoint          |
-| ------------------- | ---------------------- | ------------------------- | ------------------------- |
-| `openai-compatible` | Generic compatible API | `JOURNEY_AI_API_KEY`      | set `JOURNEY_AI_BASE_URL` |
+| Provider id         | Service                | Standard API key variable | Default endpoint            |
+| ------------------- | ---------------------- | ------------------------- | --------------------------- |
+| `openai-compatible` | Generic compatible API | `JOURNEY_AI_API_KEY`      | set `JOURNEY_AI_BASE_URL`   |
+| `openai`            | OpenAI API             | `OPENAI_API_KEY`          | `https://api.openai.com/v1` |
 
 Provider-specific sections below give the exact endpoint, key variable, model example and request
 shape. Some compatible clouds omit `response_format` and rely on the JSON prompt plus validation
@@ -99,6 +100,23 @@ Journey records as `AI provider responded 400` for that plan. A connection error
   terms, retention policy and billing. Revoke or rotate a key at that provider if it is exposed.
 - Each request is one bounded call with at most one validation repair. Journey does not use
   provider-side tools, file search, stored conversations or streaming.
+
+## OpenAI
+
+```sh
+export JOURNEY_AI_PROVIDER=openai
+export OPENAI_API_KEY=...
+export JOURNEY_AI_MODEL=gpt-6.3-astra
+```
+
+- **Endpoint:** `https://api.openai.com/v1/chat/completions`; override with `JOURNEY_AI_BASE_URL`
+  for a gateway or proxy.
+- **Auth:** `Authorization: Bearer $OPENAI_API_KEY` (or `JOURNEY_AI_API_KEY` when set).
+- **Request:** Chat Completions with `response_format: { "type": "json_object" }`; the model must
+  support JSON-object output.
+- **Model examples:** `gpt-6.3-astra`, `gpt-6.2-sol` or another chat model available to your
+  account. Use an organization or project scoped key if your workspace requires one.
+- **Aliases:** `openai-api`.
 
 ## Status and verification
 
