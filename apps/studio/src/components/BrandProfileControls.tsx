@@ -12,9 +12,9 @@ import {
 } from '../lib/brand-profile.js';
 
 const fieldClass =
-  'min-h-8 min-w-0 rounded-md border border-neutral-700 bg-neutral-950 px-2 py-1 text-sm text-neutral-100 placeholder:text-neutral-400 focus:border-neutral-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-neutral-500';
+  'min-h-8 min-w-0 rounded-md border border-line-strong bg-input px-2 py-1 text-sm text-ink placeholder:text-muted focus:border-line-focus focus:outline-none focus-visible:ring-2 focus-visible:ring-line-focus';
 const smallButtonClass =
-  'inline-flex min-h-7 min-w-7 items-center justify-center rounded border border-neutral-700 px-1.5 py-0.5 text-xs text-neutral-300 hover:border-neutral-500 hover:text-neutral-100 disabled:opacity-40';
+  'inline-flex min-h-7 min-w-7 items-center justify-center rounded border border-line-strong px-1.5 py-0.5 text-xs text-secondary hover:border-line-hover hover:text-ink disabled:opacity-40';
 
 export interface BrandProfileControlsProps {
   brand: Brand | undefined;
@@ -82,9 +82,9 @@ export function BrandProfileControls({ brand, onApply }: BrandProfileControlsPro
   };
 
   return (
-    <div className="grid gap-2 border-t border-neutral-800 pt-2">
+    <div className="grid gap-2 border-t border-line pt-2">
       <div className="grid gap-2 sm:grid-cols-2">
-        <label className="grid gap-1 text-xs text-neutral-400">
+        <label className="grid gap-1 text-xs text-muted">
           Rights holder
           <input
             aria-label="Brand rights holder"
@@ -94,7 +94,7 @@ export function BrandProfileControls({ brand, onApply }: BrandProfileControlsPro
             onChange={(event) => setRightsHolder(event.target.value)}
           />
         </label>
-        <label className="flex items-start gap-2 text-xs text-neutral-400">
+        <label className="flex items-start gap-2 text-xs text-muted">
           <input
             aria-label="Confirm brand rights"
             type="checkbox"
@@ -106,7 +106,7 @@ export function BrandProfileControls({ brand, onApply }: BrandProfileControlsPro
         </label>
       </div>
       {currentContrast.map((issue) => (
-        <p key={issue.theme} role="status" className="text-xs text-amber-300">
+        <p key={issue.theme} role="status" className="text-xs text-warning">
           {issue.message}
         </p>
       ))}
@@ -131,12 +131,12 @@ export function BrandProfileControls({ brand, onApply }: BrandProfileControlsPro
           Remove saved brand
         </button>
         {profileMessage && (
-          <span role="status" className="text-xs text-neutral-400">
+          <span role="status" className="text-xs text-muted">
             {profileMessage}
           </span>
         )}
       </div>
-      <p className="text-xs text-neutral-400">
+      <p className="text-xs text-muted">
         Brand profiles stay in this browser, including any embedded logo image. Check your right to
         use the mark before saving. Accent contrast is checked against the dark and light stages at
         3:1.

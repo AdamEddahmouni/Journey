@@ -32,9 +32,11 @@ import { RunsPanel } from '@/components/RunsPanel';
 import { SourcePanel, type SourceOptions } from '@/components/SourcePanel';
 import { StartScreen } from '@/components/StartScreen';
 import { StepList } from '@/components/StepList';
+import { ThemeToggle } from '@/components/ThemeToggle';
 import { Timeline } from '@/components/Timeline';
 import { VideoPanel } from '@/components/VideoPanel';
 import { useJobStream } from '@/hooks/useJobStream';
+import { useTheme } from '@/hooks/useTheme';
 import { api, postJson } from '@/lib/api';
 import type { MapSnapshot } from '@/lib/app-map';
 import { loadSavedPlanning, planningUrlKey, saveSavedPlanning } from '@/lib/planning-store';
@@ -42,13 +44,12 @@ import { stepsChangeKey } from '@/lib/steps';
 import { errorMessage } from '@/lib/utils';
 
 const primaryButton =
-  'inline-flex min-h-9 items-center justify-center rounded-md bg-neutral-100 px-4 py-2 text-sm font-medium text-neutral-950 hover:bg-white disabled:cursor-not-allowed disabled:opacity-40';
+  'inline-flex min-h-9 items-center justify-center rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-ink hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-40';
 const secondaryButton =
-  'inline-flex min-h-9 items-center justify-center rounded-md border border-neutral-700 px-3 py-1.5 text-sm font-medium text-neutral-200 hover:border-neutral-500 disabled:cursor-not-allowed disabled:opacity-40';
+  'inline-flex min-h-9 items-center justify-center rounded-md border border-line-strong px-3 py-1.5 text-sm font-medium text-strong hover:border-line-hover disabled:cursor-not-allowed disabled:opacity-40';
 const fieldClass =
-  'min-h-9 w-full rounded-md border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 placeholder:text-neutral-400 focus:border-neutral-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-neutral-500';
-const cardClass =
-  'grid min-w-0 gap-4 rounded-xl border border-neutral-800 bg-neutral-900/50 p-4 sm:p-5';
+  'min-h-9 w-full rounded-md border border-line-strong bg-input px-3 py-2 text-sm text-ink placeholder:text-muted focus:border-line-focus focus:outline-none focus-visible:ring-2 focus-visible:ring-line-focus';
+const cardClass = 'grid min-w-0 gap-4 rounded-xl border border-line bg-surface p-4 sm:p-5';
 
 export default function App() {
   const [source, setSource] = useState<SourceOptions>({
@@ -115,6 +116,7 @@ export default function App() {
   /** Latest exclusions for async discovery completion, before its render lands. */
   const excludedRef = useRef<Set<string>>(new Set());
   const planningUrl = source.url.trim();
+  const { preference: themePreference, choose: chooseTheme } = useTheme();
 
   // The map and exclusions belong to one application URL and are restored
   // after a reload, a project switch or reopening Studio. Explanations from a
@@ -636,7 +638,7 @@ export default function App() {
   const recoverableRuns = runs.filter((run) => run.recoverable === true);
 
   return (
-    <main className="min-h-screen bg-neutral-950 text-neutral-100">
+    <main className="min-h-screen bg-canvas text-ink">
       <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6 px-4 py-8 sm:px-6 sm:py-10">
         <header className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
@@ -645,15 +647,18 @@ export default function App() {
               From working app to product demonstration.
             </h1>
           </div>
-          <span className="rounded-full border border-neutral-800 px-3 py-1 text-xs text-neutral-400">
-            local-first · no account required
-          </span>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <ThemeToggle preference={themePreference} onChoose={chooseTheme} />
+            <span className="rounded-full border border-line px-3 py-1 text-xs text-muted">
+              local-first · no account required
+            </span>
+          </div>
         </header>
 
         {error && (
           <div
             role="alert"
-            className="rounded-md border border-red-900/60 bg-red-950/30 px-4 py-3 text-sm text-red-300"
+            className="rounded-md border border-danger-border bg-danger-soft px-4 py-3 text-sm text-danger"
           >
             {error}
           </div>
@@ -710,12 +715,12 @@ export default function App() {
                     id="sequence-heading"
                     ref={sequenceHeading}
                     tabIndex={-1}
-                    className="text-sm font-semibold uppercase tracking-wide text-neutral-400 focus:outline-none"
+                    className="text-sm font-semibold uppercase tracking-wide text-muted focus:outline-none"
                   >
                     Demonstration sequence
                   </h2>
                   {project && (
-                    <span className="text-xs text-neutral-400">{project.steps.length} steps</span>
+                    <span className="text-xs text-muted">{project.steps.length} steps</span>
                   )}
                 </div>
                 <input
@@ -794,7 +799,7 @@ export default function App() {
                     Record {project.presentation.width}×{project.presentation.height}
                   </button>
                   <label
-                    className={`flex items-center gap-2 text-xs ${allowConsequential ? 'text-amber-300' : 'text-neutral-400'}`}
+                    className={`flex items-center gap-2 text-xs ${allowConsequential ? 'text-warning' : 'text-muted'}`}
                   >
                     <input
                       type="checkbox"
@@ -879,7 +884,7 @@ export default function App() {
             <section aria-labelledby="saved-heading" className={cardClass}>
               <h2
                 id="saved-heading"
-                className="text-sm font-semibold uppercase tracking-wide text-neutral-400"
+                className="text-sm font-semibold uppercase tracking-wide text-muted"
               >
                 Saved projects
               </h2>

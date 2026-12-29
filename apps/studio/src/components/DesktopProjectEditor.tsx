@@ -8,13 +8,12 @@ import { PresentationControls } from '@/components/PresentationControls';
 import { PresentationElements } from '@/components/PresentationElements';
 
 const fieldClass =
-  'min-h-9 rounded-md border border-neutral-700 bg-neutral-950 px-2.5 py-1.5 text-sm text-neutral-100 placeholder:text-neutral-400 focus:border-neutral-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-neutral-500';
+  'min-h-9 rounded-md border border-line-strong bg-input px-2.5 py-1.5 text-sm text-ink placeholder:text-muted focus:border-line-focus focus:outline-none focus-visible:ring-2 focus-visible:ring-line-focus';
 const smallButtonClass =
-  'inline-flex min-h-7 min-w-7 items-center justify-center rounded border border-neutral-700 px-1.5 py-0.5 text-xs text-neutral-300 hover:border-neutral-500 hover:text-neutral-100 disabled:opacity-40';
+  'inline-flex min-h-7 min-w-7 items-center justify-center rounded border border-line-strong px-1.5 py-0.5 text-xs text-secondary hover:border-line-hover hover:text-ink disabled:opacity-40';
 const secondaryButton =
-  'inline-flex min-h-9 items-center justify-center rounded-md border border-neutral-700 px-3 py-1.5 text-sm font-medium text-neutral-200 hover:border-neutral-500 disabled:cursor-not-allowed disabled:opacity-40';
-const cardClass =
-  'grid min-w-0 gap-4 rounded-xl border border-neutral-800 bg-neutral-900/50 p-4 sm:p-5';
+  'inline-flex min-h-9 items-center justify-center rounded-md border border-line-strong px-3 py-1.5 text-sm font-medium text-strong hover:border-line-hover disabled:cursor-not-allowed disabled:opacity-40';
+const cardClass = 'grid min-w-0 gap-4 rounded-xl border border-line bg-surface p-4 sm:p-5';
 
 const TIMELINE_TAIL_MS = 300;
 
@@ -76,15 +75,15 @@ export function DesktopProjectEditor({
         <div className="min-w-0">
           <h2
             id="desktop-project-heading"
-            className="text-sm font-semibold uppercase tracking-wide text-neutral-400"
+            className="text-sm font-semibold uppercase tracking-wide text-muted"
           >
             Desktop session project (schema v2)
           </h2>
-          <p className="mt-1 text-xs text-neutral-400">
+          <p className="mt-1 text-xs text-muted">
             Playback uses the captured frames only. Studio does not re-execute desktop actions.
           </p>
         </div>
-        <span className="rounded-full border border-neutral-700 px-2 py-0.5 text-xs text-neutral-400">
+        <span className="rounded-full border border-line-strong px-2 py-0.5 text-xs text-muted">
           {project.target.platform}
           {project.target.app ? ` · ${project.target.app}` : ''} · {project.steps.length} steps
         </span>
@@ -103,7 +102,7 @@ export function DesktopProjectEditor({
         </button>
       </div>
       {sourceRunId && (
-        <p className="text-xs text-neutral-400">
+        <p className="text-xs text-muted">
           Saving also updates the source run that Export re-exports.
         </p>
       )}
@@ -111,11 +110,11 @@ export function DesktopProjectEditor({
       {project.source && (
         <section
           aria-labelledby="desktop-source-heading"
-          className="grid gap-2 rounded-md border border-neutral-800 bg-neutral-950/40 p-3 text-xs text-neutral-300"
+          className="grid gap-2 rounded-md border border-line bg-sunken p-3 text-xs text-secondary"
         >
           <h3
             id="desktop-source-heading"
-            className="font-medium uppercase tracking-wide text-neutral-400"
+            className="font-medium uppercase tracking-wide text-muted"
           >
             Session and redaction report
           </h3>
@@ -142,16 +141,16 @@ export function DesktopProjectEditor({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3
             id="desktop-timeline-heading"
-            className="text-xs font-medium uppercase tracking-wide text-neutral-400"
+            className="text-xs font-medium uppercase tracking-wide text-muted"
           >
             Recording timeline ({scenes.length} scene{scenes.length === 1 ? '' : 's'})
           </h3>
-          <span className="text-xs text-neutral-400">{(totalMs / 1000).toFixed(1)}s</span>
+          <span className="text-xs text-muted">{(totalMs / 1000).toFixed(1)}s</span>
         </div>
         <div
           role="img"
           aria-label="Desktop recording timeline blocks"
-          className="flex min-h-10 w-full overflow-hidden rounded-md border border-neutral-800 bg-neutral-950"
+          className="flex min-h-10 w-full overflow-hidden rounded-md border border-line bg-input"
         >
           {project.steps.map((step, index) => (
             <div
@@ -161,7 +160,7 @@ export function DesktopProjectEditor({
                 width: `${(durations[index]! / totalMs) * 100}%`,
                 background: sceneColor(step.scene),
               }}
-              className="flex min-w-0 items-center overflow-hidden border-r border-neutral-950 px-1.5 text-[10px] text-white last:border-r-0"
+              className="flex min-w-0 items-center overflow-hidden border-r border-canvas px-1.5 text-[10px] text-white last:border-r-0"
             >
               <span className="truncate">{step.description ?? step.desktop.kind}</span>
             </div>
@@ -173,16 +172,16 @@ export function DesktopProjectEditor({
         {project.steps.map((step, index) => (
           <li
             key={`${step.id}-${index}`}
-            className="flex min-w-0 flex-wrap items-center gap-2 rounded-md border border-neutral-800 bg-neutral-950/60 px-3 py-2 text-sm"
+            className="flex min-w-0 flex-wrap items-center gap-2 rounded-md border border-line bg-sunken px-3 py-2 text-sm"
           >
-            <span className="w-5 shrink-0 text-right text-xs text-neutral-400">{index + 1}</span>
-            <span className="w-16 shrink-0 rounded bg-neutral-800 px-2 py-0.5 text-center text-[11px] font-medium uppercase tracking-wide text-neutral-300">
+            <span className="w-5 shrink-0 text-right text-xs text-muted">{index + 1}</span>
+            <span className="w-16 shrink-0 rounded bg-track px-2 py-0.5 text-center text-[11px] font-medium uppercase tracking-wide text-secondary">
               {step.desktop.kind}
             </span>
-            <span className="min-w-0 flex-1 truncate text-neutral-300">
+            <span className="min-w-0 flex-1 truncate text-secondary">
               {step.description ?? step.desktop.kind}
             </span>
-            <label className="flex items-center gap-1 text-xs text-neutral-400">
+            <label className="flex items-center gap-1 text-xs text-muted">
               Scene
               <input
                 aria-label={`Scene for desktop step ${index + 1}`}
@@ -192,7 +191,7 @@ export function DesktopProjectEditor({
                 onChange={(event) => updateStep(index, { scene: event.target.value || undefined })}
               />
             </label>
-            <label className="flex items-center gap-1 text-xs text-neutral-400">
+            <label className="flex items-center gap-1 text-xs text-muted">
               Hold ms
               <input
                 aria-label={`Hold ms for desktop step ${index + 1}`}
@@ -208,7 +207,7 @@ export function DesktopProjectEditor({
               />
             </label>
             {step.focus && (
-              <span className="shrink-0 text-[11px] text-neutral-400">
+              <span className="shrink-0 text-[11px] text-muted">
                 focus {Math.round(step.focus.x * 100)}%,{Math.round(step.focus.y * 100)}%{' '}
                 {Math.round(step.focus.width * 100)}%×{Math.round(step.focus.height * 100)}%
               </span>

@@ -1,1 +1,173 @@
 @import 'tailwindcss';
+
+/*
+ * Studio appearance tokens. `data-theme` is set on <html> before first paint by
+ * the inline boot script in index.html (and kept in sync by useTheme), so the
+ * canvas never paints in the wrong theme. Export and frame rendering live in
+ * @journey/core and do not read these tokens; they stay independent of the
+ * Studio appearance setting.
+ *
+ * Contrast: text pairs are checked in apps/studio/server/ui-appearance.test.ts
+ * (WCAG AA, 4.5:1 for normal text).
+ */
+:root {
+  color-scheme: light;
+  --canvas: #f6f7f9;
+  --surface: #ffffff;
+  --sunken: #eef0f3;
+  --input: #ffffff;
+  --track: #dde1e6;
+  --playhead: #15171a;
+  --playhead-glow: rgba(21, 23, 26, 0.35);
+  --text: #15171a;
+  --text-strong: #262a30;
+  --text-secondary: #3f444c;
+  --text-muted: #5b616b;
+  --line: #e2e5e9;
+  --line-strong: #c9ced6;
+  --line-hover: #8b93a0;
+  --line-focus: #3f444c;
+  --accent: #15171a;
+  --accent-hover: #2b2f36;
+  --accent-ink: #ffffff;
+  --brand: #0e7490;
+  --selected: #0284c7;
+  --danger: #b91c1c;
+  --danger-soft: #fef2f2;
+  --danger-strong: #fee2e2;
+  --danger-border: #e5a3a3;
+  --warning: #92400e;
+  --warning-soft: #fffbeb;
+  --warning-strong: #f59e0b;
+  --warning-border: #e7c58a;
+  --success: #047857;
+  --success-border: #86c9b3;
+  --info: #0369a1;
+  --info-soft: #f0f9ff;
+  --info-border: #9ac9e8;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --canvas: #0a0a0a;
+  --surface: #171717;
+  --sunken: #0d0d0d;
+  --input: #0a0a0a;
+  --track: #262626;
+  --playhead: #ffffff;
+  --playhead-glow: rgba(255, 255, 255, 0.8);
+  --text: #f5f5f5;
+  --text-strong: #e5e5e5;
+  --text-secondary: #d4d4d4;
+  --text-muted: #a3a3a3;
+  --line: #262626;
+  --line-strong: #404040;
+  --line-hover: #737373;
+  --line-focus: #a3a3a3;
+  --accent: #f5f5f5;
+  --accent-hover: #ffffff;
+  --accent-ink: #0a0a0a;
+  --brand: #65d6e8;
+  --selected: #38bdf8;
+  --danger: #fca5a5;
+  --danger-soft: rgba(69, 10, 10, 0.3);
+  --danger-strong: #450a0a;
+  --danger-border: rgba(127, 29, 29, 0.6);
+  --warning: #fde68a;
+  --warning-soft: rgba(69, 26, 3, 0.3);
+  --warning-strong: #fde68a;
+  --warning-border: rgba(146, 64, 14, 0.6);
+  --success: #6ee7b7;
+  --success-border: #065f46;
+  --info: #7dd3fc;
+  --info-soft: rgba(56, 189, 248, 0.1);
+  --info-border: #075985;
+}
+
+/* Before the boot script runs (or if it is blocked), follow the operating system. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    color-scheme: dark;
+    --canvas: #0a0a0a;
+    --surface: #171717;
+    --sunken: #0d0d0d;
+    --input: #0a0a0a;
+    --track: #262626;
+    --playhead: #ffffff;
+    --playhead-glow: rgba(255, 255, 255, 0.8);
+    --text: #f5f5f5;
+    --text-strong: #e5e5e5;
+    --text-secondary: #d4d4d4;
+    --text-muted: #a3a3a3;
+    --line: #262626;
+    --line-strong: #404040;
+    --line-hover: #737373;
+    --line-focus: #a3a3a3;
+    --accent: #f5f5f5;
+    --accent-hover: #ffffff;
+    --accent-ink: #0a0a0a;
+    --brand: #65d6e8;
+    --selected: #38bdf8;
+    --danger: #fca5a5;
+    --danger-soft: rgba(69, 10, 10, 0.3);
+    --danger-strong: #450a0a;
+    --danger-border: rgba(127, 29, 29, 0.6);
+    --warning: #fde68a;
+    --warning-soft: rgba(69, 26, 3, 0.3);
+    --warning-strong: #fde68a;
+    --warning-border: rgba(146, 64, 14, 0.6);
+    --success: #6ee7b7;
+    --success-border: #065f46;
+    --info: #7dd3fc;
+    --info-soft: rgba(56, 189, 248, 0.1);
+    --info-border: #075985;
+  }
+}
+
+@theme inline {
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-sunken: var(--sunken);
+  --color-input: var(--input);
+  --color-track: var(--track);
+  --color-playhead: var(--playhead);
+  --color-ink: var(--text);
+  --color-strong: var(--text-strong);
+  --color-secondary: var(--text-secondary);
+  --color-muted: var(--text-muted);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-line-hover: var(--line-hover);
+  --color-line-focus: var(--line-focus);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-ink: var(--accent-ink);
+  --color-brand: var(--brand);
+  --color-selected: var(--selected);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-danger-strong: var(--danger-strong);
+  --color-danger-border: var(--danger-border);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-warning-strong: var(--warning-strong);
+  --color-warning-border: var(--warning-border);
+  --color-success: var(--success);
+  --color-success-border: var(--success-border);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --color-info-border: var(--info-border);
+}
+
+@layer base {
+  html {
+    background-color: var(--canvas);
+  }
+
+  body {
+    margin: 0;
+    background-color: var(--canvas);
+    color: var(--text);
+    -webkit-font-smoothing: antialiased;
+  }
+}

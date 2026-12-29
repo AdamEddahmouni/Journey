@@ -12,9 +12,9 @@ import { BrandProfileControls } from './BrandProfileControls.js';
 
 // min-w-0 lets a field shrink inside a flex row instead of forcing the page wide.
 const fieldClass =
-  'min-h-8 min-w-0 rounded-md border border-neutral-700 bg-neutral-950 px-2 py-1 text-sm text-neutral-100 placeholder:text-neutral-400 focus:border-neutral-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-neutral-500';
+  'min-h-8 min-w-0 rounded-md border border-line-strong bg-input px-2 py-1 text-sm text-ink placeholder:text-muted focus:border-line-focus focus:outline-none focus-visible:ring-2 focus-visible:ring-line-focus';
 const smallButtonClass =
-  'inline-flex min-h-7 min-w-7 items-center justify-center rounded border border-neutral-700 px-1.5 py-0.5 text-xs text-neutral-300 hover:border-neutral-500 hover:text-neutral-100 disabled:opacity-40';
+  'inline-flex min-h-7 min-w-7 items-center justify-center rounded border border-line-strong px-1.5 py-0.5 text-xs text-secondary hover:border-line-hover hover:text-ink disabled:opacity-40';
 
 let elementCounter = 0;
 function newElementId(kind: string): string {
@@ -162,9 +162,9 @@ export function PresentationElements({
   };
 
   return (
-    <div className="grid min-w-0 gap-3 rounded-md border border-neutral-800 bg-neutral-900/40 p-3">
+    <div className="grid min-w-0 gap-3 rounded-md border border-line bg-surface p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-xs font-medium uppercase tracking-wide text-neutral-400">
+        <span className="text-xs font-medium uppercase tracking-wide text-muted">
           Presentation elements ({elements.length})
         </span>
         <div className="flex flex-wrap items-center gap-2">
@@ -187,9 +187,7 @@ export function PresentationElements({
       </div>
 
       {elements.length === 0 ? (
-        <p className="text-xs text-neutral-400">
-          No overlays yet. Add one, or apply a template below.
-        </p>
+        <p className="text-xs text-muted">No overlays yet. Add one, or apply a template below.</p>
       ) : (
         <ul className="grid gap-2">
           {elements.map((element, index) => {
@@ -202,12 +200,9 @@ export function PresentationElements({
                 ? element.region
                 : undefined;
             return (
-              <li
-                key={element.id}
-                className="grid gap-2 rounded border border-neutral-800 bg-neutral-950/60 p-2"
-              >
+              <li key={element.id} className="grid gap-2 rounded border border-line bg-sunken p-2">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="w-24 text-xs font-medium text-neutral-300">
+                  <span className="w-24 text-xs font-medium text-secondary">
                     {KIND_LABELS[element.kind]}
                   </span>
                   <input
@@ -231,7 +226,7 @@ export function PresentationElements({
                     />
                   )}
                   {element.kind === 'step' && (
-                    <label className="flex items-center gap-1 text-xs text-neutral-400">
+                    <label className="flex items-center gap-1 text-xs text-muted">
                       Number
                       <input
                         aria-label={`Element ${index + 1} number`}
@@ -258,7 +253,7 @@ export function PresentationElements({
                   </button>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2 text-xs text-neutral-400">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
                   <label className="flex items-center gap-1">
                     From (ms)
                     <input
@@ -373,7 +368,7 @@ export function PresentationElements({
                 </div>
 
                 {region && (
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-neutral-400">
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
                     <span>Region (viewport px)</span>
                     {(['x', 'y', 'width', 'height'] as const).map((field) => (
                       <label key={field} className="flex items-center gap-1">
@@ -423,13 +418,13 @@ export function PresentationElements({
         <button type="button" className={smallButtonClass} onClick={applyTemplate}>
           Apply template
         </button>
-        <span className="text-xs text-neutral-400">
+        <span className="text-xs text-muted">
           {PRESENTATION_TEMPLATES.find((entry) => entry.id === template)?.description}
         </span>
       </div>
 
-      <div className="grid gap-2 border-t border-neutral-800 pt-2 sm:grid-cols-2 xl:grid-cols-4">
-        <label className="grid gap-1 text-xs text-neutral-400">
+      <div className="grid gap-2 border-t border-line pt-2 sm:grid-cols-2 xl:grid-cols-4">
+        <label className="grid gap-1 text-xs text-muted">
           Brand name
           <input
             aria-label="Brand name"
@@ -441,17 +436,17 @@ export function PresentationElements({
             }
           />
         </label>
-        <label className="grid gap-1 text-xs text-neutral-400">
+        <label className="grid gap-1 text-xs text-muted">
           Accent colour
           <input
             aria-label="Brand accent colour"
             type="color"
-            className="h-8 w-full rounded border border-neutral-700 bg-neutral-950"
+            className="h-8 w-full rounded border border-line-strong bg-input"
             value={brand?.accent ?? '#38bdf8'}
             onChange={(event) => setBrand({ accent: event.target.value })}
           />
         </label>
-        <label className="grid gap-1 text-xs text-neutral-400">
+        <label className="grid gap-1 text-xs text-muted">
           Typography
           <select
             aria-label="Brand font"
@@ -471,7 +466,7 @@ export function PresentationElements({
             <option value="mono">Monospace</option>
           </select>
         </label>
-        <label className="grid gap-1 text-xs text-neutral-400">
+        <label className="grid gap-1 text-xs text-muted">
           Logo text
           <input
             aria-label="Logo text"
@@ -483,7 +478,7 @@ export function PresentationElements({
             }
           />
         </label>
-        <label className="grid gap-1 text-xs text-neutral-400">
+        <label className="grid gap-1 text-xs text-muted">
           Logo position
           <select
             aria-label="Logo position"
@@ -500,7 +495,7 @@ export function PresentationElements({
             <option value="bottom-right">bottom-right</option>
           </select>
         </label>
-        <label className="grid min-w-0 gap-1 text-xs text-neutral-400 sm:col-span-2">
+        <label className="grid min-w-0 gap-1 text-xs text-muted sm:col-span-2">
           Logo image (PNG, JPEG or WebP; up to {Math.round(BRAND_LOGO_IMAGE_LIMITS.maxBytes / 1024)}{' '}
           KiB, {BRAND_LOGO_IMAGE_LIMITS.maxDimension} px per side and{' '}
           {BRAND_LOGO_IMAGE_LIMITS.maxPixels.toLocaleString('en-US')} pixels)
@@ -508,7 +503,7 @@ export function PresentationElements({
             aria-label="Logo image"
             type="file"
             accept="image/png,image/jpeg,image/webp"
-            className="w-full min-w-0 max-w-full text-xs text-neutral-300 file:mr-2 file:rounded file:border file:border-neutral-700 file:bg-neutral-950 file:px-2 file:py-1 file:text-xs file:text-neutral-200"
+            className="w-full min-w-0 max-w-full text-xs text-secondary file:mr-2 file:rounded file:border file:border-line-strong file:bg-input file:px-2 file:py-1 file:text-xs file:text-strong"
             onChange={(event) => {
               const file = event.target.files?.[0];
               event.target.value = '';
@@ -521,7 +516,7 @@ export function PresentationElements({
             <img
               alt="Brand logo preview"
               src={brand.logo.image}
-              className="h-10 max-w-40 rounded border border-neutral-700 bg-neutral-950 object-contain p-1"
+              className="h-10 max-w-40 rounded border border-line-strong bg-input object-contain p-1"
             />
             <button
               type="button"
@@ -536,13 +531,13 @@ export function PresentationElements({
           </div>
         )}
         {logoImageMessage && (
-          <p role="status" className="text-xs text-neutral-400 sm:col-span-2">
+          <p role="status" className="text-xs text-muted sm:col-span-2">
             {logoImageMessage}
           </p>
         )}
       </div>
       <BrandProfileControls brand={brand} onApply={(next) => onChange({ brand: next })} />
-      <p className="text-xs text-neutral-400">
+      <p className="text-xs text-muted">
         Elements are drawn over the stage in layer order and fade in and out. A highlight or callout
         region is in the application viewport's pixels at that moment.
       </p>
