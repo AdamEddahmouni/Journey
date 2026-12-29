@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { DiscoveredElement, DiscoveredPage, DiscoveryResult } from '../explorer/index.js';
+import {
+  describeGoalProgress,
+  describePrerequisiteChains,
+  pruneGoalDiagnostics,
+  type GoalDiagnosticFields,
+} from './goal-progress.js';
 import { planNarrativeDeterministic } from './index.js';
 
 function element(
@@ -282,5 +288,90 @@ describe('goal progress and prerequisite chains', () => {
         }),
       ]),
     );
+  });
+
+  it('scopes prerequisite chains and goal prerequisites to the action page', () => {
+    const pageA = 'http://localhost:3000/a';
+    const pageB = 'http://localhost:3000/b';
+    const advanced = element({ role: 'button', name: 'Advanced' });
+    const target = (name: string): DiscoveredElement =>
+      element({
+        role: 'checkbox',
+        name,
+        tag: 'input',
+        requiresChain: [{ role: 'button', name: 'Advanced' }],
+      });
+    const targetA = target('Enable beta');
+    const targetB = target('Enable gamma');
+    const actions = [
+      { pageUrl: pageA, element: advanced, stepId: 'step-001' },
+      { pageUrl: pageA, element: targetA, stepId: 'step-002' },
+      { pageUrl: pageB, element: targetB, stepId: 'step-003' },
+    ];
+    expect(describePrerequisiteChains(actions)).toEqual([
+      {
+        pageUrl: pageA,
+        target: { role: 'checkbox', name: 'Enable beta' },
+        steps: [{ role: 'button', name: 'Advanced', stepId: 'step-001' }],
+      },
+    ]);
+    const goals = describeGoalProgress({
+      controls: ['checkbox\u0000Enable gamma'],
+      pages: [
+        page({ url: pageA, elements: [advanced, targetA] }),
+        page({ url: pageB, elements: [targetB] }),
+      ],
+      actions,
+      isExcluded: () => false,
+    });
+    expect(goals).toEqual([
+      expect.objectContaining({
+        pageUrl: pageB,
+        status: 'executed',
+        stepIds: ['step-003'],
+        prerequisites: [{ role: 'button', name: 'Advanced' }],
+      }),
+    ]);
+  });
+
+  it('prunes missing goal steps and incomplete chains consistently', () => {
+    const diagnostics: GoalDiagnosticFields = {
+      goals: [
+        {
+          key: 'checkbox\u0000Enable beta',
+          role: 'checkbox',
+          name: 'Enable beta',
+          pageUrl: 'http://localhost:3000/settings',
+          status: 'executed',
+          stepIds: ['step-002'],
+          prerequisites: [{ role: 'button', name: 'Advanced', stepId: 'step-001' }],
+        },
+      ],
+      prerequisiteChains: [
+        {
+          pageUrl: 'http://localhost:3000/settings',
+          target: { role: 'checkbox', name: 'Enable beta' },
+          steps: [{ role: 'button', name: 'Advanced', stepId: 'step-001' }],
+        },
+      ],
+    };
+    const keptGoalOnly = pruneGoalDiagnostics(diagnostics, new Set(['step-002']));
+    expect(keptGoalOnly.goals?.[0]).toMatchObject({
+      status: 'executed',
+      stepIds: ['step-002'],
+    });
+    expect(keptGoalOnly.goals?.[0]?.prerequisites).toEqual([{ role: 'button', name: 'Advanced' }]);
+    expect(keptGoalOnly.prerequisiteChains).toBeUndefined();
+
+    const keptAll = pruneGoalDiagnostics(diagnostics, new Set(['step-001', 'step-002']));
+    expect(keptAll.prerequisiteChains).toEqual(diagnostics.prerequisiteChains);
+    expect(keptAll.goals?.[0]?.prerequisites).toEqual([
+      { role: 'button', name: 'Advanced', stepId: 'step-001' },
+    ]);
+
+    const droppedGoal = pruneGoalDiagnostics({ goals: diagnostics.goals }, new Set());
+    expect(droppedGoal.goals?.[0]).toMatchObject({ status: 'not-planned', stepIds: [] });
+    expect(droppedGoal.goals?.[0]?.prerequisites).toEqual([{ role: 'button', name: 'Advanced' }]);
+    expect(droppedGoal.prerequisiteChains).toBeUndefined();
   });
 });
