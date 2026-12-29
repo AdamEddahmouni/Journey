@@ -15,6 +15,7 @@ import { join } from 'node:path';
 
 import {
   coreVersion,
+  exists,
   manifests,
   productVersion,
   read,
@@ -71,6 +72,17 @@ function set(version) {
     manifest.version = version;
     if (!dryRun) writeFileSync(join(root, path), `${JSON.stringify(manifest, null, 2)}\n`);
     console.log(`${path}: ${version}`);
+  }
+  if (exists('.release-please-manifest.json')) {
+    const manifest = JSON.parse(read('.release-please-manifest.json'));
+    manifest['.'] = version;
+    if (!dryRun) {
+      writeFileSync(
+        join(root, '.release-please-manifest.json'),
+        `${JSON.stringify(manifest, null, 2)}\n`,
+      );
+    }
+    console.log(`.release-please-manifest.json: ${version}`);
   }
   if (!dryRun) setCoreVersion(version);
   console.log(`packages/core/src/index.ts: CORE_VERSION ${coreVersion()} -> ${version}`);
