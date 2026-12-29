@@ -283,7 +283,12 @@ describe('Studio planning jobs', () => {
   interface JobBody {
     status: string;
     error?: string;
-    result?: { plan?: { project: { steps: unknown[] } } };
+    result?: {
+      plan?: {
+        project: { steps: unknown[] };
+        timings?: { discoveryMs: number; planningMs: number; planTotalMs: number };
+      };
+    };
   }
 
   const waitForJob = async (id: string): Promise<JobBody> => {
@@ -309,6 +314,12 @@ describe('Studio planning jobs', () => {
     const job = await waitForJob(jobId);
     expect(job.status).toBe('completed');
     expect(job.result?.plan?.project.steps.length).toBeGreaterThan(0);
+    const timings = job.result?.plan?.timings;
+    expect(timings).toBeDefined();
+    expect(timings?.discoveryMs).toBeGreaterThan(0);
+    expect(timings?.planningMs).toBeGreaterThanOrEqual(0);
+    expect(timings?.planTotalMs).toBeGreaterThanOrEqual(timings?.discoveryMs ?? 0);
+    expect(timings?.planTotalMs).toBeGreaterThanOrEqual(timings?.planningMs ?? 0);
   }, 120_000);
 
   it('forwards application-map exclusions to the planner', async () => {

@@ -465,7 +465,8 @@ describe.skipIf(!hasFfmpeg)('export cache integration', () => {
     expect(elapsed).toBeLessThan(5_000);
     expect(timings).toHaveLength(2);
     expect(timings[0]).toMatchObject({ cacheHit: false });
-    expect(timings[0]?.renderMs).toBeGreaterThanOrEqual(0);
+    expect(timings[0]?.rebuildMs).toBeGreaterThanOrEqual(0);
+    expect(timings[0]?.renderMs).toBeGreaterThan(0);
     expect(timings[0]?.encodeMs).toBeGreaterThanOrEqual(0);
     expect(timings[0]?.exportMs).toBeGreaterThanOrEqual(timings[0]?.cacheMs ?? 0);
     // A cache hit does no rebuild, render or encode work.

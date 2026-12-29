@@ -56,7 +56,10 @@ export interface RunTimings {
   launchMs?: number | undefined;
   /** Capture phase wall time after launch through frames and timeline written. */
   captureMs?: number | undefined;
-  /** Compositor rebuild of frame order, layout and motion plans before rendering. */
+  /**
+   * Compositor rebuild before rendering, or the Studio step-edit rebuild when a
+   * projected desktop project is saved back into its run.
+   */
   rebuildMs?: number | undefined;
   /** Canvas frame generation, summed across both passes of a two-pass GIF export. */
   renderMs?: number | undefined;

@@ -1,4 +1,4 @@
-import { discover, discoveryTruncationMessage, planDeterministic } from '@journey/core';
+import { discover, discoveryTruncationMessage, plan, planDeterministic } from '@journey/core';
 import { describe, expect, it } from 'vitest';
 import { closeServer, startFixtureServer } from '../helpers/fixture-server.js';
 
@@ -21,6 +21,26 @@ describe('discovery and planning in a real browser', () => {
       const steps = planDeterministic(discovery);
       expect(steps[0]).toMatchObject({ action: 'navigate' });
       expect(steps.some((step) => step.action === 'scroll')).toBe(true);
+    } finally {
+      await closeServer(server);
+    }
+  }, 120_000);
+
+  it('reports separate discovery and planning timings in a real browser', async () => {
+    const { server, origin } = await startFixtureServer();
+    try {
+      const result = await plan({
+        url: `${origin}/landing/`,
+        mode: 'automatic',
+        explorerMaxPages: 1,
+        explorerMaxDepth: 0,
+        explorerTimeoutMs: 45_000,
+      });
+      expect(result.steps.length).toBeGreaterThan(0);
+      expect(result.timings.discoveryMs).toBeGreaterThan(0);
+      expect(result.timings.planningMs).toBeGreaterThanOrEqual(0);
+      expect(result.timings.planTotalMs).toBeGreaterThanOrEqual(result.timings.discoveryMs);
+      expect(result.timings.planTotalMs).toBeGreaterThanOrEqual(result.timings.planningMs);
     } finally {
       await closeServer(server);
     }
