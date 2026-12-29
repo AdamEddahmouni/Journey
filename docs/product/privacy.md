@@ -158,6 +158,21 @@ Using a session file means Journey sees the application as a signed-in user. The
 - **Clean up.** Sign out in the application to revoke its session, delete the session file, and
   delete run artifacts you no longer need.
 
+## Session metadata and leakage checks
+
+Saved session files stay local. Journey writes a non-secret sidecar next to a saved session
+(`<file>.meta.json`) with the origin, creation and expiry times and counts only. Cookie values and
+localStorage values never enter the sidecar, a report or a project. `listSessions` and
+`pruneExpiredSessions` in `@journey/core` list and clean expired sessions from that metadata.
+
+Before sharing an export, run the leakage scanner (`scanArtifacts` / `verifyRedaction` in
+`@journey/core`). It looks for synthetic canary tokens, bearer tokens, JWTs, credential URLs,
+sensitive URL parameters, private keys and e-mail-shaped values in run JSON, logs, captions, HTML
+and file names, and reports file, line and kind without echoing the secret. Frame and screenshot
+pixels are not OCR-scanned in this build, so redaction of screenshots stays a manual review; a
+required screenshot surface fails closed. The [MCP decision record](../decisions/0011-mcp-tool-scope.md)
+keeps the four read/plan/export tools as the baseline and gates any record tool.
+
 ## Authenticated recordings
 
 A recording made with a session file shows whatever the signed-in application showed: names,

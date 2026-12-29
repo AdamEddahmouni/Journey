@@ -1,0 +1,39 @@
+name: Record demo
+
+# Copy this workflow into .github/workflows/ of your own repository.
+# The journey-record composite action lives at .github/actions/journey-record
+# in the Journey repository; copy that folder too, or point `uses` at the
+# repository that hosts it.
+
+on:
+  workflow_dispatch:
+    inputs:
+      project:
+        description: Journey project file to record
+        required: true
+        default: demo.journey.json
+
+permissions:
+  contents: read
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Start your application
+        run: |
+          # Replace with the command that serves the application the demo targets.
+          echo "Start your app on the origin the project targets."
+
+      - name: Record with Journey
+        id: journey
+        uses: ./.github/actions/journey-record
+        with:
+          project: ${{ inputs.project }}
+          out: artifacts/journey
+          theme: dark
+
+      - name: Summarize
+        run: echo "Recorded run written to ${{ steps.journey.outputs.out }}"
