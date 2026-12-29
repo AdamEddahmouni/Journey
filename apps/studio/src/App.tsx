@@ -812,6 +812,7 @@ export default function App() {
             url={source.url}
             onUrlChange={(url) => setSource((current) => ({ ...current, url }))}
             onRecordUrl={() => void recordFromUrl()}
+            onPlanUrl={() => void planProject()}
             capabilities={capabilities}
             busy={busy === 'plan' || jobRunning}
             loadingSignal={signalLoading}
@@ -824,6 +825,11 @@ export default function App() {
             onResumeJob={resumeJob}
             recoverableRuns={recoverableRuns}
             onResumeRun={(runId) => void startExport(runId)}
+            planningUrl={planningUrl}
+            discovery={discovery}
+            excluded={excluded}
+            onDiscovery={(url, result) => handleDiscovered(url, result)}
+            onToggleExcluded={toggleExcluded}
           />
         )}
 

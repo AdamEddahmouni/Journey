@@ -1,5 +1,7 @@
 import type { HealthCapabilities, JobSummary, RunSummary } from '@shared/types';
+import { ApplicationMap } from '@/components/ApplicationMap';
 import { ProjectsPanel } from '@/components/ProjectsPanel';
+import type { MapSnapshot } from '@/lib/app-map';
 
 const cardClass =
   'grid min-w-0 content-start gap-4 rounded-xl border border-neutral-800 bg-neutral-900/50 p-4 sm:p-5';
@@ -26,6 +28,7 @@ export function StartScreen({
   url,
   onUrlChange,
   onRecordUrl,
+  onPlanUrl,
   capabilities,
   busy,
   loadingSignal,
@@ -38,10 +41,16 @@ export function StartScreen({
   onResumeJob,
   recoverableRuns,
   onResumeRun,
+  planningUrl,
+  discovery,
+  excluded,
+  onDiscovery,
+  onToggleExcluded,
 }: {
   url: string;
   onUrlChange: (value: string) => void;
   onRecordUrl: () => void;
+  onPlanUrl: () => void;
   capabilities: HealthCapabilities | null;
   busy: boolean;
   loadingSignal: boolean;
@@ -54,6 +63,11 @@ export function StartScreen({
   onResumeJob: (job: JobSummary) => void;
   recoverableRuns: RunSummary[];
   onResumeRun: (runId: string) => void;
+  planningUrl: string;
+  discovery: MapSnapshot | null;
+  excluded: ReadonlySet<string>;
+  onDiscovery: (url: string, discovery: MapSnapshot) => void;
+  onToggleExcluded: (identity: string) => void;
 }) {
   const warnings: Array<{ id: string; text: string }> = [];
   if (capabilities && !capabilities.recording.ready) {
@@ -114,7 +128,7 @@ export function StartScreen({
             </p>
           </div>
           <label className="grid gap-2 text-sm font-medium">
-            Application URL
+            URL
             <input
               type="url"
               className={fieldClass}
@@ -125,14 +139,24 @@ export function StartScreen({
             />
           </label>
           <div className="grid gap-1">
-            <button
-              type="button"
-              className={primaryButton}
-              disabled={busy || loadingSignal || !url.trim() || !canRecord}
-              onClick={onRecordUrl}
-            >
-              {busy ? 'Working…' : 'Record URL'}
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                className={primaryButton}
+                disabled={busy || loadingSignal || !url.trim() || !canRecord}
+                onClick={onRecordUrl}
+              >
+                {busy ? 'Working…' : 'Record URL'}
+              </button>
+              <button
+                type="button"
+                className={secondaryButton}
+                disabled={busy || loadingSignal || !url.trim()}
+                onClick={onPlanUrl}
+              >
+                Discover &amp; plan
+              </button>
+            </div>
             {!canRecord && capabilities && (
               <p id="record-url-warning" className="text-xs text-amber-200">
                 Recording needs the missing tools listed above. You can still load a project and
@@ -251,6 +275,20 @@ export function StartScreen({
           )}
         </article>
       </div>
+
+      <article className={cardClass}>
+        <ApplicationMap
+          url={planningUrl}
+          discovery={discovery}
+          onDiscovery={(result) => onDiscovery(planningUrl, result)}
+          steps={[]}
+          excluded={excluded}
+          onToggleExcluded={onToggleExcluded}
+          onAddStep={() => {}}
+          notes={[]}
+          canAddSteps={false}
+        />
+      </article>
     </section>
   );
 }

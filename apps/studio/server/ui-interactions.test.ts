@@ -561,7 +561,7 @@ describe.skipIf(!hasUi)('Studio UI interactions', () => {
   it('plans from the start screen URL field, showing planning explanations', async () => {
     const target = `${fixture.origin}/stateful/`;
     await page.goto(baseUrl);
-    await page.getByLabel('Application URL', { exact: true }).fill(target);
+    await page.getByLabel('URL', { exact: true }).fill(target);
     await page.getByRole('button', { name: 'Record URL' }).click();
     // The job panel reports planning, then the plan replaces the start screen
     // and the automatic recording starts.

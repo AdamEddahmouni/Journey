@@ -124,7 +124,7 @@ describe.skipIf(!hasUi)('Studio start screen', () => {
 
   it('plans then records from a URL and can cancel the recording', async () => {
     await page.goto(baseUrl);
-    await page.getByLabel('Application URL', { exact: true }).fill(`${fixture.origin}/stateful/`);
+    await page.getByLabel('URL', { exact: true }).fill(`${fixture.origin}/stateful/`);
     await page.getByRole('button', { name: 'Record URL' }).click();
     await poll(
       () => page.getByRole('heading', { name: /Recording · / }).count(),
