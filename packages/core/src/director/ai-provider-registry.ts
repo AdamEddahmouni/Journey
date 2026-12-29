@@ -7,6 +7,7 @@ import { googleProvider } from './ai-providers/google.js';
 import { groqProvider } from './ai-providers/groq.js';
 import { huggingFaceProvider } from './ai-providers/huggingface.js';
 import { mistralProvider } from './ai-providers/mistral.js';
+import { nvidiaProvider } from './ai-providers/nvidia.js';
 import { fireworksProvider } from './ai-providers/fireworks.js';
 import { openAiProvider } from './ai-providers/openai.js';
 import { openRouterProvider } from './ai-providers/openrouter.js';
@@ -36,6 +37,7 @@ export const AI_PROVIDER_SPECS: readonly AiProviderSpec[] = [
   perplexityProvider,
   fireworksProvider,
   huggingFaceProvider,
+  nvidiaProvider,
 ];
 
 export function findAiProviderSpec(id: string | undefined): AiProviderSpec | undefined {
