@@ -416,12 +416,19 @@ if (process.platform === 'win32') {
 // inspected: no source maps, tests, artifacts, session files or project data.
 // Studio ships one intentional sample project for its bundled Signal demo;
 // it is part of the package and contains no user data.
-const bundledSampleProjects = new Set(['package/assets/signal/demo.journey.json']);
+const bundledSampleProjects = new Set([
+  'package/assets/signal/demo.journey.json',
+  'package/demo/signal/demo.journey.json',
+]);
 const requiredEntries = {
   'journey-protocol': ['package/dist/index.js', 'package/dist/index.d.ts'],
   'journey-core': ['package/dist/index.js', 'package/dist/index.d.ts'],
   'journey-studio': ['package/dist/index.html', 'package/dist-server/server/app.js'],
-  'journey-cli': ['package/dist/bin.js'],
+  'journey-cli': [
+    'package/dist/bin.js',
+    'package/demo/signal/index.html',
+    'package/demo/signal/demo.journey.json',
+  ],
 };
 for (const workspace of ['@journey/protocol', '@journey/core', '@journey/studio', '@journey/cli']) {
   run('pnpm', ['--filter', workspace, 'pack', '--pack-destination', tarballDir]);
