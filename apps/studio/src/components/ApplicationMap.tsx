@@ -56,7 +56,8 @@ export function ApplicationMap({
   steps: JourneyStep[];
   excluded: ReadonlySet<string>;
   onToggleExcluded: (identity: string) => void;
-  onAddStep: (step: JourneyStep) => void;
+  /** Required when steps can be added; omit when the map is read-only. */
+  onAddStep?: ((step: JourneyStep) => void) | undefined;
   notes: string[];
   canAddSteps?: boolean;
 }) {
@@ -162,7 +163,7 @@ export function ApplicationMapView({
   planned: ReadonlySet<string>;
   excluded: ReadonlySet<string>;
   onToggleExcluded: (identity: string) => void;
-  onAddStep: (step: JourneyStep) => void;
+  onAddStep?: ((step: JourneyStep) => void) | undefined;
   canAddSteps?: boolean;
 }) {
   return (
@@ -203,7 +204,7 @@ function PageEntry({
   planned: boolean;
   excluded: ReadonlySet<string>;
   onToggleExcluded: (identity: string) => void;
-  onAddStep: (step: JourneyStep) => void;
+  onAddStep?: ((step: JourneyStep) => void) | undefined;
   canAddSteps: boolean;
 }) {
   const counts = new Map<MapCategory, number>();
@@ -276,7 +277,7 @@ function ElementRow({
   element: MapElement;
   excluded: ReadonlySet<string>;
   onToggleExcluded: (identity: string) => void;
-  onAddStep: (step: JourneyStep) => void;
+  onAddStep?: ((step: JourneyStep) => void) | undefined;
   canAddSteps: boolean;
 }) {
   const category = categorize(element);
@@ -301,7 +302,7 @@ function ElementRow({
           ? `needs ${element.requires.name}`
           : categoryLabel[category]}
       </span>
-      {canAddSteps && step && !isExcluded && (
+      {canAddSteps && onAddStep && step && !isExcluded && (
         <button
           type="button"
           className={secondaryButton}

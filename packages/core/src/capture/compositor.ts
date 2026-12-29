@@ -9,7 +9,7 @@
  */
 
 import { spawn } from 'node:child_process';
-import { existsSync, readFileSync, renameSync, statSync, unlinkSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import { createCanvas, loadImage, type SKRSContext2D } from '@napi-rs/canvas';
 import {
@@ -276,7 +276,27 @@ export const THEMES: Record<ThemeName, Theme> = {
   },
 };
 
-const TAIL_MS = 1_200;
+export const TAIL_MS = 1_200;
+
+/**
+ * Final composition length of a run: the recorded timeline plus the final
+ * hold, extended when the last usable frame is stamped later. Shared with
+ * caption sidecar export so both use the same run clock.
+ */
+export function composedRunDurationMs(
+  timeline: Pick<Timeline, 'endedAtMs' | 'events'>,
+  frames: readonly CapturedFrame[],
+): number {
+  const ordered = applicationFrames(orderFramesForComposition(frames), timeline);
+  const last = ordered[ordered.length - 1];
+  const lastFrameMs = last === undefined ? 0 : framePresentationMs(last);
+  const safeLastFrame = Number.isFinite(lastFrameMs) ? lastFrameMs : 0;
+  return Math.max(
+    1_000,
+    Math.round(timeline.endedAtMs + TAIL_MS),
+    Math.round(safeLastFrame + TAIL_MS),
+  );
+}
 
 export async function composeVideo(options: ComposeOptions): Promise<ComposeResult> {
   if (options.signal?.aborted) throw new Error('Export cancelled.');
@@ -322,11 +342,7 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
   if (lastFrameMs > MAX_FRAME_TIME_MS) {
     throw new Error(`Frame timestamp ${Math.round(lastFrameMs)} ms is outside the run bound.`);
   }
-  const durationMs = Math.max(
-    1_000,
-    Math.round(timeline.endedAtMs + TAIL_MS),
-    Math.round(lastFrameMs + TAIL_MS),
-  );
+  const durationMs = composedRunDurationMs(timeline, orderedFrames);
   const totalFrames = Math.ceil(durationMs / frameMs);
   if (format === 'gif' && durationMs > GIF_LIMITS.maxDurationMs) {
     throw new Error(
@@ -393,6 +409,11 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
       if (framePath === framesDir || !framePath.startsWith(framesDir + sep)) {
         throw new Error(`Unsafe frame file name: ${JSON.stringify(source.file)}`);
       }
+      const realFramesDir = realpathSync(framesDir);
+      const realFramePath = realpathSync(framePath);
+      if (realFramePath === realFramesDir || !realFramePath.startsWith(realFramesDir + sep)) {
+        throw new Error(`Frame file escapes the frames directory: ${JSON.stringify(source.file)}`);
+      }
       currentImage = await loadImage(readFileSync(framePath));
       decodedFile = source.file;
     }
@@ -421,7 +442,7 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
 
   interface Encoder {
     process: ReturnType<typeof spawn>;
-    stdin: NodeJS.WritableStream;
+    stdin: NodeJS.WritableStream & { destroy(): void };
     done: Promise<void>;
   }
   const startEncoder = (args: string[]): Encoder => {
@@ -559,7 +580,13 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
       encodeMs += performance.now() - flushStartedAt;
     }
   } catch (error) {
-    encoder?.process.kill();
+    // FFmpeg can stay blocked on an open stdin pipe after SIGTERM while a
+    // frame draw fails, so close the pipe and force termination. Otherwise an
+    // invalid frame path rejects the export only after the test times out.
+    if (encoder) {
+      encoder.stdin.destroy();
+      encoder.process.kill('SIGKILL');
+    }
     // The close handler rejects; consume it so the original error is the one
     // the caller sees instead of an unhandled rejection.
     const encoderError = await encoder?.done.then(

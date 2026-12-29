@@ -27,7 +27,7 @@ import {
   startFrameCapture,
   type CapturedFrame,
 } from '../capture/index.js';
-import { MAX_FRAME_TIME_MS } from '../capture/frames.js';
+import { isSafeFrameFileName, MAX_FRAME_TIME_MS } from '../capture/frames.js';
 import {
   composeVideo,
   THEMES,
@@ -884,7 +884,7 @@ const timelineSchema = z.object({
  */
 const frameFileSchema = z
   .string()
-  .regex(/^(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9._-]*$/, 'expected a plain frame file name');
+  .refine((file) => isSafeFrameFileName(file), 'expected a plain frame file name');
 
 /**
  * Run artifacts are untrusted input: `frames.json` could name a file outside

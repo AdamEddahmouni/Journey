@@ -28,8 +28,18 @@ const MAX_FRAME_FILE_LENGTH = 255;
  * at the filesystem boundary as well as when parsing the manifest, so a stored
  * or composed frame descriptor cannot escape the run's frames directory.
  */
+/** True when `file` is a plain frame file name safe to join under frames/. */
+export function isSafeFrameFileName(file: unknown): file is string {
+  return (
+    typeof file === 'string' &&
+    file.length > 0 &&
+    file.length <= MAX_FRAME_FILE_LENGTH &&
+    FRAME_FILE_PATTERN.test(file)
+  );
+}
+
 export function assertSafeFrameFileName(file: string): string {
-  if (file.length === 0 || file.length > MAX_FRAME_FILE_LENGTH || !FRAME_FILE_PATTERN.test(file)) {
+  if (!isSafeFrameFileName(file)) {
     throw new Error(`Unsafe frame file name: ${JSON.stringify(file)}`);
   }
   return file;

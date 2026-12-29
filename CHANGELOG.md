@@ -4,13 +4,18 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
-Desktop agent program work from main; not part of the v0.3.0 release candidate.
+## [0.4.0] - 2026-12-29
+
+Release candidate for the integrated browser product; untagged and unpublished. Desktop agent work remains experimental and is not part of the qualified browser surface. See [docs/release/v0.4.0.md](docs/release/v0.4.0.md).
 
 ### Added
 
 - `journey schema [--schema-version 1|2]` and `projectJsonSchema()` / `serializeProjectJsonSchema()`
   export draft 2020-12 JSON Schema documents for editor validation, generated from the same Zod
   project schemas the readers use.
+- `journey captions <input>` exports SRT or WebVTT sidecars from `caption` presentation elements on
+  the final timeline: end-anchored run captions resolve against the exported run length, and a
+  composition maps run-clip captions through trims, transitions and clip offsets.
 - `journey completions <shell>` prints or writes bash, zsh and fish completion scripts generated
   from the live command tree. `--out` creates parent directories; `--ci` requires `--out`.
 - Desktop session-to-demo pipeline (M3, ADR 0009): `journey agent --record <dir>` saves opt-in

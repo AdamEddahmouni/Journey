@@ -1,7 +1,16 @@
 {
   "schemaVersion": 1,
-  "currentVersion": "0.3.0",
+  "currentVersion": "0.4.0",
   "releases": [
+    {
+      "version": "0.4.0",
+      "date": "2026-12-29",
+      "qualification": "release candidate",
+      "tag": null,
+      "githubRelease": false,
+      "notes": "docs/release/v0.4.0.md",
+      "evidence": null
+    },
     {
       "version": "0.3.0",
       "date": "2026-12-18",

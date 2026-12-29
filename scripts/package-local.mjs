@@ -414,6 +414,9 @@ if (process.platform === 'win32') {
 
 // 4. Per-package tarballs, unpublishable but installable from disk. Each is
 // inspected: no source maps, tests, artifacts, session files or project data.
+// Studio ships one intentional sample project for its bundled Signal demo;
+// it is part of the package and contains no user data.
+const bundledSampleProjects = new Set(['package/assets/signal/demo.journey.json']);
 const requiredEntries = {
   'journey-protocol': ['package/dist/index.js', 'package/dist/index.d.ts'],
   'journey-core': ['package/dist/index.js', 'package/dist/index.d.ts'],
@@ -436,7 +439,7 @@ for (const file of readdirSync(tarballDir)
       /(^|\/)(test|tests)\//.test(entry) ||
       /(^|\/)artifacts\//.test(entry) ||
       /(^|\/)(session|storage-state)\.(json|txt)$/i.test(entry) ||
-      /\.journey\.json$/.test(entry),
+      (/\.journey\.json$/.test(entry) && !bundledSampleProjects.has(entry)),
   );
   if (forbidden.length > 0) {
     throw new Error(`${file} contains forbidden entries: ${forbidden.join(', ')}`);

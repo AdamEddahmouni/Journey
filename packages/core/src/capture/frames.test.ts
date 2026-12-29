@@ -4,6 +4,7 @@ import {
   applicationFrames,
   assertSafeFrameFileName,
   framePresentationMs,
+  isSafeFrameFileName,
   orderFramesForComposition,
   sourceFrameAt,
 } from './frames.js';
@@ -20,6 +21,7 @@ describe('frame file containment', () => {
   it.each(['0001.png', 'frame-001.jpg', 'frame.1.webp', 'A_b-2.png'])(
     'accepts plain name %j',
     (file) => {
+      expect(isSafeFrameFileName(file)).toBe(true);
       expect(assertSafeFrameFileName(file)).toBe(file);
     },
   );
@@ -40,7 +42,14 @@ describe('frame file containment', () => {
     'frame\u0000.png',
     `${'a'.repeat(256)}.png`,
   ])('rejects unsafe frame name %j', (file) => {
+    expect(isSafeFrameFileName(file)).toBe(false);
     expect(() => assertSafeFrameFileName(file)).toThrow('Unsafe frame file name');
+  });
+
+  it('rejects non-string values in manifests without throwing', () => {
+    expect(isSafeFrameFileName(42)).toBe(false);
+    expect(isSafeFrameFileName(null)).toBe(false);
+    expect(isSafeFrameFileName(undefined)).toBe(false);
   });
 });
 

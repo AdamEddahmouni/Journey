@@ -12,7 +12,15 @@
 
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import {
   createCanvas,
@@ -23,7 +31,7 @@ import {
 } from '@napi-rs/canvas';
 import { z } from 'zod';
 import { drawStage, encoderSettings, THEMES, type ThemeName } from '../capture/compositor.js';
-import { assertSafeFrameFileName } from '../capture/frames.js';
+import { assertSafeFrameFileName, isSafeFrameFileName } from '../capture/frames.js';
 import { stageLayout } from '../capture/layout.js';
 import {
   applyKeyframeMotion,
@@ -274,8 +282,7 @@ function readRunAssets(runDir: string): RunAssets {
   if (!Array.isArray(rawFrames)) throw new Error(`frames.json is invalid in ${runDir}.`);
   const frames: CapturedFrame[] = rawFrames.map((frame) => {
     if (
-      typeof frame.file !== 'string' ||
-      !/^(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9._-]*$/.test(frame.file) ||
+      !isSafeFrameFileName(frame.file) ||
       typeof frame.tMs !== 'number' ||
       !Number.isFinite(frame.tMs) ||
       frame.tMs < 0
@@ -490,6 +497,11 @@ export async function exportComposition(
     if (framePath === framesDir || !framePath.startsWith(framesDir + sep)) {
       throw new Error(`Unsafe frame file name: ${JSON.stringify(frame.file)}`);
     }
+    const realFramesDir = realpathSync(framesDir);
+    const realFramePath = realpathSync(framePath);
+    if (realFramePath === realFramesDir || !realFramePath.startsWith(realFramesDir + sep)) {
+      throw new Error(`Frame file escapes the frames directory: ${JSON.stringify(frame.file)}`);
+    }
     const image = await loadImage(readFileSync(framePath));
     decoded.set(clip.clip.id, { file: frame.file, image });
     return image;
@@ -604,7 +616,10 @@ export async function exportComposition(
     ffmpeg.stdin.end();
     await finished;
   } catch (error) {
-    ffmpeg.kill();
+    // A failed source read must reject promptly: close stdin and force-kill an
+    // FFmpeg process that can otherwise wait on the open pipe after SIGTERM.
+    ffmpeg.stdin.destroy();
+    ffmpeg.kill('SIGKILL');
     await finished.catch(() => {});
     try {
       if (existsSync(partialPath)) unlinkSync(partialPath);

@@ -17,8 +17,10 @@ import {
   discoveryTruncationMessage,
   experimentalCompose,
   exportRun,
+  writeCaptionSidecar,
   FakeDesktop,
   MINIMUM_NODE_VERSION,
+  parseCaptionFormat,
   parseRequestAllowlist,
   plan,
   PlanValidationError,
@@ -34,6 +36,7 @@ import {
   type AxSource,
   type DesktopRuntime,
   type DesktopSurface,
+  type CaptionFormat,
   type ExportQuality,
   type ExportTimings,
   type ModelProvider,
@@ -461,6 +464,24 @@ export function registerCommands(program: Command): void {
         });
       },
     );
+
+  program
+    .command('captions <input>')
+    .description('Export an SRT or WebVTT caption sidecar from a run or composition')
+    .option('--format <format>', 'caption format: srt | vtt')
+    .option('-o, --out <file>', 'output caption file')
+    .action((input: string, options: { format?: string; out?: string }) => {
+      const format = parseCaptionFormatOption(options.format);
+      const result = writeCaptionSidecar(resolve(input), {
+        ...(format === undefined ? {} : { format }),
+        ...(options.out === undefined ? {} : { outputPath: resolve(options.out) }),
+      });
+      runtime.info(`\nWrote ${result.count} caption cue(s) to ${result.output}`);
+      runtime.report('captions', {
+        ok: true,
+        result: { output: result.output, format: result.format, cues: result.count },
+      });
+    });
 
   program
     .command('compose <file>')
@@ -1219,6 +1240,15 @@ function parseVideoFormat(value: string | undefined): VideoFormat | undefined {
   if (value === undefined) return undefined;
   if (value === 'mp4' || value === 'webm' || value === 'gif') return value;
   return fail(`Unknown format "${value}". Use mp4, webm or gif.`);
+}
+
+function parseCaptionFormatOption(value: string | undefined): CaptionFormat | undefined {
+  if (value === undefined) return undefined;
+  try {
+    return parseCaptionFormat(value);
+  } catch (error) {
+    return fail(error instanceof Error ? error.message : String(error));
+  }
 }
 
 function parseQuality(value: string | undefined): ExportQuality | undefined {

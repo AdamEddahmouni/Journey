@@ -384,6 +384,7 @@
     },
 
     { "path": "docs/release/conventional-history.md", "section": "releases", "status": "current" },
+    { "path": "docs/release/v0.4.0.md", "section": "releases", "status": "snapshot" },
     { "path": "docs/release/v0.3.0.md", "section": "releases", "status": "snapshot" },
 
     { "path": "docs/release/v0.1.0.md", "section": "release-history", "status": "snapshot" },
