@@ -195,6 +195,16 @@ rename a scene across every step that uses it, clear it, or auto-segment the pro
 - Runs live in `artifacts/runs/` and appear in the runs panel with their duration (or status when no video exists). The
   video player streams the produced file.
 - Re-export a run as MP4, WebM or GIF from the runs panel.
+- A failed run shows a structured failure: the code, the failed step, the reason and, for an
+  ambiguous target, the matching controls. The runs panel offers only safe next actions. **Retry run**
+  starts a new recording of the stored project and appears only when the failure record allows it.
+  Retry is blocked, with the reason shown, when the target matched several controls (choose the
+  intended control by editing the step), when the failed action may already have reached the page,
+  or when the safety policy, the no-side-effects guard or the time limit stopped the run. **Edit
+  step** opens the stored project and selects the failed step; **Re-plan from the URL** starts a new
+  plan; **Open project** loads the stored project without running it; **Re-export video** rebuilds
+  the video from stored frames after an export failure. The server enforces the same rule, so a
+  retry request for a blocked failure is refused.
 - For a desktop run opened with Open in Studio, saving the editor writes the edited project back into that run and
   rebuilds the run's `timeline.json` and `frames.json` timing from the edited steps, so Export re-renders the saved
   edits from the stored frames. The saved project remembers the run link (`runId`). Saving never re-runs desktop actions.

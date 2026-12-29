@@ -23,6 +23,7 @@ import {
   exportRun,
   listRuns,
   plan,
+  planRunRecovery,
   previewProject,
   recordProject,
   validateProject,
@@ -334,16 +335,20 @@ export async function createStudioServer(
   });
 
   app.get('/api/runs', async () => ({
-    runs: listRuns(runsDir).map((manifest): RunSummary => ({
-      id: manifest.id,
-      status: manifest.status,
-      createdAt: manifest.createdAt,
-      video: manifest.video,
-      durationMs: manifest.durationMs,
-      frames: manifest.frames,
-      ...(manifest.source === undefined ? {} : { source: manifest.source }),
-      recoverable: manifest.status === 'captured' || manifest.failureStage === 'export',
-    })),
+    runs: listRuns(runsDir).map((manifest): RunSummary => {
+      const failure = manifest.failure;
+      return {
+        id: manifest.id,
+        status: manifest.status,
+        createdAt: manifest.createdAt,
+        video: manifest.video,
+        durationMs: manifest.durationMs,
+        frames: manifest.frames,
+        ...(manifest.source === undefined ? {} : { source: manifest.source }),
+        recoverable: manifest.status === 'captured' || manifest.failureStage === 'export',
+        ...(failure === undefined ? {} : { failure, recovery: planRunRecovery(failure) }),
+      };
+    }),
   }));
 
   const findRun = (id: string): RunManifest | undefined =>
@@ -353,6 +358,55 @@ export async function createStudioServer(
     const manifest = findRun(request.params.id);
     if (!manifest) return reply.code(404).send({ error: 'Run not found.' });
     return manifest;
+  });
+
+  app.get<{ Params: { id: string } }>('/api/runs/:id/project', async (request, reply) => {
+    const manifest = findRun(request.params.id);
+    if (!manifest) return reply.code(404).send({ error: 'Run not found.' });
+    const stored = readStoredBrowserProject(runsDir, manifest.id);
+    if ('error' in stored) return reply.code(stored.status).send({ error: stored.error });
+    return { project: stored.project };
+  });
+
+  app.post<{ Params: { id: string } }>('/api/runs/:id/retry', async (request, reply) => {
+    const manifest = findRun(request.params.id);
+    if (!manifest) return reply.code(404).send({ error: 'Run not found.' });
+    // A legacy manifest has no record of which step failed or whether input
+    // reached the page: it cannot prove a retry is safe, so the author edits
+    // the project instead.
+    const failure = manifest.failure;
+    if (failure === undefined) {
+      return reply.code(409).send({
+        error:
+          'This run has no structured failure record. Open the project and edit it before running again.',
+      });
+    }
+    // Safety gate enforced by the server, not only hidden in the UI: retry is
+    // offered only when the failure record proves the last action is safe to
+    // repeat (never an ambiguous target, never an uncertain dispatch).
+    const recovery = planRunRecovery(failure);
+    if (!recovery.options.some((option) => option.action === 'retry')) {
+      const reason =
+        recovery.blocked.find((entry) => entry.action === 'retry')?.reason ??
+        'This failure is not safe to retry.';
+      return reply.code(409).send({ error: reason, failure, recovery });
+    }
+    const stored = readStoredBrowserProject(runsDir, manifest.id);
+    if ('error' in stored) return reply.code(409).send({ error: stored.error });
+    const errors = validateProject(stored.project).filter((issue) => issue.severity === 'error');
+    if (errors.length > 0) {
+      return reply.code(400).send({ error: errors.map((issue) => issue.message).join(' ') });
+    }
+    const job = jobs.create('record');
+    jobs.track(
+      job,
+      executeRun(job, { project: stored.project, kind: 'record' }, stored.project, {
+        jobs,
+        runsDir,
+      }),
+    );
+    const response: CreateRunResponse = { jobId: job.id };
+    return reply.code(202).send(response);
   });
 
   app.get<{ Params: { id: string } }>('/api/runs/:id/video', (request, reply) => {
@@ -829,6 +883,37 @@ const MAX_SESSION_BYTES = 5 * 1024 * 1024;
 
 /** Media the Studio may serve from a run directory; nothing else. */
 const SERVED_MEDIA_EXTENSIONS = new Set(['.mp4', '.webm', '.gif']);
+
+/**
+ * Read the stored browser project of a run for opening, re-planning or a
+ * retry. Only a schema-valid browser schemaVersion 1 project is returned:
+ * desktop projections are playback data and are never re-run.
+ */
+function readStoredBrowserProject(
+  runsDir: string,
+  id: string,
+): { project: JourneyProject } | { error: string; status: 400 | 404 } {
+  if (!RUN_ID_PATTERN.test(id)) return { error: 'Run not found.', status: 404 };
+  const projectPath = join(runsDir, id, 'demo.journey.json');
+  if (!existsSync(projectPath)) return { error: 'This run has no stored project.', status: 404 };
+  try {
+    if (statSync(projectPath).size > MAX_SESSION_BYTES) {
+      return { error: 'The stored project is too large to load.', status: 400 };
+    }
+    const parsed = projectSchema.safeParse(
+      JSON.parse(readFileSync(projectPath, 'utf8')) as unknown,
+    );
+    if (!parsed.success) {
+      return {
+        error: 'The stored project is not a browser project Studio can open or re-run.',
+        status: 400,
+      };
+    }
+    return { project: parsed.data };
+  } catch {
+    return { error: 'The stored project could not be read.', status: 400 };
+  }
+}
 
 /**
  * Validate the Host header of a local API request.

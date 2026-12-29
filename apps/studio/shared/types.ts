@@ -1,5 +1,5 @@
 /** API contract shared by the Studio server and the Studio UI. */
-import type { PlanTimings } from '@journey/core';
+import type { PlanTimings, RecoveryPlan, RunFailure } from '@journey/core';
 import type { AnyJourneyProject, JourneyProject } from '@journey/protocol';
 
 export interface CapabilityStatus {
@@ -80,6 +80,10 @@ export interface RunSummary {
   source?: 'browser' | 'desktop' | undefined;
   /** Capture finished but a video still needs an export to complete the run. */
   recoverable?: boolean | undefined;
+  /** Structured failure for a failed or cancelled run. */
+  failure?: RunFailure | undefined;
+  /** Safe recovery options and blocked actions for that failure. */
+  recovery?: RecoveryPlan | undefined;
 }
 
 export interface SessionSummary {
