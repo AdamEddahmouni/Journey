@@ -654,9 +654,9 @@ export interface NarrativeDiagnostics {
   pagesVisited: string[];
   decisions: NarrativeDecision[];
   /** Objective controls split into already satisfied, executed, excluded or unplanned. */
-  goals?: GoalProgress[];
+  goals?: GoalProgress[] | undefined;
   /** Prerequisite chains unlocked by planned steps. */
-  prerequisiteChains?: PrerequisiteChain[];
+  prerequisiteChains?: PrerequisiteChain[] | undefined;
   stoppedBecause: 'budget' | 'page-limit' | 'no-more-pages' | 'complete';
   /** How much the planner trusts its own narrative, and why. */
   confidence: { level: 'low' | 'medium' | 'high'; score: number; reasons: string[] };

@@ -362,6 +362,11 @@ describe('goal progress and prerequisite chains', () => {
     });
     expect(keptGoalOnly.goals?.[0]?.prerequisites).toEqual([{ role: 'button', name: 'Advanced' }]);
     expect(keptGoalOnly.prerequisiteChains).toBeUndefined();
+    // The narrative pruning path spreads this result over the original
+    // diagnostics; the removed chain must not survive the merge.
+    const merged = { ...diagnostics, ...keptGoalOnly };
+    expect(merged.prerequisiteChains).toBeUndefined();
+    expect(merged.goals?.[0]?.prerequisites).toEqual([{ role: 'button', name: 'Advanced' }]);
 
     const keptAll = pruneGoalDiagnostics(diagnostics, new Set(['step-001', 'step-002']));
     expect(keptAll.prerequisiteChains).toEqual(diagnostics.prerequisiteChains);

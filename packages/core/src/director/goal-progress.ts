@@ -45,8 +45,8 @@ export interface PrerequisiteChain {
 
 /** The optional diagnostic fields this module owns. */
 export interface GoalDiagnosticFields {
-  goals?: GoalProgress[];
-  prerequisiteChains?: PrerequisiteChain[];
+  goals?: GoalProgress[] | undefined;
+  prerequisiteChains?: PrerequisiteChain[] | undefined;
 }
 
 /** One planned step that targeted a discovered control. */
@@ -206,8 +206,11 @@ export function pruneGoalDiagnostics(
     const steps = chain.steps.filter((entry) => keptIds.has(entry.stepId));
     return steps.length === chain.steps.length ? [{ ...chain, steps }] : [];
   });
+  // Always return both owned fields. Callers merge this over the narrative
+  // diagnostics, so an explicit undefined must clear a stale chain field.
   return {
-    ...(goals ? { goals } : {}),
-    ...(prerequisiteChains && prerequisiteChains.length > 0 ? { prerequisiteChains } : {}),
+    goals: goals && goals.length > 0 ? goals : undefined,
+    prerequisiteChains:
+      prerequisiteChains && prerequisiteChains.length > 0 ? prerequisiteChains : undefined,
   };
 }
