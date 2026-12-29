@@ -1,5 +1,7 @@
 # Pull request
 
+<!-- Use a Conventional Commit title, e.g. fix(cli): validate the output path. The title becomes the squash commit subject. -->
+
 ## Summary
 
 <!-- What changed, in one or two sentences. Link the issue: Fixes #12 -->

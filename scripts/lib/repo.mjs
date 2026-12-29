@@ -72,6 +72,12 @@ export function versionSources() {
     source: path,
     version: JSON.parse(read(path)).version,
   }));
+  if (exists('.release-please-manifest.json')) {
+    sources.push({
+      source: '.release-please-manifest.json',
+      version: JSON.parse(read('.release-please-manifest.json'))['.'],
+    });
+  }
   sources.push({ source: CORE_VERSION_FILE, version: coreVersion() });
   sources.push({ source: 'README.md (version badge)', version: readmeVersion() });
   return sources;
