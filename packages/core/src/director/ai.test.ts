@@ -922,6 +922,40 @@ describe('AI provider registry', () => {
       }
     }
   });
+
+  it('builds the Cloudflare Workers AI endpoint from the account id', () => {
+    const spec = AI_PROVIDER_SPECS.find((candidate) => candidate.id === 'cloudflare');
+    expect(spec).toBeDefined();
+    const config = aiProviderFromEnv({
+      JOURNEY_AI_PROVIDER: 'cloudflare',
+      CLOUDFLARE_API_TOKEN: 'cf-token',
+      CLOUDFLARE_ACCOUNT_ID: 'acc-123',
+      JOURNEY_AI_MODEL: '@cf/meta/llama-3.1-8b-instruct',
+    });
+    expect(config).toMatchObject({
+      provider: 'cloudflare',
+      baseUrl: 'https://api.cloudflare.com/client/v4/accounts/acc-123/ai/v1',
+      apiKey: 'cf-token',
+    });
+    const request = spec!.buildRequest(config!, [{ role: 'user', content: 'hello' }], {
+      json: true,
+    });
+    expect(request.url).toBe(
+      'https://api.cloudflare.com/client/v4/accounts/acc-123/ai/v1/chat/completions',
+    );
+    expect(request.headers.authorization).toBe('Bearer cf-token');
+    expect(aiProviderConfigProblem({ JOURNEY_AI_PROVIDER: 'cloudflare' })).toBe(
+      'JOURNEY_AI_PROVIDER=cloudflare needs an endpoint in JOURNEY_AI_BASE_URL or CLOUDFLARE_ACCOUNT_ID.',
+    );
+    expect(
+      aiProviderConfigProblem({
+        JOURNEY_AI_PROVIDER: 'cloudflare',
+        CLOUDFLARE_ACCOUNT_ID: 'acc-123',
+      }),
+    ).toBe(
+      'JOURNEY_AI_PROVIDER=cloudflare needs an API key in JOURNEY_AI_API_KEY or CLOUDFLARE_API_TOKEN.',
+    );
+  });
 });
 
 describe('AI compatible-provider JSON mode', () => {

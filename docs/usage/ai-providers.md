@@ -78,6 +78,7 @@ Rules that apply to every provider:
 - `minimax` - MiniMax; key `MINIMAX_API_KEY`; `https://api.minimax.io/v1`
 - `deepinfra` - DeepInfra; key `DEEPINFRA_API_KEY`; `https://api.deepinfra.com/v1/openai`
 - `ollama-cloud` - Ollama Cloud; key `OLLAMA_API_KEY`; `https://ollama.com/v1`
+- `cloudflare` - Cloudflare Workers AI; key `CLOUDFLARE_API_TOKEN`; account id in `CLOUDFLARE_ACCOUNT_ID`
 
 Provider-specific sections below give the exact endpoint, key variable, model example and request
 shape. Some compatible clouds omit `response_format` and rely on the JSON prompt plus validation
@@ -515,6 +516,27 @@ export JOURNEY_AI_MODEL=gemma4:31b
 - **Self-hosted Ollama:** use the generic `openai-compatible` provider with
   `JOURNEY_AI_BASE_URL=http://127.0.0.1:11434/v1` and a local model name. Loopback HTTP is allowed; no
   cloud key is needed.
+
+## Cloudflare Workers AI
+
+```sh
+export JOURNEY_AI_PROVIDER=cloudflare
+export CLOUDFLARE_API_TOKEN=...
+export CLOUDFLARE_ACCOUNT_ID=...
+export JOURNEY_AI_MODEL=@cf/google/gemma-4-26b-a4b-it
+```
+
+- **Endpoint:**
+  `https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/ai/v1/chat/completions`;
+  override with `JOURNEY_AI_BASE_URL` for a gateway.
+- **Auth:** `Authorization: Bearer $CLOUDFLARE_API_TOKEN` (or `JOURNEY_AI_API_KEY`). Use an API token
+  with Workers AI read permission.
+- **Account:** `CLOUDFLARE_ACCOUNT_ID` is required unless `JOURNEY_AI_BASE_URL` is set; Journey uses
+  it to build the account-scoped endpoint.
+- **Request:** OpenAI-compatible Chat Completions without `response_format`; Journey requests JSON
+  in the prompt and checks it with validation.
+- **Model examples:** `@cf/google/gemma-4-26b-a4b-it` or another catalog model id.
+- **Aliases:** `workers-ai`, `cloudflare-workers-ai`.
 
 ## Status and verification
 
