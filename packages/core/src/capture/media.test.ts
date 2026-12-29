@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { afterAll, describe, expect, it } from 'vitest';
-import { exportRun } from '../replay/index.js';
+import { exportRun, type PhaseTimings } from '../replay/index.js';
 
 /**
  * Media integration: a real FFmpeg encode of a synthetic run, checked with
@@ -194,12 +194,19 @@ describe.skipIf(!hasFfmpeg)('media export', () => {
       video: string | null;
       durationMs: number | null;
       output?: { width: number; height: number; fps: number; frames: number };
+      timings?: PhaseTimings;
     };
     // A capture-only run becomes completed once its video exists.
     expect(manifest.status).toBe('completed');
     expect(manifest.video).toBe('demo.mp4');
     expect(manifest.durationMs).toBeCloseTo(1_800, 5);
     expect(manifest.output).toEqual({ width: 1_280, height: 720, fps: 30, frames: 54 });
+    expect(manifest.timings).toMatchObject({ cacheHit: false });
+    expect(manifest.timings?.cacheMs).toBeGreaterThanOrEqual(0);
+    expect(manifest.timings?.rebuildMs).toBeGreaterThanOrEqual(0);
+    expect(manifest.timings?.renderMs).toBeGreaterThanOrEqual(0);
+    expect(manifest.timings?.encodeMs).toBeGreaterThanOrEqual(0);
+    expect(manifest.timings?.exportMs).toBeGreaterThanOrEqual(0);
   }, 60_000);
 
   it('never shows a blank frame captured before the first navigation', async () => {
@@ -438,14 +445,34 @@ describe.skipIf(!hasFfmpeg)('export cache integration', () => {
     const first = join(runDir, 'first.mp4');
     const second = join(runDir, 'second.mp4');
     const hits: boolean[] = [];
-    await exportRun(runDir, { outputPath: first, onCache: (hit) => hits.push(hit) });
+    const timings: PhaseTimings[] = [];
+    await exportRun(runDir, {
+      outputPath: first,
+      onCache: (hit) => hits.push(hit),
+      onTimings: (value) => timings.push(value),
+    });
     const started = Date.now();
-    await exportRun(runDir, { outputPath: second, onCache: (hit) => hits.push(hit) });
+    await exportRun(runDir, {
+      outputPath: second,
+      onCache: (hit) => hits.push(hit),
+      onTimings: (value) => timings.push(value),
+    });
     const elapsed = Date.now() - started;
     expect(hits).toEqual([false, true]);
     expect(readFileSync(second)).toEqual(readFileSync(first));
     // A hit copies bytes instead of composing frames.
     expect(elapsed).toBeLessThan(5_000);
+    expect(timings).toHaveLength(2);
+    expect(timings[0]).toMatchObject({ cacheHit: false });
+    expect(timings[0]?.renderMs).toBeGreaterThanOrEqual(0);
+    expect(timings[0]?.encodeMs).toBeGreaterThanOrEqual(0);
+    expect(timings[0]?.exportMs).toBeGreaterThanOrEqual(timings[0]?.cacheMs ?? 0);
+    // A cache hit does no rebuild, render or encode work.
+    expect(timings[1]).toMatchObject({ cacheHit: true, rebuildMs: 0, renderMs: 0, encodeMs: 0 });
+    const manifest = JSON.parse(readFileSync(join(runDir, 'run.json'), 'utf8')) as {
+      timings?: PhaseTimings;
+    };
+    expect(manifest.timings).toMatchObject({ cacheHit: true, renderMs: 0, encodeMs: 0 });
   }, 120_000);
 
   it('re-encodes when the settings, the project or the source frames change', async () => {

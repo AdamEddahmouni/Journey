@@ -104,15 +104,16 @@ it under `result`:
 }
 ```
 
-| Field           | Meaning                                               |
-| --------------- | ----------------------------------------------------- |
-| `schemaVersion` | Document format version, currently `1`                |
-| `command`       | Command that ran (`session save` for nested commands) |
-| `ok`            | Whether the command succeeded                         |
-| `exitCode`      | The process exit code, repeated for consumers         |
-| `error.kind`    | `validation`, `safety` or `runtime`                   |
-| `error.message` | The same message written to stderr                    |
-| `result`        | Command payload (below); may be partial on failure    |
+| Field           | Meaning                                                                            |
+| --------------- | ---------------------------------------------------------------------------------- |
+| `schemaVersion` | Document format version, currently `1`                                             |
+| `command`       | Command that ran (`session save` for nested commands)                              |
+| `ok`            | Whether the command succeeded                                                      |
+| `exitCode`      | The process exit code, repeated for consumers                                      |
+| `error.kind`    | `validation`, `safety` or `runtime`                                                |
+| `error.message` | The same message written to stderr                                                 |
+| `error.code`    | Optional stable code when the failure carries one (for example `AMBIGUOUS_TARGET`) |
+| `result`        | Command payload (below); may be partial on failure                                 |
 
 Result payloads:
 
@@ -180,7 +181,11 @@ Probing clicks only safe view controls, skips potentially destructive labels, an
 to restore its default state afterwards.
 
 Each discovered page reports its `depth` and `parentUrl`: the page that linked it (null for the
-start page). That hierarchy is what the planner uses to choose a related page.
+start page). That hierarchy is what the planner uses to choose a related page. When a budget stops
+discovery early (the page limit, the discovery timeout or the depth limit), the summary names the
+exact limit and prints a retry hint with a larger value (for example `--max-pages 20`);
+`diagnostics.limits` and `diagnostics.stopReason` in `--json` output record the bounds and the
+reason.
 
 ## `plan <url>`
 
@@ -213,8 +218,10 @@ Planning modes:
 - **automatic** - deterministic, no model. The goal narrows which page sections are toured; the
   planner demonstrates tabs, forms, selects, checkboxes and radios with synthetic values, switches
   one view, walks a coherent narrative through up to three discovered pages, and paces late
-  content. It has no minimum length. The narrative is exposed as structured scenes and scoring
-  decisions (`planNarrativeDeterministic`, or `journey plan --json`).
+  content. It has no minimum length. Candidate controls are scored on visibility, novelty, content
+  value and risk, with stable tie breaks by objective clause, document position and accessible
+  name. The narrative is exposed as structured scenes and scoring decisions
+  (`planNarrativeDeterministic`, or `journey plan --json`).
 - **ai** (experimental) - one bounded request to an OpenAI-compatible provider, validated through
   the same plan boundary, with at most one repair request and a deterministic fallback. The CLI
   prints what leaves the machine before planning. Requires `JOURNEY_AI_*` (see below). The
@@ -224,8 +231,15 @@ Planning modes:
 - **manual** - uses the steps you supply, validates them, and needs no browser or model.
 
 `--max-steps` only applies to generated plans. `--steps` accepts a full project (only its steps are
-used) or a bare JSON array; an invalid step is reported by position. With `--json` the file is
+used) or a bare JSON array; an invalid step is reported by position. When discovery stops at the
+page limit, the discovery timeout or the depth limit, the plan notes name the limit and suggest a
+larger `--max-pages`, `--discovery-timeout` or `--max-depth` value. With `--json` the file is
 still written; the JSON document goes to stdout and the file note to stderr.
+
+Planning reports local `timings` in `--json` output, the CI document and `generate`: `discoveryMs`
+(time spent discovering inside the call, `0` when an existing discovery is reused), `planningMs`
+(planning after discovery, including an AI request) and `planTotalMs` (the whole call). Each phase
+is measured separately and stays on this machine.
 
 ## `validate <file>`
 
@@ -282,8 +296,8 @@ Executes the project, captures frames and the interaction timeline, and composes
 | `--no-side-effects`             | off              | Block state-changing requests and stop fail-closed    |
 | `--allow-request <entry>`       | none             | Allow one state-changing request (repeatable)         |
 
-The command prints the run directory and video path, plus every target recovery it made. A blocked
-request ends the run fail-closed: the manifest records `status: "failed"`, `failureStage:
+The command prints the run directory, video path, a local timing line and every target recovery it
+made. A blocked request ends the run fail-closed: the manifest records `status: "failed"`, `failureStage:
 "guard"` and the redacted `guard` report, and the command exits with code 3. Ctrl+C
 cancels through the engine's normal path: the browser closes, the encoder stops, and the run
 manifest records `cancelled` instead of leaving a half-written run.
@@ -294,12 +308,25 @@ Target resolution is conservative and bounded (5 seconds by default):
 
 1. It prefers an exact accessible name, so a substring sibling cannot steal the action.
 2. If the target is missing, it waits for a delayed application to render it.
-3. Only then does it accept one uniquely equivalent control: same role, near-identical accessible
-   name. An ambiguous match fails explicitly instead of guessing.
+3. If several controls match, it re-resolves by region and heading context: it accepts the
+   candidate only when exactly one is in the same labeled landmark (`dialog`, `form`, `main`,
+   `nav` and similar) or has the same nearest heading as the previous resolved target. This
+   handles re-rendered nodes with duplicate names and records `region-context`. The remembered
+   context is cleared on navigation and when a click changes the visible view (for example opens
+   a dialog or switches a tab). If no unique candidate remains, the step fails with the typed
+   `AmbiguousTargetError` (`code: AMBIGUOUS_TARGET`) and lists the candidates. The message starts
+   with `Run stopped: ambiguous target ...`: the run is terminated and is not a resumable pause.
+   In CI mode the CLI exits with code 1 and `error.kind: "runtime"` with
+   `error.code: "AMBIGUOUS_TARGET"`; live presentation reports the failed step instead of guessing. Earlier releases surfaced Playwright's `strict mode violation`
+   message for the same terminal failure.
+4. Only then does it accept one uniquely equivalent control: same role or label, near-identical
+   accessible name, using region and heading context when several controls are equivalent. An
+   ambiguous match fails explicitly instead of guessing.
 
-Every recovery is printed and stored in `run.json` under `recoveries` (`delayed` or
-`equivalent-identity`, with the requested and recovered target). Recovery never changes the
-intended identity of a step; if the application changed too much, update the step target.
+Every recovery is printed and stored in `run.json` under `recoveries` (`delayed`,
+`equivalent-identity` or `region-context`, with the requested and recovered target). Recovery
+never changes the intended identity of a step; if the application changed too much or the
+candidates remain ambiguous, update the step target.
 
 ### No-side-effects mode
 
@@ -374,6 +401,12 @@ quantizes timing. See [Export formats](#export-formats).
 x264 preset (crf 26) for iteration, `balanced` is the previous default (medium, crf 18) and
 `high` uses the slow preset (crf 16) for the final output. For WebM the same three levels map to
 VP9 crf 38/32/26 and a faster or slower `cpu-used`.
+
+`journey export` reports local `timings` in the printout, the CI document and `run.json`:
+`cacheMs` (digest and cache lookup), `cacheHit`, `rebuildMs` (frame order, layout and motion plans),
+`renderMs` (canvas frames streamed into the encoder, including encoder backpressure), `encodeMs`
+(final encoder flush and close) and `exportMs` (the whole call). A cache hit reports zero
+`rebuildMs`, `renderMs` and `encodeMs` because no compose work happens.
 
 Exports are content-addressed and cached per run: an identical export (same timeline, frames,
 project presentation, overlays, branding and settings) copies the verified artifact instead of
@@ -644,8 +677,12 @@ need to glob the timestamped directory.
 
 `run.json` records the status (`completed`, `captured`, `failed` or `cancelled`), capture and media
 duration, output size/fps/frame count, stored frame bytes, the failure stage and error when
-relevant, any target recoveries, and the redacted `guard` report when `--no-side-effects` was
-enabled. A run recorded with `--no-export` ends as `captured`;
+relevant, any target recoveries, the redacted `guard` report when `--no-side-effects` was
+enabled, and local `timings` when measured: `launchMs`, `captureMs`, `rebuildMs`, `renderMs`,
+`encodeMs`, `cacheMs`, `cacheHit` and `exportMs`. Recording fills `launchMs`, `captureMs` and the
+export phases; a later `journey export` updates only the export phases and keeps the capture
+values. Timings are local wall-clock measurements in whole milliseconds; they are not a
+performance score and are never sent anywhere. A run recorded with `--no-export` ends as `captured`;
 `completed` always means the requested video exists. A failed or cancelled export never replaces
 an earlier valid video.
 

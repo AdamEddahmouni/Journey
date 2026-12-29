@@ -12,7 +12,7 @@
 
 <sub>Signal · Manually authored steps · Synthetic data · Recorded in Chromium with Journey · Opening load trimmed</sub>
 
-[Watch MP4](site/assets/demo.mp4) · [Inspect the project](site/signal/demo.journey.json) · [Open the sample app](https://adameddahmouni.github.io/Journey/signal/)
+[Watch MP4](site/assets/demo.mp4) · [Inspect the project](site/signal/demo.journey.json) · [Open the sample app](https://adameddahmouni.github.io/Journey/signal/) · [Journey × Blood](#journey--blood)
 
 </div>
 
@@ -191,6 +191,58 @@ The engine lives in `packages/core`, the versioned action and project format in
 adapter) and `apps/studio`. See the [architecture overview](docs/architecture/overview.md) for the
 module breakdown.
 
+## Journey × Blood
+
+<table>
+  <tr>
+    <td width="50%">
+      <a href="site/assets/title.jpg"
+        ><img
+          src="site/assets/title.jpg"
+          alt="Cream Journey lettering over bold black Blood type, separated by a cyan dotted path."
+          width="400"
+      /></a><br />
+      <sub><strong>01 / Crossing</strong></sub>
+    </td>
+    <td width="50%">
+      <a href="site/assets/two-engines.jpg"
+        ><img
+          src="site/assets/two-engines.jpg"
+          alt="Tall black letters on cyan and red letters on black read Two engines. One journey."
+          width="400"
+      /></a><br />
+      <sub><strong>02 / Two engines. One journey.</strong></sub>
+    </td>
+  </tr>
+  <tr>
+    <td>
+      <a href="site/assets/orbit.jpg"
+        ><img
+          src="site/assets/orbit.jpg"
+          alt="Cyan Journey and red Blood flank a glowing ring with a white X."
+          width="400"
+      /></a><br />
+      <sub><strong>03 / Orbit</strong></sub>
+    </td>
+    <td>
+      <a href="site/assets/move.jpg"
+        ><img
+          src="site/assets/move.jpg"
+          alt="A curved cyan trail crosses a black and red field and ends at a white cursor above Journey × Blood."
+          width="400"
+      /></a><br />
+      <sub><strong>04 / Make it move.</strong></sub>
+    </td>
+  </tr>
+</table>
+
+Four studies of a cursor in motion—follow the cyan dots through split type, a red orbit, and a final
+leap across the page. [**Watch the 15-second campaign film in the collection**](https://adameddahmouni.github.io/Journey/collection.html) (silent MP4): saved steps light up as Journey switches between three views of the Signal dashboard.
+
+**Blood Browser** is an experimental engine still in development ([#119](https://github.com/AdamEddahmouni/Journey/pull/119)). It isn't part of the current release, which records with Chromium.
+
+<sub>Journey recorded Signal in Chromium using a manually written project and synthetic data. Bloodshot rendered the opening dotted arc; the step highlights, typography and closing animation were added with Canvas and FFmpeg. Campaign artwork supplied by the project owner, separate from Journey's browser recordings.</sub>
+
 ## Examples
 
 Three kinds of demonstration, three ways to make one:
@@ -264,6 +316,10 @@ Read [Compatibility](docs/product/compatibility.md) and the
 application that writes state.
 
 The first npm distribution, [`journey-demo@0.3.0`](https://www.npmjs.com/package/journey-demo/v/0.3.0), was published on December 28, 2026 from the qualified December 28 checkout. It includes desktop-agent work added after the December 18 milestone. See the [repository status](docs/engineering/status.md) and [release policy](docs/engineering/release-and-maintenance.md) for separate npm, tag and GitHub Release records.
+
+## Community
+
+Questions, ideas and demos belong in [GitHub Discussions](https://github.com/AdamEddahmouni/Journey/discussions). See [SUPPORT.md](SUPPORT.md) for which category to use and when to open an issue instead.
 
 ## Contributing
 

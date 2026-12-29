@@ -88,7 +88,8 @@ the [desktop agent master plan](../engineering/agent-master-plan.md) and
     change may have removed.
   - `actor` - Playwright execution by accessible role/name, label, heading, test id, text or stable
     selector; smooth scrolling; interaction timeline; pacing; the 180 s bound; bounded recovery
-    (wait for a delayed target, then at most one uniquely equivalent control).
+    (wait for a delayed target, re-resolve duplicate names by region and heading context, then at
+    most one uniquely equivalent control; stop with an explicit ambiguity error instead of guessing).
   - `motion` - cinematic composition: grouped camera shots with hysteresis and page-change resets,
     Fitts-aware eased cursor travel, click ripples, pace profiles.
   - `capture` - Playwright screencast frames; the canvas compositor; FFmpeg encoding for MP4,

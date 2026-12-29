@@ -43,8 +43,10 @@ Read [docs/architecture/overview.md](docs/architecture/overview.md) before chang
 1. Orient: find the owning package and its tests.
 2. Classify the task - trivial, standard, significant, critical (see
    [development-workflow.md](docs/engineering/development-workflow.md)).
-3. Plan: acceptance criteria and the evidence that will prove them.
-4. Implement on an isolated branch, in focused Conventional Commits. Use a matching PR title for the squash commit; do not use a generated merge subject.
+3. Plan: acceptance criteria and the evidence that will prove them. For parallel work, record the task,
+   its owner, base SHA, claimed paths and state in a task record (see
+   [task-coordination.md](docs/engineering/task-coordination.md)).
+4. Implement on an isolated branch and worktree, in focused Conventional Commits. Use a matching PR title for the squash commit; do not use a generated merge subject.
 5. Validate, then read your own complete diff.
 6. Prepare a PR with what changed, why, and the real verification output.
 
@@ -74,6 +76,16 @@ checks honestly, with the reason. Do not fabricate test results, compatibility o
   an explicit human decision.
 - Do not introduce paid infrastructure, untrusted plugins or unreviewed remote execution.
 - Never commit secrets, credentials, personal data or generated media (`artifacts/` is ignored).
+- Public branches carry only public-safe code, tests and documentation. Internal plans, private repository
+  names, commercial material, unpublished security findings and raw evidence stay in private records.
+
+## Generated files and review
+
+- Generated indexes and status (`docs/README.md`, `docs/engineering/README.md`, `docs/engineering/status.md`)
+  are refreshed with `pnpm docs:sync`; do not hand-edit them or commit unexpected build output.
+- Agents do not describe their own work as independently reviewed. Independent review is a separate
+  reviewer on the exact head SHA; a moved head needs re-review.
+- Read the complete diff before opening a PR, and keep one clear outcome per PR.
 
 ## Skills
 

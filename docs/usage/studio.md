@@ -73,6 +73,15 @@ Host and Origin checks are precise:
 - Import and export project JSON (browser schema v1 or desktop schema v2). Import validates the
   file and reports the error instead of replacing the current project.
 
+Presentation templates add ordinary elements that you can edit or remove afterwards: **Walkthrough**
+(title, chapter, end), **Brand intro** (title, lower third, end), **Release note** (title, what's
+new and fixes chapters, end), **Feature tour** (title, two numbered steps, end) and **Onboarding**
+(welcome title, caption, tip, end). Templates scale their timing to the composition and keep
+every block clear of the title and the end card. For example, Onboarding on a 9 s composition
+adds a title from 0 to 2 s, a caption from 2 to 4 s, a tip from 4 to 6 s and an end card from 6
+to 9 s. Applying a template twice gives the new elements fresh ids instead of reusing existing
+ones.
+
 ## Timeline
 
 The timeline above the step list is a working editing surface, not a mockup:

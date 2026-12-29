@@ -83,10 +83,14 @@ describe('journey CLI', () => {
         steps: unknown[];
         notes: string[];
         narrative: unknown;
+        timings: { discoveryMs: number; planningMs: number; planTotalMs: number };
       };
       expect(parsed.planner).toBe('manual');
       expect(parsed.steps).toHaveLength(2);
       expect(parsed.narrative).toBeNull();
+      expect(parsed.timings.discoveryMs).toBe(0);
+      expect(parsed.timings.planningMs).toBeGreaterThanOrEqual(0);
+      expect(parsed.timings.planTotalMs).toBeGreaterThanOrEqual(parsed.timings.planningMs);
       // The file note is separate from the JSON document.
       expect(error.mock.calls.flat().join('\n')).toContain('Wrote');
     } finally {

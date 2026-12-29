@@ -1,4 +1,4 @@
-import { discover, planDeterministic, previewProject } from '@journey/core';
+import { AmbiguousTargetError, discover, planDeterministic, previewProject } from '@journey/core';
 import type { JourneyProject, JourneyStep } from '@journey/protocol';
 import type { Server } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -298,7 +298,7 @@ describe('fixture suite', () => {
     await expect(previewProject(project, { headed: false })).rejects.toThrow(/Timeout .*exceeded/);
   }, 120_000);
 
-  it('an ambiguous target is refused by strict mode', async () => {
+  it('an ambiguous target stops the run with a typed error and is never clicked', async () => {
     const project = projectFor('/broken/', [
       navigate('/broken/'),
       {
@@ -307,9 +307,15 @@ describe('fixture suite', () => {
         target: { strategy: 'role', role: 'button', name: 'Duplicate' },
       },
     ]);
-    await expect(previewProject(project, { headed: false })).rejects.toThrow(
-      /strict mode violation/,
+    const error = await previewProject(project, { headed: false }).catch((cause: unknown) => cause);
+    expect(error).toBeInstanceOf(AmbiguousTargetError);
+    const ambiguous = error as AmbiguousTargetError;
+    expect(ambiguous.code).toBe('AMBIGUOUS_TARGET');
+    expect(ambiguous.candidates).toHaveLength(2);
+    expect(ambiguous.message).toMatch(
+      /^Run stopped: ambiguous target button "Duplicate" resolved to 2 elements/,
     );
+    expect(ambiguous.message).not.toMatch(/Paused/);
   }, 120_000);
 
   it('a navigation outside the approved origins is refused', async () => {
