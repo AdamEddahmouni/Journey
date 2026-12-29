@@ -44,11 +44,14 @@ import {
   type PrerequisiteChain,
 } from './goal-progress.js';
 import {
-  bestCandidate,
+  describeElement,
   isToggle,
   isViewSwitch,
   rankCandidates,
   scoreCandidate,
+  successConditionFor,
+  type InteractionExplanation,
+  type InteractionOutcome,
 } from './scoring.js';
 
 export type { GoalProgress, GoalStatus, PrerequisiteChain } from './goal-progress.js';
@@ -56,12 +59,16 @@ export type { GoalProgress, GoalStatus, PrerequisiteChain } from './goal-progres
 export {
   bestCandidate,
   compareCandidateOrder,
+  describeElement,
   isToggle,
   isViewSwitch,
   rankCandidates,
   scoreCandidate,
+  successConditionFor,
   type CandidateDimensions,
   type CandidateScore,
+  type InteractionExplanation,
+  type InteractionOutcome,
   type RankedCandidate,
   type ScoringContext,
 } from './scoring.js';
@@ -71,6 +78,7 @@ import {
   redactObjectiveForAi,
   redactSensitiveValue,
   redactTextForAi,
+  redactUrlForAi,
   type AiUrlRedaction,
 } from '../privacy.js';
 import { isSensitiveField } from '../safety/index.js';
@@ -591,6 +599,19 @@ export async function plan(request: PlanRequest): Promise<PlanResult> {
 // Deterministic planning
 // ---------------------------------------------------------------------------
 
+/** Origin of a planned step; ranked choices also carry why they won. */
+interface ChoiceEvidence {
+  pageUrl: string;
+  element: DiscoveredElement;
+  chosen: { score: number; reasons: string[] };
+  alternatives: InteractionOutcome[];
+}
+
+type StepSource = {
+  pageUrl: string;
+  element: DiscoveredElement;
+} & Partial<Pick<ChoiceEvidence, 'chosen' | 'alternatives'>>;
+
 interface PlanContext {
   steps: JourneyStep[];
   maxSteps: number;
@@ -610,6 +631,8 @@ interface PlanContext {
   decisions: NarrativeDecision[];
   /** Planned steps that target a control, in execution order. */
   actions: PlannedAction[];
+  /** Why each ranked interaction won, its alternatives and success condition. */
+  interactions: InteractionExplanation[];
 }
 
 /** Where one page's part of the demonstration begins and why it was chosen. */
@@ -655,6 +678,8 @@ export interface NarrativeDiagnostics {
   duration: { estimatedMs: number; targetMs: number | null };
   pagesVisited: string[];
   decisions: NarrativeDecision[];
+  /** Ranked interaction choices in step order, with alternatives and success conditions. */
+  interactions: InteractionExplanation[];
   /** Objective controls split into already satisfied, executed, excluded or unplanned. */
   goals?: GoalProgress[] | undefined;
   /** Prerequisite chains unlocked by planned steps. */
@@ -716,12 +741,10 @@ export function planNarrativeDeterministic(
     sceneMarks: [],
     decisions: [],
     actions: [],
+    interactions: [],
   };
   let counter = 0;
-  const push = (
-    step: Record<string, unknown>,
-    source?: { pageUrl: string; element: DiscoveredElement },
-  ): boolean => {
+  const push = (step: Record<string, unknown>, source?: StepSource): boolean => {
     if (context.steps.length >= context.maxSteps) return false;
     const parsed = stepSchema.safeParse({
       ...step,
@@ -740,6 +763,27 @@ export function planNarrativeDeterministic(
         pageUrl: source.pageUrl,
         element: source.element,
         stepId: parsed.data.id,
+      });
+    }
+    if (source?.chosen) {
+      context.interactions.push({
+        pageUrl: redactUrlForAi(source.pageUrl),
+        stepId: parsed.data.id,
+        action: parsed.data.action,
+        chosen: {
+          target: describeElement(source.element),
+          score: source.chosen.score,
+          reasons: [...source.chosen.reasons],
+        },
+        alternatives: (source.alternatives ?? []).map((alternative) => ({
+          ...alternative,
+          target: alternative.target.startsWith('http')
+            ? redactUrlForAi(alternative.target)
+            : alternative.target,
+          reasons: [...alternative.reasons],
+        })),
+        successCondition: successConditionFor(source.element, parsed.data.action),
+        successConditionStatus: 'predicted',
       });
     }
     return true;
@@ -761,6 +805,7 @@ export function planNarrativeDeterministic(
         },
         pagesVisited: [],
         decisions: [],
+        interactions: [],
         stoppedBecause: 'no-more-pages',
         confidence: {
           level: 'low',
@@ -912,6 +957,7 @@ export function planNarrativeDeterministic(
       },
       pagesVisited: [...context.visited],
       decisions: context.decisions,
+      interactions: context.interactions,
       ...(goals.length > 0 ? { goals } : {}),
       ...(prerequisiteChains.length > 0 ? { prerequisiteChains } : {}),
       stoppedBecause,
@@ -998,10 +1044,7 @@ interface TourOptions {
  * The step sink is typed loosely on purpose: every step is parsed by
  * `stepSchema` in the closure that owns the step counter.
  */
-type PushStep = (
-  step: Record<string, unknown>,
-  source?: { pageUrl: string; element: DiscoveredElement },
-) => boolean;
+type PushStep = (step: Record<string, unknown>, source?: StepSource) => boolean;
 
 function tourPage(
   context: PlanContext,
@@ -1101,10 +1144,32 @@ function tourPage(
   let fieldsUsed = 0;
   let sectionsUsed = 0;
 
+  /** Ranking evidence for a chosen candidate, with up to five alternatives. */
+  const evidenceFor = (
+    ranked: ReadonlyArray<{
+      element: DiscoveredElement;
+      score: number;
+      reasons?: readonly string[];
+    }>,
+    chosen: { element: DiscoveredElement; score: number; reasons?: readonly string[] },
+  ): ChoiceEvidence => ({
+    pageUrl: page.url,
+    element: chosen.element,
+    chosen: { score: chosen.score, reasons: [...(chosen.reasons ?? [])] },
+    alternatives: ranked
+      .filter((entry) => elementKey(entry.element) !== elementKey(chosen.element))
+      .slice(0, 5)
+      .map((entry) => ({
+        target: describeElement(entry.element),
+        score: entry.score,
+        reasons: [...(entry.reasons ?? [])],
+      })),
+  });
+
   /** Show a view's own best controls while it is the visible one. */
   const tourRevealed = (view: { elements: string[] }): void => {
     const inside = new Set(view.elements);
-    const fields = rankCandidates(
+    const rankedFields = rankCandidates(
       targets
         .filter(
           (element) =>
@@ -1120,12 +1185,16 @@ function tourPage(
             total: eligible.length,
           }),
         })),
-    ).slice(0, perViewFieldBudget);
-    for (const { element } of fields) {
+    );
+    const fields = rankedFields.slice(0, perViewFieldBudget);
+    for (const entry of fields) {
+      const { element } = entry;
       // The page field budget is shared with the document-order pass.
       if (reachedTarget() || fieldsUsed >= options.fieldBudget) break;
       usedTargetKeys.add(elementKey(element));
-      if (addFieldStep(push, element, page.url)) fieldsUsed += 1;
+      if (addFieldStep(push, element, page.url, evidenceFor(rankedFields, entry))) {
+        fieldsUsed += 1;
+      }
     }
   };
 
@@ -1170,21 +1239,24 @@ function tourPage(
       candidates.map((element) => {
         const inside = new Set(viewOf(element)?.elements ?? []);
         const goalInside = context.intent.controls.filter((key) => inside.has(key)).length;
+        const scored = scoreCandidate(element, { goalControls: context.intent.controls });
         return {
           element,
           rank: clauseRank(element.name),
-          score:
-            scoreCandidate(element, { goalControls: context.intent.controls }).score +
-            2 * goalInside,
+          score: scored.score + 2 * goalInside,
+          reasons: [
+            ...scored.reasons,
+            ...(goalInside > 0
+              ? [`reveals ${goalInside} objective control${goalInside === 1 ? '' : 's'}`]
+              : []),
+          ],
         };
       }),
     );
-    const choice = ranked[0]!.element;
+    const chosen = ranked[0]!;
+    const choice = chosen.element;
     usedTargetKeys.add(elementKey(choice));
-    if (
-      !push({ action: 'click', target: targetFor(choice) }, { pageUrl: page.url, element: choice })
-    )
-      break;
+    if (!push({ action: 'click', target: targetFor(choice) }, evidenceFor(ranked, chosen))) break;
     lastTop = choice.top;
     // The switch may reveal a view whose controls were previously excluded.
     activated.add(elementKey({ role: choice.role, name: choice.name }));
@@ -1213,7 +1285,15 @@ function tourPage(
       if (
         !push(
           { action: 'click', target: targetFor(dismiss) },
-          { pageUrl: page.url, element: dismiss },
+          {
+            pageUrl: page.url,
+            element: dismiss,
+            chosen: {
+              score: 0,
+              reasons: ['dismisses the open dialog so the tour can continue'],
+            },
+            alternatives: [],
+          },
         )
       ) {
         modalOpened = true;
@@ -1252,24 +1332,22 @@ function tourPage(
   }
   // With more demonstrable fields than the budget, keep the highest-value ones;
   // document order still sequences them so the tour moves down the page.
-  const selectedFieldKeys = new Set(
-    rankCandidates(
-      fieldTargets
-        .filter(
-          (element) => !usedTargetKeys.has(elementKey(element)) && isDemonstrableField(element),
-        )
-        .map((element, index, eligible) => ({
-          element,
-          ...scoreCandidate(element, {
-            goalControls: context.intent.controls,
-            index,
-            total: eligible.length,
-          }),
-        })),
-    )
-      .slice(0, options.fieldBudget)
-      .map((entry) => elementKey(entry.element)),
+  const rankedFields = rankCandidates(
+    fieldTargets
+      .filter((element) => !usedTargetKeys.has(elementKey(element)) && isDemonstrableField(element))
+      .map((element, index, eligible) => ({
+        element,
+        ...scoreCandidate(element, {
+          goalControls: context.intent.controls,
+          index,
+          total: eligible.length,
+        }),
+      })),
   );
+  const fieldRankByKey = new Map(
+    rankedFields.slice(0, options.fieldBudget).map((entry) => [elementKey(entry.element), entry]),
+  );
+  const selectedFieldKeys = new Set(fieldRankByKey.keys());
   for (const element of fieldTargets) {
     if (usedTargetKeys.has(elementKey(element))) continue;
     if (!isDemonstrableField(element)) continue;
@@ -1305,7 +1383,9 @@ function tourPage(
     const element = moment.element;
     if (!element || fieldsUsed >= options.fieldBudget) continue;
     usedTargetKeys.add(elementKey(element));
-    if (addFieldStep(push, element, page.url)) {
+    const rankedField = fieldRankByKey.get(elementKey(element));
+    const evidence = rankedField ? evidenceFor(rankedFields, rankedField) : undefined;
+    if (addFieldStep(push, element, page.url, evidence)) {
       fieldsUsed += 1;
       lastTop = element.top;
       if (commitsState(element)) sceneClosed = true;
@@ -1322,6 +1402,11 @@ function tourPage(
   if (sceneClosed) {
     if (!options.allowNavigation || remaining() <= 0) return;
     const next = chooseNextPage(context, page, activated, lastTop, isReachable);
+    context.decisions.push({
+      fromPage: page.url,
+      chosen: next ? { pageUrl: next.page.url, score: next.score, reason: next.reason } : null,
+      considered: next?.considered ?? [],
+    });
     if (!next) return;
     context.visited.add(next.page.url);
     if (!push({ action: 'navigate', url: next.page.url })) return;
@@ -1348,7 +1433,20 @@ function tourPage(
       (isDemonstrableField(element) || isToggle(element))
     );
   });
-  const unlocked = reachedTarget() ? undefined : bestByScore(blocked, context.intent.controls);
+  const rankedBlocked = reachedTarget()
+    ? []
+    : rankCandidates(
+        blocked.map((element, index) => ({
+          element,
+          ...scoreCandidate(element, {
+            goalControls: context.intent.controls,
+            index,
+            total: blocked.length,
+          }),
+        })),
+      );
+  const unlockedEntry = rankedBlocked[0];
+  const unlocked = unlockedEntry?.element;
   if (unlocked && unlocked.requiresChain) {
     const missing = unlocked.requiresChain.filter((control) => !activated.has(elementKey(control)));
     if (missing.length > 0 && remaining() > missing.length + 1) {
@@ -1369,7 +1467,15 @@ function tourPage(
           !mapped ||
           !push(
             { action: 'click', target: targetFor(mapped) },
-            { pageUrl: page.url, element: mapped },
+            {
+              pageUrl: page.url,
+              element: mapped,
+              chosen: {
+                score: 0,
+                reasons: [`required prerequisite for ${describeElement(unlocked)}`],
+              },
+              alternatives: [],
+            },
           )
         ) {
           opened = false;
@@ -1384,14 +1490,14 @@ function tourPage(
       }
       // The target is only demonstrated if it is really on screen after the
       // chain was opened.
-      if (opened && isReachable(unlocked)) {
+      if (opened && isReachable(unlocked) && unlockedEntry) {
         usedTargetKeys.add(elementKey(unlocked));
-        if (isToggle(unlocked))
-          push(
-            { action: 'click', target: targetFor(unlocked) },
-            { pageUrl: page.url, element: unlocked },
-          );
-        else addFieldStep(push, unlocked, page.url);
+        const evidence = evidenceFor(rankedBlocked, unlockedEntry);
+        if (isToggle(unlocked)) {
+          push({ action: 'click', target: targetFor(unlocked) }, evidence);
+        } else {
+          addFieldStep(push, unlocked, page.url, evidence);
+        }
       }
       // Opening a modal here ends the page like any other modal.
       if (activeDialogId !== null) return;
@@ -1400,18 +1506,35 @@ function tourPage(
 
   // 4. A disclosure/toggle as the finale: it may open a menu or dialog, so
   //    nothing is planned after it on this page.
-  const toggle = bestByScore(
-    targets.filter(
-      (element) =>
-        !usedTargetKeys.has(elementKey(element)) &&
-        isToggle(element) &&
-        !isSatisfiedBefore(element, page),
-    ),
-    context.intent.controls,
+  const toggleCandidates = targets.filter(
+    (element) =>
+      !usedTargetKeys.has(elementKey(element)) &&
+      isToggle(element) &&
+      element.state.expanded !== true &&
+      !isSatisfiedBefore(element, page),
   );
-  if (toggle && remaining() > 1 && fieldsUsed === 0 && sectionsUsed === 0 && !reachedTarget()) {
+  const rankedToggles = rankCandidates(
+    toggleCandidates.map((element, index) => ({
+      element,
+      ...scoreCandidate(element, {
+        goalControls: context.intent.controls,
+        index,
+        total: toggleCandidates.length,
+      }),
+    })),
+  );
+  const toggleEntry = rankedToggles[0];
+  const toggle = toggleEntry?.element;
+  if (
+    toggle &&
+    toggleEntry &&
+    remaining() > 1 &&
+    fieldsUsed === 0 &&
+    sectionsUsed === 0 &&
+    !reachedTarget()
+  ) {
     usedTargetKeys.add(elementKey(toggle));
-    push({ action: 'click', target: targetFor(toggle) }, { pageUrl: page.url, element: toggle });
+    push({ action: 'click', target: targetFor(toggle) }, evidenceFor(rankedToggles, toggleEntry));
     return;
   }
 
@@ -1487,7 +1610,19 @@ function tourPage(
       context.visited.add(next.page.url);
       push(
         { action: 'click', target: targetFor(next.link) },
-        { pageUrl: page.url, element: next.link },
+        {
+          pageUrl: page.url,
+          element: next.link,
+          chosen: { score: next.score, reasons: [next.reason] },
+          alternatives: next.considered
+            .filter((entry) => entry.pageUrl !== next.page.url)
+            .slice(0, 5)
+            .map((entry) => ({
+              target: entry.pageUrl,
+              score: entry.score,
+              reasons: [entry.reason],
+            })),
+        },
       );
       tourPage(context, next.page, push, {
         // Keep moving through the application while the narrative budget
@@ -1520,9 +1655,14 @@ function tourPage(
   }
 }
 
-function addFieldStep(push: PushStep, element: DiscoveredElement, pageUrl: string): boolean {
+function addFieldStep(
+  push: PushStep,
+  element: DiscoveredElement,
+  pageUrl: string,
+  evidence?: ChoiceEvidence,
+): boolean {
   if (isSensitiveField(element.name)) return false;
-  const source = { pageUrl, element };
+  const source: StepSource = evidence ?? { pageUrl, element };
 
   if (element.role === 'checkbox' || element.role === 'radio' || element.role === 'switch') {
     if (element.state.checked !== false) return false;
@@ -1637,6 +1777,7 @@ function pruneNarrative(narrative: NarrativePlan, keptIds: ReadonlySet<string>):
       .filter((scene) => scene.stepIds.length > 0),
     diagnostics: {
       ...narrative.diagnostics,
+      interactions: narrative.diagnostics.interactions.filter((entry) => keptIds.has(entry.stepId)),
       ...pruneGoalDiagnostics(narrative.diagnostics, keptIds),
     },
   };
@@ -1701,19 +1842,6 @@ function isDemonstrableField(element: DiscoveredElement): boolean {
     return syntheticValueFor(element) !== null;
   }
   return false;
-}
-
-/** Highest demonstration value with the same stable order as `rankCandidates`. */
-function bestByScore(
-  elements: readonly DiscoveredElement[],
-  goalControls: readonly string[],
-): DiscoveredElement | undefined {
-  return bestCandidate(
-    elements.map((element, index) => ({
-      element,
-      ...scoreCandidate(element, { goalControls, index, total: elements.length }),
-    })),
-  )?.element;
 }
 
 /**
