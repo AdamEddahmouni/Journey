@@ -23,11 +23,12 @@ import {
 /**
  * AI-assisted planning benchmark.
  *
- * Opt in with JOURNEY_AI_BENCH=1 and a configured provider
- * (JOURNEY_AI_BASE_URL, JOURNEY_AI_API_KEY, JOURNEY_AI_MODEL), for example a
- * local llama.cpp server. It measures what a real model produces against the
- * same rubric as the deterministic benchmark, and records negative results
- * instead of hiding them.
+ * Opt in with JOURNEY_AI_BENCH=1 and a configured provider: either
+ * JOURNEY_AI_PROVIDER with its API key variable and JOURNEY_AI_MODEL, or the
+ * legacy JOURNEY_AI_BASE_URL, JOURNEY_AI_API_KEY and JOURNEY_AI_MODEL, for
+ * example a local llama.cpp server. It measures what a real model produces
+ * against the same rubric as the deterministic benchmark, and records negative
+ * results instead of hiding them.
  */
 const enabled = process.env.JOURNEY_AI_BENCH === '1' && aiProviderFromEnv() !== undefined;
 const label = process.env.JOURNEY_AI_BENCH_LABEL ?? new Date().toISOString().replace(/[:.]/g, '-');
@@ -184,7 +185,11 @@ describe.skipIf(!enabled)('AI-assisted planning benchmark', () => {
     const report = {
       label,
       createdAt: new Date().toISOString(),
-      provider: { model: ai.model, endpointOrigin: new URL(ai.baseUrl).origin },
+      provider: {
+        id: ai.provider ?? 'openai-compatible',
+        model: ai.model,
+        endpointOrigin: new URL(ai.baseUrl).origin,
+      },
       presentation,
       summary: {
         runs,
@@ -206,7 +211,7 @@ describe.skipIf(!enabled)('AI-assisted planning benchmark', () => {
       [
         `# AI planning benchmark ${label}`,
         '',
-        `- Model: ${ai.model} at ${report.provider.endpointOrigin}`,
+        `- Model: ${ai.model} (${report.provider.id}) at ${report.provider.endpointOrigin}`,
         `- Runs: ${runs}`,
         `- Deterministic average coverage: ${(summary.deterministicAverageCoverage * 100).toFixed(1)}%`,
         `- AI average coverage: ${(summary.aiAverageCoverage * 100).toFixed(1)}%`,

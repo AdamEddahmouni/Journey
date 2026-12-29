@@ -1,7 +1,14 @@
 import { createServer, type Server } from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DiscoveredElement, DiscoveryResult } from '../explorer/index.js';
-import { aiEndpointIssue, aiProviderFromEnv, plan } from './index.js';
+import {
+  aiEndpointIssue,
+  aiProviderConfigProblem,
+  aiProviderFromEnv,
+  aiProviderName,
+  plan,
+} from './index.js';
+import { AI_PROVIDER_SPECS } from './ai-provider-registry.js';
 
 /**
  * AI planning is tested against a controlled local OpenAI-compatible endpoint.
@@ -524,5 +531,78 @@ describe('AI provider configuration', () => {
     });
     expect(invalid).not.toHaveProperty('timeoutMs');
     expect(invalid).not.toHaveProperty('maxTokens');
+  });
+
+  it('requires explicit provider selection before using cloud key variables', () => {
+    // Ambient cloud keys alone must never enable a remote provider.
+    expect(
+      aiProviderFromEnv({
+        OPENAI_API_KEY: 'sk-ambient',
+        ANTHROPIC_API_KEY: 'sk-ant-ambient',
+        GEMINI_API_KEY: 'gemini-ambient',
+        JOURNEY_AI_MODEL: 'model',
+      }),
+    ).toBeUndefined();
+    expect(aiProviderConfigProblem({ OPENAI_API_KEY: 'sk-ambient' })).toBeNull();
+  });
+
+  it('reports unknown and incomplete explicit provider configuration', () => {
+    expect(
+      aiProviderFromEnv({
+        JOURNEY_AI_PROVIDER: 'nope',
+        JOURNEY_AI_API_KEY: 'key',
+        JOURNEY_AI_MODEL: 'model',
+      }),
+    ).toBeUndefined();
+    expect(aiProviderConfigProblem({ JOURNEY_AI_PROVIDER: 'nope' })).toMatch(
+      /Unknown JOURNEY_AI_PROVIDER "nope".*openai-compatible/,
+    );
+    expect(aiProviderConfigProblem({ JOURNEY_AI_PROVIDER: 'openai-compatible' })).toMatch(
+      /needs an endpoint in JOURNEY_AI_BASE_URL/,
+    );
+    expect(
+      aiProviderConfigProblem({
+        JOURNEY_AI_PROVIDER: 'openai-compatible',
+        JOURNEY_AI_BASE_URL: 'https://api.example.com/v1',
+        JOURNEY_AI_MODEL: 'model',
+      }),
+    ).toMatch(/needs an API key in JOURNEY_AI_API_KEY/);
+    expect(
+      aiProviderConfigProblem({
+        JOURNEY_AI_PROVIDER: 'openai-compatible',
+        JOURNEY_AI_BASE_URL: 'https://api.example.com/v1',
+        JOURNEY_AI_API_KEY: 'key',
+      }),
+    ).toMatch(/needs JOURNEY_AI_MODEL/);
+  });
+
+  it('names the selected provider without exposing its key', () => {
+    const config = aiProviderFromEnv({
+      JOURNEY_AI_PROVIDER: 'openai-compatible',
+      JOURNEY_AI_BASE_URL: 'https://api.example.com/v1',
+      JOURNEY_AI_API_KEY: 'super-secret',
+      JOURNEY_AI_MODEL: 'model',
+    });
+    expect(config).toMatchObject({ provider: 'openai-compatible', model: 'model' });
+    expect(aiProviderName(config!)).toBe('OpenAI-compatible endpoint');
+    expect(aiProviderName(config!)).not.toContain('super-secret');
+  });
+});
+
+describe('AI provider registry', () => {
+  it('keeps provider ids, aliases and defaults consistent', () => {
+    const ids = AI_PROVIDER_SPECS.map((spec) => spec.id);
+    const names = [...ids, ...AI_PROVIDER_SPECS.flatMap((spec) => spec.aliases ?? [])];
+    expect(new Set(names).size).toBe(names.length);
+    expect(ids).toContain('openai-compatible');
+    for (const spec of AI_PROVIDER_SPECS) {
+      expect(spec.id).toMatch(/^[a-z0-9][a-z0-9-]*$/);
+      expect(spec.label.trim().length).toBeGreaterThan(0);
+      expect(spec.keyEnv.length).toBeGreaterThan(0);
+      expect(spec.buildRequest).toBeTypeOf('function');
+      if (spec.defaultBaseUrl !== undefined) {
+        expect(spec.defaultBaseUrl).toMatch(/^https:\/\//);
+      }
+    }
   });
 });

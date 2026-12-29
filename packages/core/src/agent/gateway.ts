@@ -1,4 +1,4 @@
-import { aiEndpointIssue, type AiProviderConfig } from '../director/index.js';
+import { aiEndpointIssue, completeAiRequest, type AiProviderConfig } from '../director/index.js';
 
 /** What a provider can do, so routing never sends an image to a text-only model. */
 export interface ProviderCapabilities {
@@ -85,38 +85,6 @@ export class UsageLedger {
   }
 }
 
-const MAX_RESPONSE_BYTES = 1_000_000;
-
-async function readBounded(response: Response, limit: number): Promise<string> {
-  const reader = response.body?.getReader();
-  if (!reader) return '';
-  let total = 0;
-  const chunks: Uint8Array[] = [];
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > limit) {
-      await reader.cancel();
-      throw new Error(`AI provider response exceeded ${limit} bytes`);
-    }
-    chunks.push(value);
-  }
-  return Buffer.concat(chunks.map((chunk) => Buffer.from(chunk))).toString('utf8');
-}
-
-function toWirePart(part: ContentPart): unknown {
-  if (part.type === 'text') return { type: 'text', text: part.text };
-  return {
-    type: 'image_url',
-    image_url: { url: `data:${part.mimeType};base64,${part.data}` },
-  };
-}
-
-function toWireContent(content: ChatMessage['content']): unknown {
-  return typeof content === 'string' ? content : content.map(toWirePart);
-}
-
 export interface OpenAiCompatibleOptions {
   id: string;
   ai: AiProviderConfig;
@@ -124,9 +92,11 @@ export interface OpenAiCompatibleOptions {
 }
 
 /**
- * A provider for any OpenAI-compatible endpoint. The endpoint is checked with
- * the same transport rule as the planner (HTTPS, or loopback plaintext), and
- * the response is bounded and timed out like every other provider call.
+ * A model provider for a configured AI endpoint or cloud adapter. The name is
+ * kept for API compatibility; the request now goes through the shared provider
+ * layer, so native cloud adapters work here as well as OpenAI-compatible ones.
+ * The endpoint is checked with the same transport rule as the planner (HTTPS,
+ * or loopback plaintext), and the response is bounded and timed out.
  */
 export function createOpenAiCompatibleProvider(options: OpenAiCompatibleOptions): ModelProvider {
   const issue = aiEndpointIssue(options.ai.baseUrl);
@@ -143,41 +113,18 @@ export function createOpenAiCompatibleProvider(options: OpenAiCompatibleOptions)
       ...options.capabilities,
     },
     async complete(messages, callOptions = {}) {
-      const response = await fetch(`${ai.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          authorization: `Bearer ${ai.apiKey}`,
+      const result = await completeAiRequest(
+        ai,
+        messages,
+        {
+          ...(callOptions.temperature === undefined
+            ? {}
+            : { temperature: callOptions.temperature }),
+          ...(callOptions.maxTokens === undefined ? {} : { maxTokens: callOptions.maxTokens }),
         },
-        body: JSON.stringify({
-          model: ai.model,
-          temperature: callOptions.temperature ?? 0.2,
-          max_tokens: callOptions.maxTokens ?? ai.maxTokens ?? 2_000,
-          messages: messages.map((message) => ({
-            role: message.role,
-            content: toWireContent(message.content),
-          })),
-        }),
-        signal:
-          callOptions.signal === undefined
-            ? AbortSignal.timeout(ai.timeoutMs ?? 30_000)
-            : AbortSignal.any([AbortSignal.timeout(ai.timeoutMs ?? 30_000), callOptions.signal]),
-      });
-      if (!response.ok) throw new Error(`AI provider responded ${response.status}`);
-      const payload = JSON.parse(await readBounded(response, MAX_RESPONSE_BYTES)) as {
-        choices?: Array<{ message?: { content?: string } }>;
-        usage?: { prompt_tokens?: number; completion_tokens?: number };
-      };
-      const text = payload.choices?.[0]?.message?.content;
-      if (!text) throw new Error('AI provider returned an empty response');
-      const usage =
-        payload.usage === undefined
-          ? undefined
-          : {
-              promptTokens: payload.usage.prompt_tokens ?? 0,
-              completionTokens: payload.usage.completion_tokens ?? 0,
-            };
-      return { text, ...(usage ? { usage } : {}) };
+        callOptions.signal,
+      );
+      return { text: result.text, ...(result.usage ? { usage: result.usage } : {}) };
     },
   };
 }

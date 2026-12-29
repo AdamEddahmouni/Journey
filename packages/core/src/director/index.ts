@@ -61,6 +61,25 @@ import {
 } from '../privacy.js';
 import { isSensitiveField } from '../safety/index.js';
 import { assertValidPlan, validateSteps } from '../validation/index.js';
+import {
+  aiProviderConfigProblem,
+  aiProviderFromEnv,
+  aiProviderName,
+  completeAiRequest,
+  type AiPromptMessage,
+  type AiProviderConfig,
+} from './ai-provider.js';
+
+export { aiProviderConfigProblem, aiProviderFromEnv, aiProviderName, completeAiRequest };
+export type {
+  AiContentPart,
+  AiHttpRequest,
+  AiProviderSpec,
+  AiRequestOptions,
+  AiResponse,
+  AiTokenUsage,
+} from './ai-provider.js';
+export type { AiPromptMessage, AiProviderConfig };
 
 export type PlannerMode = 'automatic' | 'ai' | 'manual';
 
@@ -272,46 +291,6 @@ export function interpretGoal(goal: string | undefined, discovery: DiscoveryResu
     sections,
     controls,
     objectives: clauses,
-  };
-}
-
-export interface AiProviderConfig {
-  /** OpenAI-compatible base URL, e.g. https://api.openai.com/v1 */
-  baseUrl: string;
-  apiKey: string;
-  model: string;
-  /** Request timeout in milliseconds. Defaults to 30 s. */
-  timeoutMs?: number;
-  /** Maximum generated tokens. Defaults to 2000. */
-  maxTokens?: number;
-}
-
-/** Positive integer from an environment value, or undefined. */
-function positiveInt(value: string | undefined): number | undefined {
-  if (!value) return undefined;
-  const parsed = Number(value);
-  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : undefined;
-}
-
-/**
- * Read an OpenAI-compatible provider configuration from the environment.
- * Returns undefined unless all three values are present.
- */
-export function aiProviderFromEnv(
-  env: NodeJS.ProcessEnv = process.env,
-): AiProviderConfig | undefined {
-  const baseUrl = env.JOURNEY_AI_BASE_URL;
-  const apiKey = env.JOURNEY_AI_API_KEY;
-  const model = env.JOURNEY_AI_MODEL;
-  if (!baseUrl || !apiKey || !model) return undefined;
-  const timeoutMs = positiveInt(env.JOURNEY_AI_TIMEOUT_MS);
-  const maxTokens = positiveInt(env.JOURNEY_AI_MAX_TOKENS);
-  return {
-    baseUrl,
-    apiKey,
-    model,
-    ...(timeoutMs === undefined ? {} : { timeoutMs }),
-    ...(maxTokens === undefined ? {} : { maxTokens }),
   };
 }
 
@@ -2037,63 +2016,14 @@ function aiUserPrompt(
   ].join('\n\n');
 }
 
-/** Provider responses are bounded while streaming, before any JSON parsing. */
-const MAX_AI_RESPONSE_BYTES = 1_000_000;
-
-async function readBoundedBody(response: Response, limit: number): Promise<string> {
-  if (!response.body) return '';
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > limit) {
-      await reader.cancel();
-      throw new Error(`AI provider response exceeded ${limit} bytes`);
-    }
-    chunks.push(value);
-  }
-  return Buffer.concat(chunks).toString('utf8');
-}
-
 /** The single provider request. No retries, no agent loop. */
 async function requestAiCompletion(
   ai: AiProviderConfig,
-  messages: Array<{ role: string; content: string }>,
+  messages: AiPromptMessage[],
   signal?: AbortSignal,
 ): Promise<string> {
-  const timeout = AbortSignal.timeout(ai.timeoutMs ?? 30_000);
-  const response = await fetch(`${ai.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      authorization: `Bearer ${ai.apiKey}`,
-    },
-    body: JSON.stringify({
-      model: ai.model,
-      temperature: 0.2,
-      max_tokens: ai.maxTokens ?? 2_000,
-      response_format: { type: 'json_object' },
-      messages,
-    }),
-    signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
-  });
-
-  if (!response.ok) throw new Error(`AI provider responded ${response.status}`);
-
-  let payload: { choices?: Array<{ message?: { content?: string } }> };
-  try {
-    payload = JSON.parse(await readBoundedBody(response, MAX_AI_RESPONSE_BYTES)) as typeof payload;
-  } catch (cause) {
-    if (cause instanceof Error && /exceeded/.test(cause.message)) throw cause;
-    throw new Error('AI provider returned invalid JSON', { cause });
-  }
-  const content = payload.choices?.[0]?.message?.content;
-  if (!content) throw new Error('AI provider returned an empty response');
-  if (content.length > 100_000) throw new Error('AI provider returned an oversized response');
-  return content;
+  const result = await completeAiRequest(ai, messages, { json: true }, signal);
+  return result.text;
 }
 
 interface ParsedAiPlan {

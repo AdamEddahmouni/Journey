@@ -5,8 +5,10 @@
  *        [--label <name>] [--with-model] [-- <vitest args>]
  *
  * --with-model (hard suite only) also runs the optional AI planner on the same
- * held-out tasks; it requires JOURNEY_AI_BASE_URL, JOURNEY_AI_API_KEY and
- * JOURNEY_AI_MODEL. Without it the comparison leaves the model unmeasured.
+ * held-out tasks; it requires a configured provider: either JOURNEY_AI_PROVIDER
+ * with its API key variable, or the legacy JOURNEY_AI_BASE_URL,
+ * JOURNEY_AI_API_KEY and JOURNEY_AI_MODEL. Without it the comparison leaves the
+ * model unmeasured.
  *
  * The benchmark is opt-in measurement, not an acceptance test: it writes a
  * machine-readable benchmark.json plus summary.md under
