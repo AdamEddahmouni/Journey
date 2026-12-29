@@ -9,3 +9,9 @@ path = "**"
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 Adam Eddahmouni"
 SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = "packages/core/assets/fonts/*.ttf"
+precedence = "override"
+SPDX-FileCopyrightText = "2010 Google Corporation\n2012 Red Hat, Inc."
+SPDX-License-Identifier = "OFL-1.1"

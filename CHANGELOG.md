@@ -8,6 +8,9 @@ Desktop agent program work from main; not part of the v0.3.0 release candidate.
 
 ### Added
 
+- Bundled Liberation Sans (Regular and Bold, SIL OFL 1.1) with `@journey/core` so captions, titles,
+  chapters and brand text render the same on every machine, including fontless Linux containers. The
+  npm package ships the font files and license; system fonts remain as glyph fallback.
 - Programmatic SDK facade `createJourneyClient()` (`validateProject`, `plan`, `record`), a
   composite GitHub Action `journey-record`, a manual `Record fixture demo` workflow, a container
   recipe under `docker/` (not built in this workspace; no Docker daemon) and a typed example

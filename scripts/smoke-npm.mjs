@@ -74,9 +74,20 @@ async function runtimeCheck(installed) {
   if (fixtureBytes > 20 * 1024) {
     throw new Error('Bundled Signal fixture exceeds its 20 KiB budget: ' + fixtureBytes + ' bytes');
   }
+  // The bundled sans font and its license must ship with the package.
+  const fontsDir = join(installed, 'core/assets/fonts');
+  for (const file of ['LiberationSans-Regular.ttf', 'LiberationSans-Bold.ttf', 'LICENSE.txt']) {
+    if (!existsSync(join(fontsDir, file)))
+      throw new Error('Bundled font asset is missing: ' + file);
+  }
   const require = createRequire(join(installed, 'package.json'));
-  const { createCanvas } = require('@napi-rs/canvas');
+  const { GlobalFonts, createCanvas } = require('@napi-rs/canvas');
   if (!createCanvas(2, 2).toBuffer('image/png').length) throw new Error('Native canvas failed');
+  const sans = GlobalFonts.registerFromPath(
+    join(fontsDir, 'LiberationSans-Regular.ttf'),
+    'SmokeLiberationSans',
+  );
+  if (!sans) throw new Error('Bundled font failed to register in @napi-rs/canvas');
   const { startStudioServer } = await import(
     pathToFileURL(join(installed, 'studio/dist-server/server/app.js')).href
   );
