@@ -63,6 +63,7 @@ Rules that apply to every provider:
 - `cohere` - Cohere Chat v2; key `COHERE_API_KEY`; `https://api.cohere.com/v2`
 - `openrouter` - OpenRouter; key `OPENROUTER_API_KEY`; `https://openrouter.ai/api/v1`
 - `groq` - Groq; key `GROQ_API_KEY`; `https://api.groq.com/openai/v1`
+- `mistral` - Mistral AI; key `MISTRAL_API_KEY`; `https://api.mistral.ai/v1`
 
 Provider-specific sections below give the exact endpoint, key variable, model example and request
 shape. Some compatible clouds omit `response_format` and rely on the JSON prompt plus validation
@@ -232,6 +233,22 @@ export JOURNEY_AI_MODEL=llama-3.3-70b-versatile
   Choose a Groq model that supports JSON-object output.
 - **Model examples:** `llama-3.3-70b-versatile`, `llama-3.1-8b-instant` or another model available
   to your account.
+
+## Mistral AI
+
+```sh
+export JOURNEY_AI_PROVIDER=mistral
+export MISTRAL_API_KEY=...
+export JOURNEY_AI_MODEL=mistral-large-latest
+```
+
+- **Endpoint:** `https://api.mistral.ai/v1/chat/completions`; override with `JOURNEY_AI_BASE_URL` for
+  a proxy.
+- **Auth:** `Authorization: Bearer $MISTRAL_API_KEY` (or `JOURNEY_AI_API_KEY`).
+- **Request:** OpenAI-compatible Chat Completions with `response_format: { "type": "json_object" }`.
+- **Model examples:** `mistral-large-latest`, `mistral-5-flash` or another model available to your
+  account.
+- **Aliases:** `mistral-ai`.
 
 ## Status and verification
 
