@@ -36,6 +36,7 @@ show whether a flag is active by default.
 | `preview <file>`            | Execute a project in a visible browser without recording   |
 | `record <file>`             | Execute, capture and export a demonstration                |
 | `export <run>`              | Re-compose an existing run into MP4, WebM or GIF           |
+| `captions <input>`          | Export SRT or WebVTT captions from a run or composition    |
 | `compose <file>`            | Render a multi-clip composition document (experimental)    |
 | `generate <url>`            | Plan, confirm, then record in one step                     |
 | `present <file>`            | Present a project step by step in a real browser           |
@@ -125,6 +126,7 @@ Result payloads:
 | `preview`         | `events` (count), `recoveries`, `guard` (when enabled)                                            |
 | `record`          | `runDir`, `videoPath`, `durationMs`, `frameCount`, `output`, `recoveries`, `guard` (when enabled) |
 | `export`          | `output`                                                                                          |
+| `captions`        | `output`, `format`, `cues` (count)                                                                |
 | `compose`         | `outputPath`, `frames`, `durationMs`                                                              |
 | `generate`        | `plan`, `run` (`null` when nothing was recorded)                                                  |
 | `present`         | `completed`, `executed`, `total`, `stopped`, `failure`                                            |
@@ -381,6 +383,28 @@ encoding again, and `--no-cache` forces a fresh encode. A corrupt or missing cac
 miss, never wrong output. GIF's `--gif-palette auto` uses the one-pass filter graph for short clips
 and a bounded two-pass palette when the raw frames would exceed 512 MiB; both produce identical
 bytes (measured), the two-pass path just uses far less memory.
+
+## `captions <input>`
+
+```text
+journey captions [options] <input>
+```
+
+Writes an SRT or WebVTT sidecar from the project's `caption` presentation elements on the final
+export timeline. `<input>` is a run directory or a composition document. For a run, end-anchored
+captions resolve against the exported run length (timeline plus the final hold). For a composition,
+run-clip captions are mapped through trims, transitions and start offsets, then clamped to the clip
+range. Card titles are not captions. The sidecar is written next to the input as `captions.<format>`
+(or `<composition-name>.<format>`) unless `-o` is given.
+
+| Option              | Default    | Meaning                                           |
+| ------------------- | ---------- | ------------------------------------------------- |
+| `--format <format>` | inferred   | `srt` or `vtt`; inferred from `--out`, else `srt` |
+| `-o, --out <file>`  | auto-named | Output caption file                               |
+
+An output extension that conflicts with `--format` is refused. Cues are ordered by start time and
+clamped to the composition length; overlay captions that overlap stay separate cues. WebVTT cue
+text escapes `&`, `<` and `>`. Empty cue lists write an empty SRT or a valid `WEBVTT` header.
 
 ## `compose <file>`
 

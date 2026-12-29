@@ -21,6 +21,7 @@ export * from './capture/compositor.js';
 export * from './replay/index.js';
 export * from './replay/cache.js';
 export * from './replay/fidelity.js';
+export * from './captions/index.js';
 export * from './presentation/index.js';
 export * from './doctor.js';
 export * from './browser.js';

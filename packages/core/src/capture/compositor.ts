@@ -262,7 +262,7 @@ export const THEMES: Record<ThemeName, Theme> = {
   },
 };
 
-const TAIL_MS = 1_200;
+export const TAIL_MS = 1_200;
 
 export async function composeVideo(options: ComposeOptions): Promise<ComposeResult> {
   if (options.signal?.aborted) throw new Error('Export cancelled.');
