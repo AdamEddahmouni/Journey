@@ -255,7 +255,7 @@ for work in this pass. It is the resumable handoff for the next session.
 - `pnpm lint`: pass. `pnpm format:check`: pass.
 - `pnpm check:docs`: pass, 101 documents checked, 131 Markdown files classified. `pnpm docs:sync` run after manifest changes.
 - `pnpm typecheck`: pass for workspace packages and `tsconfig.test.json`.
-- `pnpm test` (after extracting local Playwright libraries): 129 test files passed, 1 failed, 11 skipped; 1453 tests passed, 1 failed, 18 skipped. The only failure is `packages/core/src/capture/compositor.test.ts` > `rasterizes every presentation element kind and the brand mark` (`chapter: expected 128 to be greater than 200`), which also fails on the baseline in this font-limited container and is not a regression from this pass.
+- `pnpm test` (after extracting local Playwright libraries; rerun on the final branch state): 129 test files passed, 1 failed, 11 skipped; 1455 tests passed, 1 failed, 18 skipped. The only failure is `packages/core/src/capture/compositor.test.ts` > `rasterizes every presentation element kind and the brand mark` (`chapter: expected 128 to be greater than 200`), which also fails on the baseline in this font-limited container and is not a regression from this pass.
 - Real `journey demo --out <tmp>`: exit 0; MP4 H.264, 1920x1080, 30 fps, 9.0 s, 536,368 bytes; temporary server stopped.
 - Real drift smoke on that run: baseline exit 0, `--ci drift compare` exit 0 (`drift.pass`, 8 steps compared), HTML report written, `drift accept` and `drift rollback` exit 0.
 - `tsc -p examples/sdk-consumer/tsconfig.json`: pass against the built core package.
@@ -268,7 +268,7 @@ for work in this pass. It is the resumable handoff for the next session.
 | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | First export       | Not observed with external testers. One real `journey demo` run produced a valid 9 s MP4 locally; external first-export timing is unmeasured.                         |
 | Repeat use         | Not observed. Drift and selective-regeneration work is local evidence only.                                                                                           |
-| Reliability        | `pnpm test`: 1453 passed, 1 failed (pre-existing font-dependent compositor assertion in this container), 18 skipped; clean fixture reruns are not yet observed 10/10. |
+| Reliability        | `pnpm test`: 1455 passed, 1 failed (pre-existing font-dependent compositor assertion in this container), 18 skipped; clean fixture reruns are not yet observed 10/10. |
 | Regeneration value | Not measured. Needs matched full builds versus one-scene edits.                                                                                                       |
 | Contributor funnel | Not observed. No community engagement is claimed.                                                                                                                     |
 | Review burden      | Not observed. No issue or PR response times are claimed.                                                                                                              |
