@@ -11,6 +11,9 @@ Desktop agent program work from main; not part of the v0.3.0 release candidate.
 - `journey schema [--schema-version 1|2]` and `projectJsonSchema()` / `serializeProjectJsonSchema()`
   export draft 2020-12 JSON Schema documents for editor validation, generated from the same Zod
   project schemas the readers use.
+- `journey captions <input>` exports SRT or WebVTT sidecars from `caption` presentation elements on
+  the final timeline: end-anchored run captions resolve against the exported run length, and a
+  composition maps run-clip captions through trims, transitions and clip offsets.
 - Desktop session-to-demo pipeline (M3, ADR 0009): `journey agent --record <dir>` saves opt-in
   frames and a timeline; `journey session project` projects a validated `agent.session` into a
   schemaVersion 2 desktop project and run directory (executed actions only, trimmed idle gaps,
