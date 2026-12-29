@@ -21,7 +21,7 @@ export JOURNEY_AI_MODEL=local-model
 # Named cloud provider: standard key variable plus model
 export JOURNEY_AI_PROVIDER=openai
 export OPENAI_API_KEY=...
-export JOURNEY_AI_MODEL=gpt-4o-mini
+export JOURNEY_AI_MODEL=gpt-6.3-astra
 ```
 
 PowerShell:
@@ -29,7 +29,7 @@ PowerShell:
 ```powershell
 $env:JOURNEY_AI_PROVIDER = 'openai'
 $env:OPENAI_API_KEY = '...'
-$env:JOURNEY_AI_MODEL = 'gpt-4o-mini'
+$env:JOURNEY_AI_MODEL = 'gpt-6.3-astra'
 ```
 
 Rules that apply to every provider:
@@ -60,7 +60,9 @@ Rules that apply to every provider:
 | `openai-compatible` | Generic compatible API | `JOURNEY_AI_API_KEY`      | set `JOURNEY_AI_BASE_URL` |
 
 Provider-specific sections below give the exact endpoint, key variable, model example and request
-shape. All keys are read from the process environment; Journey does not load `.env` files itself
+shape. Some compatible clouds omit `response_format` and rely on the JSON prompt plus validation
+repair, because their model coverage for JSON-object mode varies; the section states which shape
+applies. All keys are read from the process environment; Journey does not load `.env` files itself
 and does not store keys in projects, logs, run artifacts or Studio health output.
 
 ## Generic OpenAI-compatible endpoint
@@ -84,9 +86,9 @@ Journey records as `AI provider responded 400` for that plan. A connection error
 ## Credentials and privacy
 
 - Keys are sent only in the selected provider's authentication header on each request. Journey
-  sends `authorization: Bearer ...` for OpenAI-compatible providers and OpenAI, `x-api-key` for
-  Anthropic, `x-goog-api-key` for Gemini, `api-key` for Azure OpenAI, and the provider's documented
-  header for other adapters.
+  sends `authorization: Bearer ...` for OpenAI-compatible providers, OpenAI and Anthropic Messages,
+  `x-goog-api-key` for Gemini, `api-key` for Azure OpenAI, and the provider's documented header for
+  other adapters.
 - Keys are not written to logs, error messages, projects, run artifacts, session files, benchmark
   reports or Studio health output. The CLI and Studio health output show only the endpoint origin.
 - The browser AI planner sends the objective and the discovered application map; the desktop agent
@@ -100,7 +102,9 @@ Journey records as `AI provider responded 400` for that plan. A connection error
 
 ## Status and verification
 
-Provider adapters are protocol-tested with local stubs that assert the request URL, headers, body
-and response parsing. They are not live-qualified against paid services, and plan quality with a
-real model is separate from connectivity. See
+Provider adapters are tested with local protocol stubs. Native providers (Anthropic, Google,
+Azure OpenAI, Cohere) and the shared transport have stub tests that assert the request URL,
+headers, body and response parsing; OpenAI-compatible clouds are covered by registry tests for
+endpoint and Bearer auth, plus tests for their JSON-mode behavior. They are not live-qualified
+against paid services, and plan quality with a real model is separate from connectivity. See
 [AI qualification](../engineering/ai-qualification.md).

@@ -2,12 +2,16 @@ import { createServer, type Server } from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DiscoveredElement, DiscoveryResult } from '../explorer/index.js';
 import {
+  aiEndpointConfigIssue,
   aiEndpointIssue,
   aiProviderConfigProblem,
   aiProviderFromEnv,
   aiProviderName,
+  completeAiRequest,
   plan,
+  planWithAi,
 } from './index.js';
+import { openAiCompatibleProviderSpec } from './ai-provider-core.js';
 import { AI_PROVIDER_SPECS } from './ai-provider-registry.js';
 
 /**
@@ -306,6 +310,29 @@ describe('AI endpoint transport security', () => {
     ).toBeNull();
   });
 
+  it('keeps the allow-insecure setting from the resolving environment', () => {
+    const blocked = aiProviderFromEnv({
+      JOURNEY_AI_PROVIDER: 'openai-compatible',
+      JOURNEY_AI_BASE_URL: 'http://api.example.com/v1',
+      JOURNEY_AI_API_KEY: 'secret',
+      JOURNEY_AI_MODEL: 'model-name',
+    })!;
+    expect(blocked.allowInsecureHttp).toBe(false);
+    expect(aiEndpointConfigIssue(blocked, { JOURNEY_AI_ALLOW_INSECURE_HTTP: '1' })).toMatch(
+      /plaintext HTTP/,
+    );
+
+    const allowed = aiProviderFromEnv({
+      JOURNEY_AI_PROVIDER: 'openai-compatible',
+      JOURNEY_AI_BASE_URL: 'http://api.example.com/v1',
+      JOURNEY_AI_API_KEY: 'secret',
+      JOURNEY_AI_MODEL: 'model-name',
+      JOURNEY_AI_ALLOW_INSECURE_HTTP: '1',
+    })!;
+    expect(allowed.allowInsecureHttp).toBe(true);
+    expect(aiEndpointConfigIssue(allowed, {})).toBeNull();
+  });
+
   it('rejects non-HTTP protocols and malformed URLs', () => {
     expect(aiEndpointIssue('ftp://example.com/v1', {})).toMatch(/http or https/);
     expect(aiEndpointIssue('not a url', {})).toMatch(/not a valid URL/);
@@ -320,6 +347,19 @@ describe('AI endpoint transport security', () => {
         ai: { baseUrl: 'http://api.example.com/v1', apiKey: 'test', model: 'stub' },
       }),
     ).rejects.toThrow(/plaintext HTTP/);
+  });
+
+  it('enforces the endpoint rule in completeAiRequest and direct planWithAi calls', async () => {
+    const ai = {
+      provider: 'openai-compatible',
+      baseUrl: 'http://api.example.com/v1',
+      apiKey: 'secret',
+      model: 'model-name',
+    };
+    await expect(completeAiRequest(ai, [{ role: 'user', content: 'hello' }])).rejects.toThrow(
+      /plaintext HTTP/,
+    );
+    await expect(planWithAi(discovery, undefined, ai, 16)).rejects.toThrow(/plaintext HTTP/);
   });
 });
 
@@ -511,6 +551,7 @@ describe('AI provider configuration', () => {
       baseUrl: base.JOURNEY_AI_BASE_URL,
       apiKey: 'local',
       model: 'local',
+      allowInsecureHttp: false,
     });
     expect(aiProviderFromEnv({})).toBeUndefined();
   });
@@ -633,5 +674,39 @@ describe('AI provider registry', () => {
         expect(request.headers.authorization).toBe('Bearer provider-key');
       }
     }
+  });
+});
+
+describe('AI compatible-provider JSON mode', () => {
+  const config = {
+    provider: 'example',
+    baseUrl: 'https://api.example.com/v1',
+    apiKey: 'key',
+    model: 'model-name',
+  };
+
+  it('sends response_format by default', () => {
+    const spec = openAiCompatibleProviderSpec({
+      id: 'example-default',
+      label: 'Example',
+      baseUrl: 'https://api.example.com/v1',
+      keyEnv: ['EXAMPLE_API_KEY'],
+    });
+    const request = spec.buildRequest(config, [{ role: 'user', content: 'hello' }], { json: true });
+    expect((request.body as Record<string, unknown>).response_format).toEqual({
+      type: 'json_object',
+    });
+  });
+
+  it('omits response_format when jsonMode is false, even when JSON mode is requested', () => {
+    const spec = openAiCompatibleProviderSpec({
+      id: 'example-prompt-only',
+      label: 'Example prompt-only',
+      baseUrl: 'https://api.example.com/v1',
+      keyEnv: ['EXAMPLE_API_KEY'],
+      jsonMode: false,
+    });
+    const request = spec.buildRequest(config, [{ role: 'user', content: 'hello' }], { json: true });
+    expect((request.body as Record<string, unknown>).response_format).toBeUndefined();
   });
 });

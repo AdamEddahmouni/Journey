@@ -171,10 +171,9 @@ export JOURNEY_AI_API_KEY=...
 export JOURNEY_AI_MODEL=model-name
 
 # Named cloud provider: standard key variable plus model
-export JOURNEY_AI_PROVIDER=openai-compatible
-export JOURNEY_AI_BASE_URL=https://api.example.com/v1
-export JOURNEY_AI_API_KEY=...
-export JOURNEY_AI_MODEL=model-name
+export JOURNEY_AI_PROVIDER=openai
+export OPENAI_API_KEY=...
+export JOURNEY_AI_MODEL=gpt-6.3-astra
 ```
 
 ```powershell
@@ -182,6 +181,11 @@ export JOURNEY_AI_MODEL=model-name
 $env:JOURNEY_AI_BASE_URL = 'https://api.example.com/v1'
 $env:JOURNEY_AI_API_KEY = '...'
 $env:JOURNEY_AI_MODEL = 'model-name'
+
+# Named cloud provider: standard key variable plus model
+$env:JOURNEY_AI_PROVIDER = 'openai'
+$env:OPENAI_API_KEY = '...'
+$env:JOURNEY_AI_MODEL = 'gpt-6.3-astra'
 ```
 
 A remote endpoint must use HTTPS; plaintext HTTP is allowed only for a loopback endpoint (or with

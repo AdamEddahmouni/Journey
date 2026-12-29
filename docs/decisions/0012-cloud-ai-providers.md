@@ -42,9 +42,11 @@ planning, Studio planning, benchmarks and the desktop agent.
   `JOURNEY_AI_ALLOW_INSECURE_HTTP=1` is set explicitly. Keys are read from the environment at
   request time, are not written to files or output, and are not stored in projects or run
   artifacts.
-- Provider integrations are verified with local protocol stubs that assert URL, headers, request
-  body and response parsing. They are not live-qualified against paid services in this repository,
-  and plan quality remains a separate qualification question.
+- Provider integrations are verified with local protocol stubs. Native adapters (Anthropic, Google,
+  Azure OpenAI, Cohere) and the shared transport assert URL, headers, request body and response
+  parsing; OpenAI-compatible clouds are covered by registry endpoint/auth tests and JSON-mode tests.
+  They are not live-qualified against paid services in this repository, and plan quality remains a
+  separate qualification question.
 
 ## Consequences
 

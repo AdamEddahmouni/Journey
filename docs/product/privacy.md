@@ -112,9 +112,9 @@ Journey has no AI service of its own. The endpoint is whichever provider you con
   log or retain it; Journey can neither inspect nor delete what the provider keeps.
 
 The API key is sent only in the selected provider's authentication header(s) on each AI request:
-for example `Authorization: Bearer` for OpenAI-compatible and OpenAI endpoints, `x-api-key` for
-Anthropic, `x-goog-api-key` for Google Gemini, `api-key` for Azure OpenAI, and the provider's
-documented header for other adapters. It is not written to logs, project files, run artifacts or
+for example `Authorization: Bearer` for OpenAI-compatible, OpenAI, Anthropic and Cohere endpoints,
+`x-goog-api-key` for Google Gemini, `api-key` for Azure OpenAI, and the provider's documented
+header for other adapters. It is not written to logs, project files, run artifacts or
 Studio health output. `JOURNEY_AI_PROVIDER` selects a named cloud adapter explicitly; cloud keys
 present in the environment never select or enable a remote provider on their own. Existing
 OpenAI-compatible setups without `JOURNEY_AI_PROVIDER` keep using `JOURNEY_AI_BASE_URL`,

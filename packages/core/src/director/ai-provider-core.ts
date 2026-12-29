@@ -18,6 +18,11 @@ export interface AiProviderConfig {
   maxTokens?: number | undefined;
   /** Provider API version, when the API uses one (for example Azure OpenAI). */
   apiVersion?: string | undefined;
+  /**
+   * True when JOURNEY_AI_ALLOW_INSECURE_HTTP=1 resolved this config. Undefined keeps
+   * the process.env check for configs built directly by callers.
+   */
+  allowInsecureHttp?: boolean | undefined;
 }
 
 export type AiContentPart =
@@ -168,6 +173,8 @@ export interface OpenAiCompatibleSpecOptions {
   protocol?: string | undefined;
   baseUrl?: string | undefined;
   keyEnv: readonly string[];
+  /** Send response_format json_object when the provider/model supports it. Defaults to true. */
+  jsonMode?: boolean | undefined;
   aliases?: readonly string[] | undefined;
   /** Optional static headers, never credential values copied from the environment. */
   headers?: Record<string, string> | undefined;
@@ -189,7 +196,9 @@ export function openAiCompatibleProviderSpec(options: OpenAiCompatibleSpecOption
       : { defaultBaseUrl: options.baseUrl }),
     ...(options.aliases === undefined ? {} : { aliases: options.aliases }),
     buildRequest(ai, messages, requestOptions) {
-      return openAiChatRequest(ai, messages, requestOptions, {
+      const wireOptions =
+        options.jsonMode === false ? { ...requestOptions, json: false } : requestOptions;
+      return openAiChatRequest(ai, messages, wireOptions, {
         url: `${trimSlashes(ai.baseUrl)}/chat/completions`,
         headers: {
           authorization: `Bearer ${ai.apiKey}`,

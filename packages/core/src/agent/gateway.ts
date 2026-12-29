@@ -1,4 +1,8 @@
-import { aiEndpointIssue, completeAiRequest, type AiProviderConfig } from '../director/index.js';
+import {
+  aiEndpointConfigIssue,
+  completeAiRequest,
+  type AiProviderConfig,
+} from '../director/index.js';
 
 /** What a provider can do, so routing never sends an image to a text-only model. */
 export interface ProviderCapabilities {
@@ -99,7 +103,7 @@ export interface OpenAiCompatibleOptions {
  * or loopback plaintext), and the response is bounded and timed out.
  */
 export function createOpenAiCompatibleProvider(options: OpenAiCompatibleOptions): ModelProvider {
-  const issue = aiEndpointIssue(options.ai.baseUrl);
+  const issue = aiEndpointConfigIssue(options.ai);
   if (issue) throw new Error(issue);
   const { ai } = options;
 
