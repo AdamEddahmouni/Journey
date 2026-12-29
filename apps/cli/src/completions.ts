@@ -41,14 +41,24 @@ export function parseCompletionShell(value: string): CompletionShell {
 function flagsOf(option: { flags: string }): { long?: string; short?: string } {
   const tokens = option.flags.split(/[ ,|]+/).filter((token) => token.startsWith('-'));
   const long = tokens.find((token) => token.startsWith('--'));
-  const short = tokens.find((token) => /^-[^-]/.test(token));
+  const short = tokens.find(
+    (token) => token.startsWith('-') && !token.startsWith('--') && token.length === 2,
+  );
   return { ...(long ? { long } : {}), ...(short ? { short } : {}) };
+}
+
+/** Linear scan for `[...]` or `<...>` placeholders without a backtracking regex. */
+function takesValue(flags: string): boolean {
+  const angleOpen = flags.indexOf('<');
+  if (angleOpen !== -1 && flags.indexOf('>', angleOpen + 1) !== -1) return true;
+  const bracketOpen = flags.indexOf('[');
+  return bracketOpen !== -1 && flags.indexOf(']', bracketOpen + 1) !== -1;
 }
 
 function toOption(option: { flags: string; description?: string }): CompletionOption {
   return {
     ...flagsOf(option),
-    takesValue: /<[^>]+>|\[[^\]]+\]/.test(option.flags),
+    takesValue: takesValue(option.flags),
     description: option.description ?? '',
   };
 }
