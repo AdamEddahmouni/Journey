@@ -5,48 +5,54 @@
  */
 import type { DiscoveryResult } from '@journey/core';
 import type { JourneyStep } from '@journey/protocol';
+import { z } from 'zod';
 
 /** The subset of a discovered element the Studio map reads from the API. */
-export interface MapElement {
-  role: string;
-  name: string;
-  tag: string;
-  sensitive: boolean;
-  targetable: boolean;
-  requires?: { role: string; name: string } | undefined;
-  targetStrategy?: 'role' | 'text' | undefined;
-}
+export const mapElementSchema = z.object({
+  role: z.string(),
+  name: z.string(),
+  tag: z.string(),
+  sensitive: z.boolean(),
+  targetable: z.boolean(),
+  requires: z.object({ role: z.string(), name: z.string() }).optional(),
+  targetStrategy: z.enum(['role', 'text']).optional(),
+});
+export type MapElement = z.infer<typeof mapElementSchema>;
 
 export type MapCategory = 'reachable' | 'prerequisite' | 'blocked' | 'unsupported';
 
-export type MapViewKind = 'tabpanel' | 'dialog' | 'menu' | 'disclosure' | 'region';
+export const mapViewKindSchema = z.enum(['tabpanel', 'dialog', 'menu', 'disclosure', 'region']);
+export type MapViewKind = z.infer<typeof mapViewKindSchema>;
 
 /** One view as the Studio map shows it; element identities are not needed. */
-export interface MapView {
-  id: string;
-  name: string;
-  kind: MapViewKind;
-  active: boolean;
-  elementCount: number;
-}
+export const mapViewSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  kind: mapViewKindSchema,
+  active: z.boolean(),
+  elementCount: z.number().int().nonnegative(),
+});
+export type MapView = z.infer<typeof mapViewSchema>;
 
 /** One discovered page reduced to the fields the Studio map renders. */
-export interface MapPage {
-  url: string;
-  parentUrl: string | null;
-  depth: number;
-  title: string;
-  headings: string[];
-  elements: MapElement[];
-  links: string[];
-  views: MapView[];
-}
+export const mapPageSchema = z.object({
+  url: z.string(),
+  parentUrl: z.string().nullable(),
+  depth: z.number().finite(),
+  title: z.string(),
+  headings: z.array(z.string()),
+  elements: z.array(mapElementSchema),
+  links: z.array(z.string()),
+  views: z.array(mapViewSchema),
+});
+export type MapPage = z.infer<typeof mapPageSchema>;
 
 /** The compact map snapshot the Studio renders and caches. */
-export interface MapSnapshot {
-  startUrl: string;
-  pages: MapPage[];
-}
+export const mapSnapshotSchema = z.object({
+  startUrl: z.string(),
+  pages: z.array(mapPageSchema),
+});
+export type MapSnapshot = z.infer<typeof mapSnapshotSchema>;
 
 /** Keep only the discovery fields the Studio map uses. */
 export function snapshotFromDiscovery(discovery: DiscoveryResult): MapSnapshot {
