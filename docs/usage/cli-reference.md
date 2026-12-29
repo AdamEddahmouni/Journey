@@ -36,6 +36,7 @@ show whether a flag is active by default.
 | `preview <file>`            | Execute a project in a visible browser without recording   |
 | `record <file>`             | Execute, capture and export a demonstration                |
 | `export <run>`              | Re-compose an existing run into MP4, WebM or GIF           |
+| `verify <file>`             | Decode a finished video and verify its shape and timing    |
 | `compose <file>`            | Render a multi-clip composition document (experimental)    |
 | `generate <url>`            | Plan, confirm, then record in one step                     |
 | `present <file>`            | Present a project step by step in a real browser           |
@@ -125,6 +126,7 @@ Result payloads:
 | `preview`         | `events` (count), `recoveries`, `guard` (when enabled)                                            |
 | `record`          | `runDir`, `videoPath`, `durationMs`, `frameCount`, `output`, `recoveries`, `guard` (when enabled) |
 | `export`          | `output`                                                                                          |
+| `verify`          | The verification report (see `verify <file>`)                                                     |
 | `compose`         | `outputPath`, `frames`, `durationMs`                                                              |
 | `generate`        | `plan`, `run` (`null` when nothing was recorded)                                                  |
 | `present`         | `completed`, `executed`, `total`, `stopped`, `failure`                                            |
@@ -381,6 +383,33 @@ encoding again, and `--no-cache` forces a fresh encode. A corrupt or missing cac
 miss, never wrong output. GIF's `--gif-palette auto` uses the one-pass filter graph for short clips
 and a bounded two-pass palette when the raw frames would exceed 512 MiB; both produce identical
 bytes (measured), the two-pass path just uses far less memory.
+
+## `verify <file>`
+
+```text
+journey verify [options] <file>
+```
+
+Decodes a finished export with FFmpeg and checks what the file actually contains: container and
+codec, dimensions, frame rate, decoded frame count, duration, first and last frame timestamps,
+frame gaps and a full decode. Expectations are optional; without them the report only describes
+the file.
+
+| Option                 | Default | Meaning                                    |
+| ---------------------- | ------- | ------------------------------------------ |
+| `--format <format>`    | none    | Expected container: `mp4`, `webm` or `gif` |
+| `--width <pixels>`     | none    | Expected video width                       |
+| `--height <pixels>`    | none    | Expected video height                      |
+| `--fps <fps>`          | none    | Expected output frame rate                 |
+| `--duration <seconds>` | none    | Expected media length in seconds           |
+| `--frames <count>`     | none    | Expected decoded frame count               |
+| `--json`               | off     | Print the verification report as JSON      |
+
+A clean run exits 0. Any mismatch, unreadable container, decode error or frame gap is listed as
+an issue, the report is still printed, and the command exits 1. A gap is a wait between decoded
+frames longer than 1.5 regular frame intervals; the reported gap is the extra wait beyond one
+interval. Duration and last-frame checks allow for one frame interval, and GIF checks allow
+100 ms because GIF frame delays are stored in centiseconds. FFmpeg and FFprobe must be on PATH.
 
 ## `compose <file>`
 
