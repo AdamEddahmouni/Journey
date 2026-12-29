@@ -40,6 +40,14 @@ function qualify() {
       process.platform === 'win32' ? 'journey.cmd' : 'journey',
     );
     if (!existsSync(bin)) throw new Error('npm did not create the journey binary');
+    for (const asset of [
+      'studio/assets/signal/index.html',
+      'studio/assets/signal/demo.journey.json',
+    ]) {
+      if (!existsSync(join(installed, asset))) {
+        throw new Error('Installed package is missing bundled Signal asset: ' + asset);
+      }
+    }
     run('npm', ['exec', '--offline', '--', 'journey', '--version']);
     run('npm', ['exec', '--offline', '--', 'journey', '--help']);
     run('npm', ['exec', '--offline', '--', 'journey', 'init']);
