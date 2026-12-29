@@ -69,6 +69,7 @@ Rules that apply to every provider:
 - `together` - Together AI; key `TOGETHER_API_KEY`; `https://api.together.ai/v1`
 - `perplexity` - Perplexity; key `PERPLEXITY_API_KEY`; `https://api.perplexity.ai/orchestrator/v1`
 - `fireworks` - Fireworks AI; key `FIREWORKS_API_KEY`; `https://api.fireworks.ai/inference/v1`
+- `huggingface` - Hugging Face router; key `HF_TOKEN`; `https://router.huggingface.co/v1`
 
 Provider-specific sections below give the exact endpoint, key variable, model example and request
 shape. Some compatible clouds omit `response_format` and rely on the JSON prompt plus validation
@@ -344,6 +345,25 @@ export JOURNEY_AI_MODEL=accounts/fireworks/models/glm-5p3-flash
 GitHub Models was fully retired on 30 July 2026. The playground, model catalog, inference API and
 bring-your-own-key endpoint are no longer available. Journey does not register a `github-models`
 provider. Use another provider in this guide, such as OpenAI, Azure OpenAI or Hugging Face.
+
+## Hugging Face
+
+```sh
+export JOURNEY_AI_PROVIDER=huggingface
+export HF_TOKEN=hf_...
+export JOURNEY_AI_MODEL=reflection/Beam-1.0-501B-A23B:baseten
+```
+
+- **Endpoint:** `https://router.huggingface.co/v1/chat/completions`; override with
+  `JOURNEY_AI_BASE_URL` for a proxy.
+- **Auth:** `Authorization: Bearer $HF_TOKEN` (or `HUGGINGFACE_API_KEY`, or `JOURNEY_AI_API_KEY`).
+- **Request:** OpenAI-compatible Chat Completions without `response_format`; Journey requests JSON
+  in the prompt and checks it with validation. The router sends the request to a third-party
+  inference provider; its `response_format` support is model-dependent.
+- **Model examples:** `reflection/Beam-1.0-501B-A23B:baseten`,
+  `deepseek-ai/DeepSeek-V4.1-Flash-1017:baseten`, or a provider-pinned model id from your Hugging
+  Face router settings.
+- **Aliases:** `hf`.
 
 ## Status and verification
 
