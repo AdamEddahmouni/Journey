@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import {
@@ -49,7 +49,9 @@ import {
   parseAgentSession,
   parseProject,
   projectSchema,
+  serializeProjectJsonSchema,
   stepSchema,
+  type ProjectSchemaVersion,
   type AgentAction,
   type JourneyProject,
   type JourneyStep,
@@ -284,6 +286,35 @@ export function registerCommands(program: Command): void {
         `\nValid project: ${project.name} (${project.steps.length} steps, target ${project.target.url})`,
       );
       runtime.report('validate', { ok: true, result: { valid: true, issues, project: summary } });
+    });
+
+  program
+    .command('schema')
+    .description('Print the JSON Schema for a Journey project format')
+    .option('--schema-version <version>', 'project schema version: 1 or 2', '1')
+    .option('-o, --out <file>', 'write the schema to a file instead of stdout')
+    .action((options: { schemaVersion: string; out?: string }) => {
+      const version = parseProjectSchemaVersion(options.schemaVersion);
+      const document = serializeProjectJsonSchema(version);
+      if (options.out !== undefined) {
+        const output = resolve(options.out);
+        mkdirSync(dirname(output), { recursive: true });
+        writeFileSync(output, document);
+        runtime.info(`Wrote project JSON Schema v${version} to ${output}`);
+        runtime.report('schema', {
+          ok: true,
+          result: { output, version, bytes: Buffer.byteLength(document) },
+        });
+        return;
+      }
+      if (runtime.ci) {
+        fail('Use --out <file> to write the project schema in --ci mode.');
+      }
+      process.stdout.write(document);
+      runtime.report('schema', {
+        ok: true,
+        result: { version, bytes: Buffer.byteLength(document) },
+      });
     });
 
   addSideEffectOptions(
@@ -1073,6 +1104,12 @@ function assertNever(_value: never): never {
 function parsePlannerMode(value: string): PlannerMode {
   if (value === 'automatic' || value === 'ai' || value === 'manual') return value;
   return fail(`Unknown planner "${value}". Use automatic, ai or manual.`);
+}
+
+function parseProjectSchemaVersion(value: string): ProjectSchemaVersion {
+  if (value === '1') return 1;
+  if (value === '2') return 2;
+  return fail(`Unknown project schema version "${value}". Use 1 or 2.`);
 }
 
 function parseTheme(value: string | undefined): ThemeName | undefined {
