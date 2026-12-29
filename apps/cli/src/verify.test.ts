@@ -155,4 +155,76 @@ describe.skipIf(!hasFfmpeg)('journey verify with a real export', () => {
     expect(printed).toContain('Result:  FAIL (1 issue(s))');
     expect(printed).toContain('Width is 320px; expected 640px.');
   }, 60_000);
+
+  it('emits one CI document for pass and mismatch with classified exit codes', async () => {
+    const dir = tempDir();
+    const file = join(dir, 'clip.mp4');
+    const encoded = spawnSync(
+      'ffmpeg',
+      [
+        '-y',
+        '-v',
+        'error',
+        '-f',
+        'lavfi',
+        '-i',
+        'color=c=blue:s=320x180:r=15:d=1',
+        '-pix_fmt',
+        'yuv420p',
+        '-c:v',
+        'libx264',
+        '-preset',
+        'ultrafast',
+        file,
+      ],
+      { encoding: 'utf8' },
+    );
+    expect(encoded.status, encoded.stderr).toBe(0);
+
+    const writes: string[] = [];
+    const stdout = vi
+      .spyOn(process.stdout, 'write')
+      .mockImplementation((chunk: string | Uint8Array): boolean => {
+        writes.push(String(chunk));
+        return true;
+      });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await run(['verify', file, '--width', '320', '--ci']);
+    expect(process.exitCode).toBe(0);
+    expect(writes).toHaveLength(1);
+    const passed = JSON.parse(writes[0]!) as {
+      schemaVersion: number;
+      command: string;
+      ok: boolean;
+      exitCode: number;
+      result: { ok: boolean };
+    };
+    expect(passed).toMatchObject({
+      schemaVersion: 1,
+      command: 'verify',
+      ok: true,
+      exitCode: 0,
+      result: { ok: true },
+    });
+
+    writes.length = 0;
+    await run(['verify', file, '--width', '640', '--ci']);
+    expect(process.exitCode).toBe(1);
+    expect(writes).toHaveLength(1);
+    const failed = JSON.parse(writes[0]!) as {
+      ok: boolean;
+      exitCode: number;
+      error: { kind: string; message: string };
+      result: { ok: boolean; issues: string[] };
+    };
+    expect(failed).toMatchObject({
+      ok: false,
+      exitCode: 1,
+      error: { kind: 'runtime' },
+    });
+    expect(failed.result.ok).toBe(false);
+    expect(failed.result.issues).toContain('Width is 320px; expected 640px.');
+    stdout.mockRestore();
+  }, 60_000);
 });

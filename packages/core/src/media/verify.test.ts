@@ -44,12 +44,18 @@ describe('frameGaps', () => {
 
 describe.skipIf(!hasFfmpeg)('verifyMediaOutput', () => {
   // Fixtures are encoded inside the suite so a skipped run never spawns ffmpeg.
-  let fixtures!: { mp4: string; webm: string; gif: string };
+  let fixtures!: { mp4: string; webm: string; gif: string; still: string; gap: string };
   beforeAll(() => {
     fixtures = {
       mp4: encode('sample.mp4', ['-c:v', 'libx264', '-pix_fmt', 'yuv420p']),
       webm: encode('sample.webm', ['-c:v', 'libvpx-vp9', '-b:v', '100k']),
       gif: encode('sample.gif', [], 'fps=15,split[a][b];[a]palettegen[p];[b][p]paletteuse'),
+      still: encode('still.png', ['-frames:v', '1']),
+      gap: encode(
+        'gap.mp4',
+        ['-fps_mode', 'passthrough', '-c:v', 'libx264', '-pix_fmt', 'yuv420p'],
+        'setpts=PTS+if(gt(N\\,7)\\,0.5/TB\\,0)',
+      ),
     };
   }, 90_000);
 
@@ -97,6 +103,31 @@ describe.skipIf(!hasFfmpeg)('verifyMediaOutput', () => {
     expect(text).toContain('Duration is 1000 ms; expected 2000 ms.');
   });
 
+  it('fails a duration that is more than one frame off', () => {
+    const report = verifyMediaOutput(fixtures.mp4, { fps: 15, durationMs: 900 });
+    expect(report.ok).toBe(false);
+    expect(report.codec).toBe('h264');
+    expect(report.issues).toContain('Duration is 1000 ms; expected 900 ms.');
+  });
+
+  it('detects a real timestamp gap between decoded frames', () => {
+    const report = verifyMediaOutput(fixtures.gap, { format: 'mp4', fps: 15 });
+    expect(report.ok).toBe(false);
+    expect(report.gaps.length).toBeGreaterThanOrEqual(1);
+    expect(report.gaps[0]?.atMs).toBeGreaterThan(400);
+    expect(report.gaps[0]?.atMs).toBeLessThan(600);
+    expect(report.gaps[0]?.gapMs).toBeGreaterThan(400);
+    expect(report.maxGapMs).toBeGreaterThan(400);
+    expect(report.issues.join('\n')).toMatch(/frame gap/);
+  });
+
+  it('rejects a still image that is not a Journey video output', () => {
+    const report = verifyMediaOutput(fixtures.still);
+    expect(report.ok).toBe(false);
+    expect(report.container).toBe('png_pipe');
+    expect(report.issues.join('\n')).toContain('not a Journey video output');
+  });
+
   it('verifies WebM and GIF exports at their own cadence', () => {
     for (const [format, file] of [
       ['webm', fixtures.webm],
@@ -135,6 +166,7 @@ describe.skipIf(!hasFfmpeg)('verifyMediaOutput', () => {
     const report = verifyMediaOutput(truncated, { format: 'mp4', frames: 15 });
     expect(report.ok).toBe(false);
     expect(report.issues.length).toBeGreaterThan(0);
+    expect(report.decodeError ?? '').not.toContain('matches no streams');
   });
 
   it('throws for a missing file', () => {

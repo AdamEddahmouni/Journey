@@ -71,7 +71,7 @@ const PROBE_ARGS = [
   '-print_format',
   'json',
   '-show_entries',
-  'stream=codec_name,codec_type,width,height,r_frame_rate,avg_frame_rate,nb_frames,duration:format=format_name,duration,size:frame=best_effort_timestamp_time,pts_time',
+  'stream=codec_name,codec_type,width,height,r_frame_rate,avg_frame_rate,duration:format=format_name,duration,size:frame=best_effort_timestamp_time,pts_time',
 ];
 
 interface ProbeFrame {
@@ -86,7 +86,6 @@ interface ProbeStream {
   height?: number;
   r_frame_rate?: string;
   avg_frame_rate?: string;
-  nb_frames?: string;
   duration?: string;
 }
 
@@ -132,6 +131,20 @@ function positiveNumber(value: unknown): number | null {
 
 function roundMs(value: number): number {
   return Math.round(value * 10) / 10;
+}
+
+/** The Journey export format whose container and codec match, or null. */
+function journeyFormatOf(
+  container: string | null,
+  codec: string | null,
+): MediaContainerFormat | null {
+  if (container === null || codec === null) return null;
+  const names = container.split(',');
+  for (const format of Object.keys(EXPECTED_MEDIA) as MediaContainerFormat[]) {
+    const expected = EXPECTED_MEDIA[format];
+    if (names.includes(expected.container) && codec === expected.codec) return format;
+  }
+  return null;
 }
 
 /** Median interval between consecutive decoded frames; undefined without a pair. */
@@ -257,36 +270,49 @@ export function verifyMediaOutput(
         : 0;
   const { gaps, maxGapMs } = frameGaps(timestampsMs, intervalMs);
 
-  const decode = runTool('ffmpeg', [
-    '-v',
-    'error',
-    '-xerror',
-    '-i',
-    file,
-    '-map',
-    '0:v:0',
-    '-f',
-    'null',
-    '-',
-  ]);
-  const decodeOk = decode.status === 0;
-  const decodeError = decodeOk
-    ? null
-    : decode.stderr.trim().slice(-2_000) ||
-      `ffmpeg exited with code ${String(decode.status ?? 'unknown')}`;
+  const hasVideoStream = stream !== undefined && codec !== null;
+  let decodeOk = false;
+  let decodeError: string | null;
+  if (hasVideoStream) {
+    const decode = runTool('ffmpeg', [
+      '-v',
+      'error',
+      '-xerror',
+      '-i',
+      file,
+      '-map',
+      '0:v:0',
+      '-f',
+      'null',
+      '-',
+    ]);
+    decodeOk = decode.status === 0;
+    decodeError = decodeOk
+      ? null
+      : decode.stderr.trim().slice(-2_000) ||
+        `ffmpeg exited with code ${String(decode.status ?? 'unknown')}`;
+  } else {
+    decodeError = 'Not decoded: no video stream was found.';
+  }
 
+  const detectedFormat = journeyFormatOf(container, codec);
   const issues: string[] = [];
-  if (stream === undefined || codec === null) issues.push('No video stream found.');
-  if (expectations.format !== undefined) {
+  if (!hasVideoStream) {
+    issues.push('No video stream found.');
+  } else if (expectations.format !== undefined) {
     const expected = EXPECTED_MEDIA[expectations.format];
     if (container === null) {
       issues.push(`Container name is missing; expected ${expectations.format}.`);
     } else if (!container.split(',').includes(expected.container)) {
       issues.push(`Container is "${container}"; expected ${expectations.format}.`);
     }
-    if (codec !== null && codec !== expected.codec) {
+    if (codec !== expected.codec) {
       issues.push(`Codec is ${codec}; expected ${expected.codec} for ${expectations.format}.`);
     }
+  } else if (detectedFormat === null) {
+    issues.push(
+      `File is not a Journey video output (${container ?? 'unknown container'} / ${codec ?? 'no video codec'}); expected mp4 (h264), webm (vp9) or gif.`,
+    );
   }
   if (width === null) issues.push('Video width is missing.');
   else if (expectations.width !== undefined && width !== expectations.width) {
@@ -313,12 +339,23 @@ export function verifyMediaOutput(
       issues.push(`First frame starts at ${firstFrameMs} ms instead of 0 ms.`);
     }
   }
-  if (expectations.durationMs !== undefined && durationMs > 0) {
-    const tolerance = Math.max(100, (intervalMs ?? 0) * 2);
-    if (Math.abs(durationMs - expectations.durationMs) > tolerance) {
+  if (expectations.durationMs !== undefined) {
+    if (durationMs === 0) {
       issues.push(
-        `Duration is ${durationMs} ms; expected ${Math.round(expectations.durationMs)} ms.`,
+        `Duration metadata is missing; expected ${Math.round(expectations.durationMs)} ms.`,
       );
+    } else {
+      const tolerance =
+        detectedFormat === 'gif' || expectations.format === 'gif'
+          ? 100
+          : intervalMs !== undefined
+            ? intervalMs + 10
+            : 100;
+      if (Math.abs(durationMs - expectations.durationMs) > tolerance) {
+        issues.push(
+          `Duration is ${durationMs} ms; expected ${Math.round(expectations.durationMs)} ms.`,
+        );
+      }
     }
   }
   if (lastFrameMs !== null && intervalMs !== undefined && durationMs > 0) {
@@ -333,7 +370,9 @@ export function verifyMediaOutput(
       `Found ${gaps.length} frame gap(s); largest is ${largest.gapMs} ms at ${largest.atMs} ms.`,
     );
   }
-  if (!decodeOk) issues.push(`Full decode failed: ${decodeError ?? 'unknown error'}`);
+  if (hasVideoStream && !decodeOk) {
+    issues.push(`Full decode failed: ${decodeError ?? 'unknown error'}`);
+  }
 
   return {
     ok: issues.length === 0,

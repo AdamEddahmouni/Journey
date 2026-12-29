@@ -392,8 +392,8 @@ journey verify [options] <file>
 
 Decodes a finished export with FFmpeg and checks what the file actually contains: container and
 codec, dimensions, frame rate, decoded frame count, duration, first and last frame timestamps,
-frame gaps and a full decode. Expectations are optional; without them the report only describes
-the file.
+frame gaps and a full decode. Expectations are optional, but the file must be a Journey video
+output: MP4 with H.264, WebM with VP9 or GIF. Still images and unknown containers fail.
 
 | Option                 | Default | Meaning                                    |
 | ---------------------- | ------- | ------------------------------------------ |
@@ -408,8 +408,10 @@ the file.
 A clean run exits 0. Any mismatch, unreadable container, decode error or frame gap is listed as
 an issue, the report is still printed, and the command exits 1. A gap is a wait between decoded
 frames longer than 1.5 regular frame intervals; the reported gap is the extra wait beyond one
-interval. Duration and last-frame checks allow for one frame interval, and GIF checks allow
-100 ms because GIF frame delays are stored in centiseconds. FFmpeg and FFprobe must be on PATH.
+interval. The duration check allows one frame interval plus 10 ms of rounding (GIF allows 100 ms
+because frame delays are stored in centiseconds), and a missing duration fails when a duration
+is expected. The last-frame check allows half a frame interval plus 5 ms. FFmpeg and FFprobe
+must be on PATH.
 
 ## `compose <file>`
 
