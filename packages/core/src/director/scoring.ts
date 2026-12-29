@@ -1,0 +1,161 @@
+/**
+ * Pure candidate scoring for the deterministic planner.
+ *
+ * Every ranked interaction gets a total score and four documented dimensions:
+ * visibility, novelty, content value and risk. Keeping the arithmetic and the
+ * tie breaks in one module makes the planner's choices reviewable without a
+ * browser and lets tests check the ranking rules directly.
+ */
+
+import type { DiscoveredElement } from '../explorer/index.js';
+import { elementKey } from '../identity.js';
+
+/** The four documented dimensions behind a candidate's score. */
+export interface CandidateDimensions {
+  /** Can the viewer see the control without scrolling? */
+  visibility: number;
+  /** Is the control new to this demonstration? */
+  novelty: number;
+  /** How much state or content the interaction reveals. */
+  contentValue: number;
+  /** Prerequisites and ambiguity that make the step less dependable. */
+  risk: number;
+}
+
+/** Explicit demonstration value of one candidate control, with its reasons. */
+export interface CandidateScore {
+  /** Sum of the four dimensions. */
+  score: number;
+  reasons: string[];
+  dimensions: CandidateDimensions;
+}
+
+export interface ScoringContext {
+  goalControls?: readonly string[];
+  index?: number;
+  total?: number;
+  /** True when this control was already demonstrated earlier in the plan. */
+  shown?: boolean;
+}
+
+export function isViewSwitch(element: DiscoveredElement): boolean {
+  return element.role === 'tab' || element.state.selected !== undefined;
+}
+
+export function isToggle(element: DiscoveredElement): boolean {
+  return (
+    element.state.expanded !== undefined ||
+    element.state.pressed !== undefined ||
+    element.role === 'menuitem'
+  );
+}
+
+/**
+ * Explicit demonstration value of one discovered control. The features are
+ * deliberately few and documented so a reviewer can justify every step:
+ * the kind of state it changes and how descriptive it is (content value),
+ * whether the objective named it, whether it is already in view (visibility),
+ * whether it was already demonstrated (novelty), and its prerequisites and
+ * ambiguity (risk).
+ */
+export function scoreCandidate(
+  element: DiscoveredElement,
+  context: ScoringContext = {},
+): CandidateScore {
+  const reasons: string[] = [];
+  const dimensions: CandidateDimensions = {
+    visibility: 0,
+    novelty: 0,
+    contentValue: 0,
+    risk: 0,
+  };
+  if (isViewSwitch(element)) {
+    dimensions.contentValue += 5;
+    reasons.push('reveals a view');
+  } else if (isToggle(element)) {
+    dimensions.contentValue += 3;
+    reasons.push('disclosure');
+  } else if (
+    ['checkbox', 'radio', 'switch', 'combobox'].includes(element.role) ||
+    element.tag === 'select'
+  ) {
+    dimensions.contentValue += 4;
+    reasons.push('changes application state');
+  } else if (['textbox', 'searchbox', 'spinbutton'].includes(element.role)) {
+    dimensions.contentValue += 3;
+    reasons.push('accepts input');
+  } else if (element.role === 'button') {
+    dimensions.contentValue += 2;
+    reasons.push('action');
+  } else if (element.role === 'link') {
+    dimensions.contentValue += 1;
+    reasons.push('navigation');
+  }
+  if (context.goalControls?.includes(elementKey(element))) {
+    dimensions.contentValue += 4;
+    reasons.push('matches the objective');
+  }
+  if (element.name.length >= 12) {
+    dimensions.contentValue += 1;
+    reasons.push('descriptive label');
+  } else if (element.name.length <= 3) {
+    dimensions.contentValue -= 1;
+    reasons.push('vague label');
+  }
+  if (context.index !== undefined && context.total !== undefined && context.total > 0) {
+    // Earlier content is more likely to be what a viewer needs first.
+    dimensions.contentValue += Math.max(0, 1 - context.index / context.total);
+  }
+  if (element.inViewport) {
+    dimensions.visibility += 1;
+    reasons.push('already in view');
+  }
+  if (context.shown) {
+    dimensions.novelty -= 4;
+    reasons.push('already demonstrated');
+  }
+  if (element.unique) {
+    dimensions.risk += 1;
+    reasons.push('unambiguous');
+  }
+  if (element.requires) {
+    dimensions.risk -= 2;
+    reasons.push('needs a prerequisite');
+  }
+  return {
+    score: dimensions.visibility + dimensions.novelty + dimensions.contentValue + dimensions.risk,
+    reasons,
+    dimensions,
+  };
+}
+
+/** A scored candidate with an optional objective clause priority (lower first). */
+export interface RankedCandidate {
+  element: DiscoveredElement;
+  score: number;
+  rank?: number;
+}
+
+/**
+ * Stable ordering for candidate controls: objective clause order, then score,
+ * then document position, then accessible name. JavaScript's stable sort keeps
+ * the original document order when every key is equal.
+ */
+export function compareCandidateOrder(a: RankedCandidate, b: RankedCandidate): number {
+  return (
+    (a.rank ?? 0) - (b.rank ?? 0) ||
+    b.score - a.score ||
+    a.element.top - b.element.top ||
+    a.element.name.localeCompare(b.element.name)
+  );
+}
+
+/** Return a new array ordered by `compareCandidateOrder`. */
+export function rankCandidates<T extends RankedCandidate>(entries: readonly T[]): T[] {
+  return [...entries].sort(compareCandidateOrder);
+}
+
+/** The winning candidate under `compareCandidateOrder`, if any. */
+export function bestCandidate<T extends RankedCandidate>(entries: readonly T[]): T | undefined {
+  return rankCandidates(entries)[0];
+}
