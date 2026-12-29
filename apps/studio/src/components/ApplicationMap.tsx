@@ -1,6 +1,6 @@
 import type { DiscoveredElement, DiscoveredPage, DiscoveryResult } from '@journey/core';
 import type { JourneyStep } from '@journey/protocol';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { postJson } from '@/lib/api';
 import {
   categorize,
@@ -37,36 +37,53 @@ const categoryClass: Record<MapCategory, string> = {
  */
 export function ApplicationMap({
   url,
+  discovery,
+  onDiscovery,
   steps,
   excluded,
   onToggleExcluded,
   onAddStep,
   notes,
+  canAddSteps = true,
 }: {
   url: string;
+  discovery: DiscoveryResult | null;
+  onDiscovery: (discovery: DiscoveryResult) => void;
   steps: JourneyStep[];
   excluded: ReadonlySet<string>;
   onToggleExcluded: (identity: string) => void;
   onAddStep: (step: JourneyStep) => void;
   notes: string[];
+  canAddSteps?: boolean;
 }) {
-  const [discovery, setDiscovery] = useState<DiscoveryResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const request = useRef(0);
+
+  // A late answer for an old URL must not replace the current application's map.
+  useEffect(
+    () => () => {
+      request.current += 1;
+    },
+    [],
+  );
 
   const map = async () => {
+    const current = ++request.current;
     setLoading(true);
     setError(null);
     try {
-      setDiscovery(await postJson<DiscoveryResult>('/api/discover', { url }));
+      const result = await postJson<DiscoveryResult>('/api/discover', { url });
+      if (current === request.current) onDiscovery(result);
     } catch (cause) {
-      setError(errorMessage(cause));
+      if (current === request.current) setError(errorMessage(cause));
     } finally {
-      setLoading(false);
+      if (current === request.current) setLoading(false);
     }
   };
 
   const planned = plannedPaths(steps);
+  const hasUrl = url.trim() !== '';
 
   return (
     <section className="grid min-w-0 gap-3" aria-label="Application map">
@@ -76,14 +93,16 @@ export function ApplicationMap({
           type="button"
           className={secondaryButton}
           onClick={() => void map()}
-          disabled={loading}
+          disabled={loading || !hasUrl}
         >
           {loading ? 'Mapping…' : discovery ? 'Map again' : 'Map application'}
         </button>
       </div>
       <p className="text-xs text-neutral-400">
-        Discovery is read-only and bounded. Excluded controls are not planned; included controls
-        append a grounded step to this project.
+        Discovery is read-only and bounded. Exclusions are used by the next plan for this URL
+        {canAddSteps
+          ? '; included controls append a grounded step to this project.'
+          : '; open or plan a project to append grounded steps.'}
       </p>
       {error && (
         <p role="alert" className="text-xs text-rose-300">
@@ -93,7 +112,9 @@ export function ApplicationMap({
       {notes.length > 0 && <PlanningNotes notes={notes} />}
       {!discovery ? (
         <p className="rounded-md border border-dashed border-neutral-800 px-3 py-4 text-sm text-neutral-400">
-          No map yet. Map the application to see its pages, views and reachable controls.
+          {hasUrl
+            ? 'No map yet. Map the application to see its pages, views and reachable controls.'
+            : 'Enter a source URL above, then map the application to see its pages, views and reachable controls.'}
         </p>
       ) : (
         <ApplicationMapView
@@ -102,6 +123,7 @@ export function ApplicationMap({
           excluded={excluded}
           onToggleExcluded={onToggleExcluded}
           onAddStep={onAddStep}
+          canAddSteps={canAddSteps}
         />
       )}
     </section>
@@ -130,12 +152,14 @@ export function ApplicationMapView({
   excluded,
   onToggleExcluded,
   onAddStep,
+  canAddSteps = true,
 }: {
   discovery: DiscoveryResult;
   planned: ReadonlySet<string>;
   excluded: ReadonlySet<string>;
   onToggleExcluded: (identity: string) => void;
   onAddStep: (step: JourneyStep) => void;
+  canAddSteps?: boolean;
 }) {
   return (
     <div className="grid gap-2">
@@ -156,6 +180,7 @@ export function ApplicationMapView({
           excluded={excluded}
           onToggleExcluded={onToggleExcluded}
           onAddStep={onAddStep}
+          canAddSteps={canAddSteps}
         />
       ))}
     </div>
@@ -168,12 +193,14 @@ function PageEntry({
   excluded,
   onToggleExcluded,
   onAddStep,
+  canAddSteps,
 }: {
   page: DiscoveredPage;
   planned: boolean;
   excluded: ReadonlySet<string>;
   onToggleExcluded: (identity: string) => void;
   onAddStep: (step: JourneyStep) => void;
+  canAddSteps: boolean;
 }) {
   const counts = new Map<MapCategory, number>();
   for (const element of page.elements) {
@@ -222,6 +249,7 @@ function PageEntry({
               excluded={excluded}
               onToggleExcluded={onToggleExcluded}
               onAddStep={onAddStep}
+              canAddSteps={canAddSteps}
             />
           ))}
         </ul>
@@ -240,11 +268,13 @@ function ElementRow({
   excluded,
   onToggleExcluded,
   onAddStep,
+  canAddSteps,
 }: {
   element: DiscoveredElement;
   excluded: ReadonlySet<string>;
   onToggleExcluded: (identity: string) => void;
   onAddStep: (step: JourneyStep) => void;
+  canAddSteps: boolean;
 }) {
   const category = categorize(element);
   const identity = targetIdentity(element);
@@ -268,7 +298,7 @@ function ElementRow({
           ? `needs ${element.requires.name}`
           : categoryLabel[category]}
       </span>
-      {step && !isExcluded && (
+      {canAddSteps && step && !isExcluded && (
         <button
           type="button"
           className={secondaryButton}
