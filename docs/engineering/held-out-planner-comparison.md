@@ -15,10 +15,22 @@ Every `HARD_CASES` task runs twice on the same cached discovery result:
   when the case uses one, and the same step limit. The AI planner has no requested-duration input,
   so duration accuracy is recorded only for plans that ran and that gap stays visible.
 
-Both plans are validated and replayed in a real browser on the local fixture server. The report
-keeps plan failures and execution failures; an unmeasured metric is never recorded as zero. Only
-local synthetic fixtures and loopback endpoints are used unless an operator explicitly configures
-a different endpoint.
+Each produced plan is validated and replayed in a real browser on the local fixture server. Failed
+plans are recorded with their failure class and are not replayed. The report keeps both plan and
+execution failures; an unmeasured metric is never recorded as zero. Only local synthetic fixtures
+and loopback endpoints are used unless an operator explicitly configures a different endpoint.
+
+## Before running
+
+Install the workspace dependencies and the Chromium browser used by the fixture replay:
+
+```sh
+pnpm install --frozen-lockfile
+pnpm exec playwright install chromium --only-shell
+```
+
+`pnpm journey doctor` reports missing browser or FFmpeg tools. The benchmark needs no FFmpeg for
+planning and preview, but the wider validation commands use it.
 
 ## Run without a model
 
@@ -35,8 +47,13 @@ is gitignored, so copy the numbers into the results section below when they are 
 
 ### 1. Start a local endpoint
 
-[llama.cpp](https://github.com/ggml-org/llama.cpp) `llama-server` is one free, local option. Use a
-local GGUF model file, for example a small instruction model for CPU-only machines:
+[llama.cpp](https://github.com/ggml-org/llama.cpp) `llama-server` is one free, local option.
+Download a prebuilt release from
+<https://github.com/ggml-org/llama.cpp/releases> (for example the Linux x64 asset
+`llama-b13805-bin-ubuntu-x64.tar.gz`; macOS and Windows builds are also published) or install it
+with your system package manager. Use a local GGUF model file; the recorded run below uses
+`qwen2.5-0.5b-instruct-q4_k_m.gguf` from
+[`Qwen/Qwen2.5-0.5B-Instruct-GGUF`](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF):
 
 ```sh
 llama-server -m /path/to/model.gguf --alias local-model \
@@ -49,8 +66,15 @@ llama-server -m /path/to/model.gguf --alias local-model \
   publishes the file path as the id.
 - `--reasoning-budget 0` disables thinking output for reasoning-capable models; omit it if the
   installed llama.cpp build does not support the flag.
-- Any other local OpenAI-compatible server (for example Ollama's `/v1` endpoint or vLLM) works when
-  it accepts `POST /v1/chat/completions` and returns JSON with `choices[0].message.content`.
+- Any other local OpenAI-compatible server (for example Ollama's `/v1` endpoint or vLLM) works
+  when it accepts Journey's full chat-completions request and returns JSON with
+  `choices[0].message.content`. Journey sends `POST {baseUrl}/chat/completions` with
+  `Authorization: Bearer $JOURNEY_AI_API_KEY`, `content-type: application/json`, and a body with
+  `model`, `temperature: 0.2`, `max_tokens`, `messages`, and
+  `response_format: { "type": "json_object" }`. A server that rejects `response_format` returns
+  HTTP 400, which Journey records as `AI provider responded 400` for that case; use a server that
+  supports JSON-object mode or an OpenAI-compatible adapter that accepts it. Connection errors
+  are recorded with failure class `connection`.
 
 Check that the endpoint is ready and read the model id:
 
@@ -107,8 +131,10 @@ and `comparison`.
 
 Record a real run in the results section below with:
 
-- date, label, model file/quantization, endpoint origin and hardware;
-- the exact command and environment overrides (never record an API key);
+- date, label, model file and source, quantization, llama.cpp or server version, endpoint origin
+  and hardware;
+- the exact command and environment overrides, including timeout and max-token limits (never
+  record an API key);
 - model-free and model metrics: executions, plan failures, invalid plans, coverage, objective
   fulfillment, grounding, ordering, repetition, safety, step-budget and continuity violations,
   duration accuracy and plan time;
@@ -152,9 +178,11 @@ qwen2.5-0.5b-instruct-q4_k_m --host 127.0.0.1 --port 8080 --ctx-size 8192 --thre
   coverage 0.500, objective fulfillment 0 (0/6), 0 grounding, ordering, repetition, safety and
   step-budget violations, 1 continuity violation, duration accuracy not measured, estimate
   accuracy not measured, average plan time 32242.25 ms.
+- Model source: `qwen2.5-0.5b-instruct-q4_k_m.gguf` (469 MiB) from
+  `Qwen/Qwen2.5-0.5B-Instruct-GGUF`; llama.cpp `llama-b13805-bin-ubuntu-x64` (b13805).
 - Result: the small 0.5B model did not produce usable held-out demonstrations under the
   CPU-sized limits (45 s timeout, 512 output tokens). Only `atlas-invite-and-settings` produced a
-  valid plan: one navigation step that executed but showed no features or outcomes. The other
+  valid plan: one 800 ms `wait` step that executed but showed no features or outcomes. The other
   seven cases produced no plan. The model coverage value 0.500 includes four featureless cases
   whose empty plan scores 1 by the rubric; it is not evidence that features were shown. This
   negative result is kept and agrees with the earlier local qualification of the 0.5B model. A
@@ -172,18 +200,6 @@ qwen2.5-0.5b-instruct-q4_k_m --host 127.0.0.1 --port 8080 --ctx-size 8192 --thre
   repetition, safety, step-budget and continuity violations, duration accuracy 0.938, estimate
   accuracy 0.979, average plan time 3.75 ms.
 - Model columns: `not measured` (no model configured).
-
-<!--
-Add a new subsection per real model run:
-
-### <YYYY-MM-DD> - <model name / quantization>
-
-- Revision: `<git sha>`
-- Label: `<label>`
-- Command: `...`
-- Endpoint: `http://127.0.0.1:<port>/v1` (loopback only)
-- Host: `<CPU/GPU, RAM, OS, backend/version>`
-- Model-free: `<metrics>`
-- Optional model: `<metrics and failure classes>`
-- Result: `<plain-language finding, including negative results>`
--->
+- Note: this is a separate model-free-only run, so recording timings differ slightly from the
+  run above (duration accuracy 0.9255 here versus 0.938 in that earlier run); coverage, objective
+  fulfillment and violation counts match.
