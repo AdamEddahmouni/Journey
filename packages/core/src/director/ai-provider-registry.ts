@@ -3,6 +3,7 @@ import { anthropicProvider } from './ai-providers/anthropic.js';
 import { azureProvider } from './ai-providers/azure.js';
 import { cohereProvider } from './ai-providers/cohere.js';
 import { googleProvider } from './ai-providers/google.js';
+import { groqProvider } from './ai-providers/groq.js';
 import { openAiProvider } from './ai-providers/openai.js';
 import { openRouterProvider } from './ai-providers/openrouter.js';
 import { openAiCompatibleProvider } from './ai-providers/openai-compatible.js';
@@ -20,6 +21,7 @@ export const AI_PROVIDER_SPECS: readonly AiProviderSpec[] = [
   azureProvider,
   cohereProvider,
   openRouterProvider,
+  groqProvider,
 ];
 
 export function findAiProviderSpec(id: string | undefined): AiProviderSpec | undefined {
