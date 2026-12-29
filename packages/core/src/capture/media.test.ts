@@ -12,7 +12,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { afterAll, describe, expect, it } from 'vitest';
-import { exportRun, type PhaseTimings } from '../replay/index.js';
+import type { ExportTimings, RunTimings } from '../timings.js';
+import { exportRun } from '../replay/index.js';
 
 /**
  * Media integration: a real FFmpeg encode of a synthetic run, checked with
@@ -194,7 +195,7 @@ describe.skipIf(!hasFfmpeg)('media export', () => {
       video: string | null;
       durationMs: number | null;
       output?: { width: number; height: number; fps: number; frames: number };
-      timings?: PhaseTimings;
+      timings?: RunTimings;
     };
     // A capture-only run becomes completed once its video exists.
     expect(manifest.status).toBe('completed');
@@ -372,12 +373,15 @@ describe.skipIf(!hasFfmpeg)('media export', () => {
     });
     const single = join(runDir, 'single.gif');
     const two = join(runDir, 'two.gif');
+    const singleTimings: ExportTimings[] = [];
+    const twoPassTimings: ExportTimings[] = [];
     await exportRun(runDir, {
       outputPath: single,
       format: 'gif',
       fps: 10,
       gifPalette: 'single-pass',
       cache: false,
+      onTimings: (value) => singleTimings.push(value),
     });
     await exportRun(runDir, {
       outputPath: two,
@@ -385,7 +389,17 @@ describe.skipIf(!hasFfmpeg)('media export', () => {
       fps: 10,
       gifPalette: 'two-pass',
       cache: false,
+      onTimings: (value) => twoPassTimings.push(value),
     });
+    // Both passes report canvas render work and FFmpeg write work separately.
+    for (const timings of [singleTimings[0], twoPassTimings[0]]) {
+      expect(timings).toBeDefined();
+      expect(timings?.rebuildMs).toBeGreaterThanOrEqual(0);
+      expect(timings?.renderMs).toBeGreaterThan(0);
+      expect(timings?.encodeMs).toBeGreaterThan(0);
+      expect(timings?.exportMs).toBeGreaterThanOrEqual(timings?.renderMs ?? 0);
+      expect(timings?.exportMs).toBeGreaterThanOrEqual(timings?.encodeMs ?? 0);
+    }
     // The two-pass path is a memory optimization: same palette, same bytes.
     expect(readFileSync(two)).toEqual(readFileSync(single));
     expect(existsSync(`${two}.palette.png`)).toBe(false);
@@ -445,7 +459,7 @@ describe.skipIf(!hasFfmpeg)('export cache integration', () => {
     const first = join(runDir, 'first.mp4');
     const second = join(runDir, 'second.mp4');
     const hits: boolean[] = [];
-    const timings: PhaseTimings[] = [];
+    const timings: ExportTimings[] = [];
     await exportRun(runDir, {
       outputPath: first,
       onCache: (hit) => hits.push(hit),
@@ -464,13 +478,14 @@ describe.skipIf(!hasFfmpeg)('export cache integration', () => {
     expect(elapsed).toBeLessThan(5_000);
     expect(timings).toHaveLength(2);
     expect(timings[0]).toMatchObject({ cacheHit: false });
-    expect(timings[0]?.renderMs).toBeGreaterThanOrEqual(0);
-    expect(timings[0]?.encodeMs).toBeGreaterThanOrEqual(0);
+    expect(timings[0]?.rebuildMs).toBeGreaterThanOrEqual(0);
+    expect(timings[0]?.renderMs).toBeGreaterThan(0);
+    expect(timings[0]?.encodeMs).toBeGreaterThan(0);
     expect(timings[0]?.exportMs).toBeGreaterThanOrEqual(timings[0]?.cacheMs ?? 0);
     // A cache hit does no rebuild, render or encode work.
     expect(timings[1]).toMatchObject({ cacheHit: true, rebuildMs: 0, renderMs: 0, encodeMs: 0 });
     const manifest = JSON.parse(readFileSync(join(runDir, 'run.json'), 'utf8')) as {
-      timings?: PhaseTimings;
+      timings?: RunTimings;
     };
     expect(manifest.timings).toMatchObject({ cacheHit: true, renderMs: 0, encodeMs: 0 });
   }, 120_000);

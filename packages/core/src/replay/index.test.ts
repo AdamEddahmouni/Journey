@@ -138,6 +138,14 @@ describe('run directories', () => {
       createdAt: '2026-01-04T00:00:00.000Z',
       status: 'pending',
     });
+    write('bad-timings', {
+      ...base,
+      id: 'bad-timings',
+      createdAt: '2026-01-04T00:00:01.000Z',
+      status: 'completed',
+      video: 'demo.mp4',
+      timings: { renderMs: -5 },
+    });
     write('corrupt', '{not json');
 
     expect(listRuns(runsDir).map((run) => run.id)).toEqual(['exported', 'captured', 'legacy']);

@@ -165,6 +165,7 @@ rename a scene across every step that uses it, clear it, or auto-segment the pro
 - For a desktop run opened with Open in Studio, saving the editor writes the edited project back into that run and
   rebuilds the run's `timeline.json` and `frames.json` timing from the edited steps, so Export re-renders the saved
   edits from the stored frames. The saved project remembers the run link (`runId`). Saving never re-runs desktop actions.
+  The save records its local `rebuildMs` in `run.json` under `timings` and keeps the other timing fields.
 
 ## Agent sessions and desktop projects
 
@@ -183,7 +184,7 @@ Studio lists recorded desktop sessions under **Agent sessions**:
 - When the project is linked to its source run, saving writes the edited project into that run and
   rebuilds `timeline.json` and the frame timing in `frames.json`. Re-exporting the run then renders
   the saved edits from the stored frames. Saving never dispatches pointer, keyboard or window
-  actions.
+  actions. The save records its local `rebuildMs` in `run.json` under `timings`.
 
 See [Project format](project-format.md#desktop-projects-schemaversion-2) for the v2 document and
 [Desktop agent](agent.md) for recording, policy and privacy limits.

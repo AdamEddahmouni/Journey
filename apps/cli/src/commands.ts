@@ -35,12 +35,14 @@ import {
   type DesktopRuntime,
   type DesktopSurface,
   type ExportQuality,
+  type ExportTimings,
   type ModelProvider,
   type PlannerMode,
   type Pace,
-  type PhaseTimings,
   type PlanResult,
+  type PlanTimings,
   type RecordResult,
+  type RunTimings,
   type ThemeName,
   type VideoFormat,
   writeDesktopProjection,
@@ -421,7 +423,7 @@ export function registerCommands(program: Command): void {
         const runDir = resolve(run);
         if (!existsSync(runDir)) fail(`Run directory not found: ${runDir}.`);
         runtime.progress('Composing video', 0);
-        let timings: PhaseTimings | undefined;
+        let timings: ExportTimings | undefined;
         const output = await withInterruptCancellation((signal) =>
           exportRun(runDir, {
             theme,
@@ -1088,7 +1090,9 @@ function readProject(file: string): JourneyProject {
   }
 }
 
-function formatTimings(timings: PhaseTimings | undefined): string {
+type TimingsInput = Partial<PlanTimings & RunTimings>;
+
+function formatTimings(timings: TimingsInput | undefined): string {
   if (!timings) return '';
   const parts: string[] = [];
   const add = (label: string, value: number | undefined): void => {
@@ -1097,6 +1101,7 @@ function formatTimings(timings: PhaseTimings | undefined): string {
   add('launch', timings.launchMs);
   add('discovery', timings.discoveryMs);
   add('planning', timings.planningMs);
+  add('plan total', timings.planTotalMs);
   add('capture', timings.captureMs);
   if (timings.cacheHit !== undefined) parts.push(`cache ${timings.cacheHit ? 'hit' : 'miss'}`);
   add('cache', timings.cacheMs);

@@ -407,11 +407,16 @@ x264 preset (crf 26) for iteration, `balanced` is the previous default (medium, 
 `high` uses the slow preset (crf 16) for the final output. For WebM the same three levels map to
 VP9 crf 38/32/26 and a faster or slower `cpu-used`.
 
-`journey export` reports local `timings` in the printout, the CI document and `run.json`:
-`cacheMs` (digest and cache lookup), `cacheHit`, `rebuildMs` (frame order, layout and motion plans),
-`renderMs` (canvas frames streamed into the encoder, including encoder backpressure), `encodeMs`
-(final encoder flush and close) and `exportMs` (the whole call). A cache hit reports zero
-`rebuildMs`, `renderMs` and `encodeMs` because no compose work happens.
+`journey export` reports local `timings` in the printout and CI document, and updates `run.json`
+when the output stays inside the run directory; an external `-o` path reports only in the CLI
+output: `cacheMs` (cache digest, lookup, verification and copy on a hit), `cacheHit`, `rebuildMs`
+(compositor validation, frame order, layout and motion plans; replaced by the Studio step-edit
+`rebuildMs` when a projected desktop project is saved), `renderMs` (canvas frame
+generation: image decode, drawing and pixel read), `encodeMs` (writing raw frames to FFmpeg,
+including encoder backpressure, then the final flush and close) and `exportMs` (through the video
+being ready; it excludes the manifest write and callback). A two-pass GIF export sums `renderMs`
+and `encodeMs` across both passes. A cache hit reports zero `rebuildMs`, `renderMs` and `encodeMs`
+because no compose work happens.
 
 Exports are content-addressed and cached per run: an identical export (same timeline, frames,
 project presentation, overlays, branding and settings) copies the verified artifact instead of
@@ -701,10 +706,12 @@ need to glob the timestamped directory.
 duration, output size/fps/frame count, stored frame bytes, the failure stage and error when
 relevant, any target recoveries, the redacted `guard` report when `--no-side-effects` was
 enabled, and local `timings` when measured: `launchMs`, `captureMs`, `rebuildMs`, `renderMs`,
-`encodeMs`, `cacheMs`, `cacheHit` and `exportMs`. Recording fills `launchMs`, `captureMs` and the
-export phases; a later `journey export` updates only the export phases and keeps the capture
-values. Timings are local wall-clock measurements in whole milliseconds; they are not a
-performance score and are never sent anywhere. A run recorded with `--no-export` ends as `captured`;
+`encodeMs`, `cacheMs`, `cacheHit` and `exportMs`. After an export, `rebuildMs` is compositor
+setup; after Studio saves edits to a projected desktop run, `rebuildMs` is that step-edit run
+rebuild before artifacts are written. Recording fills `launchMs`, `captureMs` and the export phases; a
+later `journey export` updates only the export phases and keeps the capture values, and only
+when the output stays inside the run directory. Timings are local wall-clock measurements in
+whole milliseconds; they are not a performance score and are never sent anywhere. A run recorded with `--no-export` ends as `captured`;
 `completed` always means the requested video exists. A failed or cancelled export never replaces
 an earlier valid video.
 

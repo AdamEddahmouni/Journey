@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -645,6 +645,39 @@ describe.skipIf(!hasUi)('Studio UI interactions', () => {
         .first()
         .click();
       await poll(() => page.locator('video').count()).toBe(1);
+
+      // The run manifest records each local phase separately.
+      const runsDir = join(directory, 'runs');
+      const recordedTimings = () => {
+        for (const id of readdirSync(runsDir)) {
+          try {
+            const manifest = JSON.parse(readFileSync(join(runsDir, id, 'run.json'), 'utf8')) as {
+              status?: string;
+              timings?: {
+                launchMs?: number;
+                captureMs?: number;
+                rebuildMs?: number;
+                renderMs?: number;
+                encodeMs?: number;
+                exportMs?: number;
+              };
+            };
+            if (manifest.status === 'completed' && manifest.timings) return manifest.timings;
+          } catch {
+            // A run directory may still be writing its manifest.
+          }
+        }
+        return null;
+      };
+      await poll(() => recordedTimings() !== null, 30_000).toBe(true);
+      const timings = recordedTimings();
+      expect(timings).toBeDefined();
+      expect(timings?.launchMs).toBeGreaterThanOrEqual(0);
+      expect(timings?.captureMs).toBeGreaterThan(0);
+      expect(timings?.rebuildMs).toBeGreaterThanOrEqual(0);
+      expect(timings?.renderMs).toBeGreaterThanOrEqual(0);
+      expect(timings?.encodeMs).toBeGreaterThanOrEqual(0);
+      expect(timings?.exportMs).toBeGreaterThanOrEqual(0);
     },
     180_000,
   );
