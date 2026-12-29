@@ -1,4 +1,5 @@
 /** API contract shared by the Studio server and the Studio UI. */
+import type { PlanTimings } from '@journey/core';
 import type { AnyJourneyProject, JourneyProject } from '@journey/protocol';
 
 export interface HealthResponse {
@@ -103,6 +104,8 @@ export interface PlanResponse {
   project: JourneyProject;
   planner: string;
   notes: string[];
+  /** Local planning phase timings; absent only from older payloads. */
+  timings?: PlanTimings | undefined;
 }
 
 export type StudioProject = AnyJourneyProject;
