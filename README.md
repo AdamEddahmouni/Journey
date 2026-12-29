@@ -58,10 +58,21 @@ pnpm --filter @journey/core exec playwright install chromium
 pnpm journey doctor
 ```
 
-`journey doctor` checks Node.js, Chromium, FFmpeg, `ffprobe` and the optional AI endpoint before you
-record anything.
+`journey doctor` checks Node.js, Chromium, FFmpeg, `ffprobe` and the optional AI endpoint, grouped
+by capability. `journey doctor --fix` previews repairs for supported dependencies, and
+`journey doctor --fix --apply` installs a missing Playwright Chromium build without elevation.
 
 ## Try it
+
+For a first recording in one command, run the bundled Signal sample. It starts a temporary local
+server, records the eight saved steps, exports the video and stops the server:
+
+```sh
+pnpm journey demo        # or: journey demo
+```
+
+The run and video paths are printed at the end under `artifacts/runs/`. To serve the Signal
+dashboard yourself and record it step by step instead, continue below.
 
 After setup, serve the bundled Signal dashboard from the repository root in terminal one.
 
@@ -131,6 +142,7 @@ The `journey` command is the complete interface. The most useful commands:
 
 | Command                          | What it does                                                                                 |
 | -------------------------------- | -------------------------------------------------------------------------------------------- |
+| `journey demo`                   | Record the bundled Signal sample in one command (temporary server, cleanup)                  |
 | `journey plan <url>`             | Discover the app and plan a demonstration to a project file                                  |
 | `journey record <project>`       | Record the project in a real browser and export video                                        |
 | `journey generate <url>`         | Plan and record in one shot                                                                  |
