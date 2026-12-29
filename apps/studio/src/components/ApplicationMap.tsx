@@ -1,13 +1,17 @@
-import type { DiscoveredElement, DiscoveredPage, DiscoveryResult } from '@journey/core';
+import type { DiscoveryResult } from '@journey/core';
 import type { JourneyStep } from '@journey/protocol';
 import { useEffect, useRef, useState } from 'react';
 import { postJson } from '@/lib/api';
 import {
   categorize,
   plannedPaths,
+  snapshotFromDiscovery,
   stepForElement,
   targetIdentity,
   type MapCategory,
+  type MapElement,
+  type MapPage,
+  type MapSnapshot,
 } from '@/lib/app-map';
 import { newStepId } from '@/lib/steps';
 import { errorMessage } from '@/lib/utils';
@@ -47,8 +51,8 @@ export function ApplicationMap({
   canAddSteps = true,
 }: {
   url: string;
-  discovery: DiscoveryResult | null;
-  onDiscovery: (discovery: DiscoveryResult) => void;
+  discovery: MapSnapshot | null;
+  onDiscovery: (discovery: MapSnapshot) => void;
   steps: JourneyStep[];
   excluded: ReadonlySet<string>;
   onToggleExcluded: (identity: string) => void;
@@ -74,7 +78,7 @@ export function ApplicationMap({
     setError(null);
     try {
       const result = await postJson<DiscoveryResult>('/api/discover', { url });
-      if (current === request.current) onDiscovery(result);
+      if (current === request.current) onDiscovery(snapshotFromDiscovery(result));
     } catch (cause) {
       if (current === request.current) setError(errorMessage(cause));
     } finally {
@@ -154,7 +158,7 @@ export function ApplicationMapView({
   onAddStep,
   canAddSteps = true,
 }: {
-  discovery: DiscoveryResult;
+  discovery: MapSnapshot;
   planned: ReadonlySet<string>;
   excluded: ReadonlySet<string>;
   onToggleExcluded: (identity: string) => void;
@@ -195,7 +199,7 @@ function PageEntry({
   onAddStep,
   canAddSteps,
 }: {
-  page: DiscoveredPage;
+  page: MapPage;
   planned: boolean;
   excluded: ReadonlySet<string>;
   onToggleExcluded: (identity: string) => void;
@@ -226,12 +230,11 @@ function PageEntry({
         {page.headings.length > 0 && (
           <p className="truncate">Headings: {page.headings.slice(0, 8).join(' · ')}</p>
         )}
-        {(page.views ?? []).length > 0 && (
+        {page.views.length > 0 && (
           <ul className="flex flex-wrap gap-1" aria-label="Views">
-            {(page.views ?? []).map((view) => (
+            {page.views.map((view) => (
               <li key={view.id} className={badge}>
-                {view.kind}: {view.name} ({view.active ? 'visible' : 'hidden'},{' '}
-                {view.elements.length})
+                {view.kind}: {view.name} ({view.active ? 'visible' : 'hidden'}, {view.elementCount})
               </li>
             ))}
           </ul>
@@ -270,7 +273,7 @@ function ElementRow({
   onAddStep,
   canAddSteps,
 }: {
-  element: DiscoveredElement;
+  element: MapElement;
   excluded: ReadonlySet<string>;
   onToggleExcluded: (identity: string) => void;
   onAddStep: (step: JourneyStep) => void;

@@ -3,6 +3,7 @@
  * editor, and what a user action on it means. Pure, so the map's behavior is
  * tested without a browser.
  */
+import type { DiscoveryResult } from '@journey/core';
 import type { JourneyStep } from '@journey/protocol';
 
 /** The subset of a discovered element the Studio map reads from the API. */
@@ -17,6 +18,66 @@ export interface MapElement {
 }
 
 export type MapCategory = 'reachable' | 'prerequisite' | 'blocked' | 'unsupported';
+
+export type MapViewKind = 'tabpanel' | 'dialog' | 'menu' | 'disclosure' | 'region';
+
+/** One view as the Studio map shows it; element identities are not needed. */
+export interface MapView {
+  id: string;
+  name: string;
+  kind: MapViewKind;
+  active: boolean;
+  elementCount: number;
+}
+
+/** One discovered page reduced to the fields the Studio map renders. */
+export interface MapPage {
+  url: string;
+  parentUrl: string | null;
+  depth: number;
+  title: string;
+  headings: string[];
+  elements: MapElement[];
+  links: string[];
+  views: MapView[];
+}
+
+/** The compact map snapshot the Studio renders and caches. */
+export interface MapSnapshot {
+  startUrl: string;
+  pages: MapPage[];
+}
+
+/** Keep only the discovery fields the Studio map uses. */
+export function snapshotFromDiscovery(discovery: DiscoveryResult): MapSnapshot {
+  return {
+    startUrl: discovery.startUrl,
+    pages: discovery.pages.map((page) => ({
+      url: page.url,
+      parentUrl: page.parentUrl,
+      depth: page.depth,
+      title: page.title,
+      headings: [...page.headings],
+      links: [...page.links],
+      elements: page.elements.map((element) => ({
+        role: element.role,
+        name: element.name,
+        tag: element.tag,
+        sensitive: element.sensitive,
+        targetable: element.targetable,
+        ...(element.requires ? { requires: { ...element.requires } } : {}),
+        ...(element.targetStrategy ? { targetStrategy: element.targetStrategy } : {}),
+      })),
+      views: (page.views ?? []).map((view) => ({
+        id: view.id,
+        name: view.name,
+        kind: view.kind,
+        active: view.active,
+        elementCount: view.elements.length,
+      })),
+    })),
+  };
+}
 
 /** Honest classification: what the map can say about an element today. */
 export function categorize(element: MapElement): MapCategory {

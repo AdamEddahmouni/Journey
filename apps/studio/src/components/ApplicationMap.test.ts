@@ -2,6 +2,7 @@ import type { DiscoveryResult } from '@journey/core';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import { snapshotFromDiscovery } from '@/lib/app-map';
 import { ApplicationMap, ApplicationMapView } from './ApplicationMap.js';
 
 const discovery: DiscoveryResult = {
@@ -100,11 +101,13 @@ const discovery: DiscoveryResult = {
   ],
 };
 
+const snapshot = snapshotFromDiscovery(discovery);
+
 describe('ApplicationMapView', () => {
   it('shows pages, views, safety classification and planned routes', () => {
     const markup = renderToStaticMarkup(
       createElement(ApplicationMapView, {
-        discovery,
+        discovery: snapshot,
         planned: new Set(['/']),
         excluded: new Set<string>(),
         onToggleExcluded: () => {},
@@ -127,7 +130,7 @@ describe('ApplicationMapView', () => {
   it('shows the map before a plan without add-step actions', () => {
     const markup = renderToStaticMarkup(
       createElement(ApplicationMapView, {
-        discovery,
+        discovery: snapshot,
         planned: new Set<string>(),
         excluded: new Set([JSON.stringify({ strategy: 'role', role: 'textbox', name: 'Email' })]),
         onToggleExcluded: () => {},
@@ -144,7 +147,7 @@ describe('ApplicationMapView', () => {
     const restored = renderToStaticMarkup(
       createElement(ApplicationMap, {
         url: 'http://localhost:3000/',
-        discovery,
+        discovery: snapshot,
         onDiscovery: () => {},
         steps: [],
         excluded: new Set<string>(),
@@ -180,7 +183,7 @@ describe('ApplicationMapView', () => {
     ]);
     const markup = renderToStaticMarkup(
       createElement(ApplicationMapView, {
-        discovery,
+        discovery: snapshot,
         planned: new Set<string>(),
         excluded,
         onToggleExcluded: () => {},

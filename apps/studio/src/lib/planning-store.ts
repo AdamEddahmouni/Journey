@@ -7,13 +7,7 @@
  * most recent applications. Stored data is untrusted input: every field the
  * map reads is validated and rebuilt before it is restored.
  */
-import type {
-  DiscoveredElement,
-  DiscoveredPage,
-  DiscoveredView,
-  DiscoveryResult,
-  ElementState,
-} from '@journey/core';
+import type { MapElement, MapPage, MapSnapshot, MapView } from './app-map.js';
 
 export const PLANNING_CACHE_NAME = 'journey.planning.v1';
 const STORE_VERSION = 1;
@@ -26,7 +20,7 @@ export interface PlanningStorage {
 
 export interface SavedPlanning {
   url: string;
-  discovery: DiscoveryResult;
+  discovery: MapSnapshot;
   excluded: string[];
 }
 
@@ -80,7 +74,7 @@ export function loadSavedPlanning(
 export function saveSavedPlanning(
   storage: PlanningStorage | null,
   rawUrl: string,
-  discovery: DiscoveryResult,
+  discovery: MapSnapshot,
   excluded: readonly string[],
 ): void {
   if (!storage) return;
@@ -132,15 +126,15 @@ function parseEntry(key: string, raw: unknown): SavedPlanning | null {
   if (!entry || typeof entry.url !== 'string') return null;
   if (planningUrlKey(entry.url) !== key) return null;
   if (!Array.isArray(entry.excluded) || !entry.excluded.every(isString)) return null;
-  const discovery = parseDiscovery(entry.discovery);
+  const discovery = parseSnapshot(entry.discovery);
   if (!discovery) return null;
   return { url: entry.url, discovery, excluded: [...new Set(entry.excluded)] };
 }
 
-function parseDiscovery(raw: unknown): DiscoveryResult | null {
+function parseSnapshot(raw: unknown): MapSnapshot | null {
   const root = asRecord(raw);
-  if (!root || typeof root.startUrl !== 'string' || !Array.isArray(root.pages)) return null;
-  const pages: DiscoveredPage[] = [];
+  if (!root || !isString(root.startUrl) || !Array.isArray(root.pages)) return null;
+  const pages: MapPage[] = [];
   for (const candidate of root.pages) {
     const page = parsePage(candidate);
     if (!page) return null;
@@ -149,122 +143,88 @@ function parseDiscovery(raw: unknown): DiscoveryResult | null {
   return { startUrl: root.startUrl, pages };
 }
 
-function parsePage(raw: unknown): DiscoveredPage | null {
+function parsePage(raw: unknown): MapPage | null {
   const page = asRecord(raw);
-  if (!page || !isString(page.url)) return null;
-  if (!Array.isArray(page.elements)) return null;
-  const elements: DiscoveredElement[] = [];
+  if (!page || !isString(page.url) || !isString(page.title)) return null;
+  if (!(page.parentUrl === null || isString(page.parentUrl))) return null;
+  const depth = finiteNumber(page.depth);
+  const headings = stringArray(page.headings);
+  const links = stringArray(page.links);
+  if (depth === null || !headings || !links) return null;
+  if (!Array.isArray(page.elements) || !Array.isArray(page.views)) return null;
+  const elements: MapElement[] = [];
   for (const candidate of page.elements) {
     const element = parseElement(candidate);
     if (!element) return null;
     elements.push(element);
   }
-  const rawViews = page.views === undefined ? [] : page.views;
-  if (!Array.isArray(rawViews)) return null;
-  const views: DiscoveredView[] = [];
-  for (const candidate of rawViews) {
+  const views: MapView[] = [];
+  for (const candidate of page.views) {
     const view = parseView(candidate);
     if (!view) return null;
     views.push(view);
   }
-  const viewport = asRecord(page.viewport);
   return {
     url: page.url,
-    parentUrl: isString(page.parentUrl) ? page.parentUrl : null,
-    depth: numberOr(page.depth, 0),
-    title: stringOr(page.title, page.url),
-    headings: stringArray(page.headings),
-    // The map does not read heading details or landmarks; keep the required
-    // shape without restoring unreferenced untrusted fields.
-    headingDetails: [],
-    landmarks: [],
+    parentUrl: page.parentUrl,
+    depth,
+    title: page.title,
+    headings,
     elements,
-    links: stringArray(page.links),
-    ...(views.length > 0 ? { views } : {}),
-    dynamic: page.dynamic === true,
-    settleMs: numberOr(page.settleMs, 0),
-    viewport: {
-      width: numberOr(viewport?.width, 0),
-      height: numberOr(viewport?.height, 0),
-    },
+    links,
+    views,
   };
 }
 
-function parseElement(raw: unknown): DiscoveredElement | null {
+function parseElement(raw: unknown): MapElement | null {
   const element = asRecord(raw);
-  if (!element || !isString(element.role) || !isString(element.name)) return null;
-  const requires = parseControl(element.requires);
-  const requiresChain = Array.isArray(element.requiresChain)
-    ? element.requiresChain.map(parseControl).filter(isControl)
-    : [];
-  const state = parseState(element.state);
-  const targetStrategy =
-    element.targetStrategy === 'role' || element.targetStrategy === 'text'
-      ? element.targetStrategy
-      : undefined;
+  if (
+    !element ||
+    !isString(element.role) ||
+    !isString(element.name) ||
+    !isString(element.tag) ||
+    typeof element.sensitive !== 'boolean' ||
+    typeof element.targetable !== 'boolean'
+  ) {
+    return null;
+  }
+  let requires: MapElement['requires'];
+  if (element.requires !== undefined) {
+    const record = asRecord(element.requires);
+    if (!record || !isString(record.role) || !isString(record.name)) return null;
+    requires = { role: record.role, name: record.name };
+  }
+  let targetStrategy: MapElement['targetStrategy'];
+  if (element.targetStrategy !== undefined) {
+    if (element.targetStrategy !== 'role' && element.targetStrategy !== 'text') return null;
+    targetStrategy = element.targetStrategy;
+  }
   return {
     role: element.role,
     name: element.name,
-    text: stringOr(element.text, element.name),
-    // Fail closed: damaged data must not turn a control into a safe target.
-    sensitive: element.sensitive !== false,
-    href: isString(element.href) ? element.href : null,
-    tag: stringOr(element.tag, ''),
-    inputType: isString(element.inputType) ? element.inputType : null,
-    disabled: element.disabled === true,
-    inViewport: element.inViewport === true,
-    unique: element.unique === true,
-    targetable: element.targetable === true,
-    nameTruncated: element.nameTruncated === true,
-    section: isString(element.section) ? element.section : null,
-    top: numberOr(element.top, 0),
-    state,
-    ...(Array.isArray(element.options) ? { options: element.options.filter(isString) } : {}),
-    ...(typeof element.hidden === 'boolean' ? { hidden: element.hidden } : {}),
-    ...(isString(element.view) ? { view: element.view } : {}),
+    tag: element.tag,
+    sensitive: element.sensitive,
+    targetable: element.targetable,
     ...(requires ? { requires } : {}),
-    ...(requiresChain.length > 0 ? { requiresChain } : {}),
     ...(targetStrategy ? { targetStrategy } : {}),
   };
 }
 
-function parseView(raw: unknown): DiscoveredView | null {
+function parseView(raw: unknown): MapView | null {
   const view = asRecord(raw);
   if (!view || !isString(view.id) || !isString(view.name)) return null;
   const kinds = ['tabpanel', 'dialog', 'menu', 'disclosure', 'region'] as const;
   if (!kinds.includes(view.kind as (typeof kinds)[number])) return null;
+  if (typeof view.active !== 'boolean') return null;
+  const elementCount = finiteNumber(view.elementCount);
+  if (elementCount === null || !Number.isInteger(elementCount) || elementCount < 0) return null;
   return {
     id: view.id,
     name: view.name,
-    kind: view.kind as DiscoveredView['kind'],
-    control: parseControl(view.control) ?? null,
-    active: view.active === true,
-    elements: stringArray(view.elements),
+    kind: view.kind as MapView['kind'],
+    active: view.active,
+    elementCount,
   };
-}
-
-function parseState(raw: unknown): ElementState {
-  const record = asRecord(raw);
-  if (!record) return {};
-  const state: ElementState = {};
-  for (const key of ['checked', 'selected', 'expanded', 'pressed', 'disabled'] as const) {
-    if (typeof record[key] === 'boolean') state[key] = record[key];
-  }
-  if (isString(record.value)) state.value = record.value;
-  return state;
-}
-
-function parseControl(raw: unknown): { role: string; name: string } | null {
-  const record = asRecord(raw);
-  if (!record || !isString(record.role) || !isString(record.name)) return null;
-  return { role: record.role, name: record.name };
-}
-
-function isControl(value: { role: string; name: string } | null): value is {
-  role: string;
-  name: string;
-} {
-  return value !== null;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -277,14 +237,11 @@ function isString(value: unknown): value is string {
   return typeof value === 'string';
 }
 
-function stringOr(value: unknown, fallback: string): string {
-  return isString(value) ? value : fallback;
+function finiteNumber(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
-function numberOr(value: unknown, fallback: number): number {
-  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
-}
-
-function stringArray(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter(isString) : [];
+function stringArray(value: unknown): string[] | null {
+  if (!Array.isArray(value) || !value.every(isString)) return null;
+  return [...value];
 }

@@ -1,4 +1,3 @@
-import type { DiscoveryResult } from '@journey/core';
 import {
   safeParseAnyProject,
   stepTimeline,
@@ -34,6 +33,7 @@ import { Timeline } from '@/components/Timeline';
 import { VideoPanel } from '@/components/VideoPanel';
 import { useJobStream } from '@/hooks/useJobStream';
 import { api, postJson } from '@/lib/api';
+import type { MapSnapshot } from '@/lib/app-map';
 import { loadSavedPlanning, planningUrlKey, saveSavedPlanning } from '@/lib/planning-store';
 import { stepsChangeKey } from '@/lib/steps';
 import { errorMessage } from '@/lib/utils';
@@ -99,7 +99,7 @@ export default function App() {
   /** Targets excluded from the next plan, chosen in the application map. */
   const [excluded, setExcluded] = useState<Set<string>>(new Set());
   /** Last mapped application for the current source URL, restored from storage. */
-  const [discovery, setDiscovery] = useState<DiscoveryResult | null>(null);
+  const [discovery, setDiscovery] = useState<MapSnapshot | null>(null);
   /** Latest exclusions for async discovery completion, before its render lands. */
   const excludedRef = useRef<Set<string>>(new Set());
   const planningUrl = source.url.trim();
@@ -448,7 +448,7 @@ export default function App() {
     }
   };
 
-  const handleDiscovered = (url: string, result: DiscoveryResult) => {
+  const handleDiscovered = (url: string, result: MapSnapshot) => {
     if (planningUrlKey(url) !== planningUrlKey(source.url)) return;
     setDiscovery(result);
     saveSavedPlanning(browserStorage(), source.url, result, [...excludedRef.current]);
