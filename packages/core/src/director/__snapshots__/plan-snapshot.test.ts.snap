@@ -49,7 +49,7 @@ exports[`deterministic plan snapshots > keeps the planned steps, scenes, notes a
       },
     ],
     "duration": {
-      "estimatedMs": 7780,
+      "estimatedMs": 9518,
       "targetMs": null,
     },
     "intent": {

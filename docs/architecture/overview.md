@@ -81,6 +81,9 @@ the [desktop agent master plan](../engineering/agent-master-plan.md) and
   - `explorer` - bounded same-origin discovery from DOM and accessibility data; never clicks or
     submits. It models sections, views (tab panels, dialogs, regions), declared transitions and
     control prerequisites; opt-in probing activates safe view controls and reloads to restore.
+    The `index.ts` entrypoint owns browser setup only: `traversal.ts` walks the same-origin queue,
+    `page-identity.ts` inspects pages and resolves control identity, `observation.ts` models views
+    and menus and runs probing, and `budgets.ts` enforces the shared page and time limits.
   - `director` - automatic, AI-assisted or manual planning into validated steps; goal-focused
     deterministic tours and fallback. A tour shows the targets it discovered in the current
     state before a control that commits state (select, checkbox/radio/switch, search box),

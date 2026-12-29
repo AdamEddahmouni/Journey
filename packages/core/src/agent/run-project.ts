@@ -19,6 +19,7 @@ import {
 import type { CapturedFrame } from '../capture/index.js';
 import type { FrameGeometry } from '../desktop/surface.js';
 import { desktopActionTimelineEvents } from '../desktop/timeline-map.js';
+import { elapsedMs } from '../timings.js';
 import type { Timeline, TimelineEvent } from '../timeline.js';
 
 const TIMELINE_TAIL_MS = 300;
@@ -31,6 +32,11 @@ export interface UpdatedDesktopRun {
   timeline: Timeline;
   frames: CapturedFrame[];
   projectPath: string;
+  /**
+   * Local wall-clock time to validate and rebuild the project, timeline and
+   * frames before artifacts are written, in whole milliseconds.
+   */
+  rebuildMs: number;
 }
 
 function holdMsOf(step: DesktopProjectStep): number {
@@ -175,6 +181,7 @@ export function applyDesktopProjectToRun(
   runDirInput: string,
   projectInput: unknown,
 ): UpdatedDesktopRun {
+  const rebuildStartedAt = performance.now();
   const runDir = resolve(runDirInput);
   const manifestPath = join(runDir, 'run.json');
   const projectPath = join(runDir, 'demo.journey.json');
@@ -321,11 +328,18 @@ export function applyDesktopProjectToRun(
     Math.max(lastEvent, lastStepEnd, lastFrame) + TIMELINE_TAIL_MS,
   );
   const timeline: Timeline = { viewport: { ...updatedProject.target.viewport }, endedAtMs, events };
+  const rebuildMs = elapsedMs(rebuildStartedAt);
+  const previousTimings = (manifest as { timings?: Record<string, unknown> }).timings;
+  const updatedManifest = {
+    ...(manifest as Record<string, unknown>),
+    timings: { ...(previousTimings ?? {}), rebuildMs },
+  };
 
   atomicWriteAll([
     { path: projectPath, content: `${JSON.stringify(updatedProject, null, 2)}\n` },
     { path: timelinePath, content: `${JSON.stringify(timeline, null, 2)}\n` },
     { path: framesPath, content: `${JSON.stringify(frames, null, 2)}\n` },
+    { path: manifestPath, content: `${JSON.stringify(updatedManifest, null, 2)}\n` },
   ]);
-  return { project: updatedProject, timeline, frames, projectPath };
+  return { project: updatedProject, timeline, frames, projectPath, rebuildMs };
 }

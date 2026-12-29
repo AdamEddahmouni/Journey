@@ -15,6 +15,7 @@ import { createCanvas, loadImage, type SKRSContext2D } from '@napi-rs/canvas';
 import {
   elementOpacity,
   resolvePresentationElements,
+  validateBrandLogoImage,
   type Brand,
   type PresentationElement,
   type ResolvedPresentationElement,
@@ -219,9 +220,9 @@ export interface ComposeOptions {
 export interface ComposeTimings {
   /** Compositor setup before frame rendering: validation, frame order, layout and motion plans. */
   rebuildMs: number;
-  /** Canvas rendering and streaming into the encoder, including encoder backpressure. */
+  /** Canvas frame generation: image decode, drawing and pixel read. */
   renderMs: number;
-  /** Final encoder flush and close after the last frame write. */
+  /** Writing raw frames to FFmpeg (including backpressure) and the final flush and close. */
   encodeMs: number;
 }
 
@@ -338,6 +339,16 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
     options.elements && options.elements.length > 0
       ? resolvePresentationElements(options.elements, durationMs)
       : [];
+  let brandLogoImage: Awaited<ReturnType<typeof loadImage>> | null = null;
+  if (options.brand?.logo?.image) {
+    const image = validateBrandLogoImage(options.brand.logo.image);
+    if (!image.ok) throw new Error(`Brand logo image is invalid: ${image.error}`);
+    try {
+      brandLogoImage = await loadImage(Buffer.from(image.image.bytes));
+    } catch {
+      throw new Error('Brand logo image could not be decoded.');
+    }
+  }
 
   const canvas = createCanvas(stage.width, stage.height);
   const context = canvas.getContext('2d');
@@ -393,6 +404,7 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
       ...(options.appearance ? { appearance: options.appearance } : {}),
       ...(elements.length > 0 ? { elements } : {}),
       ...(options.brand ? { brand: options.brand } : {}),
+      brandLogo: brandLogoImage,
     });
     // The stage starts with an opaque full-frame background, so every pixel
     // is opaque and the canvas's stored (premultiplied) RGBA bytes are
@@ -472,13 +484,16 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
         palettePath,
       ]);
       encoder = palette;
-      const paletteRenderStartedAt = performance.now();
       for (let frameIndex = 0; frameIndex < totalFrames; frameIndex += 1) {
         if (options.signal?.aborted) throw new Error('Export cancelled.');
-        await writeToStream(palette.stdin, await renderFrame(frameIndex * frameMs));
+        const frameStartedAt = performance.now();
+        const frame = await renderFrame(frameIndex * frameMs);
+        renderMs += performance.now() - frameStartedAt;
+        const writeStartedAt = performance.now();
+        await writeToStream(palette.stdin, frame);
+        encodeMs += performance.now() - writeStartedAt;
         if (frameIndex % 15 === 0) options.onProgress?.((frameIndex / totalFrames) * 0.5);
       }
-      renderMs += performance.now() - paletteRenderStartedAt;
       const paletteFlushStartedAt = performance.now();
       palette.stdin.end();
       await palette.done;
@@ -498,13 +513,16 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
         '0',
         partialPath,
       ]);
-      const palettePassStartedAt = performance.now();
       for (let frameIndex = 0; frameIndex < totalFrames; frameIndex += 1) {
         if (options.signal?.aborted) throw new Error('Export cancelled.');
-        await writeToStream(encoder.stdin, await renderFrame(frameIndex * frameMs));
+        const frameStartedAt = performance.now();
+        const frame = await renderFrame(frameIndex * frameMs);
+        renderMs += performance.now() - frameStartedAt;
+        const writeStartedAt = performance.now();
+        await writeToStream(encoder.stdin, frame);
+        encodeMs += performance.now() - writeStartedAt;
         if (frameIndex % 15 === 0) options.onProgress?.(0.5 + (frameIndex / totalFrames) * 0.5);
       }
-      renderMs += performance.now() - palettePassStartedAt;
       const palettePassFlushStartedAt = performance.now();
       encoder.stdin.end();
       await encoder.done;
@@ -519,13 +537,16 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
         ...encoderArgs(format, options.quality),
         partialPath,
       ]);
-      const renderStartedAt = performance.now();
       for (let frameIndex = 0; frameIndex < totalFrames; frameIndex += 1) {
         if (options.signal?.aborted) throw new Error('Export cancelled.');
-        await writeToStream(encoder.stdin, await renderFrame(frameIndex * frameMs));
+        const frameStartedAt = performance.now();
+        const frame = await renderFrame(frameIndex * frameMs);
+        renderMs += performance.now() - frameStartedAt;
+        const writeStartedAt = performance.now();
+        await writeToStream(encoder.stdin, frame);
+        encodeMs += performance.now() - writeStartedAt;
         if (frameIndex % 15 === 0) options.onProgress?.(frameIndex / totalFrames);
       }
-      renderMs += performance.now() - renderStartedAt;
       const flushStartedAt = performance.now();
       encoder.stdin.end();
       await encoder.done;
@@ -625,6 +646,8 @@ export interface DrawState {
   /** Elements already resolved against the composition clock. */
   elements?: ResolvedPresentationElement[] | undefined;
   brand?: Brand | undefined;
+  /** Decoded brand logo image for this composition, when the brand has one. */
+  brandLogo?: Awaited<ReturnType<typeof loadImage>> | null | undefined;
 }
 
 export interface StageTransform {
@@ -1247,21 +1270,48 @@ function drawPresentationElement(
 /** A subtle, persistent brand mark in one corner. */
 function drawBrandMark(ctx: SKRSContext2D, state: DrawState): void {
   const brand: Brand | undefined = state.brand;
-  const text = brand?.logo?.text ?? brand?.name;
-  if (!text) return;
+  if (brand?.logo?.image && !state.brandLogo) {
+    throw new Error('Brand logo image was not prepared for drawing.');
+  }
+  const image = brand?.logo?.image ? state.brandLogo : null;
+  // A logo image is the mark; only fall back to the brand name when there is
+  // neither logo text nor an image.
+  const text = brand?.logo?.text ?? (image ? undefined : brand?.name);
+  if (!text && !image) return;
   const position = brand?.logo?.position ?? 'top-right';
   const { stage, scale } = state.layout;
   const pad = 22 * scale;
-  ctx.font = elementFont(state, 13, 600);
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  const width = ctx.measureText(text).width;
-  const x = position.endsWith('left') ? pad : stage.width - width - pad;
   const y = position.startsWith('top') ? pad + 6 * scale : stage.height - pad;
-  ctx.fillStyle = accentOf(state);
-  ctx.fillRect(x - 9 * scale, y - 2.5 * scale, 5 * scale, 5 * scale);
-  ctx.fillStyle = state.theme.caption;
-  ctx.fillText(text, x, y);
+
+  let imageWidth = 0;
+  let imageHeight = 0;
+  if (image) {
+    const fit = Math.min((140 * scale) / image.width, (36 * scale) / image.height);
+    imageWidth = Math.max(1, image.width * fit);
+    imageHeight = Math.max(1, image.height * fit);
+  }
+  let textWidth = 0;
+  if (text) {
+    ctx.font = elementFont(state, 13, 600);
+    textWidth = ctx.measureText(text).width;
+  }
+  const gap = image && text ? 8 * scale : 0;
+  const totalWidth = imageWidth + gap + textWidth;
+  const x = position.endsWith('left') ? pad : stage.width - totalWidth - pad;
+  if (image) {
+    ctx.drawImage(image, x, y - imageHeight / 2, imageWidth, imageHeight);
+  }
+  if (text) {
+    const textX = x + imageWidth + gap;
+    if (!image) {
+      ctx.fillStyle = accentOf(state);
+      ctx.fillRect(textX - 9 * scale, y - 2.5 * scale, 5 * scale, 5 * scale);
+    }
+    ctx.fillStyle = state.theme.caption;
+    ctx.fillText(text, textX, y);
+  }
 }
 
 function roundedRect(
