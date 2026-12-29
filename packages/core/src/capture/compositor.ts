@@ -276,7 +276,27 @@ export const THEMES: Record<ThemeName, Theme> = {
   },
 };
 
-const TAIL_MS = 1_200;
+export const TAIL_MS = 1_200;
+
+/**
+ * Final composition length of a run: the recorded timeline plus the final
+ * hold, extended when the last usable frame is stamped later. Shared with
+ * caption sidecar export so both use the same run clock.
+ */
+export function composedRunDurationMs(
+  timeline: Pick<Timeline, 'endedAtMs' | 'events'>,
+  frames: readonly CapturedFrame[],
+): number {
+  const ordered = applicationFrames(orderFramesForComposition(frames), timeline);
+  const last = ordered[ordered.length - 1];
+  const lastFrameMs = last === undefined ? 0 : framePresentationMs(last);
+  const safeLastFrame = Number.isFinite(lastFrameMs) ? lastFrameMs : 0;
+  return Math.max(
+    1_000,
+    Math.round(timeline.endedAtMs + TAIL_MS),
+    Math.round(safeLastFrame + TAIL_MS),
+  );
+}
 
 export async function composeVideo(options: ComposeOptions): Promise<ComposeResult> {
   if (options.signal?.aborted) throw new Error('Export cancelled.');
@@ -322,11 +342,7 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
   if (lastFrameMs > MAX_FRAME_TIME_MS) {
     throw new Error(`Frame timestamp ${Math.round(lastFrameMs)} ms is outside the run bound.`);
   }
-  const durationMs = Math.max(
-    1_000,
-    Math.round(timeline.endedAtMs + TAIL_MS),
-    Math.round(lastFrameMs + TAIL_MS),
-  );
+  const durationMs = composedRunDurationMs(timeline, orderedFrames);
   const totalFrames = Math.ceil(durationMs / frameMs);
   if (format === 'gif' && durationMs > GIF_LIMITS.maxDurationMs) {
     throw new Error(
