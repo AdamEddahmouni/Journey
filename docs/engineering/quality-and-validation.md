@@ -41,6 +41,26 @@ Judge the plan and the resulting story, not just whether it ran.
 Method: record against the fixture site and one real local app; read the generated `demo.journey.json` step
 by step; watch the video; list each step's purpose. Any step you cannot justify is a defect.
 
+### Model-free and optional model comparison on held-out tasks
+
+`tests/integration/hard-benchmark.test.ts` evaluates the model-free planner on the held-out Atlas
+cases. Add `--with-model` and configure an OpenAI-compatible endpoint to run the optional model
+planner on the same discovery, objective (when the case uses one) and step limit for every case:
+
+```sh
+node scripts/benchmark-intelligence.mjs --suite hard --label <name>
+# Optional model on the same tasks (JOURNEY_AI_BASE_URL, JOURNEY_AI_API_KEY, JOURNEY_AI_MODEL):
+node scripts/benchmark-intelligence.mjs --suite hard --with-model --label <name>-model
+```
+
+The report under `artifacts/j015-hard/<label>/` contains `benchmark.json` and `summary.md` with a
+side-by-side comparison: execution success, plan failures, invalid plans, coverage, objective
+fulfillment, grounding, ordering, redundancy, safety, step budget, continuity, duration accuracy
+and plan time. When no model runs, model columns say `not measured` instead of zero. Model failures
+stay in the report. The AI planner does not accept a requested duration, so duration accuracy is
+recorded only for plans that ran. No external provider is called unless the operator configures
+one; the fixtures are local and synthetic.
+
 ## 3. Cinematic quality
 
 | Criterion         | What good looks like                                                                      |
