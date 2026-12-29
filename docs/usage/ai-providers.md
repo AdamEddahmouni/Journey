@@ -74,6 +74,7 @@ Rules that apply to every provider:
 - `cerebras` - Cerebras; key `CEREBRAS_API_KEY`; `https://api.cerebras.ai/v1`
 - `sambanova` - SambaNova Cloud; key `SAMBANOVA_API_KEY`; `https://api.sambanova.ai/v1`
 - `moonshot` - Moonshot AI (Kimi); key `MOONSHOT_API_KEY`; `https://api.moonshot.ai/v1`
+- `dashscope` - Alibaba DashScope (Qwen); key `DASHSCOPE_API_KEY`; `https://dashscope-intl.aliyuncs.com/compatible-mode/v1`
 
 Provider-specific sections below give the exact endpoint, key variable, model example and request
 shape. Some compatible clouds omit `response_format` and rely on the JSON prompt plus validation
@@ -436,6 +437,27 @@ export JOURNEY_AI_MODEL=kimi-k3.2-flash
 - **Model examples:** use the exact Moonshot model id, such as `kimi-k3.2-flash`, or
   another current Kimi model available to your account.
 - **Aliases:** `kimi`, `moonshot-ai`.
+
+## Alibaba DashScope
+
+```sh
+export JOURNEY_AI_PROVIDER=dashscope
+export DASHSCOPE_API_KEY=sk-...
+export JOURNEY_AI_MODEL=qwen4-max
+```
+
+- **Endpoint:**
+  `https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions`. Existing domains remain
+  usable. Alibaba recommends workspace-specific domains, configured through `JOURNEY_AI_BASE_URL`:
+  for example `https://{WorkspaceId}.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1` (Singapore)
+  or `https://{WorkspaceId}.cn-beijing.maas.aliyuncs.com/compatible-mode/v1` (Beijing). Use the
+  workspace ID from the Model Studio console; other regions follow the same domain pattern.
+- **Auth:** `Authorization: Bearer $DASHSCOPE_API_KEY` (or `JOURNEY_AI_API_KEY`).
+- **Request:** OpenAI-compatible Chat Completions with `response_format: { "type": "json_object" }`.
+  Choose a Qwen model that supports JSON-object output in compatible mode.
+- **Model examples:** `qwen4-max`, `qwen3.8-max` or another model available to your
+  account.
+- **Aliases:** `qwen`, `dashscope-intl`, `alibaba`.
 
 ## Status and verification
 

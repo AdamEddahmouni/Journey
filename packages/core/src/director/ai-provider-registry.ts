@@ -2,6 +2,7 @@ import type { AiProviderSpec } from './ai-provider-core.js';
 import { anthropicProvider } from './ai-providers/anthropic.js';
 import { azureProvider } from './ai-providers/azure.js';
 import { cerebrasProvider } from './ai-providers/cerebras.js';
+import { dashScopeProvider } from './ai-providers/dashscope.js';
 import { deepSeekProvider } from './ai-providers/deepseek.js';
 import { cohereProvider } from './ai-providers/cohere.js';
 import { googleProvider } from './ai-providers/google.js';
@@ -44,6 +45,7 @@ export const AI_PROVIDER_SPECS: readonly AiProviderSpec[] = [
   cerebrasProvider,
   sambaNovaProvider,
   moonshotProvider,
+  dashScopeProvider,
 ];
 
 export function findAiProviderSpec(id: string | undefined): AiProviderSpec | undefined {
