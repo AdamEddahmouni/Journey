@@ -67,6 +67,7 @@ Rules that apply to every provider:
 - `deepseek` - DeepSeek; key `DEEPSEEK_API_KEY`; `https://api.deepseek.com`
 - `xai` - xAI; key `XAI_API_KEY`; `https://api.grok.com/v1`
 - `together` - Together AI; key `TOGETHER_API_KEY`; `https://api.together.ai/v1`
+- `perplexity` - Perplexity; key `PERPLEXITY_API_KEY`; `https://api.perplexity.ai/orchestrator/v1`
 
 Provider-specific sections below give the exact endpoint, key variable, model example and request
 shape. Some compatible clouds omit `response_format` and rely on the JSON prompt plus validation
@@ -299,6 +300,25 @@ export JOURNEY_AI_MODEL=MiniMaxAI/MiniMax-M3.1-Flash
 - **Model examples:** use the exact Together model id, including its organization prefix, such as
   `MiniMaxAI/MiniMax-M3.1-Flash`.
 - **Aliases:** `together-ai`.
+
+## Perplexity
+
+```sh
+export JOURNEY_AI_PROVIDER=perplexity
+export PERPLEXITY_API_KEY=...
+export JOURNEY_AI_MODEL=perplexity/glm-5.3
+```
+
+- **Endpoint:** `https://api.perplexity.ai/orchestrator/v1/chat/completions`; override with
+  `JOURNEY_AI_BASE_URL` for a proxy.
+- **Auth:** `Authorization: Bearer $PERPLEXITY_API_KEY` (or `JOURNEY_AI_API_KEY`).
+- **API:** Perplexity ended the Sonar Chat Completions API on 27 September 2026. This adapter uses
+  the Orchestrator API, which exposes OpenAI-compatible `POST /orchestrator/v1/chat/completions`
+  with Bearer auth. The Agent API at `/v1/agent` is not a Chat Completions endpoint.
+- **Request:** OpenAI-compatible Chat Completions without `response_format`; Journey requests JSON
+  in the prompt and checks it with validation.
+- **Model examples:** `perplexity/glm-5.3`, `perplexity/glm-5.3-flash` or another Orchestrator
+  model available to your account.
 
 ## Status and verification
 
