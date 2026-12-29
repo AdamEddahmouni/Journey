@@ -10,7 +10,7 @@
 
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, renameSync, statSync, unlinkSync } from 'node:fs';
-import { join } from 'node:path';
+import { resolve, sep } from 'node:path';
 import { createCanvas, loadImage, type SKRSContext2D } from '@napi-rs/canvas';
 import {
   elementOpacity,
@@ -388,9 +388,12 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
   const renderFrame = async (t: number): Promise<Buffer> => {
     const source = sourceFrameAt(orderedFrames, t);
     if (source && source.file !== decodedFile) {
-      currentImage = await loadImage(
-        readFileSync(join(runDir, 'frames', assertSafeFrameFileName(source.file))),
-      );
+      const framesDir = resolve(runDir, 'frames');
+      const framePath = resolve(framesDir, assertSafeFrameFileName(source.file));
+      if (framePath === framesDir || !framePath.startsWith(framesDir + sep)) {
+        throw new Error(`Unsafe frame file name: ${JSON.stringify(source.file)}`);
+      }
+      currentImage = await loadImage(readFileSync(framePath));
       decodedFile = source.file;
     }
     drawStage(context, {

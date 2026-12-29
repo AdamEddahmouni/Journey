@@ -13,7 +13,7 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 import {
   createCanvas,
   loadImage,
@@ -485,9 +485,12 @@ export async function exportComposition(
     if (!frame) return null;
     const current = decoded.get(clip.clip.id);
     if (current && current.file === frame.file) return current.image;
-    const image = await loadImage(
-      readFileSync(join(clip.runDir, 'frames', assertSafeFrameFileName(frame.file))),
-    );
+    const framesDir = resolve(clip.runDir, 'frames');
+    const framePath = resolve(framesDir, assertSafeFrameFileName(frame.file));
+    if (framePath === framesDir || !framePath.startsWith(framesDir + sep)) {
+      throw new Error(`Unsafe frame file name: ${JSON.stringify(frame.file)}`);
+    }
+    const image = await loadImage(readFileSync(framePath));
     decoded.set(clip.clip.id, { file: frame.file, image });
     return image;
   };
