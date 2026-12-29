@@ -22,6 +22,7 @@ import {
   checkLinks,
   extractLinkTargets,
   markdownFiles,
+  staleGeneratedProblems,
   validateAdrFiles,
   validateManifest,
   validateReleases,
@@ -445,11 +446,7 @@ async function check() {
   for (const file of orphans)
     problem(`document is not reachable from docs/README.md: ${rel(file)}`);
 
-  for (const entry of await generated()) {
-    if (entry.expected === null) problem(`${entry.file}: missing generated markers`);
-    else if (!exists(entry.file) || entry.expected !== read(entry.file))
-      problem(`${entry.file}: ${entry.label} is stale - run "pnpm docs:sync"`);
-  }
+  for (const message of staleGeneratedProblems(root, await generated())) problem(message);
 
   for (const message of checkLinks(root, markdown)) problem(message);
 

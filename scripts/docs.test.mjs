@@ -5,7 +5,13 @@ import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { cliDocumentationProblems, readNumericConstants } from './lib/cli-docs.mjs';
-import { checkLinks, validateAdrFiles, validateManifest, validateReleases } from './lib/docs.mjs';
+import {
+  checkLinks,
+  staleGeneratedProblems,
+  validateAdrFiles,
+  validateManifest,
+  validateReleases,
+} from './lib/docs.mjs';
 
 const roots = [];
 
@@ -76,6 +82,43 @@ describe('documentation links', () => {
     expect(problems.some((message) => message.includes('directory link has no README.md'))).toBe(
       true,
     );
+  });
+});
+
+describe('generated document freshness (A4)', () => {
+  it('accepts generated files that match their expected content', () => {
+    const root = fixture({ 'docs/README.md': 'generated body\n' });
+    expect(
+      staleGeneratedProblems(root, [
+        {
+          file: 'docs/README.md',
+          label: 'release table and document index',
+          expected: 'generated body\n',
+        },
+      ]),
+    ).toEqual([]);
+  });
+
+  it('rejects stale generated files, missing files and missing markers', () => {
+    const root = fixture({ 'docs/README.md': 'old generated body\n' });
+    expect(
+      staleGeneratedProblems(root, [
+        {
+          file: 'docs/README.md',
+          label: 'release table and document index',
+          expected: 'new body\n',
+        },
+      ]),
+    ).toEqual(['docs/README.md: release table and document index is stale - run "pnpm docs:sync"']);
+    expect(
+      staleGeneratedProblems(root, [
+        { file: 'docs/missing.md', label: 'status page', expected: 'body\n' },
+        { file: 'docs/markers.md', label: 'decision index', expected: null },
+      ]),
+    ).toEqual([
+      'docs/missing.md: status page is stale - run "pnpm docs:sync"',
+      'docs/markers.md: missing generated markers',
+    ]);
   });
 });
 

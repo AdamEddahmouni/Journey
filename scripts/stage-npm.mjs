@@ -9,7 +9,8 @@ const version = readJson(join(root, 'package.json')).version;
 if (existsSync(stage)) throw new Error('Use a fresh artifacts/npm-release/package directory');
 
 const workspaces = [
-  ['apps/cli', 'cli', ['dist']],
+  // `demo` ships the compact Signal fixture used by `journey demo`.
+  ['apps/cli', 'cli', ['dist', 'demo']],
   ['packages/core', 'core', ['dist']],
   ['packages/protocol', 'protocol', ['dist']],
   ['apps/studio', 'studio', ['dist', 'dist-server']],

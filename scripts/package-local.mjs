@@ -31,6 +31,8 @@ import { arch, platform } from 'node:os';
 import { join, relative, sep } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
+import { deploymentManifestProblems } from './lib/package-integrity.mjs';
+
 const root = process.cwd();
 const out = join(root, 'artifacts', 'packaging');
 const version = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
@@ -105,6 +107,12 @@ for (const field of ['dependencies', 'devDependencies', 'peerDependencies']) {
       cliManifest[field][name] = version;
     }
   }
+}
+const deploymentProblems = deploymentManifestProblems(cliManifest, {
+  label: 'cli deployment manifest',
+});
+if (deploymentProblems.length > 0) {
+  throw new Error(`Non-portable deployment dependencies: ${deploymentProblems.join('; ')}`);
 }
 writeFileSync(cliManifestPath, `${JSON.stringify(cliManifest, null, 2)}\n`);
 

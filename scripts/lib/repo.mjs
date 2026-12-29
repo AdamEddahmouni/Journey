@@ -4,18 +4,18 @@ import { join } from 'node:path';
 /** Repository root: the scripts are always run from it (pnpm scripts, hooks, CI). */
 export const root = process.cwd();
 
-export const read = (path) => readFileSync(join(root, path), 'utf8');
+export const read = (path, rootDir = root) => readFileSync(join(rootDir, path), 'utf8');
 
-export const exists = (path) => existsSync(join(root, path));
+export const exists = (path, rootDir = root) => existsSync(join(rootDir, path));
 
 /**
  * Version manifests in lockstep: the root and every workspace package.
  * Independent per-package versioning would need a documented reason.
  */
-export function manifests() {
+export function manifests(rootDir = root) {
   const list = ['package.json'];
   for (const group of ['apps', 'packages']) {
-    const directory = join(root, group);
+    const directory = join(rootDir, group);
     if (!existsSync(directory)) continue;
     for (const entry of readdirSync(directory, { withFileTypes: true })) {
       if (entry.isDirectory() && existsSync(join(directory, entry.name, 'package.json'))) {
@@ -30,21 +30,24 @@ export const CORE_VERSION_FILE = 'packages/core/src/index.ts';
 
 const CORE_VERSION = /export const CORE_VERSION = '([^']+)'/;
 
-export function coreVersion() {
-  const match = CORE_VERSION.exec(read(CORE_VERSION_FILE));
+export function coreVersion(rootDir = root) {
+  const match = CORE_VERSION.exec(read(CORE_VERSION_FILE, rootDir));
   return match ? match[1] : null;
 }
 
-export function setCoreVersion(version) {
-  const path = join(root, CORE_VERSION_FILE);
+export function setCoreVersion(version, rootDir = root) {
+  const path = join(rootDir, CORE_VERSION_FILE);
   writeFileSync(
     path,
-    read(CORE_VERSION_FILE).replace(CORE_VERSION, `export const CORE_VERSION = '${version}'`),
+    read(CORE_VERSION_FILE, rootDir).replace(
+      CORE_VERSION,
+      `export const CORE_VERSION = '${version}'`,
+    ),
   );
 }
 
-export function productVersion() {
-  return JSON.parse(read('package.json')).version;
+export function productVersion(rootDir = root) {
+  return JSON.parse(read('package.json', rootDir)).version;
 }
 
 /**
@@ -55,30 +58,30 @@ export function productVersion() {
 export const README_BADGE =
   /version-v(\d+\.\d+\.\d+(?:--[0-9A-Za-z.]+)?)-([0-9A-Fa-f]{6}\?labelColor)/;
 
-export function readmeVersion() {
-  const match = README_BADGE.exec(read('README.md'));
+export function readmeVersion(rootDir = root) {
+  const match = README_BADGE.exec(read('README.md', rootDir));
   return match ? match[1].replaceAll('--', '-') : null;
 }
 
-export function setReadmeVersion(version) {
+export function setReadmeVersion(version, rootDir = root) {
   const encoded = version.replaceAll('-', '--');
-  const text = read('README.md');
-  writeFileSync(join(root, 'README.md'), text.replace(README_BADGE, `version-v${encoded}-$2`));
+  const text = read('README.md', rootDir);
+  writeFileSync(join(rootDir, 'README.md'), text.replace(README_BADGE, `version-v${encoded}-$2`));
 }
 
 /** Every version source that must agree, as `{ source, version }` entries. */
-export function versionSources() {
-  const sources = manifests().map((path) => ({
+export function versionSources(rootDir = root) {
+  const sources = manifests(rootDir).map((path) => ({
     source: path,
-    version: JSON.parse(read(path)).version,
+    version: JSON.parse(read(path, rootDir)).version,
   }));
-  if (exists('.release-please-manifest.json')) {
+  if (exists('.release-please-manifest.json', rootDir)) {
     sources.push({
       source: '.release-please-manifest.json',
-      version: JSON.parse(read('.release-please-manifest.json'))['.'],
+      version: JSON.parse(read('.release-please-manifest.json', rootDir))['.'],
     });
   }
-  sources.push({ source: CORE_VERSION_FILE, version: coreVersion() });
-  sources.push({ source: 'README.md (version badge)', version: readmeVersion() });
+  sources.push({ source: CORE_VERSION_FILE, version: coreVersion(rootDir) });
+  sources.push({ source: 'README.md (version badge)', version: readmeVersion(rootDir) });
   return sources;
 }

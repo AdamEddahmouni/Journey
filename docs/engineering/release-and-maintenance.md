@@ -43,6 +43,12 @@ version; it does not release its internal workspace packages separately.
   (marked with `!` or `BREAKING CHANGE:`) follow the configured pre-1.0 versioning policy.
   The generated [conventional commit history](../release/conventional-history.md) is separate
   from the curated changelog. Review its scope and edit the candidate release notes before approval.
+  Local qualification on 2026-12-29 with `release-please@17.13.1` (`release-pr --dry-run --local`
+  against synthetic histories on `0.3.0`, a local bare remote and a loopback API stub; no GitHub
+  state changed): `feat` proposed `0.4.0`, `fix` proposed `0.3.1`, a docs-only commit proposed
+  `0.3.1` because the `docs` changelog section is visible, and `feat!` with `BREAKING CHANGE:`
+  proposed `0.4.0`. If docs-only changes should not trigger a release, hide the `docs` section in
+  `release-please-config.json` and re-run this qualification.
 - The workflow adapts the generated PR to Journey's release registry and docs. Review the draft,
   approve CI if requested, and complete the release procedure below. Tag and publish only after
   the maintainer explicitly authorizes the exact qualified commit. The npm trusted publisher stays
@@ -75,7 +81,12 @@ preparation on a clean branch, starting from a clean working tree.
 6. **Verify and commit** - run `pnpm install --frozen-lockfile` if the lockfile changed, then
    `pnpm release:check` and `pnpm verify`. Read the whole release diff for secrets, artifacts and
    accidental files. Commit the release preparation and run `pnpm verify` again on that exact commit.
-7. **Local packaging integrity** (when distribution candidates are prepared) - on the exact release
+   `pnpm check:docs` rejects stale generated docs (run `pnpm docs:sync` instead of editing them) and
+   `pnpm release:check` rejects any workspace version mismatch.
+7. **Rehearsal** - with a second reviewer, run the rehearsal checklist in the
+   [release runbook](../release/release-runbook.md). Record the reviewer, exact commit, candidate
+   digest and any exceptions in the release PR or issue.
+8. **Local packaging integrity** (when distribution candidates are prepared) - on the exact release
    commit with a clean working tree, run `pnpm package:local`. The script writes candidates under
    `artifacts/packaging/` (gitignored): CLI deployment archive, per-package tarballs, a
    `git archive` source tarball, CycloneDX SBOM (`sbom.cdx.json`), `provenance.json` (version and git
@@ -84,14 +95,19 @@ preparation on a clean branch, starting from a clean working tree.
    record to the release evidence alongside the binaries. The manual
    [Release candidate (local)](../../.github/workflows/release-candidate.yml) workflow builds the same
    tree on Windows after `pnpm verify`; it does not publish anything.
-8. **Tag and publish** - create the annotated `v<version>` tag on the verified release commit and
-   push it. Create the GitHub Release when the maintainer authorizes it. Publishing packages or
-   binaries happens only when a distribution mechanism has been approved. Then record the tag and
-   publication state in `docs/releases.json`, run `pnpm docs:sync`, confirm `pnpm check:docs` passes,
-   and commit the post-release record on `main`.
-9. **Post-release verification** - install from the documented instructions in a clean directory and
-   run `journey doctor` plus one example. Confirm the GitHub Release and docs links.
-10. **Close out** - milestone closure, confirm the empty `[Unreleased]` section is ready for new work,
+9. **Tag and validate** - create the annotated `v<version>` tag on the verified release commit and
+   push it. Before any publish dispatch, run
+   `node scripts/validate-release.mjs --publish --tag v<version> --commit <sha> --main-ref origin/main`
+   on the tag checkout; it writes nothing and exits non-zero until every release, tag, ancestry and
+   workflow-policy check passes.
+10. **Publish** - dispatch the manual npm workflow on the tag with `confirm=publish`; the pack job
+    re-runs the release validation. Create the GitHub Release when the maintainer authorizes it.
+    Publishing packages or binaries happens only when a distribution mechanism has been approved. Then
+    record the tag and publication state in `docs/releases.json`, run `pnpm docs:sync`, confirm
+    `pnpm check:docs` passes, and commit the post-release record on `main`.
+11. **Post-release verification** - install from the documented instructions in a clean directory and
+    run `journey doctor` plus one example. Confirm the GitHub Release and docs links.
+12. **Close out** - milestone closure, confirm the empty `[Unreleased]` section is ready for new work,
     and announce where appropriate.
 
 ## Local packaging artifacts
@@ -169,18 +185,47 @@ package Versions tab or with `npm dist-tag add journey-demo@<version> latest`. D
 release over a newer stable version. A published npm version is immutable; use a new version for
 corrections.
 
+## Release validation and candidate provenance
+
+Two small scripts enforce the release boundary without publishing anything:
+
+- `node scripts/verify-distribution.mjs [staged-package-dir]` checks a staged npm distribution before it is
+  packed. It refuses a `private` manifest, dependencies on private `@journey/*` workspace packages,
+  `workspace:`/`file:`/`link:` ranges, unpinned runtime dependencies, `devDependencies`, missing runtime
+  entry files and unrewritten `@journey/*` imports. The npm workflow runs it after `stage-npm.mjs`; the local
+  packager applies the same non-portable-range rule to the CLI deployment manifest.
+- `node scripts/npm-candidate.mjs record <tarball> <record.json> [--version <v>] [--commit <sha>]` writes the
+  single candidate's SHA-256, byte size, version and source commit. `verify` re-checks the artifact against
+  that record (and against an expected version/commit). The npm workflow records the tarball once in `pack`,
+  verifies the same bytes in every `qualify` OS job, re-verifies digest, version and commit in `publish`
+  before running `npm publish`, and verifies again before checking the public registry. A swapped or modified
+  artifact therefore fails closed.
+- `node scripts/validate-release.mjs [--tag vX.Y.Z] [--commit <sha>] [--main-ref <ref>] [--publish] [--json]`
+  validates an approved release tag and manual publish path in validation mode. It checks version lockstep,
+  the dated changelog section, release-registry entry, notes and evidence files, the annotated tag, its commit
+  and ancestry on `main` (`--publish` also requires a clean tree), and the publish workflow policy (protected
+  `npm` environment, explicit `confirm=publish` input on a tag, `id-token: write` scoped to the publish job,
+  no stored npm token, pinned actions). It creates no tag and publishes nothing; exit 0 means ready, exit 1
+  lists blockers, exit 2 is a usage error.
+
+Recovery exercises for a bad dist-tag, a failed upload, a shipped regression and verifying the previous
+pinned install are in the [release runbook](../release/release-runbook.md).
+
 ## Release gates at a glance
 
-| Gate                    | Required for every release | Notes                                                                 |
-| ----------------------- | -------------------------- | --------------------------------------------------------------------- |
-| `pnpm verify` green     | Yes                        | On the exact release commit                                           |
-| Recording qualification | Yes                        | `pnpm record:e2e`; re-run if the pipeline changed                     |
-| Media inspection        | Yes                        | `ffprobe` + watch the output                                          |
-| Docs current            | Yes                        | README, release notes, changelog, release record                      |
-| Site check              | When site claims change    | `pnpm check:site` (desktop, mobile, zoomed, narrow)                   |
-| Maintainer sign-off     | Yes                        | Explicit; no automatic release                                        |
-| Packaging integrity     | When candidates are built  | `pnpm package:local` then `pnpm package:verify` on the release commit |
-| Public distribution     | Only when approved         | License and packaging are founder decisions                           |
+| Gate                      | Required for every release | Notes                                                                                  |
+| ------------------------- | -------------------------- | -------------------------------------------------------------------------------------- |
+| `pnpm verify` green       | Yes                        | On the exact release commit                                                            |
+| Recording qualification   | Yes                        | `pnpm record:e2e`; re-run if the pipeline changed                                      |
+| Media inspection          | Yes                        | `ffprobe` + watch the output                                                           |
+| Docs current              | Yes                        | README, release notes, changelog, release record                                       |
+| Site check                | When site claims change    | `pnpm check:site` (desktop, mobile, zoomed, narrow)                                    |
+| Second-reviewer rehearsal | Yes                        | Checklist and record in [release runbook](../release/release-runbook.md)               |
+| Maintainer sign-off       | Yes                        | Explicit, named, for the exact commit; no automatic release                            |
+| Packaging integrity       | When candidates are built  | `pnpm package:local` then `pnpm package:verify` on the release commit                  |
+| Release validation        | Before publish dispatch    | `node scripts/validate-release.mjs --publish ...` exits 0                              |
+| Candidate provenance      | For every npm candidate    | `scripts/npm-candidate.mjs` digest and source commit verified before and after publish |
+| Public distribution       | Only when approved         | License and packaging are founder decisions                                            |
 
 ## Incident response and rollback
 
@@ -202,7 +247,8 @@ publishes are addressed by publishing a fixed version.
 
 - **Every change** - Verify; keep `main` releasable.
 - **Weekly (when active)** - review Dependabot PRs, triage new issues, check CI health.
-- **Before every release** - the release procedure above.
+- **Before every release** - the release procedure and the second-reviewer rehearsal in the
+  [release runbook](../release/release-runbook.md).
 - **Quarterly or at launch milestones** - re-evaluate deferred tools, stale docs and the roadmap;
   prune merged branches.
 - **On a security advisory** - incident procedure immediately.

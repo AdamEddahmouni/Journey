@@ -57,9 +57,11 @@ describe('Release Please v17.13.1 recorded output', () => {
 });
 
 describe('Release Please release preparation', () => {
+  const historyFor = (version, section, date = '2026-12-28') =>
+    `# Changelog\n\n## [${version}](https://example.com/compare/v0.3.0...v${version}) (${date})\n\n### ${section}\n`;
+
   it('records a draft, preserves unreleased work and classifies the notes', () => {
-    const history =
-      '# Changelog\n\n## [0.4.0](https://example.com/compare/v0.3.0...v0.4.0) (2026-12-28)\n\n### Features\n';
+    const history = historyFor('0.4.0', 'Features');
     const result = prepareCandidate(
       '0.4.0',
       history,
@@ -86,9 +88,76 @@ describe('Release Please release preparation', () => {
     });
   });
 
+  it('handles synthetic feat, fix, docs-only and breaking histories under the 0.x policy', () => {
+    const config = JSON.parse(readFileSync(join(repoRoot, 'release-please-config.json'), 'utf8'));
+    const root = config.packages['.'];
+    expect(root['bump-minor-pre-major']).toBe(true);
+    expect(root['bump-patch-for-minor-pre-major']).toBe(false);
+    expect(root['draft-pull-request']).toBe(true);
+    expect(root['include-v-in-tag']).toBe(true);
+    expect(root['include-component-in-tag']).toBe(false);
+    expect(config['bootstrap-sha']).toMatch(/^[a-f0-9]{40}$/);
+    const sections = Object.fromEntries(
+      root['changelog-sections'].map((entry) => [entry.type, entry]),
+    );
+    expect(sections.feat.hidden).toBeUndefined();
+    expect(sections.fix.hidden).toBeUndefined();
+    expect(sections.perf.hidden).toBeUndefined();
+    expect(sections.docs.hidden).toBeUndefined();
+    expect(sections.ci.hidden).toBe(true);
+    expect(sections.test.hidden).toBe(true);
+
+    // feat -> minor candidate, fix -> patch candidate, breaking -> minor pre-1.0 candidate.
+    const feat = prepareCandidate(
+      '0.4.0',
+      historyFor('0.4.0', 'Features'),
+      baselineChangelog,
+      baselineRegistry,
+      baselineManifest,
+    );
+    expect(feat.registry.currentVersion).toBe('0.4.0');
+    const fix = prepareCandidate(
+      '0.3.1',
+      historyFor('0.3.1', 'Bug Fixes'),
+      baselineChangelog,
+      baselineRegistry,
+      baselineManifest,
+    );
+    expect(fix.registry.currentVersion).toBe('0.3.1');
+    const breaking = prepareCandidate(
+      '0.4.0',
+      [
+        historyFor('0.4.0', 'Features'),
+        '### ⚠ BREAKING CHANGES\n\n- The legacy plan flag is removed.',
+        '',
+      ].join('\n'),
+      baselineChangelog,
+      baselineRegistry,
+      baselineManifest,
+    );
+    expect(breaking.registry.currentVersion).toBe('0.4.0');
+    expect(breaking.notes).toContain('docs-status:snapshot');
+
+    // Release Please 17.13.1 treats the visible docs section as a patch bump.
+    const docs = prepareCandidate(
+      '0.3.1',
+      historyFor('0.3.1', 'Documentation'),
+      baselineChangelog,
+      baselineRegistry,
+      baselineManifest,
+    );
+    expect(docs.registry.currentVersion).toBe('0.3.1');
+    expect(docs.changelog).toContain('## [0.3.1] - 2026-12-28');
+
+    // A same-version candidate from a docs-only history is still refused.
+    const docsHistory = `# Changelog\n\n## [Unreleased]\n\n### Documentation\n\n- explain the export flag\n`;
+    expect(() =>
+      prepareCandidate('0.3.0', docsHistory, baselineChangelog, baselineRegistry, baselineManifest),
+    ).toThrow('Candidate must advance the current release');
+  });
+
   it('rejects invalid headings, dates, non-advancing and prerelease versions', () => {
-    const history =
-      '# Changelog\n\n## [0.4.0](https://example.com/compare/v0.3.0...v0.4.0) (2026-12-28)\n\n### Features\n';
+    const history = historyFor('0.4.0', 'Features');
     expect(() =>
       prepareCandidate('0.4.0', 'missing', baselineChangelog, baselineRegistry, baselineManifest),
     ).toThrow();
@@ -113,5 +182,63 @@ describe('Release Please release preparation', () => {
         baselineManifest,
       ),
     ).toThrow();
+  });
+
+  it('snapshots every generated manifest, registry, changelog and notes edit (B4)', () => {
+    const history = historyFor('0.4.0', 'Features');
+    const result = prepareCandidate(
+      '0.4.0',
+      history,
+      baselineChangelog,
+      baselineRegistry,
+      baselineManifest,
+    );
+    expect({
+      registry: result.registry,
+      manifest: result.manifest,
+      notesPath: result.notesPath,
+      changelog: result.changelog,
+      notes: result.notes,
+    }).toMatchSnapshot();
+  });
+
+  it('is deterministic and refuses a second preparation of the same release (B5)', () => {
+    const history = historyFor('0.4.0', 'Features');
+    const first = prepareCandidate(
+      '0.4.0',
+      history,
+      baselineChangelog,
+      baselineRegistry,
+      baselineManifest,
+    );
+    const second = prepareCandidate(
+      '0.4.0',
+      history,
+      baselineChangelog,
+      baselineRegistry,
+      baselineManifest,
+    );
+    expect(second).toEqual(first);
+    // Re-running against the already-prepared registry refuses to prepare twice.
+    expect(() =>
+      prepareCandidate('0.4.0', history, first.changelog, first.registry, baselineManifest),
+    ).toThrow('Candidate must advance the current release');
+    expect(() =>
+      prepareCandidate(
+        '0.4.0',
+        history,
+        baselineChangelog,
+        {
+          currentVersion: '0.3.0',
+          releases: [{ version: '0.4.0' }, ...baselineRegistry.releases],
+        },
+        baselineManifest,
+      ),
+    ).toThrow('Release already recorded');
+    expect(() =>
+      prepareCandidate('0.4.0', history, baselineChangelog, baselineRegistry, {
+        documents: [{ path: 'docs/release/v0.4.0.md', section: 'releases', status: 'snapshot' }],
+      }),
+    ).toThrow('Release notes already classified');
   });
 });
