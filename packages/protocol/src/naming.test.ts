@@ -10,4 +10,10 @@ describe('slug', () => {
   it('falls back when nothing usable is left', () => {
     expect(slug('  --  ', 'demo')).toBe('demo');
   });
+
+  it('trims long dash runs linearly without changing the result', () => {
+    expect(slug(`${'-'.repeat(5000)}x`, 'demo')).toBe('x');
+    expect(slug(`${'x'.repeat(40)}${'-'.repeat(5000)}`, 'demo')).toBe('x'.repeat(40));
+    expect(slug(`---a${'-'.repeat(5000)}b---`, 'demo')).toBe('a-b');
+  });
 });

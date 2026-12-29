@@ -1,12 +1,13 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ChromiumCheck } from './doctor.js';
 import {
   assertPreflight,
   nearestExistingPath,
   PreflightError,
+  resolveOutputPath,
   runPreflight,
   type PreflightProbes,
 } from './preflight.js';
@@ -191,6 +192,19 @@ describe('preflight checks', () => {
     const dir = tempDir('journey-preflight space ünicode-');
     const nested = join(dir, 'not', 'created', 'yet');
     expect(nearestExistingPath(nested)).toBe(dir);
+  });
+
+  it('confines output paths to the workspace, home or temp roots', () => {
+    const dir = tempDir();
+    expect(resolveOutputPath(join(dir, 'nested'))).toBe(join(dir, 'nested'));
+    expect(resolveOutputPath('relative-output')).toBe(resolve('relative-output'));
+    expect(() => resolveOutputPath('')).toThrow(/must not be empty/);
+    expect(() => resolveOutputPath('bad\0path')).toThrow(/null byte/);
+    if (process.platform !== 'win32') {
+      expect(() => resolveOutputPath('/var/journey-outside-allowed-roots')).toThrow(
+        /inside the workspace, home or temp/,
+      );
+    }
   });
 
   it('accepts an output directory with spaces and Unicode using the real probe', () => {

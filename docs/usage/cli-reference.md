@@ -140,6 +140,10 @@ Result payloads:
 | `session clear`   | `removed`                                                                                                  |
 | `session project` | `runDir`, `project`, `steps`, `frames`, `redaction`, `warnings`                                            |
 
+For capture and export, `--out` (and the Studio output path) must resolve inside the current
+working directory, the user's home directory or the OS temp directory. Preflight rejects other
+locations with a clear message before any run directory is created.
+
 Artifact paths (`out`, `runDir`, `videoPath`, `output`, the agent's `out` and `removed`) are
 absolute paths on the machine that ran the command, so an upload step can consume them without
 globbing. The roots are stable too: `record`/`generate`/`demo` write under `--out` (default

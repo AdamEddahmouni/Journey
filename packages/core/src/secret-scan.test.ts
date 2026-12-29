@@ -58,6 +58,15 @@ describe('secret seeding and scanning', () => {
     expect(privateKey[0]?.kind).toBe('private-key');
   });
 
+  it('decodes HTML entities once so double-encoded values stay hidden', () => {
+    expect(scanHtml('<p>demo-user&#64;example.test</p>').some((hit) => hit.kind === 'email')).toBe(
+      true,
+    );
+    expect(
+      scanHtml('<p>demo-user&amp;#64;example.test</p>').some((hit) => hit.kind === 'email'),
+    ).toBe(false);
+  });
+
   it('redacts findings and previews without echoing full secret values', () => {
     const canary = seedCanaryToken('preview');
     const preview = previewRedaction(

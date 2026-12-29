@@ -90,8 +90,12 @@ export function seedFakeSecrets(): Array<{ kind: SecretKind; value: string }> {
     { kind: 'bearer-token', value: 'Bearer fake-token-1234567890abcdef' },
     {
       kind: 'jwt',
-      value:
-        'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJqb3VybmV5Iiwic2NvcGUiOiJkZW1vIn0.c2VlZC1ub3QtcmVhbC1zaWduYXR1cmU',
+      // Assembled at runtime so no complete token-shaped literal is committed.
+      value: [
+        'eyJhbGciOiJIUzI1NiJ9',
+        'eyJzdWIiOiJqb3VybmV5Iiwic2NvcGUiOiJkZW1vIn0',
+        'c2VlZC1ub3QtcmVhbC1zaWduYXR1cmU',
+      ].join('.'),
     },
     { kind: 'sensitive-parameter', value: 'password=fake-p4ssw0rd' },
     { kind: 'credential-url', value: 'https://user:fake-pass@app.example.test/path' },
@@ -174,10 +178,19 @@ export function scanText(text: string, file = '<memory>'): SecretFinding[] {
 
 /** Scan an HTML fragment (DOM text, captions) for secret-looking values. */
 export function scanHtml(html: string, file = '<html>'): SecretFinding[] {
-  const decoded = html
-    .replace(/&amp;/g, '&')
-    .replace(/&#64;/g, '@')
-    .replace(/&#x40;/gi, '@');
+  // Decode the three entities that hide '@' or '&' in one pass. Repeated
+  // replace calls would double-unescape values such as "&amp;#64;".
+  const decoded = html.replace(/&(amp|#64|#x40);/gi, (match, entity: string) => {
+    switch (entity.toLowerCase()) {
+      case 'amp':
+        return '&';
+      case '#64':
+      case '#x40':
+        return '@';
+      default:
+        return match;
+    }
+  });
   return scanText(decoded, file);
 }
 

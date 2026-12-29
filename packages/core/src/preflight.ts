@@ -9,7 +9,8 @@
 
 import { spawnSync } from 'node:child_process';
 import { accessSync, constants as fsConstants, existsSync, statfsSync, statSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { homedir, tmpdir } from 'node:os';
+import { dirname, resolve, sep } from 'node:path';
 import { MIN_FREE_DISK_BYTES } from './capture/index.js';
 import { checkChromium, type ChromiumCheck } from './doctor.js';
 
@@ -66,9 +67,33 @@ export class PreflightError extends Error {
   }
 }
 
+/**
+ * Resolve an output path and confine it to the workspace, home or temp
+ * directory. The CLI, SDK and Studio write runs and exports under these
+ * roots; rejecting other locations keeps a project or script from naming
+ * arbitrary filesystem locations. The explicit startsWith checks also give
+ * static analyzers a normalized-path barrier before filesystem probes.
+ */
+export function resolveOutputPath(input: string): string {
+  if (input.length === 0 || input.includes('\0')) {
+    throw new Error('Output path must not be empty or contain a null byte.');
+  }
+  const resolved = resolve(input);
+  const workspace = resolve(process.cwd());
+  if (resolved.startsWith(workspace + sep)) return resolved;
+  if (resolved === workspace) return workspace;
+  const home = resolve(homedir());
+  if (resolved.startsWith(home + sep)) return resolved;
+  if (resolved === home) return home;
+  const temp = resolve(tmpdir());
+  if (resolved.startsWith(temp + sep)) return resolved;
+  if (resolved === temp) return temp;
+  throw new Error(`Output path must be inside the workspace, home or temp directory: ${resolved}`);
+}
+
 /** Nearest existing ancestor (or the path itself), for write/space probes. */
 export function nearestExistingPath(path: string): string {
-  let current = resolve(path);
+  let current = resolveOutputPath(path);
   while (!existsSync(current)) {
     const parent = dirname(current);
     if (parent === current) break;
@@ -98,7 +123,15 @@ function defaultCommandVersion(command: 'ffmpeg' | 'ffprobe'): VersionProbeResul
 }
 
 function defaultOutputWritable(path: string, kind: 'directory' | 'file'): OutputProbeResult {
-  const target = resolve(path);
+  let target: string;
+  try {
+    target = resolveOutputPath(path);
+  } catch (error) {
+    return {
+      ok: false,
+      detail: error instanceof Error ? error.message : String(error),
+    };
+  }
   if (existsSync(target)) {
     try {
       const stats = statSync(target);
@@ -242,10 +275,16 @@ export function runPreflight(
 
   const free = probe.freeDiskBytes(options.outputPath);
   if (free !== null && free < MIN_FREE_DISK_BYTES) {
+    let diskLocation = options.outputPath;
+    try {
+      diskLocation = nearestExistingPath(options.outputPath);
+    } catch {
+      // An invalid output path is already reported by the output check.
+    }
     checks.push({
       id: 'disk',
       ok: false,
-      message: `Only ${mb(free)} MB free at ${nearestExistingPath(options.outputPath)}; at least ${mb(MIN_FREE_DISK_BYTES)} MB is required.`,
+      message: `Only ${mb(free)} MB free at ${diskLocation}; at least ${mb(MIN_FREE_DISK_BYTES)} MB is required.`,
       hint: 'Free disk space or choose an output directory on another volume.',
     });
   } else {
