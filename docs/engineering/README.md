@@ -30,6 +30,7 @@ Start with [CONTRIBUTING.md](../../CONTRIBUTING.md) for setup. Agents start with
 | [Development and verification resource profiles](resource-profiles.md) | current |
 | [RFC and ADR process](rfc-and-adr-process.md)                          | current |
 | [Repository status](status.md)                                         | current |
+| [Task coordination and ownership](task-coordination.md)                | current |
 | [Tooling](tooling.md)                                                  | current |
 
 ## Active engineering work

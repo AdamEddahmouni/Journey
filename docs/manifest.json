@@ -121,6 +121,11 @@
     { "path": "docs/engineering/README.md", "section": "engineering-policy", "status": "current" },
     { "path": "docs/engineering/status.md", "section": "engineering-policy", "status": "current" },
     {
+      "path": "docs/engineering/task-coordination.md",
+      "section": "engineering-policy",
+      "status": "current"
+    },
+    {
       "path": "docs/engineering/capture-benchmark.md",
       "section": "engineering-policy",
       "status": "current"

@@ -241,6 +241,13 @@ export interface DiscoveredPage {
   viewport: { width: number; height: number };
 }
 
+/** The bounds that limited one discovery run. */
+export interface DiscoveryLimits {
+  maxPages: number;
+  maxDepth: number;
+  timeoutMs: number;
+}
+
 /** What bounded discovery did, why it stopped and what it could not model. */
 export interface DiscoveryDiagnostics {
   elapsedMs: number;
@@ -251,7 +258,9 @@ export interface DiscoveryDiagnostics {
   linksQueued: number;
   /** Unsafe, off-origin or duplicate links that were not followed. */
   linksFiltered: number;
-  stopReason: 'queue-empty' | 'page-limit' | 'timeout' | 'cancelled';
+  stopReason: 'queue-empty' | 'page-limit' | 'timeout' | 'depth-limit' | 'cancelled';
+  /** The configured bounds of this run, so a stop can name its exact limit. */
+  limits: DiscoveryLimits;
   /** Present when state probing was enabled. */
   probes?: {
     attempted: number;
@@ -274,6 +283,37 @@ export interface DiscoveryResult {
   pages: DiscoveredPage[];
   /** Bounded-run accounting; optional so older callers keep working. */
   diagnostics?: DiscoveryDiagnostics;
+}
+
+/**
+ * Describe scan truncation for a human, naming the exact limit and a larger
+ * value for the matching CLI option. Returns null when discovery finished on
+ * its own, was cancelled, or an older diagnostics object has no limits.
+ */
+export function discoveryTruncationMessage(
+  diagnostics: DiscoveryDiagnostics | undefined,
+): string | null {
+  // Older discovery JSON predates `limits`; it cannot name the exact limit.
+  const limits = diagnostics?.limits as DiscoveryLimits | undefined;
+  if (!diagnostics || limits === undefined) return null;
+  switch (diagnostics.stopReason) {
+    case 'page-limit': {
+      const retry = `--max-pages ${limits.maxPages * 2}`;
+      return `Discovery stopped at the page limit (${limits.maxPages} page${limits.maxPages === 1 ? '' : 's'}); retry with ${retry} to scan more.`;
+    }
+    case 'timeout': {
+      const seconds = Math.max(1, Math.round(limits.timeoutMs / 1_000));
+      const retry = `--discovery-timeout ${seconds * 2}`;
+      return `Discovery stopped at the discovery timeout (${seconds} s); retry with ${retry} to scan more.`;
+    }
+    case 'depth-limit': {
+      const levels = `${limits.maxDepth} level${limits.maxDepth === 1 ? '' : 's'}`;
+      const retry = `--max-depth ${limits.maxDepth + 1}`;
+      return `Discovery stopped at the depth limit (${levels}); retry with ${retry} to scan more.`;
+    }
+    default:
+      return null;
+  }
 }
 
 /** Probe attribute used only while discovery maps one page, then removed. */
@@ -383,10 +423,12 @@ export async function discover(
     const guard = requestGuardFor(context);
     const page = await context.newPage();
     const seen = new Set<string>();
+    const queued = new Set<string>([startUrl]);
     const queue: Array<{ url: string; depth: number; parent: string | null }> = [
       { url: startUrl, depth: 0, parent: null },
     ];
     const pages: DiscoveredPage[] = [];
+    let depthLimitReached = false;
     let pagesSkipped = 0;
     let linksDiscovered = 0;
     let linksQueued = 0;
@@ -537,9 +579,14 @@ export async function discover(
 
         if (next.depth < options.maxDepth) {
           for (const link of links) {
+            queued.add(link);
             queue.push({ url: link, depth: next.depth + 1, parent: resolvedUrl });
             linksQueued += 1;
           }
+        } else if (links.some((link) => !queued.has(link))) {
+          // At the depth bound, an unqueued same-origin link is a page that a
+          // larger --max-depth would have reached.
+          depthLimitReached = true;
         }
       } catch {
         // A guard block or cancellation is not a page failure: it must
@@ -557,7 +604,9 @@ export async function discover(
         ? 'page-limit'
         : queue.length > 0 && Date.now() >= deadline
           ? 'timeout'
-          : 'queue-empty';
+          : depthLimitReached
+            ? 'depth-limit'
+            : 'queue-empty';
     return {
       startUrl,
       pages,
@@ -569,6 +618,11 @@ export async function discover(
         linksQueued,
         linksFiltered,
         stopReason,
+        limits: {
+          maxPages: options.maxPages,
+          maxDepth: options.maxDepth,
+          timeoutMs: options.timeoutMs,
+        },
         ...(probes ? { probes } : {}),
         inaccessible: {
           viewsWithoutControl: inaccessibleViews,
