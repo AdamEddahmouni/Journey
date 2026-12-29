@@ -33,6 +33,24 @@ Host and Origin checks are precise:
   do not send one, and the token - not the Origin check - is the CSRF barrier. Read-only requests
   need neither token nor Origin.
 
+## Start screen
+
+When no project is open, the start screen replaces the editor and shows four entry points and
+any local capability warnings:
+
+- **Record from URL** enters an application URL, plans a short automatic tour, then records it
+  with the current theme and pace. The action is disabled with a warning when Chromium,
+  FFmpeg or ffprobe is missing; editing and opening projects still work.
+- **Try Signal** loads the Signal sample packaged with Studio (`assets/signal`) and points its
+  steps at the loopback `/signal/` page served by Studio. It needs no external network.
+- **Open a project** imports a project JSON file and lists saved projects. Agent sessions remain
+  available below the editor.
+- **Resume run** reconnects to a plan, preview, recording or export job that is still running on
+  the Studio server, or resumes the export of a capture-only run or a run whose export stopped.
+
+Environment warnings come from `GET /api/health` and name the missing Chromium or FFmpeg tools
+with the `journey doctor` hint. Warnings are informative and do not block editing.
+
 ## Workflow
 
 1. **Source.** Enter the application URL and an optional objective, choose the planner
@@ -67,11 +85,31 @@ Host and Origin checks are precise:
 - Presentation elements and branding: add title/end cards, chapters, captions, lower thirds,
   callouts, highlights and numbered steps; edit their text, timing, layer, anchor, position and
   region; apply a template; and set the brand name, accent colour, typography and logo mark.
+  The logo mark accepts text, an embedded image (PNG, JPEG or WebP up to 512 KiB, 2048 px per
+  side and 2,000,000 pixels), or both; upload a logo image to preview it and use **Remove logo
+  image** to clear it. Remote URLs and SVG are rejected, and the image stays in the project file.
+  A local brand profile saves those values, including the logo image, in this browser for reuse:
+  give a rights holder, confirm the right to use the brand mark and press **Save brand profile**.
+  Saving checks the accent contrast against the dark and light stages at 3:1 and warns when
+  either is below it; warnings do not block saving. **Apply saved brand** copies the profile into
+  the open project and **Remove saved brand** clears it. Stored entries are validated before use,
+  including the embedded image.
   Every field is validated by the protocol and covered by undo/redo.
+- Demonstration video safe areas: the video panel draws dashed 90% action-safe and 80% title-safe
+  guides over the result, with a legend, for MP4, WebM and GIF previews.
 - Undo and redo: buttons plus `Ctrl+Z` / `Ctrl+Shift+Z` (or `Ctrl+Y`). Shortcuts stay out of text
   fields, where the browser's native undo applies.
 - Import and export project JSON (browser schema v1 or desktop schema v2). Import validates the
   file and reports the error instead of replacing the current project.
+
+Presentation templates add ordinary elements that you can edit or remove afterwards: **Walkthrough**
+(title, chapter, end), **Brand intro** (title, lower third, end), **Release note** (title, what's
+new and fixes chapters, end), **Feature tour** (title, two numbered steps, end) and **Onboarding**
+(welcome title, caption, tip, end). Templates scale their timing to the composition and keep
+every block clear of the title and the end card. For example, Onboarding on a 9 s composition
+adds a title from 0 to 2 s, a caption from 2 to 4 s, a tip from 4 to 6 s and an end card from 6
+to 9 s. Applying a template twice gives the new elements fresh ids instead of reusing existing
+ones.
 
 ## Timeline
 
@@ -92,8 +130,9 @@ The timeline above the step list is a working editing surface, not a mockup:
 
 ## Application map
 
-After a project is open, **Map application** runs the same bounded, read-only discovery as the
-CLI against the project's URL (or the source URL) and shows:
+**Map application** runs the same bounded, read-only discovery as the CLI against the source URL.
+It works before a project exists, so you can inspect an application and choose exclusions first,
+and it stays available after a plan opens the project. It shows:
 
 - every discovered page with its path, title, depth, parent link, headings and views;
 - each control's category - reachable, needs a prerequisite, blocked by safety, or not
@@ -101,10 +140,15 @@ CLI against the project's URL (or the source URL) and shows:
 - which pages the current project already plans;
 - the planning explanations the director produced, when the project came from a plan.
 
-Ticking **Exclude** removes a control from the next plan (exclusions are sent only for the URL
-they were chosen on, and are dropped when the project target changes). **+ step** appends a
-validated, grounded step for that control to the project, where it appears in both the step list
-and the timeline.
+Ticking **Exclude** removes a control from the next plan for that URL; the exclusions are sent
+with the next **Discover & plan** request for the same URL. **+ step** appends a validated,
+grounded step for that control when a project is open, where it appears in both the step list and
+the timeline; before planning there is no project to append to.
+
+Studio saves the mapped pages and exclusions in browser local storage for each application URL
+(up to the eight most recent URLs). They are restored after a reload, when you switch projects or
+reopen Studio. Saved data is validated before use, malformed entries are ignored, and clearance
+of browser data removes them.
 
 ## Accessibility and layout
 
@@ -154,6 +198,7 @@ rename a scene across every step that uses it, clear it, or auto-segment the pro
 - For a desktop run opened with Open in Studio, saving the editor writes the edited project back into that run and
   rebuilds the run's `timeline.json` and `frames.json` timing from the edited steps, so Export re-renders the saved
   edits from the stored frames. The saved project remembers the run link (`runId`). Saving never re-runs desktop actions.
+  The save records its local `rebuildMs` in `run.json` under `timings` and keeps the other timing fields.
 
 ## Agent sessions and desktop projects
 
@@ -172,7 +217,7 @@ Studio lists recorded desktop sessions under **Agent sessions**:
 - When the project is linked to its source run, saving writes the edited project into that run and
   rebuilds `timeline.json` and the frame timing in `frames.json`. Re-exporting the run then renders
   the saved edits from the stored frames. Saving never dispatches pointer, keyboard or window
-  actions.
+  actions. The save records its local `rebuildMs` in `run.json` under `timings`.
 
 See [Project format](project-format.md#desktop-projects-schemaversion-2) for the v2 document and
 [Desktop agent](agent.md) for recording, policy and privacy limits.
@@ -180,10 +225,12 @@ See [Project format](project-format.md#desktop-projects-schemaversion-2) for the
 ## API surface
 
 The Studio HTTP API is an internal interface for the bundled UI, not a stable public API. Its routes
-at this revision are: `GET /api/health`; `GET /api/session`; `POST /api/plan`, `POST /api/discover`,
-`GET /api/runs`, `POST /api/runs`, `GET /api/runs/:id`, `GET /api/runs/:id/video`,
-`POST /api/runs/:id/export`; `GET /api/jobs`, `GET /api/jobs/:id`,
-`POST /api/jobs/:id/cancel`, `GET /api/jobs/:id/events`; `GET /api/sessions`,
+at this revision are: `GET /api/health` (with `capabilities.recording` and `capabilities.export`
+checks); `GET /api/session`; `GET /api/demo/signal`, `GET /signal` (redirects to `/signal/`),
+`GET /signal/` and `GET /signal/index.html` for the packaged Signal sample; `POST /api/plan`, `POST /api/discover`, `GET /api/runs` (each run
+marks `recoverable` when capture completed without a video or export stopped), `POST /api/runs`,
+`GET /api/runs/:id`, `GET /api/runs/:id/video`, `POST /api/runs/:id/export`; `GET /api/jobs`,
+`GET /api/jobs/:id`, `POST /api/jobs/:id/cancel`, `GET /api/jobs/:id/events`; `GET /api/sessions`,
 `POST /api/sessions/:id/open`; and `GET /api/projects`, `POST /api/projects`,
 `GET /api/projects/:id`, `PUT /api/projects/:id`, `DELETE /api/projects/:id`. New browser run jobs
 created through `POST /api/runs` accept browser schema v1; project storage and open/import accept

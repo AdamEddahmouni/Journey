@@ -38,10 +38,15 @@ describe('Studio API', () => {
   it('reports health', async () => {
     const response = await app.inject({ method: 'GET', url: '/api/health', headers: host });
     expect(response.statusCode).toBe(200);
-    const body = response.json() as { ai?: { configured: boolean; endpoint: string | null } };
+    const body = response.json() as {
+      ai?: { configured: boolean; endpoint: string | null };
+      capabilities?: { recording?: { ready: boolean }; export?: { ready: boolean } };
+    };
     expect(response.json()).toMatchObject({ ok: true, service: 'journey-studio' });
     expect(body.ai).toHaveProperty('configured');
     expect(body.ai).toHaveProperty('endpoint');
+    expect(body.capabilities?.recording?.ready).toBeTypeOf('boolean');
+    expect(body.capabilities?.export?.ready).toBeTypeOf('boolean');
   });
 
   it('reports the AI endpoint origin without the key', async () => {
@@ -283,7 +288,12 @@ describe('Studio planning jobs', () => {
   interface JobBody {
     status: string;
     error?: string;
-    result?: { plan?: { project: { steps: unknown[] } } };
+    result?: {
+      plan?: {
+        project: { steps: unknown[] };
+        timings?: { discoveryMs: number; planningMs: number; planTotalMs: number };
+      };
+    };
   }
 
   const waitForJob = async (id: string): Promise<JobBody> => {
@@ -309,6 +319,12 @@ describe('Studio planning jobs', () => {
     const job = await waitForJob(jobId);
     expect(job.status).toBe('completed');
     expect(job.result?.plan?.project.steps.length).toBeGreaterThan(0);
+    const timings = job.result?.plan?.timings;
+    expect(timings).toBeDefined();
+    expect(timings?.discoveryMs).toBeGreaterThan(0);
+    expect(timings?.planningMs).toBeGreaterThanOrEqual(0);
+    expect(timings?.planTotalMs).toBeGreaterThanOrEqual(timings?.discoveryMs ?? 0);
+    expect(timings?.planTotalMs).toBeGreaterThanOrEqual(timings?.planningMs ?? 0);
   }, 120_000);
 
   it('forwards application-map exclusions to the planner', async () => {

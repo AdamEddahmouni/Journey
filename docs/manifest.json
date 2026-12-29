@@ -35,6 +35,14 @@
     {
       "path": ".github/PULL_REQUEST_TEMPLATE.md",
       "reason": "Repository pull-request template, not project documentation."
+    },
+    {
+      "path": "tests/fixtures/release-please-17.13.1-patch-history.md",
+      "reason": "Recorded Release Please output for adapter tests, not user-facing documentation."
+    },
+    {
+      "path": "tests/fixtures/release-please-17.13.1-minor-history.md",
+      "reason": "Recorded Release Please output for adapter tests, not user-facing documentation."
     }
   ],
   "documents": [
@@ -121,6 +129,11 @@
     { "path": "docs/engineering/README.md", "section": "engineering-policy", "status": "current" },
     { "path": "docs/engineering/status.md", "section": "engineering-policy", "status": "current" },
     {
+      "path": "docs/engineering/task-coordination.md",
+      "section": "engineering-policy",
+      "status": "current"
+    },
+    {
       "path": "docs/engineering/capture-benchmark.md",
       "section": "engineering-policy",
       "status": "current"
@@ -163,6 +176,21 @@
     },
     {
       "path": "docs/engineering/deprecation-policy.md",
+      "section": "engineering-policy",
+      "status": "current"
+    },
+    {
+      "path": "docs/engineering/contributor-progression.md",
+      "section": "engineering-policy",
+      "status": "current"
+    },
+    {
+      "path": "docs/engineering/osps-baseline-assessment.md",
+      "section": "engineering-policy",
+      "status": "current"
+    },
+    {
+      "path": "docs/engineering/rfc-and-adr-process.md",
       "section": "engineering-policy",
       "status": "current"
     },
@@ -355,6 +383,7 @@
       "status": "template"
     },
 
+    { "path": "docs/release/conventional-history.md", "section": "releases", "status": "current" },
     { "path": "docs/release/v0.3.0.md", "section": "releases", "status": "snapshot" },
 
     { "path": "docs/release/v0.1.0.md", "section": "release-history", "status": "snapshot" },

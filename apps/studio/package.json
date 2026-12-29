@@ -22,6 +22,7 @@
     "server": "node dist-server/server/main.js"
   },
   "dependencies": {
+    "@fastify/rate-limit": "^11.3.1",
     "@fastify/static": "^11.0.0",
     "@journey/core": "workspace:*",
     "@journey/protocol": "workspace:*",
@@ -43,6 +44,7 @@
   },
   "files": [
     "dist",
-    "dist-server"
+    "dist-server",
+    "assets"
   ]
 }

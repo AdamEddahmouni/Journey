@@ -2,7 +2,8 @@
 
 The default way work moves through Journey, from intake to closed issue. It is risk-proportionate: a typo
 does not need a design document, and a change to the browser safety boundary does not ship on a checklist
-alone.
+alone. For ownership, states and records when several tasks run in parallel, see
+[task-coordination.md](task-coordination.md).
 
 ## 1. Task classes
 

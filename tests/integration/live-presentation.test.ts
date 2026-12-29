@@ -1,7 +1,7 @@
-import { presentProject, type PresentationDecision } from '@journey/core';
+import { AmbiguousTargetError, presentProject, type PresentationDecision } from '@journey/core';
 import type { JourneyProject } from '@journey/protocol';
 import { describe, expect, it } from 'vitest';
-import { closeServer, startFixtureServer } from '../helpers/fixture-server.js';
+import { closeServer, startFixtureServer, startRouteServer } from '../helpers/fixture-server.js';
 
 /**
  * Live presentation (V020-H): the same validated engine driven step by step,
@@ -79,6 +79,55 @@ describe('live presentation', () => {
       expect(outcome.failure?.index).toBe(2);
       expect(outcome.failure?.message).toContain('could not resolve');
       expect(outcome.completed).toBe(false);
+    } finally {
+      await closeServer(server);
+    }
+  }, 120_000);
+
+  it('reports an ambiguous target as a failed step without executing it', async () => {
+    const { server, origin } = await startRouteServer({
+      '/duplicate': (_request, response) => {
+        response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+        response.end('<!doctype html><main><button>Save</button><button>Save</button></main>');
+      },
+    });
+    try {
+      const ambiguous: JourneyProject = {
+        ...project(origin),
+        target: { url: `${origin}/duplicate` },
+        steps: [
+          { id: 'step-001', action: 'navigate', url: `${origin}/duplicate` },
+          {
+            id: 'step-002',
+            action: 'click',
+            target: { strategy: 'role', role: 'button', name: 'Save' },
+          },
+        ],
+      };
+      const failures: Error[] = [];
+      const outcome = await presentProject(ambiguous, {
+        headed: false,
+        requestAdvance: async () => 'advance',
+        onStepError: async (_info, error) => {
+          failures.push(error);
+          return false;
+        },
+      });
+      expect(outcome).toMatchObject({
+        completed: false,
+        executed: 1,
+        total: 2,
+        stopped: false,
+        failure: { index: 2 },
+      });
+      expect(failures).toHaveLength(1);
+      expect(failures[0]).toBeInstanceOf(AmbiguousTargetError);
+      expect((failures[0] as AmbiguousTargetError).code).toBe('AMBIGUOUS_TARGET');
+      expect(failures[0]?.message).toMatch(
+        /^Run stopped: ambiguous target button "Save" resolved to 2 elements/,
+      );
+      expect(failures[0]?.message).not.toContain('Paused');
+      expect(outcome.failure?.message).toContain('resolved to 2 elements');
     } finally {
       await closeServer(server);
     }

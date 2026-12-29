@@ -27,6 +27,11 @@ composition document read by `journey compose` is a separate format, not a Journ
 | MCP `journey_inspect_project`, `journey_validate_project` | Reads                           | Rejected                                                      | Both use `parseProject` (v1); `journey_export_run` re-composes an existing run directory                    |
 | `@journey/protocol`                                       | `projectSchema`, `parseProject` | `desktopProjectSchema`, `anyProjectSchema`, `parseAnyProject` | Use `anyProjectSchema` only when both versions are acceptable; it is not a substitute for `validateProject` |
 
+Editors can validate both project versions structurally with `journey schema --schema-version 1 --out project.schema.json`
+or `--schema-version 2`. The generated JSON Schema covers field shapes and bounds and leaves unknown fields
+unconstrained, matching the runtime parsers that accept and strip unknown keys; cross-field rules stay
+in `journey validate`, `@journey/protocol` parsers and Studio save checks.
+
 Studio playback and export of a desktop project use the stored captured frames and timeline only.
 They never dispatch pointer, keyboard or window actions to the operating system. Re-executing a
 recorded automation remains an `agent.task` engine operation under the policy engine.
@@ -132,6 +137,15 @@ in and out. `region` is in application-viewport pixels at that moment.
 }
 ```
 
+`presentation.brand.logo` takes `text`, `image`, or both, plus an optional `position`
+(`top-left`, `top-right`, `bottom-left` or `bottom-right`). `image` is an embedded base64 data URL
+for a PNG, JPEG or WebP file, at most 512 KiB decoded, 2048 px per side and 2,000,000 pixels in
+total. Validation checks the media type, base64 shape, byte budget, file signature, complete
+container structure and image dimensions; remote URLs, SVG, header-only files and malformed data
+are rejected. Keeping the image inline makes a project portable and
+lets the compositor draw it without network access. When an image is set, the compositor draws it
+in the selected corner and does not fall back to `brand.name`; optional `text` is drawn beside it.
+
 ### Steps
 
 Every step has:
@@ -201,7 +215,11 @@ A target says how to find an element. Prefer accessible semantics or a stable te
 | `durationMs` | number | integer 0 to 5000 | Overrides the hold on the step's result         |
 | `keyframes`  | array  | at most 20        | Per-step motion refinement (see below)          |
 
-The camera never crops the target to honour `zoom`; the value is a cap, not a crop instruction.
+Without an explicit `durationMs`, the hold after an interaction is the action and pace hold or the
+minimum reading hold, whichever is longer: 250 ms plus 250 ms per word of target text (and typed
+or asserted text), capped at 5 s. Navigate and wait steps have no reading floor. Fast and
+reduced-motion modes keep the reading floor; an explicit `motion.durationMs` overrides it. The
+camera never crops the target to honour `zoom`; the value is a cap, not a crop instruction.
 
 #### Keyframes
 

@@ -77,4 +77,35 @@ describe('PresentationElements', () => {
     expect(markup).toContain('value="#ff8800"');
     expect(markup).toContain('value="bottom-left"');
   });
+
+  it('shows local brand profile controls, rights fields and contrast warnings', () => {
+    const markup = render({
+      ...DEFAULT_PRESENTATION,
+      brand: { accent: '#111111', font: 'mono' },
+    });
+    expect(markup).toContain('aria-label="Brand rights holder"');
+    expect(markup).toContain('aria-label="Confirm brand rights"');
+    expect(markup).toContain('Save brand profile');
+    expect(markup).toContain('Apply saved brand');
+    expect(markup).toContain('Remove saved brand');
+    expect(markup).toContain('Brand profiles stay in this browser');
+    expect(markup).toContain('contrast on the dark stage');
+  });
+
+  it('shows logo image upload, preview and removal controls', () => {
+    const image =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAABHNCSVQICAgIfAhkiAAAAAFzUkdCAK7OHOkAAAANSURBVAiZY/jPwPAfAAUAAf+rzjaJAAAAAElFTkSuQmCC';
+    const markup = render({
+      ...DEFAULT_PRESENTATION,
+      brand: { logo: { image, position: 'bottom-left' } },
+    });
+    expect(markup).toContain('aria-label="Logo image"');
+    expect(markup).toContain('type="file"');
+    expect(markup).toContain('accept="image/png,image/jpeg,image/webp"');
+    expect(markup).toContain('2,000,000 pixels');
+    expect(markup).toContain('alt="Brand logo preview"');
+    expect(markup).toContain(`src="${image}"`);
+    expect(markup).toContain('Remove logo image');
+    expect(markup).toContain('value="bottom-left"');
+  });
 });
