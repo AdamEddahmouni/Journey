@@ -26,6 +26,24 @@ describe('project JSON Schema', () => {
     expect(v2).not.toEqual(v1);
   });
 
+  it('leaves unknown properties unconstrained in both versions', () => {
+    const falseMarkers: string[] = [];
+    const visit = (value: unknown, path: string): void => {
+      if (Array.isArray(value)) {
+        value.forEach((item, index) => visit(item, `${path}[${index}]`));
+        return;
+      }
+      if (typeof value !== 'object' || value === null) return;
+      for (const [key, child] of Object.entries(value)) {
+        if (key === 'additionalProperties' && child === false) falseMarkers.push(`${path}.${key}`);
+        visit(child, `${path}.${key}`);
+      }
+    };
+    visit(projectJsonSchema(1), 'v1');
+    visit(projectJsonSchema(2), 'v2');
+    expect(falseMarkers).toEqual([]);
+  });
+
   it('serializes deterministically with a trailing newline', () => {
     const first = serializeProjectJsonSchema(1);
     expect(first.endsWith('\n')).toBe(true);

@@ -28,7 +28,8 @@ composition document read by `journey compose` is a separate format, not a Journ
 | `@journey/protocol`                                       | `projectSchema`, `parseProject` | `desktopProjectSchema`, `anyProjectSchema`, `parseAnyProject` | Use `anyProjectSchema` only when both versions are acceptable; it is not a substitute for `validateProject` |
 
 Editors can validate both project versions structurally with `journey schema --schema-version 1 --out project.schema.json`
-or `--schema-version 2`. The generated JSON Schema covers field shapes and bounds; cross-field rules stay
+or `--schema-version 2`. The generated JSON Schema covers field shapes and bounds and leaves unknown fields
+unconstrained, matching the runtime parsers that accept and strip unknown keys; cross-field rules stay
 in `journey validate`, `@journey/protocol` parsers and Studio save checks.
 
 Studio playback and export of a desktop project use the stored captured frames and timeline only.
