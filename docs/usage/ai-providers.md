@@ -65,6 +65,7 @@ Rules that apply to every provider:
 - `groq` - Groq; key `GROQ_API_KEY`; `https://api.groq.com/openai/v1`
 - `mistral` - Mistral AI; key `MISTRAL_API_KEY`; `https://api.mistral.ai/v1`
 - `deepseek` - DeepSeek; key `DEEPSEEK_API_KEY`; `https://api.deepseek.com`
+- `xai` - xAI; key `XAI_API_KEY`; `https://api.grok.com/v1`
 
 Provider-specific sections below give the exact endpoint, key variable, model example and request
 shape. Some compatible clouds omit `response_format` and rely on the JSON prompt plus validation
@@ -265,6 +266,21 @@ export JOURNEY_AI_MODEL=deepseek-flash
 - **Request:** OpenAI-compatible Chat Completions with `response_format: { "type": "json_object" }`.
 - **Model examples:** `deepseek-flash`, `deepseek-v4-pro`. Prefer a model and account that allow
   JSON-object output; long reasoning output can reduce plan quality under the token cap.
+
+## xAI
+
+```sh
+export JOURNEY_AI_PROVIDER=xai
+export XAI_API_KEY=...
+export JOURNEY_AI_MODEL=grok-4.7
+```
+
+- **Endpoint:** `https://api.grok.com/v1/chat/completions`; override with `JOURNEY_AI_BASE_URL` for
+  a proxy.
+- **Auth:** `Authorization: Bearer $XAI_API_KEY` (or `JOURNEY_AI_API_KEY`).
+- **Request:** OpenAI-compatible Chat Completions with `response_format: { "type": "json_object" }`.
+- **Model examples:** `grok-4.7`, `grok-4.6` or another model available to your account.
+- **Aliases:** `grok`.
 
 ## Status and verification
 
