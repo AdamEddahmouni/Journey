@@ -85,4 +85,48 @@ describe('presentation templates', () => {
       'end',
     ]);
   });
+
+  it('fits the new templates cleanly into a 9 s composition', () => {
+    for (const id of ['release-note', 'feature-tour', 'onboarding']) {
+      const template = PRESENTATION_TEMPLATES.find((item) => item.id === id);
+      expect(template, id).toBeDefined();
+      const resolved = resolvePresentationElements(template!.build('Atlas', 9_000), 9_000);
+      const windows = resolved
+        .filter((element) => element.kind !== 'end')
+        .sort((a, b) => a.startMs - b.startMs)
+        .map((element) => [element.startMs, element.endMs]);
+      expect(windows, id).toEqual([
+        [0, 2_000],
+        [2_000, 4_000],
+        [4_000, 6_000],
+      ]);
+      const end = resolved.find((element) => element.kind === 'end');
+      expect(end, id).toMatchObject({ startMs: 6_000, endMs: 9_000 });
+    }
+  });
+
+  it('keeps every non-end element clear of the previous element and the end card', () => {
+    for (const compositionMs of [9_000, 20_000]) {
+      for (const template of PRESENTATION_TEMPLATES) {
+        const elements = template.build('Atlas', compositionMs);
+        const resolved = resolvePresentationElements(elements, compositionMs);
+        const end = elements.find((element) => element.kind === 'end');
+        expect(end, template.id).toBeDefined();
+        const endDuration = end?.durationMs ?? 3_000;
+        const nonEnd = resolved
+          .filter((element) => element.kind !== 'end')
+          .sort((a, b) => a.startMs - b.startMs);
+        for (const element of nonEnd) {
+          expect(element.endMs, `${template.id}@${compositionMs}`).toBeLessThanOrEqual(
+            compositionMs - endDuration,
+          );
+        }
+        for (let index = 1; index < nonEnd.length; index += 1) {
+          expect(nonEnd[index]!.startMs, `${template.id}@${compositionMs}`).toBeGreaterThanOrEqual(
+            nonEnd[index - 1]!.endMs,
+          );
+        }
+      }
+    }
+  });
 });
