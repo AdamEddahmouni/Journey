@@ -1,6 +1,7 @@
 import type { AiProviderSpec } from './ai-provider-core.js';
 import { anthropicProvider } from './ai-providers/anthropic.js';
 import { azureProvider } from './ai-providers/azure.js';
+import { deepSeekProvider } from './ai-providers/deepseek.js';
 import { cohereProvider } from './ai-providers/cohere.js';
 import { googleProvider } from './ai-providers/google.js';
 import { groqProvider } from './ai-providers/groq.js';
@@ -24,6 +25,7 @@ export const AI_PROVIDER_SPECS: readonly AiProviderSpec[] = [
   openRouterProvider,
   groqProvider,
   mistralProvider,
+  deepSeekProvider,
 ];
 
 export function findAiProviderSpec(id: string | undefined): AiProviderSpec | undefined {
