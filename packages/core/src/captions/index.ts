@@ -16,13 +16,8 @@ import {
   resolvePresentationElements,
   type PresentationElement,
 } from '@journey/protocol';
-import { TAIL_MS } from '../capture/compositor.js';
-import {
-  applicationFrames,
-  framePresentationMs,
-  MAX_FRAME_TIME_MS,
-  orderFramesForComposition,
-} from '../capture/frames.js';
+import { composedRunDurationMs } from '../capture/compositor.js';
+import { MAX_FRAME_TIME_MS } from '../capture/frames.js';
 import type { CapturedFrame } from '../capture/index.js';
 import { readComposition, resolveComposition } from '../compose/index.js';
 import type { Timeline } from '../timeline.js';
@@ -165,25 +160,12 @@ function readRunTiming(runDir: string): RunTiming {
   return { timeline: timeline as Timeline, frames: parsedFrames };
 }
 
-/** Final composition length of a run, matching the compositor's run clock. */
-function runDurationMs(timeline: Timeline, frames: readonly CapturedFrame[]): number {
-  const ordered = applicationFrames(orderFramesForComposition(frames), timeline);
-  const last = ordered[ordered.length - 1];
-  const lastFrameMs = last === undefined ? 0 : framePresentationMs(last);
-  const safeLastFrame = Number.isFinite(lastFrameMs) ? lastFrameMs : 0;
-  return Math.max(
-    1_000,
-    Math.round(timeline.endedAtMs + TAIL_MS),
-    Math.round(safeLastFrame + TAIL_MS),
-  );
-}
-
 /** Read caption cues from a recorded run directory. */
 export function readRunCaptionCues(runDirInput: string): CaptionCue[] {
   const runDir = resolve(runDirInput);
   const { timeline, frames } = readRunTiming(runDir);
   const elements = readStoredCaptionElements(runDir);
-  return captionCuesFromElements(elements, runDurationMs(timeline, frames));
+  return captionCuesFromElements(elements, composedRunDurationMs(timeline, frames));
 }
 
 /**
@@ -204,7 +186,7 @@ export function readCompositionCaptionCues(compositionPathInput: string): Captio
     const sourceDuration =
       resolvedClip.run === undefined
         ? resolvedClip.sourceOutMs
-        : runDurationMs(resolvedClip.run.timeline, resolvedClip.run.frames);
+        : composedRunDurationMs(resolvedClip.run.timeline, resolvedClip.run.frames);
     const sourceCues = captionCuesFromElements(elements, sourceDuration);
     const offset = resolvedClip.startMs - resolvedClip.sourceInMs;
     for (const cue of sourceCues) {
@@ -252,14 +234,24 @@ function escapeVttText(text: string): string {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
-/** Format cues as WebVTT. An empty cue list still produces a valid header. */
+function vttIdentifier(cue: CaptionCue, index: number): string {
+  if (cue.id === undefined) return String(index + 1);
+  const identifier = cue.id.replace(/\r?\n/g, ' ').replace(/-->/g, '--').trim();
+  return identifier.length > 0 ? identifier : String(index + 1);
+}
+
+/**
+ * Format cues as WebVTT. An empty cue list still produces a valid header.
+ * Each cue has exactly one identifier line (project id, or a 1-based index)
+ * before its timing line, as the WebVTT grammar requires.
+ */
 export function formatVtt(cues: readonly CaptionCue[]): string {
   const header = 'WEBVTT\n';
   if (cues.length === 0) return header;
   const body = cues
     .map(
       (cue, index) =>
-        `${cue.id === undefined ? index + 1 : `${index + 1}\n${cue.id.replace(/\r?\n/g, ' ')}`}\n${timestamp(cue.startMs, '.')} --> ${timestamp(cue.endMs, '.')}\n${escapeVttText(captionLines(cue.text))}`,
+        `${vttIdentifier(cue, index)}\n${timestamp(cue.startMs, '.')} --> ${timestamp(cue.endMs, '.')}\n${escapeVttText(captionLines(cue.text))}`,
     )
     .join('\n\n');
   return `${header}\n${body}\n`;

@@ -76,7 +76,7 @@ describe('journey captions', () => {
       output,
     ]);
     expect(readFileSync(output, 'utf8')).toBe(
-      'WEBVTT\n\n1\ncap\n00:00:01.000 --> 00:00:03.000\nExport me\n',
+      'WEBVTT\n\ncap\n00:00:01.000 --> 00:00:03.000\nExport me\n',
     );
     expect(log.mock.calls.flat().join('\n')).toContain('Wrote 1 caption cue(s)');
   });
@@ -84,6 +84,6 @@ describe('journey captions', () => {
   it('rejects an unknown format before reading the run', async () => {
     await expect(
       createProgram().parseAsync(['node', 'journey', 'captions', 'missing', '--format', 'ass']),
-    ).rejects.toThrow(/Unknown caption format "ass"/);
+    ).rejects.toThrow(/Unsupported caption format "ass"/);
   });
 });

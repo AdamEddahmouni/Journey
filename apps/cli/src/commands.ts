@@ -19,6 +19,7 @@ import {
   writeCaptionSidecar,
   FakeDesktop,
   MINIMUM_NODE_VERSION,
+  parseCaptionFormat,
   parseRequestAllowlist,
   plan,
   PlanValidationError,
@@ -1115,9 +1116,11 @@ function parseVideoFormat(value: string | undefined): VideoFormat | undefined {
 
 function parseCaptionFormatOption(value: string | undefined): CaptionFormat | undefined {
   if (value === undefined) return undefined;
-  const normalized = value.trim().toLowerCase();
-  if (normalized === 'srt' || normalized === 'vtt') return normalized;
-  return fail(`Unknown caption format "${value}". Use srt or vtt.`);
+  try {
+    return parseCaptionFormat(value);
+  } catch (error) {
+    return fail(error instanceof Error ? error.message : String(error));
+  }
 }
 
 function parseQuality(value: string | undefined): ExportQuality | undefined {

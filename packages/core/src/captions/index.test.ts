@@ -102,7 +102,11 @@ describe('caption cues', () => {
       { startMs: 2_000, endMs: 3_000, text: 'Second cue' },
     ]);
     expect(vtt).toBe(
-      'WEBVTT\n\n1\ncap-1\n00:00:00.000 --> 00:00:02.000\nUse &lt;Team&gt; &amp; invite\n\n2\n00:00:02.000 --> 00:00:03.000\nSecond cue\n',
+      'WEBVTT\n\ncap-1\n00:00:00.000 --> 00:00:02.000\nUse &lt;Team&gt; &amp; invite\n\n2\n00:00:02.000 --> 00:00:03.000\nSecond cue\n',
+    );
+    // A cue with an id has one identifier line, never an index line plus an id line.
+    expect(formatVtt([{ startMs: 0, endMs: 1_000, text: 'x', id: 'a-->b' }])).toBe(
+      'WEBVTT\n\na--b\n00:00:00.000 --> 00:00:01.000\nx\n',
     );
     expect(formatVtt([])).toBe('WEBVTT\n');
   });
@@ -148,7 +152,7 @@ describe('caption sidecars', () => {
     const result = writeCaptionSidecar(runDir, { outputPath: output });
     expect(result.format).toBe('vtt');
     expect(readFileSync(output, 'utf8')).toMatch(
-      /^WEBVTT\n\n1\na\n00:00:00\.000 --> 00:00:01\.000\nHello\n$/,
+      /^WEBVTT\n\na\n00:00:00\.000 --> 00:00:01\.000\nHello\n$/,
     );
     expect(() => writeCaptionSidecar(runDir, { format: 'srt', outputPath: output })).toThrow(
       /has a \.vtt extension but the requested format is srt/,
