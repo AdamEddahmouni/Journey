@@ -1,4 +1,5 @@
 import {
+  aiProviderConfigProblem,
   aiProviderFromEnv,
   discover,
   planDeterministic,
@@ -30,7 +31,7 @@ import {
  * against the same rubric as the deterministic benchmark, and records negative
  * results instead of hiding them.
  */
-const enabled = process.env.JOURNEY_AI_BENCH === '1' && aiProviderFromEnv() !== undefined;
+const enabled = process.env.JOURNEY_AI_BENCH === '1';
 const label = process.env.JOURNEY_AI_BENCH_LABEL ?? new Date().toISOString().replace(/[:.]/g, '-');
 const discoveryOptions = { maxPages: 10, maxDepth: 2, timeoutMs: 45_000, headless: true };
 // A bounded subset keeps a slow local model usable; the SPA is repeated to
@@ -105,7 +106,13 @@ function summarize(
 
 describe.skipIf(!enabled)('AI-assisted planning benchmark', () => {
   it('measures a real model against the deterministic baseline', async () => {
-    const ai = aiProviderFromEnv()!;
+    const ai = aiProviderFromEnv();
+    if (!ai) {
+      throw new Error(
+        aiProviderConfigProblem() ??
+          'JOURNEY_AI_BENCH=1 requires a configured provider: JOURNEY_AI_PROVIDER with its API key, or JOURNEY_AI_BASE_URL, JOURNEY_AI_API_KEY and JOURNEY_AI_MODEL.',
+      );
+    }
     const outputDir = join(process.cwd(), 'artifacts', 'j015-ai', label);
     mkdirSync(outputDir, { recursive: true });
 
