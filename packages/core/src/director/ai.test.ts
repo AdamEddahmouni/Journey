@@ -605,4 +605,33 @@ describe('AI provider registry', () => {
       }
     }
   });
+
+  it('resolves every default-endpoint provider from its standard key variable', () => {
+    for (const spec of AI_PROVIDER_SPECS) {
+      if (spec.defaultBaseUrl === undefined) continue;
+      const keyVariable = spec.keyEnv[0];
+      expect(keyVariable, `${spec.id} must document a key variable`).toBeDefined();
+      const config = aiProviderFromEnv({
+        JOURNEY_AI_PROVIDER: spec.id,
+        [keyVariable!]: 'provider-key',
+        JOURNEY_AI_MODEL: 'model-name',
+      });
+      expect(config, `${spec.id} should resolve from ${keyVariable}`).toMatchObject({
+        provider: spec.id,
+        baseUrl: spec.defaultBaseUrl,
+        apiKey: 'provider-key',
+        model: 'model-name',
+      });
+      expect(aiProviderConfigProblem({ JOURNEY_AI_PROVIDER: spec.id })).toMatch(
+        new RegExp(`needs an API key in JOURNEY_AI_API_KEY or ${keyVariable}`),
+      );
+      if (spec.protocol === 'openai-chat') {
+        const request = spec.buildRequest(config!, [{ role: 'user', content: 'hello' }], {
+          json: true,
+        });
+        expect(request.url).toBe(`${spec.defaultBaseUrl}/chat/completions`);
+        expect(request.headers.authorization).toBe('Bearer provider-key');
+      }
+    }
+  });
 });
