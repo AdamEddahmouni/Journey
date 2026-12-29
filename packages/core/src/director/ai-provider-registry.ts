@@ -8,6 +8,7 @@ import { googleProvider } from './ai-providers/google.js';
 import { groqProvider } from './ai-providers/groq.js';
 import { huggingFaceProvider } from './ai-providers/huggingface.js';
 import { mistralProvider } from './ai-providers/mistral.js';
+import { moonshotProvider } from './ai-providers/moonshot.js';
 import { nvidiaProvider } from './ai-providers/nvidia.js';
 import { fireworksProvider } from './ai-providers/fireworks.js';
 import { openAiProvider } from './ai-providers/openai.js';
@@ -42,6 +43,7 @@ export const AI_PROVIDER_SPECS: readonly AiProviderSpec[] = [
   nvidiaProvider,
   cerebrasProvider,
   sambaNovaProvider,
+  moonshotProvider,
 ];
 
 export function findAiProviderSpec(id: string | undefined): AiProviderSpec | undefined {
