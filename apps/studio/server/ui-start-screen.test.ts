@@ -49,6 +49,15 @@ const readyCapabilities: HealthCapabilities = {
   },
 };
 
+const missingVideoCapabilities: HealthCapabilities = {
+  recording: readyCapabilities.recording,
+  export: {
+    ready: false,
+    detail: 'Missing on PATH: ffmpeg and ffprobe.',
+    hint: 'Install FFmpeg and ffprobe, then restart Studio.',
+  },
+};
+
 describe('Studio start screen preconditions', () => {
   it('has a built Studio UI', () => {
     expect(hasUi, 'Run pnpm build before pnpm test:browser').toBe(true);
@@ -258,18 +267,7 @@ describe.skipIf(!hasUi)('Studio start screen', () => {
       runsDir: join(warningDirectory, 'runs'),
       projectsDir: join(warningDirectory, 'projects'),
       uiDir,
-      healthCapabilities: {
-        recording: {
-          ready: true,
-          detail: 'Playwright Chromium is installed.',
-          hint: 'No action needed.',
-        },
-        export: {
-          ready: false,
-          detail: 'Missing on PATH: ffmpeg and ffprobe.',
-          hint: 'Install FFmpeg and ffprobe, then restart Studio.',
-        },
-      },
+      healthCapabilities: missingVideoCapabilities,
     });
     const warningUrl = await warningApp.listen({ port: 0, host: '127.0.0.1' });
     const warningPage = await browser.newPage();
@@ -285,6 +283,12 @@ describe.skipIf(!hasUi)('Studio start screen', () => {
       expect(await warningPage.getByRole('button', { name: 'Try Signal' }).isDisabled()).toBe(
         false,
       );
+      expect(
+        await warningPage.getByText(/You can still load a project and edit it\./).count(),
+      ).toBe(1);
+      expect(
+        await warningPage.getByRole('button', { name: 'Choose project file' }).isDisabled(),
+      ).toBe(false);
     } finally {
       await warningPage.close();
       await warningApp.close();

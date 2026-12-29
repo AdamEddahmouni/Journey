@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { HealthCapabilities, SignalDemoResponse } from '../shared/types.js';
-import { createStudioServer } from './app.js';
+import { createStudioServer, healthCapabilitiesFromProbe, probeHealthCapabilities } from './app.js';
 
 const host = { host: '127.0.0.1:4317' };
 
@@ -138,5 +138,55 @@ describe('Studio start screen API', () => {
     expect(byId.get('complete')).toBe(false);
     expect(byId.get('captured-run')).toBe(true);
     expect(byId.get('failed-export')).toBe(true);
+  });
+});
+
+describe('Studio health capability probing', () => {
+  it('detects ffmpeg and ffprobe missing from a real PATH lookup', () => {
+    const emptyPath = mkdtempSync(join(tmpdir(), 'journey-empty-path-'));
+    try {
+      const capabilities = probeHealthCapabilities({ PATH: emptyPath });
+      expect(capabilities.export.ready).toBe(false);
+      expect(capabilities.export.detail).toBe('Missing on PATH: ffmpeg and ffprobe.');
+      expect(capabilities.export.hint).toContain('journey doctor');
+    } finally {
+      rmSync(emptyPath, { recursive: true, force: true });
+    }
+  });
+
+  it('names only the missing tool and keeps recording independent of export', () => {
+    const capabilities = healthCapabilitiesFromProbe({
+      chromium: { ok: true, hint: 'No action needed.' },
+      ffmpeg: true,
+      ffprobe: false,
+    });
+    expect(capabilities.recording).toEqual({
+      ready: true,
+      detail: 'Playwright Chromium is installed.',
+      hint: 'No action needed.',
+    });
+    expect(capabilities.export).toEqual({
+      ready: false,
+      detail: 'Missing on PATH: ffprobe.',
+      hint: expect.stringContaining('journey doctor'),
+    });
+  });
+
+  it('reports export ready only when both tools answer and keeps recording status separate', () => {
+    const capabilities = healthCapabilitiesFromProbe({
+      chromium: { ok: false, hint: 'Install Chromium.' },
+      ffmpeg: true,
+      ffprobe: true,
+    });
+    expect(capabilities.recording).toEqual({
+      ready: false,
+      detail: 'Playwright Chromium is missing or incomplete.',
+      hint: 'Install Chromium.',
+    });
+    expect(capabilities.export).toEqual({
+      ready: true,
+      detail: 'FFmpeg and ffprobe are available.',
+      hint: expect.stringContaining('ffmpeg.org'),
+    });
   });
 });

@@ -633,21 +633,22 @@ export async function createStudioServer(
   return app;
 }
 
-/** Local capabilities shown as non-blocking warnings on the start screen. */
-function defaultHealthCapabilities(): HealthCapabilities {
-  const chromium = checkChromium();
-  const ffmpeg = spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status === 0;
-  const ffprobe = spawnSync('ffprobe', ['-version'], { stdio: 'ignore' }).status === 0;
-  const missing = [!ffmpeg ? 'ffmpeg' : null, !ffprobe ? 'ffprobe' : null].filter(
+/** Build start-screen capabilities from raw probe results. Pure for tests. */
+export function healthCapabilitiesFromProbe(probe: {
+  chromium: ReturnType<typeof checkChromium>;
+  ffmpeg: boolean;
+  ffprobe: boolean;
+}): HealthCapabilities {
+  const missing = [!probe.ffmpeg ? 'ffmpeg' : null, !probe.ffprobe ? 'ffprobe' : null].filter(
     (name): name is string => name !== null,
   );
   return {
     recording: {
-      ready: chromium.ok,
-      detail: chromium.ok
+      ready: probe.chromium.ok,
+      detail: probe.chromium.ok
         ? 'Playwright Chromium is installed.'
         : 'Playwright Chromium is missing or incomplete.',
-      hint: chromium.hint,
+      hint: probe.chromium.hint,
     },
     export: {
       ready: missing.length === 0,
@@ -658,6 +659,22 @@ function defaultHealthCapabilities(): HealthCapabilities {
       hint: 'Install FFmpeg and ffprobe from the same installation and add its bin directory to PATH, or run journey doctor for a full environment check: https://ffmpeg.org/download.html',
     },
   };
+}
+
+/** Probe the tools Studio needs. The environment is injectable so missing tools are testable. */
+export function probeHealthCapabilities(env: NodeJS.ProcessEnv = process.env): HealthCapabilities {
+  const available = (tool: 'ffmpeg' | 'ffprobe'): boolean =>
+    spawnSync(tool, ['-version'], { stdio: 'ignore', env }).status === 0;
+  return healthCapabilitiesFromProbe({
+    chromium: checkChromium(),
+    ffmpeg: available('ffmpeg'),
+    ffprobe: available('ffprobe'),
+  });
+}
+
+/** Local capabilities shown as non-blocking warnings on the start screen. */
+function defaultHealthCapabilities(): HealthCapabilities {
+  return probeHealthCapabilities();
 }
 
 /** Locate the Signal fixture packaged with Studio (assets/signal). */
