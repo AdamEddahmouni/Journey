@@ -46,7 +46,7 @@ Read [docs/architecture/overview.md](docs/architecture/overview.md) before chang
 3. Plan: acceptance criteria and the evidence that will prove them. For parallel work, record the task,
    its owner, base SHA, claimed paths and state in a task record (see
    [task-coordination.md](docs/engineering/task-coordination.md)).
-4. Implement on an isolated branch and worktree, in focused commits.
+4. Implement on an isolated branch and worktree, in focused Conventional Commits. Use a matching PR title for the squash commit; do not use a generated merge subject.
 5. Validate, then read your own complete diff.
 6. Prepare a PR with what changed, why, and the real verification output.
 

@@ -219,9 +219,10 @@ the usage guides.
 
 #### Release records
 
-| Document                                                          | Status   |
-| ----------------------------------------------------------------- | -------- |
-| [Journey v0.3.0 - Instrumented demonstrations](release/v0.3.0.md) | snapshot |
+| Document                                                               | Status   |
+| ---------------------------------------------------------------------- | -------- |
+| [Conventional commit release history](release/conventional-history.md) | current  |
+| [Journey v0.3.0 - Instrumented demonstrations](release/v0.3.0.md)      | snapshot |
 
 #### Release history
 
@@ -256,5 +257,5 @@ the usage guides.
 | [Example demonstration videos](../examples/videos/README.md)                       | current    |
 | [Tests](../tests/README.md)                                                        | current    |
 
-_112 documents listed, generated from [manifest.json](manifest.json). See that file for the 5 explicit exemptions._
+_113 documents listed, generated from [manifest.json](manifest.json). See that file for the 7 explicit exemptions._
 <!-- docs-catalog:end -->

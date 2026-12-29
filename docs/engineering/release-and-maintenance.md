@@ -14,6 +14,44 @@ maintainer-only activity and always require explicit authorization.
 - Release state is recorded in [`docs/releases.json`](../releases.json). The current product version
   needs an entry there whose date matches `CHANGELOG.md`; `pnpm check:docs` fails otherwise.
 
+## Release Please
+
+[Release Please](https://github.com/googleapis/release-please) prepares a draft release PR based on
+Conventional Commits merged to main. It uses the actual pinned Google action, the root
+`.release-please-manifest.json` and `release-please-config.json`. Journey releases as one
+version; it does not release its internal workspace packages separately.
+
+- The [Release Please workflow](https://github.com/AdamEddahmouni/Journey/actions/workflows/release-please.yml)
+  is manually dispatched on main. It proposes a release PR, not a tag or an npm upload.
+- It uses the built-in `GITHUB_TOKEN`. In repository **Settings → Actions → General**, enable
+  **Allow GitHub Actions to create and approve pull requests** if needed. Do not grant auto-approval.
+- Pull requests opened or updated by the workflow use `GITHUB_TOKEN`. GitHub queues
+  `pull_request` workflows on those PRs (`opened`, `synchronize`, `reopened`) in an
+  **approval-required** state; a maintainer with write access must choose **Approve workflows to run**
+  on the release PR before branch CI (including `conventional-title`) runs. Pushes from the same token
+  do **not** start `push` workflows. Public repositories now block new `pull_request_target` workflows
+  by default, so `conventional-title` uses `pull_request` like the other checks. To run workflows
+  without manual approval, the release PR would need a different credential (for example a GitHub App
+  installation token or PAT) — Journey keeps the built-in token so publication stays approval-gated.
+- After a release PR merges with `skip-github-release: true`, the workflow relabels merged
+  `release-please--branches--main…` pull requests from `autorelease: pending` to `autorelease: tagged`
+  so the next Release Please run is not blocked.
+- It starts only from a tagged, publicly published stable version whose source record, workspace
+  version and manifest agree. For an existing manually prepared candidate, finish that release
+  before running Release Please. Never fabricate a tag or a publication record to bootstrap it.
+- `feat:` proposes a feature release, `fix:` and `perf:` propose patches, and breaking changes
+  (marked with `!` or `BREAKING CHANGE:`) follow the configured pre-1.0 versioning policy.
+  The generated [conventional commit history](../release/conventional-history.md) is separate
+  from the curated changelog. Review its scope and edit the candidate release notes before approval.
+- The workflow adapts the generated PR to Journey's release registry and docs. Review the draft,
+  approve CI if requested, and complete the release procedure below. Tag and publish only after
+  the maintainer explicitly authorizes the exact qualified commit. The npm trusted publisher stays
+  restricted to `publish-npm.yml`.
+
+Require the `conventional-title` check in **main** branch protection and configure squash merges to use
+the PR title and description. This preserves the commit semantics consumed by Release Please.
+Do not force-merge a draft release PR or automatically publish on every main push.
+
 ## Release procedure
 
 A release is a **release-class** change: every step is checked, and the maintainer signs off. Do the
