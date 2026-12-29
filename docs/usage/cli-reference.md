@@ -310,9 +310,11 @@ Target resolution is conservative and bounded (5 seconds by default):
 3. If several controls match, it re-resolves by region and heading context: it accepts the
    candidate only when exactly one is in the same labeled landmark (`dialog`, `form`, `main`,
    `nav` and similar) or has the same nearest heading as the previous resolved target. This
-   handles re-rendered nodes with duplicate names and records `region-context`. If no unique
-   candidate remains, the step stops with `AmbiguousTargetError` and lists the candidates;
-   live presentation pauses at that step instead of guessing.
+   handles re-rendered nodes with duplicate names and records `region-context`. The remembered
+   context is cleared on navigation and when a click changes the visible view (for example opens
+   a dialog or switches a tab). If no unique candidate remains, the step stops with
+   `AmbiguousTargetError` and lists the candidates; live presentation pauses at that step instead
+   of guessing.
 4. Only then does it accept one uniquely equivalent control: same role or label, near-identical
    accessible name, using region and heading context when several controls are equivalent. An
    ambiguous match fails explicitly instead of guessing.

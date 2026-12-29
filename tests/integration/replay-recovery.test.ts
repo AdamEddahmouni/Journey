@@ -77,6 +77,21 @@ beforeAll(async () => {
     ),
     '/saved-billing': html('<h1>Billing saved</h1>'),
     '/saved-profile': html('<h1>Profile saved</h1>'),
+    // A click opens a dialog with another Save button; the old main region must
+    // not choose the background Save for the next step.
+    '/view-dialog': html(
+      `<button type="button" data-open="invite">Open invite</button>
+      <button type="button" id="background-save">Save</button>
+      <div role="dialog" aria-labelledby="invite-title" hidden>
+        <h2 id="invite-title">Invite</h2>
+        <button type="button" id="dialog-save">Save</button>
+      </div>`,
+      `document.querySelector('[data-open="invite"]').addEventListener('click', () => {
+        document.querySelector('[role="dialog"]').removeAttribute('hidden');
+      });
+      document.getElementById('background-save').addEventListener('click', () => { document.body.dataset.clicked = 'background-save'; });
+      document.getElementById('dialog-save').addEventListener('click', () => { document.body.dataset.clicked = 'dialog-save'; });`,
+    ),
   });
   server = started.server;
   origin = started.origin;
@@ -213,5 +228,30 @@ describe('replay recovery', () => {
     expect(message).toContain('form: Billing');
     expect(message).toContain('form: Profile');
     expect(message).toContain('refusing to guess');
+  }, 120_000);
+
+  it('clears region context after opening a dialog and pauses instead of picking the old region', async () => {
+    const project = projectWithSteps('/view-dialog', [
+      { id: 'step-001', action: 'navigate', url: `${origin}/view-dialog` },
+      {
+        id: 'step-002',
+        action: 'click',
+        target: { strategy: 'role', role: 'button', name: 'Open invite' },
+      },
+      {
+        id: 'step-003',
+        action: 'click',
+        target: { strategy: 'role', role: 'button', name: 'Save' },
+      },
+    ]);
+    const error = await previewProject(project, {
+      headed: false,
+      recoveryBudgetMs: 1_500,
+    }).catch((cause: unknown) => cause);
+    expect(error).toBeInstanceOf(AmbiguousTargetError);
+    const message = error instanceof Error ? error.message : String(error);
+    expect(message).toContain('resolved to 2 elements');
+    expect(message).toContain('main: Recovery fixture');
+    expect(message).toContain('dialog: Invite');
   }, 120_000);
 });

@@ -206,6 +206,7 @@ export class Actor {
 
   private async click(target: ElementTarget, motion?: PointerMotion): Promise<void> {
     const beforeUrl = this.page.url();
+    const beforeView = await this.viewStateFingerprint();
     const resolved = await this.resolve(target, 'click');
     const label = await this.describe(resolved);
     assertActionAllowed(label, this.options.policy);
@@ -224,6 +225,43 @@ export class Actor {
     await this.page.waitForLoadState('domcontentloaded', { timeout: 3_000 }).catch(() => {});
     await this.settle();
     this.recordNavigation(beforeUrl);
+    if (beforeView !== (await this.viewStateFingerprint())) this.targetContext = null;
+  }
+
+  /**
+   * Fingerprint the visible view state so a click that opens a dialog or
+   * switches a tab/disclosure clears the previous target's region and heading
+   * before the next duplicate-name target is resolved.
+   */
+  private async viewStateFingerprint(): Promise<string> {
+    return this.page
+      .evaluate(() => {
+        const clean = (value: string | null | undefined): string =>
+          (value ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
+        const dialogs = Array.from(
+          document.querySelectorAll(
+            'dialog[open], [role="dialog"]:not([hidden]), [role="alertdialog"]:not([hidden]), [aria-modal="true"]:not([hidden])',
+          ),
+        )
+          .map((el) =>
+            clean(
+              el.getAttribute('aria-label') ??
+                el.querySelector('h1,h2,h3,h4,h5,h6')?.textContent ??
+                el.textContent,
+            ),
+          )
+          .join('|');
+        const selected = Array.from(
+          document.querySelectorAll(
+            '[aria-selected="true"], [aria-expanded="true"], [aria-pressed="true"]',
+          ),
+        )
+          .map((el) => clean(el.getAttribute('aria-label') ?? el.textContent))
+          .join('|');
+        const hidden = document.querySelectorAll('[hidden], [aria-hidden="true"]').length;
+        return `${dialogs}::${selected}::${hidden}`;
+      })
+      .catch(() => 'unavailable');
   }
 
   /**
