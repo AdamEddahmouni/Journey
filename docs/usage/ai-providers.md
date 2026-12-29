@@ -77,6 +77,7 @@ Rules that apply to every provider:
 - `dashscope` - Alibaba DashScope (Qwen); key `DASHSCOPE_API_KEY`; `https://dashscope-intl.aliyuncs.com/compatible-mode/v1`
 - `minimax` - MiniMax; key `MINIMAX_API_KEY`; `https://api.minimax.io/v1`
 - `deepinfra` - DeepInfra; key `DEEPINFRA_API_KEY`; `https://api.deepinfra.com/v1/openai`
+- `ollama-cloud` - Ollama Cloud; key `OLLAMA_API_KEY`; `https://ollama.com/v1`
 
 Provider-specific sections below give the exact endpoint, key variable, model example and request
 shape. Some compatible clouds omit `response_format` and rely on the JSON prompt plus validation
@@ -495,6 +496,25 @@ export JOURNEY_AI_MODEL=deepseek-ai/DeepSeek-V4-Flash-0731
 - **Model examples:** use the exact DeepInfra model id, such as
   `deepseek-ai/DeepSeek-V4-Flash-0731`, or another model from the DeepInfra catalog.
 - **Aliases:** `deep-infra`.
+
+## Ollama Cloud
+
+```sh
+export JOURNEY_AI_PROVIDER=ollama-cloud
+export OLLAMA_API_KEY=...
+export JOURNEY_AI_MODEL=gemma4:31b
+```
+
+- **Endpoint:** `https://ollama.com/v1/chat/completions`; override with `JOURNEY_AI_BASE_URL` for a
+  proxy.
+- **Auth:** `Authorization: Bearer $OLLAMA_API_KEY` (or `JOURNEY_AI_API_KEY`).
+- **Request:** OpenAI-compatible Chat Completions without `response_format`; Journey requests JSON
+  in the prompt and checks it with validation.
+- **Model examples:** use the exact Ollama cloud model name, such as `gemma4:31b`.
+- **Aliases:** `ollama`.
+- **Self-hosted Ollama:** use the generic `openai-compatible` provider with
+  `JOURNEY_AI_BASE_URL=http://127.0.0.1:11434/v1` and a local model name. Loopback HTTP is allowed; no
+  cloud key is needed.
 
 ## Status and verification
 
