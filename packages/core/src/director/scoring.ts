@@ -7,6 +7,7 @@
  * browser and lets tests check the ranking rules directly.
  */
 
+import type { JourneyStep } from '@journey/protocol';
 import type { DiscoveredElement } from '../explorer/index.js';
 import { elementKey } from '../identity.js';
 
@@ -158,4 +159,67 @@ export function rankCandidates<T extends RankedCandidate>(entries: readonly T[])
 /** The winning candidate under `compareCandidateOrder`, if any. */
 export function bestCandidate<T extends RankedCandidate>(entries: readonly T[]): T | undefined {
   return rankCandidates(entries)[0];
+}
+
+/** Human-readable identity of one candidate target. */
+export function describeElement(element: DiscoveredElement): string {
+  return `${element.role} "${element.name}"`;
+}
+
+/** One side of a ranked interaction choice: what it is, its score and why. */
+export interface InteractionOutcome {
+  /** Control description, or a page URL when the choice was a page transition. */
+  target: string;
+  score: number;
+  reasons: string[];
+}
+
+/** Why one ranked interaction won, what it beat and what counts as success. */
+export interface InteractionExplanation {
+  pageUrl: string;
+  /** Id of the step the chosen interaction produced. */
+  stepId: string;
+  action: JourneyStep['action'];
+  chosen: InteractionOutcome;
+  /** Other ranked candidates, strongest first; page transitions record considered pages. */
+  alternatives: InteractionOutcome[];
+  successCondition: string;
+}
+
+/** Plain-language success condition for a planned step on one control. */
+export function successConditionFor(
+  element: DiscoveredElement,
+  action: JourneyStep['action'],
+): string {
+  const target = describeElement(element);
+  switch (action) {
+    case 'type':
+      return `The field ${target} contains the entered value.`;
+    case 'select':
+      return `The control ${target} selects its planned option.`;
+    case 'click':
+      if (['checkbox', 'radio', 'switch'].includes(element.role)) {
+        return `The control ${target} changes to its selected state.`;
+      }
+      if (isViewSwitch(element)) return `The view controlled by ${target} becomes visible.`;
+      if (isToggle(element)) return `The disclosure ${target} opens.`;
+      if (element.role === 'link') {
+        return element.href
+          ? `The page at ${element.href} opens.`
+          : `The link ${target} opens its target.`;
+      }
+      return `The action of ${target} completes.`;
+    case 'scroll':
+      return `The section ${target} is in view.`;
+    case 'hover':
+      return `The control ${target} shows its hover state.`;
+    case 'focus':
+      return `The control ${target} has focus.`;
+    case 'navigate':
+      return 'The planned page is open.';
+    case 'wait':
+      return 'The wait completes.';
+    case 'assert':
+      return `The target ${target} matches the asserted state.`;
+  }
 }
