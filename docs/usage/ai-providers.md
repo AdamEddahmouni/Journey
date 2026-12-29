@@ -66,6 +66,7 @@ Rules that apply to every provider:
 - `mistral` - Mistral AI; key `MISTRAL_API_KEY`; `https://api.mistral.ai/v1`
 - `deepseek` - DeepSeek; key `DEEPSEEK_API_KEY`; `https://api.deepseek.com`
 - `xai` - xAI; key `XAI_API_KEY`; `https://api.grok.com/v1`
+- `together` - Together AI; key `TOGETHER_API_KEY`; `https://api.together.ai/v1`
 
 Provider-specific sections below give the exact endpoint, key variable, model example and request
 shape. Some compatible clouds omit `response_format` and rely on the JSON prompt plus validation
@@ -281,6 +282,23 @@ export JOURNEY_AI_MODEL=grok-4.7
 - **Request:** OpenAI-compatible Chat Completions with `response_format: { "type": "json_object" }`.
 - **Model examples:** `grok-4.7`, `grok-4.6` or another model available to your account.
 - **Aliases:** `grok`.
+
+## Together AI
+
+```sh
+export JOURNEY_AI_PROVIDER=together
+export TOGETHER_API_KEY=...
+export JOURNEY_AI_MODEL=MiniMaxAI/MiniMax-M3.1-Flash
+```
+
+- **Endpoint:** `https://api.together.ai/v1/chat/completions`; override with `JOURNEY_AI_BASE_URL`
+  for a proxy.
+- **Auth:** `Authorization: Bearer $TOGETHER_API_KEY` (or `JOURNEY_AI_API_KEY`).
+- **Request:** OpenAI-compatible Chat Completions without `response_format`; Journey requests JSON
+  in the prompt and checks it with validation.
+- **Model examples:** use the exact Together model id, including its organization prefix, such as
+  `MiniMaxAI/MiniMax-M3.1-Flash`.
+- **Aliases:** `together-ai`.
 
 ## Status and verification
 
