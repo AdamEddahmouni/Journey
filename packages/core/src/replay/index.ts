@@ -46,6 +46,7 @@ import {
   type SideEffectGuardReport,
 } from '../safety/index.js';
 import { newJourneyContext, requestGuardFor } from '../browser.js';
+import { elapsedMs, type PhaseTimings } from '../timings.js';
 import { APPLICATION_VIEWPORT, type Timeline, type TimelineEvent } from '../timeline.js';
 import { assertValidProject } from '../validation/index.js';
 import { ExportCache, exportCacheKey, type ExportCacheOptions } from './cache.js';
@@ -81,6 +82,8 @@ export interface RecordResult {
   recoveries: RecoveryDecision[];
   /** The guard report, present when no-side-effects mode was enabled. */
   guard?: SideEffectGuardReport | undefined;
+  /** Local wall-clock phase durations for the capture and export. */
+  timings?: PhaseTimings | undefined;
 }
 
 export interface RunManifest {
@@ -120,6 +123,8 @@ export interface RunManifest {
   error?: string | undefined;
   /** Redacted report of the opt-in no-side-effects guard, when enabled. */
   guard?: SideEffectGuardReport | undefined;
+  /** Local wall-clock phase durations; absent on runs from older versions. */
+  timings?: PhaseTimings | undefined;
   /**
    * Where the run came from. Browser runs omit it for compatibility; desktop
    * projections set `desktop` and the original session id (ADR 0009).
@@ -200,13 +205,17 @@ export async function recordProject(
   };
 
   options.onProgress?.('Launching browser');
+  const launchStartedAt = performance.now();
   const browser = await chromium.launch({ headless: !options.headed }).catch((error: unknown) => {
     // The run directory already exists: record why nothing will be in it.
     manifest.status = 'failed';
     manifest.error = error instanceof Error ? error.message : String(error);
+    manifest.timings = { launchMs: elapsedMs(launchStartedAt) };
     writeManifest();
     throw error;
   });
+  const captureStartedAt = performance.now();
+  manifest.timings = { launchMs: elapsedMs(launchStartedAt) };
 
   try {
     const policy = createSafetyPolicy(project.target.url, {
@@ -339,6 +348,7 @@ export async function recordProject(
     manifest.frames = capture.frames.length;
     manifest.framesBytes = capture.bytes();
     manifest.captureDurationMs = endedAtMs;
+    manifest.timings = { ...manifest.timings, captureMs: elapsedMs(captureStartedAt) };
 
     if (failure !== undefined) {
       manifest.status = status;
@@ -364,6 +374,7 @@ export async function recordProject(
       try {
         options.onProgress?.('Composing video', 0);
         videoPath = join(runDir, 'demo.mp4');
+        const composeStartedAt = performance.now();
         const composed = await composeVideo({
           runDir,
           frames: capture.frames,
@@ -396,6 +407,11 @@ export async function recordProject(
           fps: composed.fps,
           frames: composed.renderedFrames,
         };
+        manifest.timings = {
+          ...manifest.timings,
+          ...(composed.timings ?? {}),
+          exportMs: elapsedMs(composeStartedAt),
+        };
       } catch (error) {
         manifest.status = options.signal?.aborted ? 'cancelled' : 'failed';
         manifest.failureStage = 'export';
@@ -419,6 +435,7 @@ export async function recordProject(
       output: manifest.output ?? null,
       recoveries: [...actor.recoveries],
       ...(manifest.guard === undefined ? {} : { guard: manifest.guard }),
+      ...(manifest.timings === undefined ? {} : { timings: manifest.timings }),
     };
   } catch (error) {
     // Setup failures (context, navigation guard, capture start) have no
@@ -564,6 +581,8 @@ export interface ExportOptions {
   cache?: boolean | ExportCacheOptions | undefined;
   /** Reports whether this export came from the cache, for CLI/Studio display. */
   onCache?: ((hit: boolean) => void) | undefined;
+  /** Reports the local export phase timings once the export succeeds. */
+  onTimings?: ((timings: PhaseTimings) => void) | undefined;
   onProgress?: ((fraction: number) => void) | undefined;
   signal?: AbortSignal | undefined;
 }
@@ -573,6 +592,7 @@ export async function exportRun(runDirInput: string, options: ExportOptions = {}
   // A cancelled export is cancelled even when a cached artifact exists: the
   // caller asked to stop, not to be handed a result.
   if (options.signal?.aborted) throw new Error('Export cancelled.');
+  const exportStartedAt = performance.now();
   const runDir = resolve(runDirInput);
   const timelinePath = join(runDir, 'timeline.json');
   const framesPath = join(runDir, 'frames.json');
@@ -626,39 +646,49 @@ export async function exportRun(runDirInput: string, options: ExportOptions = {}
     cacheOption === false || cacheConfig.enabled === false
       ? null
       : new ExportCache(runDir, cacheConfig);
-  const framesDigest = sha256(
-    [
-      framesRaw,
-      ...frames.map(
-        (frame) =>
-          `${frame.file}\u0000${frame.tMs}\u0000${sha256(
-            readFileSync(join(runDir, 'frames', frame.file)),
-          )}`,
-      ),
-    ].join('\n'),
-  );
-  const cacheKey = cache
-    ? exportCacheKey({
-        format,
-        quality: options.quality ?? 'balanced',
-        gifPalette: options.gifPalette ?? 'auto',
-        theme,
-        fps,
-        stage,
-        motion,
-        pace,
-        appearance,
-        elements: stored?.elements ?? [],
-        brand: stored?.brand ?? null,
-        timelineDigest: sha256(timelineRaw),
-        framesDigest,
-      })
-    : null;
-  const cached = cache && cacheKey ? cache.get(cacheKey, format, outputPath) : null;
+  const cacheStartedAt = performance.now();
+  let cacheKey: string | null = null;
+  let cached: ReturnType<ExportCache['get']> = null;
+  if (cache) {
+    const framesDigest = sha256(
+      [
+        framesRaw,
+        ...frames.map(
+          (frame) =>
+            `${frame.file}\u0000${frame.tMs}\u0000${sha256(
+              readFileSync(join(runDir, 'frames', frame.file)),
+            )}`,
+        ),
+      ].join('\n'),
+    );
+    cacheKey = exportCacheKey({
+      format,
+      quality: options.quality ?? 'balanced',
+      gifPalette: options.gifPalette ?? 'auto',
+      theme,
+      fps,
+      stage,
+      motion,
+      pace,
+      appearance,
+      elements: stored?.elements ?? [],
+      brand: stored?.brand ?? null,
+      timelineDigest: sha256(timelineRaw),
+      framesDigest,
+    });
+    cached = cache.get(cacheKey, format, outputPath);
+  }
+  const cacheMs = cache ? elapsedMs(cacheStartedAt) : 0;
 
+  const timings: PhaseTimings = { cacheMs, cacheHit: false };
   let composed: ComposeResult;
   if (cached?.media) {
     composed = cached.media;
+    timings.cacheHit = true;
+    // A cache hit performs no compositor rebuild, render or encode work.
+    timings.rebuildMs = 0;
+    timings.renderMs = 0;
+    timings.encodeMs = 0;
     options.onCache?.(true);
     options.onProgress?.(1);
   } else {
@@ -681,10 +711,23 @@ export async function exportRun(runDirInput: string, options: ExportOptions = {}
       onProgress: options.onProgress,
     });
     options.onCache?.(false);
+    if (composed.timings) {
+      timings.rebuildMs = composed.timings.rebuildMs;
+      timings.renderMs = composed.timings.renderMs;
+      timings.encodeMs = composed.timings.encodeMs;
+    }
     if (cache && cacheKey) {
-      cache.put(cacheKey, format, outputPath, composed);
+      // Cache only the media description: timings describe this call, not the artifact.
+      cache.put(cacheKey, format, outputPath, {
+        durationMs: composed.durationMs,
+        renderedFrames: composed.renderedFrames,
+        width: composed.width,
+        height: composed.height,
+        fps: composed.fps,
+      });
     }
   }
+  timings.exportMs = elapsedMs(exportStartedAt);
 
   if (manifest) {
     // Record only videos that live inside the run directory: the Studio serves
@@ -708,6 +751,7 @@ export async function exportRun(runDirInput: string, options: ExportOptions = {}
           fps: composed.fps,
           frames: composed.renderedFrames,
         },
+        timings: { ...manifest.timings, ...timings },
       };
       if (recovered) {
         delete updated.error;
@@ -716,6 +760,7 @@ export async function exportRun(runDirInput: string, options: ExportOptions = {}
       writeFileSync(manifestPath, `${JSON.stringify(updated, null, 2)}\n`);
     }
   }
+  options.onTimings?.(timings);
 
   return outputPath;
 }
@@ -810,6 +855,21 @@ const runManifestSchema = z.object({
         recovered: z.string(),
       }),
     )
+    .optional(),
+  timings: z
+    .object({
+      launchMs: z.number().nonnegative().optional(),
+      discoveryMs: z.number().nonnegative().optional(),
+      planningMs: z.number().nonnegative().optional(),
+      planTotalMs: z.number().nonnegative().optional(),
+      captureMs: z.number().nonnegative().optional(),
+      rebuildMs: z.number().nonnegative().optional(),
+      renderMs: z.number().nonnegative().optional(),
+      encodeMs: z.number().nonnegative().optional(),
+      cacheMs: z.number().nonnegative().optional(),
+      cacheHit: z.boolean().optional(),
+      exportMs: z.number().nonnegative().optional(),
+    })
     .optional(),
 });
 

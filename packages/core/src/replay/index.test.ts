@@ -121,6 +121,16 @@ describe('run directories', () => {
       durationMs: 5_000,
       framesBytes: 1_234_567,
       output: { width: 1_280, height: 720, fps: 30, frames: 150 },
+      timings: {
+        launchMs: 120,
+        captureMs: 800,
+        rebuildMs: 10,
+        renderMs: 90,
+        encodeMs: 50,
+        cacheMs: 5,
+        cacheHit: false,
+        exportMs: 155,
+      },
     });
     write('unknown-status', {
       ...base,
@@ -132,6 +142,12 @@ describe('run directories', () => {
 
     expect(listRuns(runsDir).map((run) => run.id)).toEqual(['exported', 'captured', 'legacy']);
     expect(listRuns(runsDir).find((run) => run.id === 'exported')?.framesBytes).toBe(1_234_567);
+    expect(listRuns(runsDir).find((run) => run.id === 'exported')?.timings).toMatchObject({
+      launchMs: 120,
+      captureMs: 800,
+      cacheHit: false,
+      exportMs: 155,
+    });
   });
 
   it('keeps reported recoveries in the run manifest', () => {

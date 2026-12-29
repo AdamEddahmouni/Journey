@@ -29,6 +29,7 @@ import {
   type DiscoveryResult,
 } from '../explorer/index.js';
 import { elementKey, normalizeName } from '../identity.js';
+import { elapsedMs, type PhaseTimings } from '../timings.js';
 import { stripFragment } from '../url.js';
 import {
   bestCandidate,
@@ -408,6 +409,8 @@ export interface PlanResult {
    * absent when an AI plan was accepted, since scenes are its own.
    */
   narrative?: NarrativePlan;
+  /** Local wall-clock phase durations for this call; never sent anywhere. */
+  timings: PhaseTimings;
 }
 
 const DEFAULT_MAX_STEPS = 16;
@@ -421,17 +424,31 @@ const MULTI_PAGE_LIMIT = 3;
 
 export async function plan(request: PlanRequest): Promise<PlanResult> {
   const maxSteps = request.maxSteps ?? DEFAULT_MAX_STEPS;
+  const startedAt = performance.now();
   request.signal?.throwIfAborted();
 
   if (request.mode === 'manual') {
+    const planningStartedAt = performance.now();
     const steps = request.manualSteps ?? [];
     assertValidPlan(steps, { targetUrl: request.url });
-    return { steps, planner: 'manual', notes: [] };
+    return {
+      steps,
+      planner: 'manual',
+      notes: [],
+      timings: {
+        discoveryMs: 0,
+        planningMs: elapsedMs(planningStartedAt),
+        planTotalMs: elapsedMs(startedAt),
+      },
+    };
   }
 
-  const discovery =
-    request.discovery ??
-    (await discover(request.url, {
+  const discoveryStartedAt = performance.now();
+  let discovery: DiscoveryResult;
+  if (request.discovery) {
+    discovery = request.discovery;
+  } else {
+    discovery = await discover(request.url, {
       ...DEFAULT_EXPLORER_OPTIONS,
       timeoutMs: request.explorerTimeoutMs ?? DEFAULT_EXPLORER_OPTIONS.timeoutMs,
       maxPages: request.explorerMaxPages ?? DEFAULT_EXPLORER_OPTIONS.maxPages,
@@ -440,7 +457,15 @@ export async function plan(request: PlanRequest): Promise<PlanResult> {
       noSideEffects: request.noSideEffects,
       allowRequests: request.allowRequests,
       signal: request.signal,
-    }));
+    });
+  }
+  const discoveryMs = request.discovery ? 0 : elapsedMs(discoveryStartedAt);
+  const planningStartedAt = performance.now();
+  const timings = (): PhaseTimings => ({
+    discoveryMs,
+    planningMs: elapsedMs(planningStartedAt),
+    planTotalMs: elapsedMs(startedAt),
+  });
   request.signal?.throwIfAborted();
 
   const narrative = planNarrativeDeterministic(discovery, maxSteps, request.goal, {
@@ -484,6 +509,7 @@ export async function plan(request: PlanRequest): Promise<PlanResult> {
       planner: 'automatic',
       notes: fallbackNotes,
       narrative: narrativeForResult,
+      timings: timings(),
     };
   }
 
@@ -496,6 +522,7 @@ export async function plan(request: PlanRequest): Promise<PlanResult> {
         ...fallbackNotes,
       ],
       narrative: narrativeForResult,
+      timings: timings(),
     };
   }
 
@@ -531,12 +558,14 @@ export async function plan(request: PlanRequest): Promise<PlanResult> {
           ...accepted.notes,
         ],
         narrative: narrativeForResult,
+        timings: timings(),
       };
     }
     return {
       steps: accepted.steps,
       planner: 'ai',
       notes: [...discoveryNotes, ...outcome.notes, ...accepted.notes],
+      timings: timings(),
     };
   } catch (error) {
     // A cancelled plan must not be disguised as a successful deterministic one.
@@ -549,6 +578,7 @@ export async function plan(request: PlanRequest): Promise<PlanResult> {
         ...fallbackNotes,
       ],
       narrative: narrativeForResult,
+      timings: timings(),
     };
   }
 }

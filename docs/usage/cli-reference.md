@@ -235,6 +235,11 @@ page limit, the discovery timeout or the depth limit, the plan notes name the li
 larger `--max-pages`, `--discovery-timeout` or `--max-depth` value. With `--json` the file is
 still written; the JSON document goes to stdout and the file note to stderr.
 
+Planning reports local `timings` in `--json` output, the CI document and `generate`: `discoveryMs`
+(time spent discovering inside the call, `0` when an existing discovery is reused), `planningMs`
+(planning after discovery, including an AI request) and `planTotalMs` (the whole call). Each phase
+is measured separately and stays on this machine.
+
 ## `validate <file>`
 
 ```text
@@ -290,8 +295,8 @@ Executes the project, captures frames and the interaction timeline, and composes
 | `--no-side-effects`             | off              | Block state-changing requests and stop fail-closed    |
 | `--allow-request <entry>`       | none             | Allow one state-changing request (repeatable)         |
 
-The command prints the run directory and video path, plus every target recovery it made. A blocked
-request ends the run fail-closed: the manifest records `status: "failed"`, `failureStage:
+The command prints the run directory, video path, a local timing line and every target recovery it
+made. A blocked request ends the run fail-closed: the manifest records `status: "failed"`, `failureStage:
 "guard"` and the redacted `guard` report, and the command exits with code 3. Ctrl+C
 cancels through the engine's normal path: the browser closes, the encoder stops, and the run
 manifest records `cancelled` instead of leaving a half-written run.
@@ -382,6 +387,12 @@ quantizes timing. See [Export formats](#export-formats).
 x264 preset (crf 26) for iteration, `balanced` is the previous default (medium, crf 18) and
 `high` uses the slow preset (crf 16) for the final output. For WebM the same three levels map to
 VP9 crf 38/32/26 and a faster or slower `cpu-used`.
+
+`journey export` reports local `timings` in the printout, the CI document and `run.json`:
+`cacheMs` (digest and cache lookup), `cacheHit`, `rebuildMs` (frame order, layout and motion plans),
+`renderMs` (canvas frames streamed into the encoder, including encoder backpressure), `encodeMs`
+(final encoder flush and close) and `exportMs` (the whole call). A cache hit reports zero
+`rebuildMs`, `renderMs` and `encodeMs` because no compose work happens.
 
 Exports are content-addressed and cached per run: an identical export (same timeline, frames,
 project presentation, overlays, branding and settings) copies the verified artifact instead of
@@ -652,8 +663,12 @@ need to glob the timestamped directory.
 
 `run.json` records the status (`completed`, `captured`, `failed` or `cancelled`), capture and media
 duration, output size/fps/frame count, stored frame bytes, the failure stage and error when
-relevant, any target recoveries, and the redacted `guard` report when `--no-side-effects` was
-enabled. A run recorded with `--no-export` ends as `captured`;
+relevant, any target recoveries, the redacted `guard` report when `--no-side-effects` was
+enabled, and local `timings` when measured: `launchMs`, `captureMs`, `rebuildMs`, `renderMs`,
+`encodeMs`, `cacheMs`, `cacheHit` and `exportMs`. Recording fills `launchMs`, `captureMs` and the
+export phases; a later `journey export` updates only the export phases and keeps the capture
+values. Timings are local wall-clock measurements in whole milliseconds; they are not a
+performance score and are never sent anywhere. A run recorded with `--no-export` ends as `captured`;
 `completed` always means the requested video exists. A failed or cancelled export never replaces
 an earlier valid video.
 
