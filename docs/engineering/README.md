@@ -27,6 +27,7 @@ Start with [CONTRIBUTING.md](../../CONTRIBUTING.md) for setup. Agents start with
 | [Release and maintenance](release-and-maintenance.md)                  | current |
 | [Development and verification resource profiles](resource-profiles.md) | current |
 | [Repository status](status.md)                                         | current |
+| [Task coordination and ownership](task-coordination.md)                | current |
 | [Tooling](tooling.md)                                                  | current |
 
 ## Active engineering work

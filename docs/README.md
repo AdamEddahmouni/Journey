@@ -157,6 +157,7 @@ the usage guides.
 | [Release and maintenance](engineering/release-and-maintenance.md)                  | current |
 | [Development and verification resource profiles](engineering/resource-profiles.md) | current |
 | [Repository status](engineering/status.md)                                         | current |
+| [Task coordination and ownership](engineering/task-coordination.md)                | current |
 | [Tooling](engineering/tooling.md)                                                  | current |
 
 #### Active engineering work
@@ -252,5 +253,5 @@ the usage guides.
 | [Example demonstration videos](../examples/videos/README.md)                       | current    |
 | [Tests](../tests/README.md)                                                        | current    |
 
-_108 documents listed, generated from [manifest.json](manifest.json). See that file for the 5 explicit exemptions._
+_109 documents listed, generated from [manifest.json](manifest.json). See that file for the 5 explicit exemptions._
 <!-- docs-catalog:end -->
