@@ -59,6 +59,113 @@ exports[`deterministic plan snapshots > keeps the planned steps, scenes, notes a
       "pages": [],
       "sections": [],
     },
+    "interactions": [
+      {
+        "action": "click",
+        "alternatives": [],
+        "chosen": {
+          "reasons": [
+            "reveals a view",
+            "already in view",
+            "unambiguous",
+          ],
+          "score": 7,
+          "target": "tab "Overview"",
+        },
+        "pageUrl": "http://localhost:3000/",
+        "stepId": "step-002",
+        "successCondition": "The view controlled by tab "Overview" becomes visible.",
+      },
+      {
+        "action": "type",
+        "alternatives": [],
+        "chosen": {
+          "reasons": [
+            "accepts input",
+            "descriptive label",
+            "already in view",
+            "unambiguous",
+          ],
+          "score": 7,
+          "target": "textbox "Workspace name"",
+        },
+        "pageUrl": "http://localhost:3000/",
+        "stepId": "step-003",
+        "successCondition": "The field textbox "Workspace name" contains the entered value.",
+      },
+      {
+        "action": "click",
+        "alternatives": [],
+        "chosen": {
+          "reasons": [
+            "/features: main content, 2 new controls, scroll cost",
+          ],
+          "score": 24.377777777777776,
+          "target": "link "Features"",
+        },
+        "pageUrl": "http://localhost:3000/",
+        "stepId": "step-004",
+        "successCondition": "The page at http://localhost:3000/features opens.",
+      },
+      {
+        "action": "type",
+        "alternatives": [],
+        "chosen": {
+          "reasons": [
+            "accepts input",
+            "descriptive label",
+            "already in view",
+            "unambiguous",
+          ],
+          "score": 7,
+          "target": "textbox "Filter features"",
+        },
+        "pageUrl": "http://localhost:3000/features",
+        "stepId": "step-005",
+        "successCondition": "The field textbox "Filter features" contains the entered value.",
+      },
+      {
+        "action": "click",
+        "alternatives": [],
+        "chosen": {
+          "reasons": [
+            "/pricing: main content, 3 new controls, scroll cost",
+          ],
+          "score": 24.644444444444446,
+          "target": "link "Pricing"",
+        },
+        "pageUrl": "http://localhost:3000/features",
+        "stepId": "step-006",
+        "successCondition": "The page at http://localhost:3000/pricing opens.",
+      },
+      {
+        "action": "click",
+        "alternatives": [
+          {
+            "reasons": [
+              "accepts input",
+              "already in view",
+              "unambiguous",
+            ],
+            "score": 6,
+            "target": "textbox "Team size"",
+          },
+        ],
+        "chosen": {
+          "reasons": [
+            "changes application state",
+            "descriptive label",
+            "already in view",
+            "unambiguous",
+          ],
+          "score": 7.5,
+          "target": "checkbox "Enable weekly digest"",
+        },
+        "pageUrl": "http://localhost:3000/pricing",
+        "stepId": "step-007",
+        "successCondition": "The control checkbox "Enable weekly digest" changes to its selected state.",
+      },
+    ],
     "pagesVisited": [
       "http://localhost:3000/",
       "http://localhost:3000/features",

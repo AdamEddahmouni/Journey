@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { DiscoveredElement } from '../explorer/index.js';
-import { bestCandidate, compareCandidateOrder, rankCandidates, scoreCandidate } from './scoring.js';
+import {
+  bestCandidate,
+  compareCandidateOrder,
+  describeElement,
+  rankCandidates,
+  scoreCandidate,
+  successConditionFor,
+} from './scoring.js';
 
 function element(
   overrides: Partial<DiscoveredElement> & Pick<DiscoveredElement, 'role' | 'name'>,
@@ -135,5 +142,49 @@ describe('stable candidate ranking', () => {
     expect(compareCandidateOrder(firstClause, laterClause)).toBeLessThan(0);
     expect(bestCandidate([laterClause, firstClause])?.element.name).toBe('First clause');
     expect(bestCandidate([])).toBeUndefined();
+  });
+});
+
+describe('interaction explanations', () => {
+  it('describes a target by role and accessible name', () => {
+    expect(describeElement(element({ role: 'textbox', name: 'Workspace name' }))).toBe(
+      'textbox "Workspace name"',
+    );
+  });
+
+  it('states a concrete success condition for each ranked interaction kind', () => {
+    expect(successConditionFor(element({ role: 'textbox', name: 'Workspace name' }), 'type')).toBe(
+      'The field textbox "Workspace name" contains the entered value.',
+    );
+    expect(successConditionFor(element({ role: 'combobox', name: 'Plan' }), 'select')).toBe(
+      'The control combobox "Plan" selects its planned option.',
+    );
+    expect(successConditionFor(element({ role: 'checkbox', name: 'Weekly digest' }), 'click')).toBe(
+      'The control checkbox "Weekly digest" changes to its selected state.',
+    );
+    expect(
+      successConditionFor(
+        element({ role: 'tab', name: 'Billing', state: { selected: false } }),
+        'click',
+      ),
+    ).toBe('The view controlled by tab "Billing" becomes visible.');
+    expect(
+      successConditionFor(
+        element({ role: 'button', name: 'Advanced', state: { expanded: false } }),
+        'click',
+      ),
+    ).toBe('The disclosure button "Advanced" opens.');
+    expect(
+      successConditionFor(
+        element({ role: 'link', name: 'Pricing', href: 'http://localhost:3000/pricing' }),
+        'click',
+      ),
+    ).toBe('The page at http://localhost:3000/pricing opens.');
+    expect(successConditionFor(element({ role: 'button', name: 'Export report' }), 'click')).toBe(
+      'The action of button "Export report" completes.',
+    );
+    expect(successConditionFor(element({ role: 'heading', name: 'Features' }), 'scroll')).toBe(
+      'The section heading "Features" is in view.',
+    );
   });
 });
