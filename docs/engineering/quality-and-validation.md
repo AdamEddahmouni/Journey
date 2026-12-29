@@ -61,6 +61,11 @@ stay in the report. The AI planner does not accept a requested duration, so dura
 recorded only for plans that ran. No external provider is called unless the operator configures
 one; the fixtures are local and synthetic.
 
+For the full local-model setup (llama.cpp or another OpenAI-compatible server, environment
+variables, timeout settings and how to record a real run), see
+[held-out planner comparison](held-out-planner-comparison.md). That page holds the recorded real
+results; a run without a configured model leaves the model columns unmeasured.
+
 ## 3. Cinematic quality
 
 | Criterion         | What good looks like                                                                      |

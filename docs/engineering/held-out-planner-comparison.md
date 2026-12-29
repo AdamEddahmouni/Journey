@@ -1,0 +1,189 @@
+# Held-out planner comparison
+
+How to evaluate Journey's model-free planner and an optional local OpenAI-compatible model on the
+same held-out Atlas tasks, and where to record the real results. The measurement code lives in
+`tests/integration/hard-benchmark.test.ts`; the metric aggregation is in
+`tests/helpers/planner-comparison.ts`.
+
+## What is compared
+
+Every `HARD_CASES` task runs twice on the same cached discovery result:
+
+- the model-free planner (`planNarrativeDeterministic`), which receives the task objective when the
+  case uses one, the step limit and a requested duration when the case defines one;
+- the optional model planner (`planWithAi`), which receives the same discovery, the same objective
+  when the case uses one, and the same step limit. The AI planner has no requested-duration input,
+  so duration accuracy is recorded only for plans that ran and that gap stays visible.
+
+Both plans are validated and replayed in a real browser on the local fixture server. The report
+keeps plan failures and execution failures; an unmeasured metric is never recorded as zero. Only
+local synthetic fixtures and loopback endpoints are used unless an operator explicitly configures
+a different endpoint.
+
+## Run without a model
+
+This measures the model-free baseline and writes model columns as `not measured`:
+
+```sh
+node scripts/benchmark-intelligence.mjs --suite hard --label <label>
+```
+
+Reports are written to `artifacts/j015-hard/<label>/benchmark.json` and `summary.md`. `artifacts/`
+is gitignored, so copy the numbers into the results section below when they are worth recording.
+
+## Run against a local OpenAI-compatible model
+
+### 1. Start a local endpoint
+
+[llama.cpp](https://github.com/ggml-org/llama.cpp) `llama-server` is one free, local option. Use a
+local GGUF model file, for example a small instruction model for CPU-only machines:
+
+```sh
+llama-server -m /path/to/model.gguf --alias local-model \
+  --host 127.0.0.1 --port 8080 --ctx-size 8192 --threads 4 \
+  --jinja --reasoning-budget 0
+```
+
+- Keep the server bound to `127.0.0.1` and do not expose it to other machines.
+- `--alias local-model` gives the endpoint a clean model id. Without an alias, llama-server often
+  publishes the file path as the id.
+- `--reasoning-budget 0` disables thinking output for reasoning-capable models; omit it if the
+  installed llama.cpp build does not support the flag.
+- Any other local OpenAI-compatible server (for example Ollama's `/v1` endpoint or vLLM) works when
+  it accepts `POST /v1/chat/completions` and returns JSON with `choices[0].message.content`.
+
+Check that the endpoint is ready and read the model id:
+
+```sh
+curl -sS http://127.0.0.1:8080/health
+curl -sS http://127.0.0.1:8080/v1/models
+```
+
+### 2. Configure Journey
+
+All three AI variables must be set. `JOURNEY_AI_API_KEY` must be a non-empty string; a local server
+that ignores authentication still needs a placeholder such as `local`. Set `JOURNEY_AI_MODEL` to
+the exact id returned by `/v1/models`.
+
+```sh
+export JOURNEY_AI_BASE_URL=http://127.0.0.1:8080/v1
+export JOURNEY_AI_API_KEY=local
+export JOURNEY_AI_MODEL=local-model
+# Slow local models need a longer request timeout; the default is 30000 ms.
+export JOURNEY_AI_TIMEOUT_MS=120000
+# Optional: cap output length; the default is 2000 tokens.
+export JOURNEY_AI_MAX_TOKENS=2000
+
+node scripts/benchmark-intelligence.mjs --suite hard --with-model \
+  --label <date>-<model>-<quant>
+```
+
+PowerShell:
+
+```powershell
+$env:JOURNEY_AI_BASE_URL = 'http://127.0.0.1:8080/v1'
+$env:JOURNEY_AI_API_KEY = 'local'
+$env:JOURNEY_AI_MODEL = 'local-model'
+$env:JOURNEY_AI_TIMEOUT_MS = '120000'
+$env:JOURNEY_AI_MAX_TOKENS = '2000'
+
+node scripts/benchmark-intelligence.mjs --suite hard --with-model `
+  --label '<date>-<model>-<quant>'
+```
+
+- `--with-model` is accepted only with `--suite hard` (other suites exit 2).
+- Loopback HTTP is allowed without extra flags. Plaintext HTTP to a non-loopback host is refused
+  unless `JOURNEY_AI_ALLOW_INSECURE_HTTP=1` is set explicitly; prefer HTTPS or a loopback server.
+- `--label` only names the output folder. Use a date and model name so recorded results can be
+  matched to an artifact.
+- A full run discovers and replays eight browser cases and can take several minutes on CPU.
+
+### 3. Read and record the report
+
+The run writes `artifacts/j015-hard/<label>/benchmark.json` and `summary.md`. The summary contains
+the model-free section and a `Planner comparison (identical held-out tasks)` section with a metric
+table and a per-case table. `benchmark.json` contains the same data under `protocol`, `planners`
+and `comparison`.
+
+Record a real run in the results section below with:
+
+- date, label, model file/quantization, endpoint origin and hardware;
+- the exact command and environment overrides (never record an API key);
+- model-free and model metrics: executions, plan failures, invalid plans, coverage, objective
+  fulfillment, grounding, ordering, repetition, safety, step-budget and continuity violations,
+  duration accuracy and plan time;
+- the result in plain words, including negative or failed model plans;
+- the git revision (`git rev-parse HEAD`) used for the run.
+
+Keep `artifacts/` out of git. The summary numbers below are the durable record; regenerate the raw
+report with the recorded command when needed.
+
+## Recorded results
+
+Real runs are recorded here. A stub or mocked endpoint must not be recorded as a model result.
+
+### 2026-12-29 - Qwen2.5 0.5B Instruct Q4_K_M (CPU, llama.cpp b13805)
+
+- Revision: `94ba161` (benchmark implementation; this runbook and result were added in the
+  follow-up docs commit)
+- Label: `f6-qwen25-0.5b-q4_k_m`
+- Endpoint: `http://127.0.0.1:8080/v1` (loopback only; model id
+  `qwen2.5-0.5b-instruct-q4_k_m`)
+- Server: `llama-server -m qwen2.5-0.5b-instruct-q4_k_m.gguf --alias
+qwen2.5-0.5b-instruct-q4_k_m --host 127.0.0.1 --port 8080 --ctx-size 8192 --threads 2
+--jinja --reasoning-budget 0`
+- Command:
+
+  ```sh
+  JOURNEY_AI_BASE_URL=http://127.0.0.1:8080/v1 \
+    JOURNEY_AI_API_KEY=local \
+    JOURNEY_AI_MODEL=qwen2.5-0.5b-instruct-q4_k_m \
+    JOURNEY_AI_TIMEOUT_MS=45000 \
+    JOURNEY_AI_MAX_TOKENS=512 \
+    node scripts/benchmark-intelligence.mjs --suite hard --with-model \
+      --label f6-qwen25-0.5b-q4_k_m
+  ```
+
+- Host: Linux x64 container, 2 CPU threads, 3.8 GiB RAM; Chromium headless; local fixtures only
+- Model-free: 8/8 executions, coverage 0.875, objective fulfillment 1 (6/6), 0 grounding,
+  ordering, repetition, safety, step-budget and continuity violations, duration accuracy 0.9255,
+  estimate accuracy 0.961, average plan time 5.375 ms.
+- Optional model: 1/8 executions, 7 plan failures (1 timeout, 6 empty plans), 6 invalid plans,
+  coverage 0.500, objective fulfillment 0 (0/6), 0 grounding, ordering, repetition, safety and
+  step-budget violations, 1 continuity violation, duration accuracy not measured, estimate
+  accuracy not measured, average plan time 32242.25 ms.
+- Result: the small 0.5B model did not produce usable held-out demonstrations under the
+  CPU-sized limits (45 s timeout, 512 output tokens). Only `atlas-invite-and-settings` produced a
+  valid plan: one navigation step that executed but showed no features or outcomes. The other
+  seven cases produced no plan. The model coverage value 0.500 includes four featureless cases
+  whose empty plan scores 1 by the rubric; it is not evidence that features were shown. This
+  negative result is kept and agrees with the earlier local qualification of the 0.5B model. A
+  larger model or more generous per-request limits are needed for a meaningful model-quality
+  comparison. The model-free and optional model results come from the same run and the same
+  eight held-out tasks.
+
+### Model-free baseline - 2026-12-29
+
+- Revision: `94ba161`
+- Command: `node scripts/benchmark-intelligence.mjs --suite hard --label f6-held-out-model-free`
+- Host: Linux x64 container, 2 CPU threads, 3.8 GiB RAM; Chromium headless; local fixtures only
+- Model: none (model-free planner only)
+- Results: 8/8 executions, coverage 0.875, objective fulfillment 1 (6/6), 0 grounding, ordering,
+  repetition, safety, step-budget and continuity violations, duration accuracy 0.938, estimate
+  accuracy 0.979, average plan time 3.75 ms.
+- Model columns: `not measured` (no model configured).
+
+<!--
+Add a new subsection per real model run:
+
+### <YYYY-MM-DD> - <model name / quantization>
+
+- Revision: `<git sha>`
+- Label: `<label>`
+- Command: `...`
+- Endpoint: `http://127.0.0.1:<port>/v1` (loopback only)
+- Host: `<CPU/GPU, RAM, OS, backend/version>`
+- Model-free: `<metrics>`
+- Optional model: `<metrics and failure classes>`
+- Result: `<plain-language finding, including negative results>`
+-->
