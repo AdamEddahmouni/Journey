@@ -2,6 +2,7 @@ import type { AiProviderSpec } from './ai-provider-core.js';
 import { anthropicProvider } from './ai-providers/anthropic.js';
 import { azureProvider } from './ai-providers/azure.js';
 import { cerebrasProvider } from './ai-providers/cerebras.js';
+import { cloudflareProvider } from './ai-providers/cloudflare.js';
 import { dashScopeProvider } from './ai-providers/dashscope.js';
 import { deepInfraProvider } from './ai-providers/deepinfra.js';
 import { deepSeekProvider } from './ai-providers/deepseek.js';
@@ -52,6 +53,7 @@ export const AI_PROVIDER_SPECS: readonly AiProviderSpec[] = [
   minimaxProvider,
   deepInfraProvider,
   ollamaCloudProvider,
+  cloudflareProvider,
 ];
 
 export function findAiProviderSpec(id: string | undefined): AiProviderSpec | undefined {

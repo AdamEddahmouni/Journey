@@ -172,6 +172,10 @@ export interface OpenAiCompatibleSpecOptions {
   label: string;
   protocol?: string | undefined;
   baseUrl?: string | undefined;
+  /** Endpoint environment variables checked before baseUrl. */
+  baseUrlEnv?: readonly string[] | undefined;
+  /** Build an endpoint from provider-specific environment variables. */
+  resolveBaseUrl?(env: NodeJS.ProcessEnv): string | undefined;
   keyEnv: readonly string[];
   /** Send response_format json_object when the provider/model supports it. Defaults to true. */
   jsonMode?: boolean | undefined;
@@ -194,6 +198,8 @@ export function openAiCompatibleProviderSpec(options: OpenAiCompatibleSpecOption
     ...(options.baseUrl === undefined || options.baseUrl === ''
       ? {}
       : { defaultBaseUrl: options.baseUrl }),
+    ...(options.baseUrlEnv === undefined ? {} : { baseUrlEnv: options.baseUrlEnv }),
+    ...(options.resolveBaseUrl === undefined ? {} : { resolveBaseUrl: options.resolveBaseUrl }),
     ...(options.aliases === undefined ? {} : { aliases: options.aliases }),
     buildRequest(ai, messages, requestOptions) {
       const wireOptions =
