@@ -8,6 +8,7 @@ import { cohereProvider } from './ai-providers/cohere.js';
 import { googleProvider } from './ai-providers/google.js';
 import { groqProvider } from './ai-providers/groq.js';
 import { huggingFaceProvider } from './ai-providers/huggingface.js';
+import { minimaxProvider } from './ai-providers/minimax.js';
 import { mistralProvider } from './ai-providers/mistral.js';
 import { moonshotProvider } from './ai-providers/moonshot.js';
 import { nvidiaProvider } from './ai-providers/nvidia.js';
@@ -46,6 +47,7 @@ export const AI_PROVIDER_SPECS: readonly AiProviderSpec[] = [
   sambaNovaProvider,
   moonshotProvider,
   dashScopeProvider,
+  minimaxProvider,
 ];
 
 export function findAiProviderSpec(id: string | undefined): AiProviderSpec | undefined {

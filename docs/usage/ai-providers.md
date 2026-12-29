@@ -75,6 +75,7 @@ Rules that apply to every provider:
 - `sambanova` - SambaNova Cloud; key `SAMBANOVA_API_KEY`; `https://api.sambanova.ai/v1`
 - `moonshot` - Moonshot AI (Kimi); key `MOONSHOT_API_KEY`; `https://api.moonshot.ai/v1`
 - `dashscope` - Alibaba DashScope (Qwen); key `DASHSCOPE_API_KEY`; `https://dashscope-intl.aliyuncs.com/compatible-mode/v1`
+- `minimax` - MiniMax; key `MINIMAX_API_KEY`; `https://api.minimax.io/v1`
 
 Provider-specific sections below give the exact endpoint, key variable, model example and request
 shape. Some compatible clouds omit `response_format` and rely on the JSON prompt plus validation
@@ -458,6 +459,24 @@ export JOURNEY_AI_MODEL=qwen4-max
 - **Model examples:** `qwen4-max`, `qwen3.8-max` or another model available to your
   account.
 - **Aliases:** `qwen`, `dashscope-intl`, `alibaba`.
+
+## MiniMax
+
+```sh
+export JOURNEY_AI_PROVIDER=minimax
+export MINIMAX_API_KEY=...
+export JOURNEY_AI_MODEL=MiniMax-M4
+```
+
+- **Endpoint:** `https://api.minimax.io/v1/chat/completions`; override with `JOURNEY_AI_BASE_URL`
+  for a regional endpoint or a proxy. MiniMax also documents optional US hosting at
+  `https://api-us.minimax.io/v1` for some models.
+- **Auth:** `Authorization: Bearer $MINIMAX_API_KEY` (or `JOURNEY_AI_API_KEY`).
+- **Request:** OpenAI-compatible Chat Completions without `response_format`; Journey requests JSON
+  in the prompt and checks it with validation.
+- **Model examples:** use the exact MiniMax model id, such as `MiniMax-M4` or
+  `MiniMax-M3.1-Flash` when available to your account.
+- **Aliases:** `minimax-ai`.
 
 ## Status and verification
 
