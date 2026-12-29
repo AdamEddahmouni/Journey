@@ -325,9 +325,6 @@ function fishCommandLines(
     if (option.long === '--ci' || option.long === '--version' || option.long === '--help') continue;
     lines.push(...fishOptionLines(option, optionCondition, false));
   }
-  if (parent === undefined) {
-    lines.push(`complete -c journey -n ${fishQuote('__fish_use_subcommand')} -f`);
-  }
   for (const child of command.subcommands) {
     const childCondition =
       depth === 1

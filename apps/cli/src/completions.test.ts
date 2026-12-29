@@ -76,6 +76,12 @@ describe('shell completion scripts', () => {
     expect(script).toContain(
       'complete -c journey -n "__fish_seen_subcommand_from session; and __fish_seen_subcommand_from project" -l recording',
     );
+    expect(script).not.toContain('complete -c journey -n "__fish_use_subcommand" -f\n');
+    const rootCompletions = script
+      .split('\n')
+      .filter((line) => line.startsWith('complete -c journey -n "__fish_use_subcommand" -f -a '));
+    expect(rootCompletions).toHaveLength(buildCompletionModel(createProgram()).commands.length);
+    expect(new Set(rootCompletions).size).toBe(rootCompletions.length);
   });
 });
 
