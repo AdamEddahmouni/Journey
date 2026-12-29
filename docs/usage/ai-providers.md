@@ -339,6 +339,12 @@ export JOURNEY_AI_MODEL=accounts/fireworks/models/glm-5p3-flash
   `accounts/fireworks/models/...`; for example `accounts/fireworks/models/glm-5p3-flash`.
 - **Aliases:** `fireworks-ai`.
 
+## GitHub Models (retired)
+
+GitHub Models was fully retired on 30 July 2026. The playground, model catalog, inference API and
+bring-your-own-key endpoint are no longer available. Journey does not register a `github-models`
+provider. Use another provider in this guide, such as OpenAI, Azure OpenAI or Hugging Face.
+
 ## Status and verification
 
 Provider adapters are tested with local protocol stubs. Native providers (Anthropic, Google,
