@@ -146,6 +146,11 @@
       "status": "current"
     },
     {
+      "path": "docs/engineering/held-out-planner-comparison.md",
+      "section": "engineering-policy",
+      "status": "current"
+    },
+    {
       "path": "docs/engineering/release-and-maintenance.md",
       "section": "engineering-policy",
       "status": "current"

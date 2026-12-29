@@ -41,6 +41,14 @@ Judge the plan and the resulting story, not just whether it ran.
 Method: record against the fixture site and one real local app; read the generated `demo.journey.json` step
 by step; watch the video; list each step's purpose. Any step you cannot justify is a defect.
 
+### Model-free and optional model comparison on held-out tasks
+
+The held-out Atlas benchmark can evaluate the model-free planner and an optional local
+OpenAI-compatible model on the same discovery, objective and step limit, and report them side by
+side. See [held-out planner comparison](held-out-planner-comparison.md) for the local llama.cpp or
+OpenAI-compatible setup, environment variables, timeout guidance, result recording and recorded
+real runs. A run without a configured model leaves the model columns unmeasured.
+
 ## 3. Cinematic quality
 
 | Criterion         | What good looks like                                                                      |
