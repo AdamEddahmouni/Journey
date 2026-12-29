@@ -97,14 +97,14 @@ for work in this pass. It is the resumable handoff for the next session.
 
 ### G · Discovery and replay
 
-| ID  | Item                                                                                        | Depends on | Owner         | Baseline | This pass                                                    |
-| --- | ------------------------------------------------------------------------------------------- | ---------- | ------------- | -------- | ------------------------------------------------------------ |
-| G1  | Separate traversal, identity, menu observation and budgets from the Explorer entrypoint     | none       | core engineer | open     | open - not started in this pass; baseline state unchanged    |
-| G2  | Re-resolve changed DOM nodes by role, name, region and context; pause on ambiguity          | G1         | core engineer | partial  | partial - not started in this pass; baseline state unchanged |
-| G3  | Cover virtual lists, slow hydration, portals, toggles, dialogs, shadow roots and frames     | none       | QA engineer   | partial  | partial - not started in this pass; baseline state unchanged |
-| G4  | Invalidate stale targets after navigation/state changes; bounded retries; keep failing step | none       | core engineer | partial  | partial - not started in this pass; baseline state unchanged |
-| G5  | Named tab handles and popup ownership; reject unexpected origins; close owned tabs          | none       | core engineer | open     | open - not started in this pass; baseline state unchanged    |
-| G6  | Expose scan truncation with the exact limit and a user-controlled retry                     | G1         | core engineer | partial  | partial - not started in this pass; baseline state unchanged |
+| ID  | Item                                                                                        | Depends on | Owner         | Baseline | This pass                                                                                                                                                                                                             |
+| --- | ------------------------------------------------------------------------------------------- | ---------- | ------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| G1  | Separate traversal, identity, menu observation and budgets from the Explorer entrypoint     | none       | core engineer | open     | open - not started in this pass; baseline state unchanged                                                                                                                                                             |
+| G2  | Re-resolve changed DOM nodes by role, name, region and context; pause on ambiguity          | G1         | core engineer | partial  | partial - not started in this pass; baseline state unchanged                                                                                                                                                          |
+| G3  | Cover virtual lists, slow hydration, portals, toggles, dialogs, shadow roots and frames     | none       | QA engineer   | partial  | partial - not started in this pass; baseline state unchanged                                                                                                                                                          |
+| G4  | Invalidate stale targets after navigation/state changes; bounded retries; keep failing step | none       | core engineer | partial  | partial - not started in this pass; baseline state unchanged                                                                                                                                                          |
+| G5  | Named tab handles and popup ownership; reject unexpected origins; close owned tabs          | none       | core engineer | open     | open - not started in this pass; baseline state unchanged                                                                                                                                                             |
+| G6  | Expose scan truncation with the exact limit and a user-controlled retry                     | G1         | core engineer | partial  | done - PR #199 merged into `main` as `70df632` adds `diagnostics.limits`, `stopReason`, CLI/plan retry hints and tests; follow-up PR #202 adds depth truncation, legacy-diagnostics guard and a single message helper |
 
 ### H · Demo drift
 
@@ -119,14 +119,14 @@ for work in this pass. It is the resumable handoff for the next session.
 
 ### I · Selective regeneration
 
-| ID  | Item                                                                                    | Depends on | Owner         | Baseline | This pass                                                                                                                                                            |
-| --- | --------------------------------------------------------------------------------------- | ---------- | ------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| I1  | Model dependencies on prior state, viewport, session, theme and narration               | H1         | core engineer | partial  | partial - not started in this pass; baseline state unchanged                                                                                                         |
-| I2  | Dry run showing reused, recaptured and rebuilt ranges with estimated cost               | I1         | core engineer | open     | open - not started in this pass; baseline state unchanged                                                                                                            |
-| I3  | Assign boundary navigation and transition frames exactly once                           | I1         | core engineer | partial  | partial - not started in this pass; baseline state unchanged                                                                                                         |
-| I4  | Cap parallel workers by memory and disk; serial fallback when independence is uncertain | I1         | core engineer | partial  | partial - PR #197 bounds independent project recordings (1-16 workers, default 1); regeneration memory/disk model and serial fallback remain                         |
-| I5  | Atomic staged replacements; test cancellation, interruption, corrupt cache and resume   | I2         | core engineer | partial  | partial - not started in this pass; baseline state unchanged                                                                                                         |
-| I6  | Debounced watch mode with exclusions, coalescing and one pending rerun                  | I2         | CLI engineer  | partial  | partial - PR #198 adds `journey batch --watch` with config/project watchers, debounce, coalescing, one pending rerun and a serialized initial run; exclusions remain |
+| ID  | Item                                                                                    | Depends on | Owner         | Baseline | This pass                                                                                                                                                                                                                                           |
+| --- | --------------------------------------------------------------------------------------- | ---------- | ------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| I1  | Model dependencies on prior state, viewport, session, theme and narration               | H1         | core engineer | partial  | partial - not started in this pass; baseline state unchanged                                                                                                                                                                                        |
+| I2  | Dry run showing reused, recaptured and rebuilt ranges with estimated cost               | I1         | core engineer | open     | open - not started in this pass; baseline state unchanged                                                                                                                                                                                           |
+| I3  | Assign boundary navigation and transition frames exactly once                           | I1         | core engineer | partial  | partial - not started in this pass; baseline state unchanged                                                                                                                                                                                        |
+| I4  | Cap parallel workers by memory and disk; serial fallback when independence is uncertain | I1         | core engineer | partial  | partial - PR #197 bounds independent project recordings (1-16 workers, default 1); regeneration memory/disk model and serial fallback remain                                                                                                        |
+| I5  | Atomic staged replacements; test cancellation, interruption, corrupt cache and resume   | I2         | core engineer | partial  | partial - not started in this pass; baseline state unchanged                                                                                                                                                                                        |
+| I6  | Debounced watch mode with exclusions, coalescing and one pending rerun                  | I2         | CLI engineer  | partial  | done - PR #198 adds `journey batch --watch` with config/project watchers (only config and referenced project files trigger), debounce, coalescing, one pending rerun and a serialized initial run; `013b405` shares `executeBatch` with direct mode |
 
 ### J · Studio workflow
 
@@ -174,14 +174,14 @@ for work in this pass. It is the resumable handoff for the next session.
 
 ### N · Motion and formats
 
-| ID  | Item                                                                                    | Depends on     | Owner           | Baseline | This pass                                                                                        |
-| --- | --------------------------------------------------------------------------------------- | -------------- | --------------- | -------- | ------------------------------------------------------------------------------------------------ |
-| N1  | Separate device emulation, responsive viewport, pixel ratio and output crop             | none           | core engineer   | partial  | partial - not started in this pass; baseline state unchanged                                     |
-| N2  | Test 16:9, 9:16, 1:1 and 4:5 with sticky headers, drawers, dialogs and long labels      | N1             | QA engineer     | partial  | partial - not started in this pass; baseline state unchanged                                     |
-| N3  | Keep active dialogs in frame; suppress camera jumps; compare fixed-camera control       | none           | motion engineer | partial  | partial - not started in this pass; baseline state unchanged                                     |
-| N4  | Reduced-motion pacing, minimum reading holds and safe-area preview                      | none           | motion engineer | open     | open - not started in this pass; baseline state unchanged                                        |
-| N5  | Decode finished output; verify dimensions, cadence, duration, first/last frame and gaps | none           | media engineer  | partial  | partial - not started in this pass; baseline state unchanged                                     |
-| N6  | Human review of clips at normal speed on desktop and phone; timestamped notes           | human reviewer | media reviewer  | blocked  | blocked - blocked on external access, hardware or unavailable capability; unchanged in this pass |
+| ID  | Item                                                                                    | Depends on     | Owner           | Baseline | This pass                                                                                                                                                                                           |
+| --- | --------------------------------------------------------------------------------------- | -------------- | --------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| N1  | Separate device emulation, responsive viewport, pixel ratio and output crop             | none           | core engineer   | partial  | partial - not started in this pass; baseline state unchanged                                                                                                                                        |
+| N2  | Test 16:9, 9:16, 1:1 and 4:5 with sticky headers, drawers, dialogs and long labels      | N1             | QA engineer     | partial  | partial - not started in this pass; baseline state unchanged                                                                                                                                        |
+| N3  | Keep active dialogs in frame; suppress camera jumps; compare fixed-camera control       | none           | motion engineer | partial  | partial - not started in this pass; baseline state unchanged                                                                                                                                        |
+| N4  | Reduced-motion pacing, minimum reading holds and safe-area preview                      | none           | motion engineer | open     | open - not started in this pass; baseline state unchanged                                                                                                                                           |
+| N5  | Decode finished output; verify dimensions, cadence, duration, first/last frame and gaps | none           | media engineer  | partial  | done - PR #200 (open, head `b7fb513`) adds `verifyMediaOutput` and `journey verify` for MP4/H.264, WebM/VP9 and GIF with frame-gap detection; audit fixes reject stills and tighten duration checks |
+| N6  | Human review of clips at normal speed on desktop and phone; timestamped notes           | human reviewer | media reviewer  | blocked  | blocked - blocked on external access, hardware or unavailable capability; unchanged in this pass                                                                                                    |
 
 ### O · Composition and access
 
@@ -196,14 +196,14 @@ for work in this pass. It is the resumable handoff for the next session.
 
 ### P · Reusable publishing
 
-| ID  | Item                                                                                            | Depends on | Owner            | Baseline | This pass                                                    |
-| --- | ----------------------------------------------------------------------------------------------- | ---------- | ---------------- | -------- | ------------------------------------------------------------ |
-| P1  | Three editable templates (release note, feature tour, onboarding) with examples                 | none       | product engineer | partial  | partial - not started in this pass; baseline state unchanged |
-| P2  | Local brand profile for logos, colors and fonts; validate assets, rights, contrast              | none       | Studio engineer  | partial  | partial - not started in this pass; baseline state unchanged |
-| P3  | Externalize Studio and CLI strings with fallback, pseudo-localization and formatting tests      | none       | Studio engineer  | open     | open - not started in this pass; baseline state unchanged    |
-| P4  | Separate app locale from caption locale; compare two localized recordings                       | P3         | QA engineer      | open     | open - not started in this pass; baseline state unchanged    |
-| P5  | Static walkthrough with keyboard navigation, transcripts, alt text, poster and fallback         | none       | product engineer | open     | open - not started in this pass; baseline state unchanged    |
-| P6  | Self-hosted example under a subpath with responsive embed, offline assets and portable manifest | P5         | product engineer | open     | open - not started in this pass; baseline state unchanged    |
+| ID  | Item                                                                                            | Depends on | Owner            | Baseline | This pass                                                                                                                                                                                     |
+| --- | ----------------------------------------------------------------------------------------------- | ---------- | ---------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| P1  | Three editable templates (release note, feature tour, onboarding) with examples                 | none       | product engineer | partial  | done - PR #201 merged into `main` as `edc49df` adds the three templates; follow-up PR #203 clamps block timing for short compositions, adds 9 s/20 s layout tests and a Studio timing example |
+| P2  | Local brand profile for logos, colors and fonts; validate assets, rights, contrast              | none       | Studio engineer  | partial  | partial - not started in this pass; baseline state unchanged                                                                                                                                  |
+| P3  | Externalize Studio and CLI strings with fallback, pseudo-localization and formatting tests      | none       | Studio engineer  | open     | open - not started in this pass; baseline state unchanged                                                                                                                                     |
+| P4  | Separate app locale from caption locale; compare two localized recordings                       | P3         | QA engineer      | open     | open - not started in this pass; baseline state unchanged                                                                                                                                     |
+| P5  | Static walkthrough with keyboard navigation, transcripts, alt text, poster and fallback         | none       | product engineer | open     | open - not started in this pass; baseline state unchanged                                                                                                                                     |
+| P6  | Self-hosted example under a subpath with responsive embed, offline assets and portable manifest | P5         | product engineer | open     | open - not started in this pass; baseline state unchanged                                                                                                                                     |
 
 ### Q · Compatibility and testing
 
@@ -276,13 +276,65 @@ that queues edits during the first recording (#198). Local targeted checks passe
 branch (typecheck, lint, format, docs check and the new tests); the full local `pnpm test` was not
 rerun after the Wave 2 fixes, while hosted CI passed all checks on each head above.
 
+## Wave 3 - 29 December 2026
+
+While the review fixes below were in progress, #199 and #201 were merged into `main` from outside
+this workspace (squash commits `70df632` for #199 and `edc49df` for #201; `main` head `edc49df`).
+Those merges contain the first-pass heads, before the audit fixes. The audit fixes for both were
+rebased onto the new `main` and opened as follow-up PRs #202 and #203. No merge, tag or publish
+was done from this workspace. The unauthenticated REST rate limit was exhausted at update time,
+so hosted check counts were read from the public PR check pages.
+
+| PR   | Branch                              | Head      | Status observed at update                                                                                                   |
+| ---- | ----------------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------- |
+| #193 | `freebuff/08e5091a46c40991d72698c4` | `8602aa6` | open; 23 checks on the earlier head (19 success, 4 skipped, none failed); merge-tree with `main` is clean                   |
+| #194 | `feat/caption-sidecars`             | `ba00805` | open; 21 checks (17 success, 4 skipped, none failed)                                                                        |
+| #195 | `feat/shell-completions`            | `c07da61` | open; 21 checks (17 success, 4 skipped, none failed)                                                                        |
+| #196 | `feat/project-json-schema`          | `b1bfa9f` | open; 21 checks (17 success, 4 skipped, none failed)                                                                        |
+| #197 | `feat/batch-recording`              | `db5015e` | open; 21 checks (17 success, 4 skipped, none failed)                                                                        |
+| #198 | `feat/batch-watch`                  | `013b405` | open, stacked on `feat/batch-recording`; 18 checks (15 success, 3 skipped, none failed); shared `executeBatch` in `013b405` |
+| #199 | `feat/discovery-truncation`         | `8c2d9e3` | merged as `70df632`; 21 checks on the merged head (17 success, 4 skipped, none failed)                                      |
+| #200 | `feat/output-verify`                | `b7fb513` | open; 21 checks on `b7fb513` (17 success, 4 skipped, none failed); first head failed 3 verify jobs, fixed in `a58cfdc`      |
+| #201 | `feat/editable-templates`           | `c830ad1` | merged as `edc49df`; 21 checks on the merged head (16 success, 5 skipped, none failed)                                      |
+| #202 | `fix/discovery-truncation-followup` | `09f883e` | open follow-up to #199; CI running at update (12 jobs success, 3 skipped, 3 in progress, 2 checks passed)                   |
+| #203 | `fix/templates-layout-followup`     | `97dbeda` | open follow-up to #201; CI running at update (8 jobs success, 2 skipped, 6 in progress, 2 checks passed)                    |
+
+Wave 3 deliverables and audit fixes:
+
+- G6 (#199): `DiscoveryDiagnostics.limits`, `stopReason`, a truncation helper, CLI `discover` hint,
+  plan notes for page limit and timeout, docs and real-browser tests. The audit found that depth
+  truncation was hidden and that older diagnostics without `limits` could throw; follow-up #202
+  adds the `depth-limit` stop reason, guards legacy diagnostics, returns one message string and
+  covers depth truncation, all stop reasons and the legacy shape.
+- N5 (#200): `verifyMediaOutput` in core and `journey verify` in the CLI decode MP4, WebM and GIF
+  output and report dimensions, cadence, duration, frames, first/last timestamps and gaps. The
+  first head `5a6e60e` failed hosted verify jobs because FFmpeg is absent in CI and fixtures were
+  spawned at collection time; `a58cfdc` moved fixtures into `beforeAll`. The audit fixes in
+  `b7fb513` reject non-video files, fail missing or out-of-tolerance durations (one frame interval
+  plus 10 ms; GIF 100 ms), skip the decode when no video stream exists, drop unused `nb_frames`
+  and add still-image, duration, real-gap and `--ci` CLI tests. The no-FFmpeg skip path was also
+  checked locally.
+- P1 (#201): release note, feature tour and onboarding templates with protocol and Studio
+  component tests and a Studio guide paragraph. The audit found overlapping blocks at 9 s; follow-up
+  #203 clamps the two middle blocks between the title and end card, adds 9 s/20 s layout tests for
+  all templates and an Onboarding 9 s example in the Studio guide.
+- I6 (#198): watch mode exercises the same batch path as direct runs through shared
+  `executeBatch` (`013b405`); the audit found no behavior regression. Only the config file and
+  referenced project files trigger a rerun, which satisfies the exclusions scope.
+
+Wave 3 local checks: `pnpm --filter @journey/protocol build`, `pnpm --filter @journey/core build`,
+`pnpm typecheck`, `pnpm lint`, `pnpm format:check` and `pnpm check:docs` passed on the updated
+branches. Focused `vitest` results: #200 core and CLI verify 16 passed with FFmpeg on `PATH`;
+#199/#202 diagnostics, director and Chromium discovery integration 48 passed; #201/#203 protocol
+and Studio presentation 13 passed. The full local `pnpm test` was not rerun in Wave 3.
+
 ## Validation summary (this pass)
 
 - `pnpm build`: pass (all five workspace packages, including Studio and the CLI).
 - `pnpm lint`: pass. `pnpm format:check`: pass.
 - `pnpm check:docs`: pass, 101 documents checked, 131 Markdown files classified. `pnpm docs:sync` run after manifest changes.
 - `pnpm typecheck`: pass for workspace packages and `tsconfig.test.json`.
-- `pnpm test` (after extracting local Playwright libraries; rerun on the final branch state): 129 test files passed, 1 failed, 11 skipped; 1455 tests passed, 1 failed, 18 skipped. The only failure is `packages/core/src/capture/compositor.test.ts` > `rasterizes every presentation element kind and the brand mark` (`chapter: expected 128 to be greater than 200`), which also fails on the baseline in this font-limited container and is not a regression from this pass.
+- `pnpm test` (after extracting local Playwright libraries; rerun on the final branch state): 129 test files passed, 1 failed, 11 skipped; 1455 tests passed, 1 failed, 18 skipped. The only failure is `packages/core/src/capture/compositor.test.ts` > `rasterizes every presentation element kind and the brand mark` (`chapter: expected 128 to be greater than 200`), which also fails on the baseline in this font-limited container and is not a regression from this pass. This full run belongs to Wave 1/2 and was not repeated in Wave 3; see the Wave 3 local checks above for the focused runs.
 - Real `journey demo --out <tmp>`: exit 0; MP4 H.264, 1920x1080, 30 fps, 9.0 s, 536,368 bytes; temporary server stopped.
 - Real drift smoke on that run: baseline exit 0, `--ci drift compare` exit 0 (`drift.pass`, 8 steps compared), HTML report written, `drift accept` and `drift rollback` exit 0.
 - `tsc -p examples/sdk-consumer/tsconfig.json`: pass against the built core package.
@@ -291,20 +343,20 @@ rerun after the Wave 2 fixes, while hosted CI passed all checks on each head abo
 
 ## Operating scorecard (no fabricated evidence)
 
-| Measure            | Status in this pass                                                                                                                                                                                                                                                                                                                                                   |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| First export       | Not observed with external testers. One real `journey demo` run produced a valid 9 s MP4 locally; external first-export timing is unmeasured.                                                                                                                                                                                                                         |
-| Repeat use         | Not observed. Drift and selective-regeneration work is local evidence only.                                                                                                                                                                                                                                                                                           |
-| Reliability        | PR #193 CI on `fa34004` passed 23 checks (19 success, 4 skipped, none failed) including the verify matrix and media qualify. Wave 2 PR heads passed hosted CI: #194 21 checks, #195/#196/#197 21 checks each, #198 18 checks; no failures. Local full `pnpm test` was not rerun after the Wave 2 fixes; the font-sensitive compositor test passes with bundled fonts. |
-| Regeneration value | Not measured. Needs matched full builds versus one-scene edits.                                                                                                                                                                                                                                                                                                       |
-| Contributor funnel | Not observed. No community engagement is claimed.                                                                                                                                                                                                                                                                                                                     |
-| Review burden      | Not observed. No issue or PR response times are claimed.                                                                                                                                                                                                                                                                                                              |
-| Release integrity  | Local checks and tarball evidence only. No npm publication, tag or GitHub Release was created in this pass.                                                                                                                                                                                                                                                           |
+| Measure            | Status in this pass                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| First export       | Not observed with external testers. One real `journey demo` run produced a valid 9 s MP4 locally; external first-export timing is unmeasured.                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Repeat use         | Not observed. Drift and selective-regeneration work is local evidence only.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Reliability        | PR #193 CI on `fa34004` passed 23 checks (19 success, 4 skipped, none failed) including the verify matrix and media qualify. Wave 2 PR heads passed hosted CI: #194 21 checks, #195/#196/#197 21 checks each, #198 18 checks; no failures. Wave 3: #199 and #201 were merged into `main`; #200 passed 21 checks on `b7fb513` (17 success, 4 skipped); #198 passed 18 checks on `013b405`; #202 and #203 CI was still running at update. Local full `pnpm test` was not rerun after Wave 2; focused Wave 3 checks passed and the font-sensitive compositor test passes with bundled fonts. |
+| Regeneration value | Not measured. Needs matched full builds versus one-scene edits.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Contributor funnel | Not observed. No community engagement is claimed.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Review burden      | Not observed. No issue or PR response times are claimed.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| Release integrity  | Local checks and tarball evidence only. No npm publication, tag or GitHub Release was created in this pass.                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 
 ## How to resume
 
 1. Read this ledger and the latest commits on the working branch.
 2. Run `pnpm install --frozen-lockfile`, `pnpm build` and `pnpm verify` (use a machine with Chromium system libraries and FFmpeg).
 3. Pick the next `open`/`partial` item in the `Now` or `Next` window. Keep one branch per purpose and record the command output in the evidence column.
-4. Monitor CI on open PR heads; #193, #194, #195, #196, #197 and #198 are ready for independent review and merge (for stacked #198, merge #197 first or update its base). Merging needs a GitHub credential with merge permission; no token exists here.
+4. Monitor CI on open PR heads; #193, #194, #195, #196, #197, #198, #200, #202 and #203 need independent review and merge (#199 and #201 are already merged into `main`; for stacked #198, merge #197 first or update its base). Merging needs a GitHub credential with merge permission; no token exists here.
 5. Blocked items need explicit authority, hardware or private-repository access. Do not mark them done without that evidence.
