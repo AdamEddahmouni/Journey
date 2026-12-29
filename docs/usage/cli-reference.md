@@ -36,6 +36,7 @@ show whether a flag is active by default.
 | `preview <file>`            | Execute a project in a visible browser without recording   |
 | `record <file>`             | Execute, capture and export a demonstration                |
 | `export <run>`              | Re-compose an existing run into MP4, WebM or GIF           |
+| `schema`                    | Print the JSON Schema for a project format                 |
 | `compose <file>`            | Render a multi-clip composition document (experimental)    |
 | `generate <url>`            | Plan, confirm, then record in one step                     |
 | `present <file>`            | Present a project step by step in a real browser           |
@@ -126,6 +127,7 @@ Result payloads:
 | `preview`         | `events` (count), `recoveries`, `guard` (when enabled)                                            |
 | `record`          | `runDir`, `videoPath`, `durationMs`, `frameCount`, `output`, `recoveries`, `guard` (when enabled) |
 | `export`          | `output`                                                                                          |
+| `schema`          | `output` (with `--out`), `version`, `bytes`                                                       |
 | `compose`         | `outputPath`, `frames`, `durationMs`                                                              |
 | `generate`        | `plan`, `run` (`null` when nothing was recorded)                                                  |
 | `present`         | `completed`, `executed`, `total`, `stopped`, `failure`                                            |
@@ -414,6 +416,23 @@ encoding again, and `--no-cache` forces a fresh encode. A corrupt or missing cac
 miss, never wrong output. GIF's `--gif-palette auto` uses the one-pass filter graph for short clips
 and a bounded two-pass palette when the raw frames would exceed 512 MiB; both produce identical
 bytes (measured), the two-pass path just uses far less memory.
+
+## `schema`
+
+```text
+journey schema [options]
+```
+
+Prints a JSON Schema (draft 2020-12) for a Journey project document, generated from the same Zod
+schema the readers use. `--schema-version 1` covers browser projects and `--schema-version 2` covers desktop
+projects. The schema describes structure and field bounds; cross-field rules such as unique step
+ids and reachable targets are checked by `journey validate`. Without `--out` the schema is
+written to stdout, so `--ci` requires `--out`.
+
+| Option                       | Default | Meaning                                      |
+| ---------------------------- | ------- | -------------------------------------------- |
+| `--schema-version <version>` | `1`     | Project schema version: `1` or `2`           |
+| `-o, --out <file>`           | stdout  | Write the schema to a file (parents created) |
 
 ## `compose <file>`
 

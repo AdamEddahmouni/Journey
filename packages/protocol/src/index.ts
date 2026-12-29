@@ -9,6 +9,7 @@ export * from './agent/index.js';
 export * from './describe.js';
 export * from './duration.js';
 export * from './presentation.js';
+export * from './json-schema.js';
 
 /**
  * A project document as understood by current readers: v1 browser projects
