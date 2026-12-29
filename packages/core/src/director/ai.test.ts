@@ -991,3 +991,35 @@ describe('AI compatible-provider JSON mode', () => {
     expect((request.body as Record<string, unknown>).response_format).toBeUndefined();
   });
 });
+
+describe('AI compatible-provider JSON-mode opt-outs', () => {
+  it('omits response_format for every provider configured as prompt-only', () => {
+    const promptOnly = [
+      'together',
+      'perplexity',
+      'fireworks',
+      'huggingface',
+      'nvidia',
+      'cerebras',
+      'sambanova',
+      'minimax',
+      'ollama-cloud',
+      'cloudflare',
+    ];
+    for (const id of promptOnly) {
+      const spec = AI_PROVIDER_SPECS.find((candidate) => candidate.id === id);
+      expect(spec, id).toBeDefined();
+      const request = spec!.buildRequest(
+        {
+          provider: id,
+          baseUrl: spec!.defaultBaseUrl ?? 'https://api.example.com/v1',
+          apiKey: 'key',
+          model: 'model-name',
+        },
+        [{ role: 'user', content: 'hello' }],
+        { json: true },
+      );
+      expect((request.body as Record<string, unknown>).response_format, id).toBeUndefined();
+    }
+  });
+});

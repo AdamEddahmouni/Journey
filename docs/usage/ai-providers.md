@@ -120,6 +120,8 @@ Journey records as `AI provider responded 400` for that plan. A connection error
   terms, retention policy and billing. Revoke or rotate a key at that provider if it is exposed.
 - Each request is one bounded call with at most one validation repair. Journey does not use
   provider-side tools, file search, stored conversations or streaming.
+- The desktop agent declares vision capability and sends screenshots unless `--no-frames` is
+  set; choose a model that accepts image inputs for desktop sessions.
 
 ## OpenAI
 
