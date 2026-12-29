@@ -71,6 +71,7 @@ Rules that apply to every provider:
 - `fireworks` - Fireworks AI; key `FIREWORKS_API_KEY`; `https://api.fireworks.ai/inference/v1`
 - `huggingface` - Hugging Face router; key `HF_TOKEN`; `https://router.huggingface.co/v1`
 - `nvidia` - NVIDIA NIM; key `NVIDIA_API_KEY`; `https://integrate.api.nvidia.com/v1`
+- `cerebras` - Cerebras; key `CEREBRAS_API_KEY`; `https://api.cerebras.ai/v1`
 
 Provider-specific sections below give the exact endpoint, key variable, model example and request
 shape. Some compatible clouds omit `response_format` and rely on the JSON prompt plus validation
@@ -382,6 +383,23 @@ export JOURNEY_AI_MODEL=nvidia/nemotron-3-ultra-550b-a55b
 - **Model examples:** `nvidia/nemotron-3-ultra-550b-a55b`, `moonshotai/kimi-k3.1-pro` or another
   model from the hosted `/v1/models` catalog.
 - **Aliases:** `nvidia-nim`, `nim`.
+
+## Cerebras
+
+```sh
+export JOURNEY_AI_PROVIDER=cerebras
+export CEREBRAS_API_KEY=csk-...
+export JOURNEY_AI_MODEL=qwen-3.8-27b
+```
+
+- **Endpoint:** `https://api.cerebras.ai/v1/chat/completions`; override with `JOURNEY_AI_BASE_URL`
+  for a proxy.
+- **Auth:** `Authorization: Bearer $CEREBRAS_API_KEY` (or `JOURNEY_AI_API_KEY`).
+- **Request:** OpenAI-compatible Chat Completions without `response_format`; Journey requests JSON
+  in the prompt and checks it with validation.
+- **Model examples:** use the exact Cerebras model id, such as `qwen-3.8-27b` or
+  `gpt-oss-120b` when available to your account.
+- **Aliases:** `cerebras-ai`.
 
 ## Status and verification
 
