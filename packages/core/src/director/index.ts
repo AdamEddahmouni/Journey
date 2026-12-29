@@ -491,6 +491,36 @@ export async function plan(request: PlanRequest): Promise<PlanResult> {
               stepIds: scene.stepIds.filter((id) => keptIds.has(id)),
             }))
             .filter((scene) => scene.stepIds.length > 0),
+          diagnostics: {
+            ...narrative.diagnostics,
+            ...(narrative.diagnostics.goals
+              ? {
+                  goals: narrative.diagnostics.goals.map((goal) => ({
+                    ...goal,
+                    stepIds: goal.stepIds.filter((id) => keptIds.has(id)),
+                    ...(goal.prerequisites
+                      ? {
+                          prerequisites: goal.prerequisites.map((entry) =>
+                            entry.stepId && !keptIds.has(entry.stepId)
+                              ? { role: entry.role, name: entry.name }
+                              : entry,
+                          ),
+                        }
+                      : {}),
+                  })),
+                }
+              : {}),
+            ...(narrative.diagnostics.prerequisiteChains
+              ? {
+                  prerequisiteChains: narrative.diagnostics.prerequisiteChains
+                    .map((chain) => ({
+                      ...chain,
+                      steps: chain.steps.filter((entry) => keptIds.has(entry.stepId)),
+                    }))
+                    .filter((chain) => chain.steps.length > 0),
+                }
+              : {}),
+          },
         };
   const intent = interpretGoal(request.goal, discovery);
   const goalNotes = request.goal ? [`Goal: ${intent.explanation}`] : [];
@@ -604,6 +634,8 @@ interface PlanContext {
   sceneMarks: SceneMark[];
   /** Why each page transition was chosen, with the alternatives it beat. */
   decisions: NarrativeDecision[];
+  /** Planned steps that target a control, in execution order. */
+  actions: Array<{ pageUrl: string; element: DiscoveredElement; stepId: string }>;
 }
 
 /** Where one page's part of the demonstration begins and why it was chosen. */
@@ -642,6 +674,38 @@ export interface NarrativeDecision {
   considered: Array<{ pageUrl: string; score: number; reason: string }>;
 }
 
+/** How one objective control relates to the planned steps. */
+export type GoalStatus = 'satisfied-before' | 'executed' | 'excluded' | 'not-planned';
+
+/** What the plan did about one control matched by the objective. */
+export interface GoalProgress {
+  /** Discovered control identity (`elementKey`). */
+  key: string;
+  role: string;
+  name: string;
+  pageUrl: string;
+  /**
+   * `satisfied-before` means discovery already saw the control in its final
+   * state; `executed` means planned steps change it; `excluded` means the
+   * viewer excluded it; `not-planned` means it stayed unplanned (for example
+   * because the budget ended first).
+   */
+  status: GoalStatus;
+  /** Planned steps that execute or complete the goal; empty unless `executed`. */
+  stepIds: string[];
+  /** Prerequisite controls for the goal, outermost first, with planned step ids. */
+  prerequisites?: Array<{ role: string; name: string; stepId?: string }>;
+}
+
+/** One prerequisite chain activated by planned steps before its target. */
+export interface PrerequisiteChain {
+  pageUrl: string;
+  /** The target revealed by this chain. */
+  target: { role: string; name: string };
+  /** Ordered prerequisite controls and the step id that activated each one. */
+  steps: Array<{ role: string; name: string; stepId: string }>;
+}
+
 export interface NarrativeDiagnostics {
   intent: GoalIntent;
   budget: { maxSteps: number; used: number; pageLimit: number };
@@ -649,6 +713,10 @@ export interface NarrativeDiagnostics {
   duration: { estimatedMs: number; targetMs: number | null };
   pagesVisited: string[];
   decisions: NarrativeDecision[];
+  /** Objective controls split into already satisfied, executed, excluded or unplanned. */
+  goals?: GoalProgress[];
+  /** Prerequisite chains unlocked by planned steps. */
+  prerequisiteChains?: PrerequisiteChain[];
   stoppedBecause: 'budget' | 'page-limit' | 'no-more-pages' | 'complete';
   /** How much the planner trusts its own narrative, and why. */
   confidence: { level: 'low' | 'medium' | 'high'; score: number; reasons: string[] };
@@ -705,9 +773,13 @@ export function planNarrativeDeterministic(
     estimatedMs: 0,
     sceneMarks: [],
     decisions: [],
+    actions: [],
   };
   let counter = 0;
-  const push = (step: Record<string, unknown>): boolean => {
+  const push = (
+    step: Record<string, unknown>,
+    source?: { pageUrl: string; element: DiscoveredElement },
+  ): boolean => {
     if (context.steps.length >= context.maxSteps) return false;
     const parsed = stepSchema.safeParse({
       ...step,
@@ -721,6 +793,13 @@ export function planNarrativeDeterministic(
     context.estimatedMs += estimateStepDurationMs(parsed.data);
     const target = 'target' in parsed.data ? parsed.data.target : undefined;
     if (target?.strategy === 'role') context.shown.add(`${target.role}\u0000${target.name}`);
+    if (source && target) {
+      context.actions.push({
+        pageUrl: source.pageUrl,
+        element: source.element,
+        stepId: parsed.data.id,
+      });
+    }
     return true;
   };
 
@@ -865,6 +944,9 @@ export function planNarrativeDeterministic(
     `Confidence: ${confidenceLevel} (${confidenceScore}) - ${confidenceReasons.join('; ')}`,
   );
 
+  const prerequisiteChains = describePrerequisiteChains(context);
+  const goals = describeGoalProgress(context, prerequisiteChains);
+
   return {
     steps: context.steps,
     scenes,
@@ -882,6 +964,8 @@ export function planNarrativeDeterministic(
       },
       pagesVisited: [...context.visited],
       decisions: context.decisions,
+      ...(goals.length > 0 ? { goals } : {}),
+      ...(prerequisiteChains.length > 0 ? { prerequisiteChains } : {}),
       stoppedBecause,
       confidence: {
         level: confidenceLevel,
@@ -981,7 +1065,10 @@ interface TourOptions {
  * The step sink is typed loosely on purpose: every step is parsed by
  * `stepSchema` in the closure that owns the step counter.
  */
-type PushStep = (step: Record<string, unknown>) => boolean;
+type PushStep = (
+  step: Record<string, unknown>,
+  source?: { pageUrl: string; element: DiscoveredElement },
+) => boolean;
 
 function tourPage(
   context: PlanContext,
@@ -1105,7 +1192,7 @@ function tourPage(
       // The page field budget is shared with the document-order pass.
       if (reachedTarget() || fieldsUsed >= options.fieldBudget) break;
       usedTargetKeys.add(elementKey(element));
-      if (addFieldStep(push, element)) fieldsUsed += 1;
+      if (addFieldStep(push, element, page.url)) fieldsUsed += 1;
     }
   };
 
@@ -1161,7 +1248,10 @@ function tourPage(
     );
     const choice = ranked[0]!.element;
     usedTargetKeys.add(elementKey(choice));
-    if (!push({ action: 'click', target: targetFor(choice) })) break;
+    if (
+      !push({ action: 'click', target: targetFor(choice) }, { pageUrl: page.url, element: choice })
+    )
+      break;
     lastTop = choice.top;
     // The switch may reveal a view whose controls were previously excluded.
     activated.add(elementKey({ role: choice.role, name: choice.name }));
@@ -1187,7 +1277,12 @@ function tourPage(
         break;
       }
       usedTargetKeys.add(elementKey(dismiss));
-      if (!push({ action: 'click', target: targetFor(dismiss) })) {
+      if (
+        !push(
+          { action: 'click', target: targetFor(dismiss) },
+          { pageUrl: page.url, element: dismiss },
+        )
+      ) {
         modalOpened = true;
         break;
       }
@@ -1277,7 +1372,7 @@ function tourPage(
     const element = moment.element;
     if (!element || fieldsUsed >= options.fieldBudget) continue;
     usedTargetKeys.add(elementKey(element));
-    if (addFieldStep(push, element)) {
+    if (addFieldStep(push, element, page.url)) {
       fieldsUsed += 1;
       lastTop = element.top;
       if (commitsState(element)) sceneClosed = true;
@@ -1337,7 +1432,13 @@ function tourPage(
             !isExcluded(context, element) &&
             isReachable(element),
         );
-        if (!mapped || !push({ action: 'click', target: targetFor(mapped) })) {
+        if (
+          !mapped ||
+          !push(
+            { action: 'click', target: targetFor(mapped) },
+            { pageUrl: page.url, element: mapped },
+          )
+        ) {
           opened = false;
           break;
         }
@@ -1352,8 +1453,12 @@ function tourPage(
       // chain was opened.
       if (opened && isReachable(unlocked)) {
         usedTargetKeys.add(elementKey(unlocked));
-        if (isToggle(unlocked)) push({ action: 'click', target: targetFor(unlocked) });
-        else addFieldStep(push, unlocked);
+        if (isToggle(unlocked))
+          push(
+            { action: 'click', target: targetFor(unlocked) },
+            { pageUrl: page.url, element: unlocked },
+          );
+        else addFieldStep(push, unlocked, page.url);
       }
       // Opening a modal here ends the page like any other modal.
       if (activeDialogId !== null) return;
@@ -1373,7 +1478,7 @@ function tourPage(
   );
   if (toggle && remaining() > 1 && fieldsUsed === 0 && sectionsUsed === 0 && !reachedTarget()) {
     usedTargetKeys.add(elementKey(toggle));
-    push({ action: 'click', target: targetFor(toggle) });
+    push({ action: 'click', target: targetFor(toggle) }, { pageUrl: page.url, element: toggle });
     return;
   }
 
@@ -1398,13 +1503,18 @@ function tourPage(
     unusedGoalControls.length > 0 &&
     context.intent.category !== 'overview' &&
     context.intent.category !== 'unsupported';
-  // Once a supported objective's controls have all been demonstrated (or
-  // excluded by the viewer), more pages would pad the narrative instead of
-  // advancing it.
+  // Once a supported objective's controls are all demonstrated, already
+  // satisfied or excluded by the viewer, more pages would pad the narrative
+  // instead of advancing it.
   const goalComplete =
     (context.intent.category === 'feature' || context.intent.category === 'workflow') &&
     context.intent.controls.length > 0 &&
-    context.intent.controls.every((key) => context.shown.has(key) || controlExcluded(context, key));
+    context.intent.controls.every(
+      (key) =>
+        context.shown.has(key) ||
+        controlExcluded(context, key) ||
+        goalSatisfiedBefore(context, key),
+    );
   // An unmatched objective is a search, not a grand tour: once this page has
   // shown what it has, only follow a link whose own words speak to the
   // objective. Wandering through unrelated pages would pad the demonstration
@@ -1442,7 +1552,10 @@ function tourPage(
       }
 
       context.visited.add(next.page.url);
-      push({ action: 'click', target: targetFor(next.link) });
+      push(
+        { action: 'click', target: targetFor(next.link) },
+        { pageUrl: page.url, element: next.link },
+      );
       tourPage(context, next.page, push, {
         // Keep moving through the application while the narrative budget
         // allows: the opening page, one related page and one more.
@@ -1474,12 +1587,13 @@ function tourPage(
   }
 }
 
-function addFieldStep(push: PushStep, element: DiscoveredElement): boolean {
+function addFieldStep(push: PushStep, element: DiscoveredElement, pageUrl: string): boolean {
   if (isSensitiveField(element.name)) return false;
+  const source = { pageUrl, element };
 
   if (element.role === 'checkbox' || element.role === 'radio' || element.role === 'switch') {
     if (element.state.checked !== false) return false;
-    return push({ action: 'click', target: targetFor(element) });
+    return push({ action: 'click', target: targetFor(element) }, source);
   }
 
   if (element.role === 'combobox' || element.tag === 'select') {
@@ -1489,13 +1603,13 @@ function addFieldStep(push: PushStep, element: DiscoveredElement): boolean {
       (option) => option.length > 0 && option.length <= 200 && option !== current,
     );
     if (!choice) return false;
-    return push({ action: 'select', target: targetFor(element), value: choice });
+    return push({ action: 'select', target: targetFor(element), value: choice }, source);
   }
 
   if (['textbox', 'searchbox', 'spinbutton'].includes(element.role)) {
     const text = syntheticValueFor(element);
     if (!text) return false;
-    return push({ action: 'type', target: targetFor(element), text });
+    return push({ action: 'type', target: targetFor(element), text }, source);
   }
 
   return false;
@@ -1576,6 +1690,122 @@ function controlExcluded(context: PlanContext, key: string): boolean {
   return context.discovery.pages.some((page) =>
     page.elements.some((element) => elementKey(element) === key && isExcluded(context, element)),
   );
+}
+
+/** Whether discovery already saw this control in the state a click would produce. */
+function isSatisfiedBefore(element: DiscoveredElement, page: DiscoveredPage): boolean {
+  if (['checkbox', 'radio', 'switch'].includes(element.role)) {
+    return element.state.checked === true;
+  }
+  if (isViewSwitch(element)) return element.state.selected === true;
+  if (element.state.expanded === true || element.state.pressed === true) return true;
+  const revealsView =
+    element.tag === 'summary' || element.state.expanded !== undefined || isViewSwitch(element);
+  if (!revealsView) return false;
+  const view = (page.views ?? []).find(
+    (candidate) =>
+      candidate.control?.role === element.role && candidate.control.name === element.name,
+  );
+  return view?.active === true;
+}
+
+/** Whether any matching goal control already has its final discovered state. */
+function goalSatisfiedBefore(context: PlanContext, key: string): boolean {
+  return context.discovery.pages.some((page) =>
+    page.elements.some(
+      (element) => elementKey(element) === key && isSatisfiedBefore(element, page),
+    ),
+  );
+}
+
+/** Prerequisite chains actually activated by a planned step before their target. */
+function describePrerequisiteChains(context: PlanContext): PrerequisiteChain[] {
+  const chains: PrerequisiteChain[] = [];
+  context.actions.forEach((action, actionIndex) => {
+    const chain = action.element.requiresChain ?? [];
+    if (chain.length === 0) return;
+    const steps: PrerequisiteChain['steps'] = [];
+    const used = new Set<number>();
+    for (const control of chain) {
+      let matchIndex = -1;
+      for (let index = actionIndex - 1; index >= 0; index -= 1) {
+        if (used.has(index)) continue;
+        const candidate = context.actions[index];
+        if (
+          candidate &&
+          candidate.element.role === control.role &&
+          candidate.element.name === control.name
+        ) {
+          matchIndex = index;
+          break;
+        }
+      }
+      if (matchIndex === -1) return;
+      used.add(matchIndex);
+      steps.push({
+        role: control.role,
+        name: control.name,
+        stepId: context.actions[matchIndex]!.stepId,
+      });
+    }
+    chains.push({
+      pageUrl: action.pageUrl,
+      target: { role: action.element.role, name: action.element.name },
+      steps,
+    });
+  });
+  return chains;
+}
+
+/** Split objective controls into already satisfied, executed, excluded and unplanned. */
+function describeGoalProgress(
+  context: PlanContext,
+  chains: readonly PrerequisiteChain[],
+): GoalProgress[] {
+  const goals: GoalProgress[] = [];
+  for (const key of context.intent.controls) {
+    const pagesWith = context.discovery.pages.filter((page) =>
+      page.elements.some((element) => elementKey(element) === key),
+    );
+    const firstPage = pagesWith[0];
+    const element = firstPage?.elements.find((candidate) => elementKey(candidate) === key);
+    if (!firstPage || !element) continue;
+    const actions = context.actions.filter((action) => elementKey(action.element) === key);
+    const excluded = controlExcluded(context, key);
+    const satisfiedBefore = goalSatisfiedBefore(context, key);
+    const status: GoalStatus =
+      actions.length > 0
+        ? 'executed'
+        : excluded
+          ? 'excluded'
+          : satisfiedBefore
+            ? 'satisfied-before'
+            : 'not-planned';
+    const pageUrl = actions[0]?.pageUrl ?? firstPage.url;
+    const chain = element.requiresChain ?? [];
+    const plannedChain = chains.find(
+      (candidate) =>
+        candidate.pageUrl === pageUrl &&
+        candidate.target.role === element.role &&
+        candidate.target.name === element.name,
+    );
+    const prerequisites = chain.map((control) => {
+      const step = plannedChain?.steps.find(
+        (candidate) => candidate.role === control.role && candidate.name === control.name,
+      );
+      return { role: control.role, name: control.name, ...(step ? { stepId: step.stepId } : {}) };
+    });
+    goals.push({
+      key,
+      role: element.role,
+      name: element.name,
+      pageUrl,
+      status,
+      stepIds: actions.map((action) => action.stepId),
+      ...(prerequisites.length > 0 ? { prerequisites } : {}),
+    });
+  }
+  return goals;
 }
 
 /** Targetable, non-sensitive elements, deduplicated by locator identity. */
