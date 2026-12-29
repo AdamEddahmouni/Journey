@@ -1,6 +1,6 @@
 # Roadmap execution ledger
 
-> Status: **current** · Started 2026-12-28 · Branch `freebuff/08e5091a46c40991d72698c4`
+> Status: **current** · Started 2026-12-28 · Updated 2026-12-29 · Branch `freebuff/08e5091a46c40991d72698c4`
 
 This ledger maps every item in the 28 December 2026 Journey product and open-source roadmap (120
 items across 20 workstreams) to dependencies, an owner role, its baseline state and the evidence
@@ -119,14 +119,14 @@ for work in this pass. It is the resumable handoff for the next session.
 
 ### I · Selective regeneration
 
-| ID  | Item                                                                                    | Depends on | Owner         | Baseline | This pass                                                    |
-| --- | --------------------------------------------------------------------------------------- | ---------- | ------------- | -------- | ------------------------------------------------------------ |
-| I1  | Model dependencies on prior state, viewport, session, theme and narration               | H1         | core engineer | partial  | partial - not started in this pass; baseline state unchanged |
-| I2  | Dry run showing reused, recaptured and rebuilt ranges with estimated cost               | I1         | core engineer | open     | open - not started in this pass; baseline state unchanged    |
-| I3  | Assign boundary navigation and transition frames exactly once                           | I1         | core engineer | partial  | partial - not started in this pass; baseline state unchanged |
-| I4  | Cap parallel workers by memory and disk; serial fallback when independence is uncertain | I1         | core engineer | partial  | partial - not started in this pass; baseline state unchanged |
-| I5  | Atomic staged replacements; test cancellation, interruption, corrupt cache and resume   | I2         | core engineer | partial  | partial - not started in this pass; baseline state unchanged |
-| I6  | Debounced watch mode with exclusions, coalescing and one pending rerun                  | I2         | CLI engineer  | open     | open - not started in this pass; baseline state unchanged    |
+| ID  | Item                                                                                    | Depends on | Owner         | Baseline | This pass                                                                                                                                    |
+| --- | --------------------------------------------------------------------------------------- | ---------- | ------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| I1  | Model dependencies on prior state, viewport, session, theme and narration               | H1         | core engineer | partial  | partial - not started in this pass; baseline state unchanged                                                                                 |
+| I2  | Dry run showing reused, recaptured and rebuilt ranges with estimated cost               | I1         | core engineer | open     | open - not started in this pass; baseline state unchanged                                                                                    |
+| I3  | Assign boundary navigation and transition frames exactly once                           | I1         | core engineer | partial  | partial - not started in this pass; baseline state unchanged                                                                                 |
+| I4  | Cap parallel workers by memory and disk; serial fallback when independence is uncertain | I1         | core engineer | partial  | partial - PR #197 bounds independent project recordings (1-16 workers, default 1); regeneration memory/disk model and serial fallback remain |
+| I5  | Atomic staged replacements; test cancellation, interruption, corrupt cache and resume   | I2         | core engineer | partial  | partial - not started in this pass; baseline state unchanged                                                                                 |
+| I6  | Debounced watch mode with exclusions, coalescing and one pending rerun                  | I2         | CLI engineer  | open     | open - batch recording (not watch) is in PR #197; debounced watch mode and coalescing remain                                                 |
 
 ### J · Studio workflow
 
@@ -185,14 +185,14 @@ for work in this pass. It is the resumable handoff for the next session.
 
 ### O · Composition and access
 
-| ID  | Item                                                                                    | Depends on            | Owner           | Baseline | This pass                                                    |
-| --- | --------------------------------------------------------------------------------------- | --------------------- | --------------- | -------- | ------------------------------------------------------------ |
-| O1  | Resolve ADR 0006; separate composition documents from desktop projects                  | architecture decision | maintainer      | partial  | partial - not started in this pass; baseline state unchanged |
-| O2  | Studio timeline over cuts, fades, cards and trims; provenance and undo                  | O1                    | Studio engineer | open     | open - not started in this pass; baseline state unchanged    |
-| O3  | SRT and WebVTT from final edited timing, including trims and speed changes              | O2                    | media engineer  | open     | open - not started in this pass; baseline state unchanged    |
-| O4  | Caption editing, wrapping, contrast controls and sidecar versus burn-in                 | O2                    | Studio engineer | open     | open - not started in this pass; baseline state unchanged    |
-| O5  | User-provided narration, then optional synthesis with consent and per-scene replacement | O2                    | media engineer  | open     | open - not started in this pass; baseline state unchanged    |
-| O6  | Rights-cleared audio mixing with gain, ducking, fades and clipping warnings             | O5                    | media engineer  | open     | open - not started in this pass; baseline state unchanged    |
+| ID  | Item                                                                                    | Depends on                     | Owner           | Baseline | This pass                                                                                                                                                                                       |
+| --- | --------------------------------------------------------------------------------------- | ------------------------------ | --------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| O1  | Resolve ADR 0006; separate composition documents from desktop projects                  | architecture decision          | maintainer      | partial  | partial - not started in this pass; baseline state unchanged                                                                                                                                    |
+| O2  | Studio timeline over cuts, fades, cards and trims; provenance and undo                  | O1                             | Studio engineer | open     | open - not started in this pass; baseline state unchanged                                                                                                                                       |
+| O3  | SRT and WebVTT from final edited timing, including trims and speed changes              | none (sidecar); O2 (Studio UI) | media engineer  | open     | partial - PR #194 adds `journey captions` for runs and compositions (trims, transitions, offsets, end-anchored final length, SRT/WebVTT); Studio timeline editing (O2) and speed changes remain |
+| O4  | Caption editing, wrapping, contrast controls and sidecar versus burn-in                 | O2                             | Studio engineer | open     | open - not started in this pass; baseline state unchanged                                                                                                                                       |
+| O5  | User-provided narration, then optional synthesis with consent and per-scene replacement | O2                             | media engineer  | open     | open - not started in this pass; baseline state unchanged                                                                                                                                       |
+| O6  | Rights-cleared audio mixing with gain, ducking, fades and clipping warnings             | O5                             | media engineer  | open     | open - not started in this pass; baseline state unchanged                                                                                                                                       |
 
 ### P · Reusable publishing
 
@@ -240,14 +240,36 @@ for work in this pass. It is the resumable handoff for the next session.
 
 ### T · Expansion experiments (deferred)
 
-| ID  | Item                                                                                             | Depends on   | Owner        | Baseline | This pass                                                |
-| --- | ------------------------------------------------------------------------------------------------ | ------------ | ------------ | -------- | -------------------------------------------------------- |
-| T1  | Route suggestions from local manifests and changelog-to-scene mapping                            | named demand | product lead | deferred | deferred - named user demand absent; deferred by roadmap |
-| T2  | Editor diagnostics through JSON schema and one CLI task before an IDE extension                  | named demand | product lead | deferred | deferred - named user demand absent; deferred by roadmap |
-| T3  | Validate demand for one constrained export hook before a plugin ABI                              | named demand | product lead | deferred | deferred - named user demand absent; deferred by roadmap |
-| T4  | Compare desktop shell with browser Studio; require unmet need, signing and update recovery       | named demand | product lead | deferred | deferred - named user demand absent; deferred by roadmap |
-| T5  | Pilot static hosting first; demand, isolation, quotas, deletion and cost before hosted rendering | named demand | product lead | deferred | deferred - named user demand absent; deferred by roadmap |
-| T6  | Use volunteered local diagnostics; telemetry only after data dictionary, consent and deletion    | named demand | product lead | deferred | deferred - named user demand absent; deferred by roadmap |
+| ID  | Item                                                                                             | Depends on   | Owner        | Baseline | This pass                                                                                                                                     |
+| --- | ------------------------------------------------------------------------------------------------ | ------------ | ------------ | -------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| T1  | Route suggestions from local manifests and changelog-to-scene mapping                            | named demand | product lead | deferred | deferred - named user demand absent; deferred by roadmap                                                                                      |
+| T2  | Editor diagnostics through JSON schema and one CLI task before an IDE extension                  | named demand | product lead | deferred | deferred - named user demand absent; PR #196 adds `journey schema` and `projectJsonSchema()` as an editor foundation without an IDE extension |
+| T3  | Validate demand for one constrained export hook before a plugin ABI                              | named demand | product lead | deferred | deferred - named user demand absent; deferred by roadmap                                                                                      |
+| T4  | Compare desktop shell with browser Studio; require unmet need, signing and update recovery       | named demand | product lead | deferred | deferred - named user demand absent; deferred by roadmap                                                                                      |
+| T5  | Pilot static hosting first; demand, isolation, quotas, deletion and cost before hosted rendering | named demand | product lead | deferred | deferred - named user demand absent; deferred by roadmap                                                                                      |
+| T6  | Use volunteered local diagnostics; telemetry only after data dictionary, consent and deletion    | named demand | product lead | deferred | deferred - named user demand absent; deferred by roadmap                                                                                      |
+
+## Wave 2 - 29 December 2026
+
+Public GitHub metadata and check runs are readable through the unauthenticated REST API; no GitHub
+token or merge credential exists in this workspace, so no PR was merged, tagged or published. PR
+#193 is open, mergeable and clean with 23/23 checks passing on `f4e6aba` (including REUSE, CodeQL
+and gitleaks after `0d7f329`, `1569edb` and `f4e6aba`). Independent main-based PRs opened on 29
+December:
+
+| PR   | Branch                     | Head      | Status observed at update                                                      |
+| ---- | -------------------------- | --------- | ------------------------------------------------------------------------------ |
+| #194 | `feat/caption-sidecars`    | `9458092` | open, ready; 21/21 checks pass                                                 |
+| #195 | `feat/shell-completions`   | `131a818` | open, ready; 21/21 checks pass; CodeQL regex finding fixed in `131a818`        |
+| #196 | `feat/project-json-schema` | `68ecef6` | open, ready; 21/21 checks pass                                                 |
+| #197 | `feat/batch-recording`     | `7138955` | open, ready; CI was still running at this update (12 checks seen, none failed) |
+
+Work landed on the #193 branch after the first pass: gitleaks and CodeQL fixes (`0d7f329`), bundled
+Liberation Sans Regular/Bold under OFL-1.1 with REUSE notices (`1569edb`), and a single-line
+REUSE.toml copyright fix (`f4e6aba`; local `reuse lint` 6.2.0 passes 686/686 files). The font fix
+resolves the font-sensitive compositor failure at its cause. Local targeted checks passed for each
+new PR branch (typecheck, lint, format, docs check and the new tests); the full local `pnpm test`
+was not rerun after the Wave 2 fixes, while hosted CI passed all checks on each head above.
 
 ## Validation summary (this pass)
 
@@ -264,19 +286,20 @@ for work in this pass. It is the resumable handoff for the next session.
 
 ## Operating scorecard (no fabricated evidence)
 
-| Measure            | Status in this pass                                                                                                                                                   |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| First export       | Not observed with external testers. One real `journey demo` run produced a valid 9 s MP4 locally; external first-export timing is unmeasured.                         |
-| Repeat use         | Not observed. Drift and selective-regeneration work is local evidence only.                                                                                           |
-| Reliability        | `pnpm test`: 1455 passed, 1 failed (pre-existing font-dependent compositor assertion in this container), 18 skipped; clean fixture reruns are not yet observed 10/10. |
-| Regeneration value | Not measured. Needs matched full builds versus one-scene edits.                                                                                                       |
-| Contributor funnel | Not observed. No community engagement is claimed.                                                                                                                     |
-| Review burden      | Not observed. No issue or PR response times are claimed.                                                                                                              |
-| Release integrity  | Local checks and tarball evidence only. No npm publication, tag or GitHub Release was created in this pass.                                                           |
+| Measure            | Status in this pass                                                                                                                                                                                                   |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| First export       | Not observed with external testers. One real `journey demo` run produced a valid 9 s MP4 locally; external first-export timing is unmeasured.                                                                         |
+| Repeat use         | Not observed. Drift and selective-regeneration work is local evidence only.                                                                                                                                           |
+| Reliability        | PR #193 CI on `f4e6aba` passed 23/23 checks including the verify matrix and media qualify. Local full `pnpm test` was not rerun after the Wave 2 fixes; the font-sensitive compositor test passes with bundled fonts. |
+| Regeneration value | Not measured. Needs matched full builds versus one-scene edits.                                                                                                                                                       |
+| Contributor funnel | Not observed. No community engagement is claimed.                                                                                                                                                                     |
+| Review burden      | Not observed. No issue or PR response times are claimed.                                                                                                                                                              |
+| Release integrity  | Local checks and tarball evidence only. No npm publication, tag or GitHub Release was created in this pass.                                                                                                           |
 
 ## How to resume
 
 1. Read this ledger and the latest commits on the working branch.
 2. Run `pnpm install --frozen-lockfile`, `pnpm build` and `pnpm verify` (use a machine with Chromium system libraries and FFmpeg).
 3. Pick the next `open`/`partial` item in the `Now` or `Next` window. Keep one branch per purpose and record the command output in the evidence column.
-4. Blocked items need explicit authority, hardware or private-repository access. Do not mark them done without that evidence.
+4. Monitor CI on open PR heads; #193, #194, #195 and #196 are ready for independent review and merge. Merging needs a GitHub credential with merge permission; no token exists here.
+5. Blocked items need explicit authority, hardware or private-repository access. Do not mark them done without that evidence.
