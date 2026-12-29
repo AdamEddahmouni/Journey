@@ -11,6 +11,10 @@ curiosity are enough.
 Be decent. See [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). For security reports, use [SECURITY.md](SECURITY.md),
 never a public issue.
 
+Start with [contributor onboarding](docs/engineering/contributor-onboarding.md) for the one-screen
+roadmap, starter tasks, claim rules, both first-PR paths with measured setup times and the
+two-minute pull request walkthrough.
+
 ## Ways to contribute
 
 - Report a bug with the issue template (include version, environment, steps, logs).

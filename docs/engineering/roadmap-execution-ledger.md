@@ -1,0 +1,282 @@
+# Roadmap execution ledger
+
+> Status: **current** · Started 2026-12-28 · Branch `freebuff/08e5091a46c40991d72698c4`
+
+This ledger maps every item in the 28 December 2026 Journey product and open-source roadmap (120
+items across 20 workstreams) to dependencies, an owner role, its baseline state and the evidence
+for work in this pass. It is the resumable handoff for the next session.
+
+## Baseline (before this pass)
+
+| Fact                                                            | Value                                                                                                                                                                                                                                                                                                                                                                                            |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Public main                                                     | `549e46632752bc7efb5e6551fb2d507e56a7456c` (28 Dec 2026)                                                                                                                                                                                                                                                                                                                                         |
+| Working branch                                                  | `freebuff/08e5091a46c40991d72698c4`                                                                                                                                                                                                                                                                                                                                                              |
+| First integration                                               | `42debf9` merges PR #188 (Release Please + Conventional Commits workflow)                                                                                                                                                                                                                                                                                                                        |
+| `pnpm build`, `lint`, `format:check`, `check:docs`, `typecheck` | pass on baseline                                                                                                                                                                                                                                                                                                                                                                                 |
+| `pnpm test` (baseline)                                          | 1078 passed, 74 failed, 61 skipped in a container without Chromium system libraries. After local Chromium libraries were extracted, browser integration tests pass. `packages/core/src/capture/compositor.test.ts` still fails one font-sensitive assertion (`chapter: expected 128 to be greater than 200`) in this container. This is an environment failure, not a regression from this pass. |
+| Environment                                                     | Linux x64 Ubuntu 24.04 container, Node 24.22.1, pnpm 11.9.0, FFmpeg 6.1.1, Playwright Chromium 1260, no sudo, no display, no macOS/Windows/ARM64 hardware, no screen reader.                                                                                                                                                                                                                     |
+| External access                                                 | Public git remote reachable (`git ls-remote`, PR refs fetched). Private repositories, GitHub issue/PR metadata, repository settings, CI runs and release APIs are not reachable from this workspace. No publication, tagging or merging to `main` is performed without authorization and the required gates.                                                                                     |
+| PR reconciliation                                               | PR #188 was merged locally into the working branch and its tests pass. PR #187 is a duplicate title validator to retire after parity. PR #189 adds a third-party property-test dependency; its deterministic corpus categories are reused without the dependency.                                                                                                                                |
+
+## Status vocabulary
+
+- `done` - implemented and verified in this pass or already satisfied on `main`.
+- `partial` - meaningful work exists; an acceptance condition remains.
+- `open` - not started.
+- `blocked` - needs authority, external access, hardware or another unavailable capability.
+- `deferred` - workstream T; stays deferred until named user demand exists.
+
+## Workstreams
+
+### A · Release integrity
+
+| ID  | Item                                                                                | Depends on      | Owner              | Baseline | This pass                                                                                                                                                 |
+| --- | ----------------------------------------------------------------------------------- | --------------- | ------------------ | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A1  | Reconcile registry integrity, ledger, changelog, GitHub Releases and tags for 0.3.0 | registry access | release maintainer | open     | partial - npm registry, changelog and ledger reconciled with live npm evidence in docs/release/0.3.0-integrity.md; GitHub Releases and tags not reachable |
+| A2  | One candidate tarball; promote the same bytes with digest and source revision       | A1              | release engineer   | partial  | done - one candidate tarball via scripts/npm-candidate.mjs digest record/verify and promote workflow; tests pass                                          |
+| A3  | Installed CLI version, help, doctor, Studio boot, short export outside workspace    | A2              | release engineer   | partial  | done - installed-tarball rehearsal outside the workspace documented in docs/release/0.3.0-integrity.md                                                    |
+| A4  | Reject stale generated docs, version mismatches, private workspace dependencies     | none            | release engineer   | partial  | done - stale generated-docs check in pnpm check:docs; version/workspace checks in scripts/validate-release.mjs with tests                                 |
+| A5  | Exercise approved tag and manual publish path in validation mode; named decision    | A1, A2          | release maintainer | partial  | partial - scripts/validate-release.mjs validation mode and release runbook added; approved tag/publish not run (no release authority)                     |
+| A6  | Rehearse bad dist-tag, failed upload and shipped-regression recovery                | A2              | release maintainer | open     | partial - recovery procedures documented in docs/release/release-runbook.md; rehearsal not executed (no publish authority)                                |
+
+### B · Automation and review
+
+| ID  | Item                                                                            | Depends on  | Owner               | Baseline                | This pass                                                                                                                                                        |
+| --- | ------------------------------------------------------------------------------- | ----------- | ------------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| B1  | Exercise conventional titles: scopes, breaking, reverts, bots, edits, forks     | none        | automation engineer | partial (#188)          | done - Conventional Commits PR title workflow and commitlint config with parity tests for scopes, breaking changes, reverts, bots and edits (PR #188 integrated) |
+| B2  | Same rules for squash subjects; preserve co-author trailers                     | B1          | automation engineer | partial (#188)          | done - squash subject and co-author trailer parity tests in scripts/commitlint-pr.test.mjs                                                                       |
+| B3  | Release Please on synthetic feat, fix, docs-only and breaking histories (0.x)   | #188 merged | release engineer    | done config, open tests | partial - manual Release Please workflow/config and provenance tests added; live Release Please run needs GitHub access                                          |
+| B4  | Snapshot manifest, badge, release registry and changelog edits; keep Unreleased | B3          | release engineer    | partial                 | done - prepare-release-please snapshot updates manifest, badge, registry and changelog while keeping Unreleased; tests pass                                      |
+| B5  | Prevent concurrent release PRs/tag jobs; rerun is idempotent                    | B3          | release engineer    | partial                 | done - manual serialized Release Please workflow with concurrency group; workflow-policy test passes                                                             |
+| B6  | Publishing credentials outside PR checks; fork checks need no secrets           | none        | security engineer   | partial                 | done - pinned workflow actions, read-only PR checks and no secrets; workflow-policy and validate-release tests pass                                              |
+
+### C · First recording
+
+| ID  | Item                                                                                         | Depends on | Owner         | Baseline                | This pass                                                                                                                                   |
+| --- | -------------------------------------------------------------------------------------------- | ---------- | ------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| C1  | Compact synthetic Signal fixture with a size budget or pinned example pack                   | none       | CLI engineer  | partial (`site/signal`) | done - apps/cli/demo/signal fixture is 6,239 bytes with a 20 KiB budget and site parity test                                                |
+| C2  | `journey demo`: temporary server, collision-free port, cleanup, printed output path          | C1         | CLI engineer  | open                    | done - journey demo uses a temporary loopback server, collision-free port, cleanup and printed paths; tests and one real run produced MP4   |
+| C3  | Split `doctor` results by capability; optional provider never hides local recorder           | none       | CLI engineer  | partial                 | done - doctor groups checks by capability; optional AI provider is shown as skipped; tests pass                                             |
+| C4  | `doctor --fix` previewable, opt-in repair; manual recovery; no silent elevation              | C3         | CLI engineer  | open                    | done - doctor --fix preview and opt-in --fix --apply with tests; no sudo elevation                                                          |
+| C5  | Detect browser/tool version mismatch, unwritable output and low disk before capture          | none       | core engineer | partial                 | done - preflight checks Chromium, FFmpeg, writable output and disk space; wired into replay and doctor with tests                           |
+| C6  | Test npx, global and source installs; Unicode paths, missing binaries, interrupted downloads | A2         | QA engineer   | partial                 | partial - tarball install rehearsal is in the integrity report; npx/global matrix, Unicode paths and interrupted downloads not fully tested |
+
+### D · Contributor entry
+
+| ID  | Item                                                                                | Depends on    | Owner          | Baseline | This pass                                                                                                                         |
+| --- | ----------------------------------------------------------------------------------- | ------------- | -------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| D1  | Refresh #166; verify live links, issue pinning and support routing signed out       | GitHub access | community lead | partial  | blocked - live issue #166 refresh and signed-out link/pinning check need GitHub access; in-repo links are checked by docs tooling |
+| D2  | One-screen Now/Next/Later/Deferred roadmap with one canonical issue per deliverable | none          | maintainer     | open     | partial - one-screen Now/Next/Later/Deferred table in contributor-onboarding.md; canonical issues not created (no GitHub access)  |
+| D3  | Starter tasks with input, target file, smallest test, expected output and reviewer  | D2            | community lead | open     | done - starter task table with input, files, smallest check, expected output and reviewer in contributor-onboarding.md            |
+| D4  | Claim and release inactive tasks; no age-based auto-close of compatibility reports  | none          | community lead | open     | done - claim and release process with a 14+7 day rule and no age-based auto-close in contributor-onboarding.md                    |
+| D5  | Docs-only and browser-fixture paths with measured setup times                       | none          | community lead | open     | done - docs-only and browser-fixture paths with measured setup times in contributor-onboarding.md                                 |
+| D6  | Two-minute PR walkthrough from failing fixture to passing check and review request  | D5            | community lead | open     | done - two-minute pull request walkthrough in contributor-onboarding.md                                                           |
+
+### E · Public integration
+
+| ID  | Item                                                                                | Depends on    | Owner                | Baseline | This pass                                                                                        |
+| --- | ----------------------------------------------------------------------------------- | ------------- | -------------------- | -------- | ------------------------------------------------------------------------------------------------ |
+| E1  | Private-to-public patch-equivalence mapping for cloud #26/27/31/34/36               | private repos | integration reviewer | blocked  | blocked - blocked on external access, hardware or unavailable capability; unchanged in this pass |
+| E2  | Check cloud #40/#41/#33 against public #151/#153/#183; confirm ancestry             | private repos | integration reviewer | blocked  | blocked - blocked on external access, hardware or unavailable capability; unchanged in this pass |
+| E3  | Compare cloud #37-39 with governance, publishing and scanning on main               | private repos | integration reviewer | blocked  | blocked - blocked on external access, hardware or unavailable capability; unchanged in this pass |
+| E4  | Review cloud #24/25/28/29/30/32/35 for unique changes                               | private repos | integration reviewer | blocked  | blocked - blocked on external access, hardware or unavailable capability; unchanged in this pass |
+| E5  | Isolated combined test branch for the proposed stack; child and cumulative diffs    | E1-E4         | integration reviewer | open     | open - depends on E1-E4; private cloud history is inaccessible from this workspace               |
+| E6  | Record parent, head, fixture revision and evidence digest; invalidate old approvals | E5            | integration reviewer | open     | open - depends on E1-E4; private cloud history is inaccessible from this workspace               |
+
+### F · Outcome-aware planning
+
+| ID  | Item                                                                               | Depends on | Owner           | Baseline | This pass                                                    |
+| --- | ---------------------------------------------------------------------------------- | ---------- | --------------- | -------- | ------------------------------------------------------------ |
+| F1  | Extract pure interaction scoring from the Director entrypoint after plan snapshots | none       | core engineer   | open     | open - not started in this pass; baseline state unchanged    |
+| F2  | Score visibility, novelty, content value and risk with stable tie breaks           | F1         | core engineer   | partial  | partial - not started in this pass; baseline state unchanged |
+| F3  | Explain why the chosen interaction won, alternatives and success condition         | F2         | core engineer   | partial  | partial - not started in this pass; baseline state unchanged |
+| F4  | Move ApplicationMap into the pre-plan flow; persist pages and exclusions           | none       | Studio engineer | partial  | partial - not started in this pass; baseline state unchanged |
+| F5  | Track prerequisite chains; separate satisfied goals from newly executed changes    | F1         | core engineer   | partial  | partial - not started in this pass; baseline state unchanged |
+| F6  | Evaluate model-free and optional model plans on identical held-out tasks           | F1, F2     | QA engineer     | partial  | partial - not started in this pass; baseline state unchanged |
+
+### G · Discovery and replay
+
+| ID  | Item                                                                                        | Depends on | Owner         | Baseline | This pass                                                    |
+| --- | ------------------------------------------------------------------------------------------- | ---------- | ------------- | -------- | ------------------------------------------------------------ |
+| G1  | Separate traversal, identity, menu observation and budgets from the Explorer entrypoint     | none       | core engineer | open     | open - not started in this pass; baseline state unchanged    |
+| G2  | Re-resolve changed DOM nodes by role, name, region and context; pause on ambiguity          | G1         | core engineer | partial  | partial - not started in this pass; baseline state unchanged |
+| G3  | Cover virtual lists, slow hydration, portals, toggles, dialogs, shadow roots and frames     | none       | QA engineer   | partial  | partial - not started in this pass; baseline state unchanged |
+| G4  | Invalidate stale targets after navigation/state changes; bounded retries; keep failing step | none       | core engineer | partial  | partial - not started in this pass; baseline state unchanged |
+| G5  | Named tab handles and popup ownership; reject unexpected origins; close owned tabs          | none       | core engineer | open     | open - not started in this pass; baseline state unchanged    |
+| G6  | Expose scan truncation with the exact limit and a user-controlled retry                     | G1         | core engineer | partial  | partial - not started in this pass; baseline state unchanged |
+
+### H · Demo drift
+
+| ID  | Item                                                                                    | Depends on | Owner         | Baseline | This pass                                                                                                                                    |
+| --- | --------------------------------------------------------------------------------------- | ---------- | ------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| H1  | Baseline manifest: project digest, app revision, viewport, fonts, engine, timing, seed  | none       | core engineer | open     | done - drift baseline manifest pins project digest, app revision, viewport, fonts, engine, timing and seed; tests pass                       |
+| H2  | Align frames by semantic step and settled state; report missing steps separately        | H1         | core engineer | open     | done - semantic step and settled-state alignment with missing and added steps reported separately; tests pass                                |
+| H3  | Classify target loss, wrong outcome, cosmetic difference and environmental mismatch     | H2         | core engineer | open     | done - classifies drift.pass, drift.cosmetic-difference, drift.target-loss, drift.wrong-outcome and drift.environmental-mismatch; tests pass |
+| H4  | Reviewed masks for time and volatile values; show regions; cap masked area              | H1         | core engineer | open     | done - reviewed masks with reason, 20 percent masked-area cap and mask regions shown in the report; tests pass                               |
+| H5  | Local HTML report with before, after, overlay, failure reason and rerun command         | H2, H3     | core engineer | open     | done - local HTML report with before, after, overlay, reason and rerun command; CLI tests pass                                               |
+| H6  | Explicit baseline acceptance with reviewer-visible diff; keep old baseline for rollback | H5         | core engineer | open     | done - accept requires a reviewer, records review.json and keeps backup/previous for rollback; CLI tests pass                                |
+
+### I · Selective regeneration
+
+| ID  | Item                                                                                    | Depends on | Owner         | Baseline | This pass                                                    |
+| --- | --------------------------------------------------------------------------------------- | ---------- | ------------- | -------- | ------------------------------------------------------------ |
+| I1  | Model dependencies on prior state, viewport, session, theme and narration               | H1         | core engineer | partial  | partial - not started in this pass; baseline state unchanged |
+| I2  | Dry run showing reused, recaptured and rebuilt ranges with estimated cost               | I1         | core engineer | open     | open - not started in this pass; baseline state unchanged    |
+| I3  | Assign boundary navigation and transition frames exactly once                           | I1         | core engineer | partial  | partial - not started in this pass; baseline state unchanged |
+| I4  | Cap parallel workers by memory and disk; serial fallback when independence is uncertain | I1         | core engineer | partial  | partial - not started in this pass; baseline state unchanged |
+| I5  | Atomic staged replacements; test cancellation, interruption, corrupt cache and resume   | I2         | core engineer | partial  | partial - not started in this pass; baseline state unchanged |
+| I6  | Debounced watch mode with exclusions, coalescing and one pending rerun                  | I2         | CLI engineer  | open     | open - not started in this pass; baseline state unchanged    |
+
+### J · Studio workflow
+
+| ID  | Item                                                                                    | Depends on             | Owner                  | Baseline | This pass                                                                                        |
+| --- | --------------------------------------------------------------------------------------- | ---------------------- | ---------------------- | -------- | ------------------------------------------------------------------------------------------------ |
+| J1  | Start screen: open project, try Signal, record URL, resume run with capability warnings | none                   | Studio engineer        | open     | open - not started in this pass; baseline state unchanged                                        |
+| J2  | Preserve unsaved changes across disconnects; distinguish port, server exit and stale UI | none                   | Studio engineer        | open     | open - not started in this pass; baseline state unchanged                                        |
+| J3  | Failed steps: screenshot, expected/actual state and repair action with undo             | none                   | Studio engineer        | open     | open - not started in this pass; baseline state unchanged                                        |
+| J4  | Cursor travel time and live preview beside easing and zoom; match legacy defaults       | none                   | Studio engineer        | partial  | partial - not started in this pass; baseline state unchanged                                     |
+| J5  | Consistent cancel, retry and progress across planning, preview, recording and export    | none                   | Studio engineer        | partial  | partial - not started in this pass; baseline state unchanged                                     |
+| J6  | Manual NVDA and VoiceOver passes; record focus order, announcements and blockers        | screen reader hardware | accessibility reviewer | blocked  | blocked - blocked on external access, hardware or unavailable capability; unchanged in this pass |
+
+### K · CI and developer workflows
+
+| ID  | Item                                                                               | Depends on | Owner                 | Baseline | This pass                                                                                                                                                                      |
+| --- | ---------------------------------------------------------------------------------- | ---------- | --------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| K1  | Version-pinned composite action wrapping `--ci` with readiness checks and timeouts | none       | integrations engineer | open     | partial - pinned composite action .github/actions/journey-record with doctor readiness added and policy-tested; not run on GitHub; timeout is job-level in the sample workflow |
+| K2  | Minimal workflow for a local preview server; upload a redacted report on failure   | K1         | integrations engineer | open     | partial - manual record-demo workflow starts the fixture server and uploads the run; redacted-report upload on failure not implemented                                         |
+| K3  | Test action with fork PR, missing binary, failed app boot and cancellation         | K1, K2     | integrations engineer | open     | open - not started: action scenario tests with fork PR, missing binary, failed app boot and cancellation need a live Actions runner                                            |
+| K4  | Reproducible container recipe with pinned fonts, non-root, matching tools          | none       | integrations engineer | open     | partial - docker/Dockerfile and docker/README.md added; not built or run (no Docker daemon in this workspace)                                                                  |
+| K5  | SDK around validate, plan, record and export with typed errors and cancellation    | none       | core engineer         | partial  | done - createJourneyClient with validateProject, plan, record and exportRun, typed results and tests; exported from @journey/core                                              |
+| K6  | One external TypeScript consumer; compatibility with the last supported package    | K5         | integrations engineer | open     | partial - examples/sdk-consumer typechecks against the built workspace entry point; compatibility against the last published package not run                                   |
+
+### L · Sessions and privacy
+
+| ID  | Item                                                                                  | Depends on | Owner             | Baseline | This pass                                                                                                                                             |
+| --- | ------------------------------------------------------------------------------------- | ---------- | ----------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| L1  | Pause capture for manual login and 2FA; restore the exact step safely                 | none       | core engineer     | open     | open - not started in this pass; baseline state unchanged                                                                                             |
+| L2  | Detect expiry mid-run, stop safely and offer reauthentication without recording login | L1         | core engineer     | open     | open - not started in this pass; baseline state unchanged                                                                                             |
+| L3  | Session data outside portable projects; expiry, cleanup and metadata list             | none       | core engineer     | partial  | done - session metadata sidecar with origin, expiry and counts plus list, prune and cleanup with tests; saved sessions write the sidecar              |
+| L4  | Seed fake credentials in URLs, DOM, logs, captions and screenshots; scan artifacts    | none       | security engineer | open     | partial - synthetic canary and fake secrets plus scanArtifacts, scanText and scanHtml report redacted findings; screenshot pixels are not OCR-scanned |
+| L5  | Redaction preview and coverage report; fail closed when unverifiable                  | L4         | security engineer | open     | done - previewRedaction and verifyRedaction coverage report fail closed when a required surface is unverifiable; tests pass                           |
+| L6  | Decide #10 by ADR; keep four MCP tools as baseline; review gates before record        | none       | security engineer | open     | done - ADR 0011 accepted; MCP docs keep four tools as baseline and list gates before any record tool                                                  |
+
+### M · Platform evidence
+
+| ID  | Item                                                                                  | Depends on       | Owner         | Baseline | This pass                                                                                        |
+| --- | ------------------------------------------------------------------------------------- | ---------------- | ------------- | -------- | ------------------------------------------------------------------------------------------------ |
+| M1  | Native Linux headed Studio, record, playback and export proof                         | Linux display    | QA engineer   | partial  | partial - not started in this pass; baseline state unchanged                                     |
+| M2  | macOS checklist on Apple Silicon and Intel; record display scaling                    | macOS hardware   | QA volunteer  | blocked  | blocked - blocked on external access, hardware or unavailable capability; unchanged in this pass |
+| M3  | ARM64 template: native versus emulated runtime, architecture, browser and media tools | ARM64 hardware   | QA volunteer  | blocked  | blocked - blocked on external access, hardware or unavailable capability; unchanged in this pass |
+| M4  | Windows mixed-DPI, scaling, focus loss and paths with spaces; verify focus fixes      | Windows hardware | QA engineer   | blocked  | blocked - blocked on external access, hardware or unavailable capability; unchanged in this pass |
+| M5  | Capability matrix generated from dated results, separate capabilities                 | M1-M4            | QA engineer   | partial  | partial - not started in this pass; baseline state unchanged                                     |
+| M6  | Spike Firefox and WebKit with capture probes; keep unsupported paths explicit         | none             | core engineer | open     | open - not started in this pass; baseline state unchanged                                        |
+
+### N · Motion and formats
+
+| ID  | Item                                                                                    | Depends on     | Owner           | Baseline | This pass                                                                                        |
+| --- | --------------------------------------------------------------------------------------- | -------------- | --------------- | -------- | ------------------------------------------------------------------------------------------------ |
+| N1  | Separate device emulation, responsive viewport, pixel ratio and output crop             | none           | core engineer   | partial  | partial - not started in this pass; baseline state unchanged                                     |
+| N2  | Test 16:9, 9:16, 1:1 and 4:5 with sticky headers, drawers, dialogs and long labels      | N1             | QA engineer     | partial  | partial - not started in this pass; baseline state unchanged                                     |
+| N3  | Keep active dialogs in frame; suppress camera jumps; compare fixed-camera control       | none           | motion engineer | partial  | partial - not started in this pass; baseline state unchanged                                     |
+| N4  | Reduced-motion pacing, minimum reading holds and safe-area preview                      | none           | motion engineer | open     | open - not started in this pass; baseline state unchanged                                        |
+| N5  | Decode finished output; verify dimensions, cadence, duration, first/last frame and gaps | none           | media engineer  | partial  | partial - not started in this pass; baseline state unchanged                                     |
+| N6  | Human review of clips at normal speed on desktop and phone; timestamped notes           | human reviewer | media reviewer  | blocked  | blocked - blocked on external access, hardware or unavailable capability; unchanged in this pass |
+
+### O · Composition and access
+
+| ID  | Item                                                                                    | Depends on            | Owner           | Baseline | This pass                                                    |
+| --- | --------------------------------------------------------------------------------------- | --------------------- | --------------- | -------- | ------------------------------------------------------------ |
+| O1  | Resolve ADR 0006; separate composition documents from desktop projects                  | architecture decision | maintainer      | partial  | partial - not started in this pass; baseline state unchanged |
+| O2  | Studio timeline over cuts, fades, cards and trims; provenance and undo                  | O1                    | Studio engineer | open     | open - not started in this pass; baseline state unchanged    |
+| O3  | SRT and WebVTT from final edited timing, including trims and speed changes              | O2                    | media engineer  | open     | open - not started in this pass; baseline state unchanged    |
+| O4  | Caption editing, wrapping, contrast controls and sidecar versus burn-in                 | O2                    | Studio engineer | open     | open - not started in this pass; baseline state unchanged    |
+| O5  | User-provided narration, then optional synthesis with consent and per-scene replacement | O2                    | media engineer  | open     | open - not started in this pass; baseline state unchanged    |
+| O6  | Rights-cleared audio mixing with gain, ducking, fades and clipping warnings             | O5                    | media engineer  | open     | open - not started in this pass; baseline state unchanged    |
+
+### P · Reusable publishing
+
+| ID  | Item                                                                                            | Depends on | Owner            | Baseline | This pass                                                    |
+| --- | ----------------------------------------------------------------------------------------------- | ---------- | ---------------- | -------- | ------------------------------------------------------------ |
+| P1  | Three editable templates (release note, feature tour, onboarding) with examples                 | none       | product engineer | partial  | partial - not started in this pass; baseline state unchanged |
+| P2  | Local brand profile for logos, colors and fonts; validate assets, rights, contrast              | none       | Studio engineer  | partial  | partial - not started in this pass; baseline state unchanged |
+| P3  | Externalize Studio and CLI strings with fallback, pseudo-localization and formatting tests      | none       | Studio engineer  | open     | open - not started in this pass; baseline state unchanged    |
+| P4  | Separate app locale from caption locale; compare two localized recordings                       | P3         | QA engineer      | open     | open - not started in this pass; baseline state unchanged    |
+| P5  | Static walkthrough with keyboard navigation, transcripts, alt text, poster and fallback         | none       | product engineer | open     | open - not started in this pass; baseline state unchanged    |
+| P6  | Self-hosted example under a subpath with responsive embed, offline assets and portable manifest | P5         | product engineer | open     | open - not started in this pass; baseline state unchanged    |
+
+### Q · Compatibility and testing
+
+| ID  | Item                                                                                    | Depends on        | Owner             | Baseline       | This pass                                                                                                                       |
+| --- | --------------------------------------------------------------------------------------- | ----------------- | ----------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Q1  | Rewrite #35 around browser v1, desktop v2 and composition; type discrimination first    | none              | protocol engineer | open           | done - document classification in packages/protocol/src/documents.ts, compatibility promise and project-format docs; tests pass |
+| Q2  | Fixtures for every supported project and format; open, save, reopen and re-export       | Q1                | protocol engineer | partial        | done - browser-v1, desktop-v2 and composition-v2 fixtures with open, save and reopen tests                                      |
+| Q3  | Deterministic migration with backup, dry run, clear errors and source preservation      | Q1                | protocol engineer | open           | done - migrateProjectDocument with dry run, backup, clear errors and source preservation; tests pass                            |
+| Q4  | Extend #189 with malformed timing, huge bounds, conflicting IDs, non-finite and Unicode | none              | protocol engineer | partial (#189) | done - 51-case deterministic edge corpus without the fast-check dependency; edge tests pass                                     |
+| Q5  | Changed-line and branch coverage by component; prioritize safety and serialization      | coverage provider | QA engineer       | blocked        | blocked - coverage provider package @vitest/coverage-v8 is not available in this environment                                    |
+| Q6  | Define the v1 compatibility promise for CLI, schema, SDK and MCP; migration rehearsal   | Q1                | protocol engineer | open           | done - docs/product/compatibility-promise.md covers CLI, schema, SDK and MCP; migration rehearsal covered by tests              |
+
+### R · Performance and Blood
+
+| ID  | Item                                                                                          | Depends on        | Owner                | Baseline | This pass                                                                                        |
+| --- | --------------------------------------------------------------------------------------------- | ----------------- | -------------------- | -------- | ------------------------------------------------------------------------------------------------ |
+| R1  | Benchmark same app revision and seed across Chromium and experimental capabilities            | Blood engine      | performance engineer | blocked  | blocked - blocked on external access, hardware or unavailable capability; unchanged in this pass |
+| R2  | Separate cold launch, discovery, planning, capture, render, encode, cache and rebuild timings | none              | performance engineer | partial  | partial - not started in this pass; baseline state unchanged                                     |
+| R3  | Record CPU, peak memory, disk, frame pacing and output size on a laptop and CI runner         | measurement hosts | performance engineer | partial  | partial - not started in this pass; baseline state unchanged                                     |
+| R4  | Randomized repeated runs; publish sample size, median, spread and p95 only when supported     | R2, R3            | performance engineer | partial  | partial - not started in this pass; baseline state unchanged                                     |
+| R5  | Parity fixtures for DOM identity, navigation, origin, screenshots and cancellation            | R1                | performance engineer | blocked  | blocked - blocked on external access, hardware or unavailable capability; unchanged in this pass |
+| R6  | Keep Blood experimental behind explicit selection; promote only after parity and rollback     | R1, R5            | maintainer           | blocked  | blocked - blocked on external access, hardware or unavailable capability; unchanged in this pass |
+
+### S · Open-source sustainability
+
+| ID  | Item                                                                                        | Depends on              | Owner          | Baseline | This pass                                                                                                           |
+| --- | ------------------------------------------------------------------------------------------- | ----------------------- | -------------- | -------- | ------------------------------------------------------------------------------------------------------------------- |
+| S1  | Public showcase recipe with project, app version, seed, output, reproduction and permission | none                    | community lead | open     | done - examples/showcases/signal/README.md recipe with project, app, seed, output, reproduction and permission      |
+| S2  | Measured comparison of Journey, manual recorder and browser test script on one update       | none                    | community lead | open     | open - not started: needs a human measurement study comparing three tools on one update                             |
+| S3  | Cookbook for local apps, authenticated staging, CI drift, captions and broken selectors     | none                    | community lead | partial  | done - docs/usage/cookbook.md covers local apps, authenticated staging, CI drift, captions and broken selectors     |
+| S4  | Weekly triage with first response in two working days and review in five; publish delays    | maintainer availability | maintainer     | open     | partial - triage targets and delayed-response rule documented; weekly operation needs maintainer availability       |
+| S5  | Recognize all contribution kinds; preserve promotion authorship; shadow reviews             | none                    | maintainer     | partial  | partial - recognition policy and shadow reviews documented; ongoing practice is not observable here                 |
+| S6  | Release runbook rehearsed with a second reviewer; grant authority gradually                 | second reviewer         | maintainer     | partial  | partial - docs/release/release-runbook.md added; rehearsal with a second reviewer is not possible in this workspace |
+
+### T · Expansion experiments (deferred)
+
+| ID  | Item                                                                                             | Depends on   | Owner        | Baseline | This pass                                                |
+| --- | ------------------------------------------------------------------------------------------------ | ------------ | ------------ | -------- | -------------------------------------------------------- |
+| T1  | Route suggestions from local manifests and changelog-to-scene mapping                            | named demand | product lead | deferred | deferred - named user demand absent; deferred by roadmap |
+| T2  | Editor diagnostics through JSON schema and one CLI task before an IDE extension                  | named demand | product lead | deferred | deferred - named user demand absent; deferred by roadmap |
+| T3  | Validate demand for one constrained export hook before a plugin ABI                              | named demand | product lead | deferred | deferred - named user demand absent; deferred by roadmap |
+| T4  | Compare desktop shell with browser Studio; require unmet need, signing and update recovery       | named demand | product lead | deferred | deferred - named user demand absent; deferred by roadmap |
+| T5  | Pilot static hosting first; demand, isolation, quotas, deletion and cost before hosted rendering | named demand | product lead | deferred | deferred - named user demand absent; deferred by roadmap |
+| T6  | Use volunteered local diagnostics; telemetry only after data dictionary, consent and deletion    | named demand | product lead | deferred | deferred - named user demand absent; deferred by roadmap |
+
+## Validation summary (this pass)
+
+- `pnpm build`: pass (all five workspace packages, including Studio and the CLI).
+- `pnpm lint`: pass. `pnpm format:check`: pass.
+- `pnpm check:docs`: pass, 101 documents checked, 131 Markdown files classified. `pnpm docs:sync` run after manifest changes.
+- `pnpm typecheck`: pass for workspace packages and `tsconfig.test.json`.
+- `pnpm test` (after extracting local Playwright libraries): 129 test files passed, 1 failed, 11 skipped; 1453 tests passed, 1 failed, 18 skipped. The only failure is `packages/core/src/capture/compositor.test.ts` > `rasterizes every presentation element kind and the brand mark` (`chapter: expected 128 to be greater than 200`), which also fails on the baseline in this font-limited container and is not a regression from this pass.
+- Real `journey demo --out <tmp>`: exit 0; MP4 H.264, 1920x1080, 30 fps, 9.0 s, 536,368 bytes; temporary server stopped.
+- Real drift smoke on that run: baseline exit 0, `--ci drift compare` exit 0 (`drift.pass`, 8 steps compared), HTML report written, `drift accept` and `drift rollback` exit 0.
+- `tsc -p examples/sdk-consumer/tsconfig.json`: pass against the built core package.
+- `node scripts/validate-release.mjs`: exits 1 until tag `v0.3.0` exists (expected by design; validation only).
+- Docker image: not built or run (no Docker daemon in this workspace).
+
+## Operating scorecard (no fabricated evidence)
+
+| Measure            | Status in this pass                                                                                                                                                   |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| First export       | Not observed with external testers. One real `journey demo` run produced a valid 9 s MP4 locally; external first-export timing is unmeasured.                         |
+| Repeat use         | Not observed. Drift and selective-regeneration work is local evidence only.                                                                                           |
+| Reliability        | `pnpm test`: 1453 passed, 1 failed (pre-existing font-dependent compositor assertion in this container), 18 skipped; clean fixture reruns are not yet observed 10/10. |
+| Regeneration value | Not measured. Needs matched full builds versus one-scene edits.                                                                                                       |
+| Contributor funnel | Not observed. No community engagement is claimed.                                                                                                                     |
+| Review burden      | Not observed. No issue or PR response times are claimed.                                                                                                              |
+| Release integrity  | Local checks and tarball evidence only. No npm publication, tag or GitHub Release was created in this pass.                                                           |
+
+## How to resume
+
+1. Read this ledger and the latest commits on the working branch.
+2. Run `pnpm install --frozen-lockfile`, `pnpm build` and `pnpm verify` (use a machine with Chromium system libraries and FFmpeg).
+3. Pick the next `open`/`partial` item in the `Now` or `Next` window. Keep one branch per purpose and record the command output in the evidence column.
+4. Blocked items need explicit authority, hardware or private-repository access. Do not mark them done without that evidence.

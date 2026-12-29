@@ -36,6 +36,8 @@ Start with [CONTRIBUTING.md](../../CONTRIBUTING.md) for setup. Agents start with
 | [Journey agent implementation roadmap](agent-implementation-roadmap.md) | current |
 | [Agent M1 progress](agent-m1-progress.md)                               | current |
 | [Journey desktop agent master plan](agent-master-plan.md)               | current |
+| [Contributor onboarding and project board](contributor-onboarding.md)   | current |
+| [Roadmap execution ledger](roadmap-execution-ledger.md)                 | current |
 
 ## Engineering records
 
