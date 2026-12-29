@@ -208,4 +208,79 @@ describe('goal progress and prerequisite chains', () => {
       }),
     ]);
   });
+
+  it('does not click an active tab whose view is already open', () => {
+    const tabId = 'http://localhost:3000/#view-0';
+    const app = page({
+      url: 'http://localhost:3000/reports',
+      title: 'Reports',
+      headings: ['Reports'],
+      headingDetails: [{ text: 'Reports', level: 1, top: 20 }],
+      elements: [
+        element({ role: 'tab', name: 'Export report', state: {}, top: 100 }),
+        element({
+          role: 'textbox',
+          name: 'Format',
+          tag: 'input',
+          view: tabId,
+          top: 200,
+        }),
+      ],
+      views: [
+        {
+          id: tabId,
+          name: 'Export report',
+          kind: 'tabpanel',
+          control: { role: 'tab', name: 'Export report' },
+          active: true,
+          elements: ['textbox\u0000Format'],
+        },
+      ],
+    });
+    const narrative = planNarrativeDeterministic(
+      { startUrl: app.url, pages: [app] } satisfies DiscoveryResult,
+      16,
+      'export report',
+    );
+    expect(narrative.steps.some((step) => targetName(step) === 'Export report')).toBe(false);
+    expect(narrative.diagnostics.goals).toEqual([
+      expect.objectContaining({
+        key: 'tab\u0000Export report',
+        role: 'tab',
+        name: 'Export report',
+        status: 'satisfied-before',
+        stepIds: [],
+      }),
+    ]);
+  });
+
+  it('does not click pressed or expanded goal controls that are already satisfied', () => {
+    const app = page({
+      url: 'http://localhost:3000/reports',
+      title: 'Reports',
+      headings: ['Reports'],
+      headingDetails: [{ text: 'Reports', level: 1, top: 20 }],
+      elements: [
+        element({ role: 'button', name: 'Pin report', state: { pressed: true }, top: 120 }),
+        element({ role: 'button', name: 'Show details', state: { expanded: true }, top: 200 }),
+      ],
+    });
+    const narrative = planNarrativeDeterministic(
+      { startUrl: app.url, pages: [app] } satisfies DiscoveryResult,
+      16,
+      'pin report and show details',
+    );
+    expect(narrative.steps.some((step) => targetName(step) === 'Pin report')).toBe(false);
+    expect(narrative.steps.some((step) => targetName(step) === 'Show details')).toBe(false);
+    expect(narrative.diagnostics.goals).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: 'Pin report', status: 'satisfied-before', stepIds: [] }),
+        expect.objectContaining({
+          name: 'Show details',
+          status: 'satisfied-before',
+          stepIds: [],
+        }),
+      ]),
+    );
+  });
 });

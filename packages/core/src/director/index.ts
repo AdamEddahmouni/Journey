@@ -481,47 +481,7 @@ export async function plan(request: PlanRequest): Promise<PlanResult> {
   // step that is no longer in the plan.
   const keptIds = new Set(checkedDeterministic.steps.map((step) => step.id));
   const narrativeForResult: NarrativePlan =
-    keptIds.size === deterministic.length
-      ? narrative
-      : {
-          ...narrative,
-          scenes: narrative.scenes
-            .map((scene) => ({
-              ...scene,
-              stepIds: scene.stepIds.filter((id) => keptIds.has(id)),
-            }))
-            .filter((scene) => scene.stepIds.length > 0),
-          diagnostics: {
-            ...narrative.diagnostics,
-            ...(narrative.diagnostics.goals
-              ? {
-                  goals: narrative.diagnostics.goals.map((goal) => ({
-                    ...goal,
-                    stepIds: goal.stepIds.filter((id) => keptIds.has(id)),
-                    ...(goal.prerequisites
-                      ? {
-                          prerequisites: goal.prerequisites.map((entry) =>
-                            entry.stepId && !keptIds.has(entry.stepId)
-                              ? { role: entry.role, name: entry.name }
-                              : entry,
-                          ),
-                        }
-                      : {}),
-                  })),
-                }
-              : {}),
-            ...(narrative.diagnostics.prerequisiteChains
-              ? {
-                  prerequisiteChains: narrative.diagnostics.prerequisiteChains
-                    .map((chain) => ({
-                      ...chain,
-                      steps: chain.steps.filter((entry) => keptIds.has(entry.stepId)),
-                    }))
-                    .filter((chain) => chain.steps.length > 0),
-                }
-              : {}),
-          },
-        };
+    keptIds.size === deterministic.length ? narrative : pruneNarrative(narrative, keptIds);
   const intent = interpretGoal(request.goal, discovery);
   const goalNotes = request.goal ? [`Goal: ${intent.explanation}`] : [];
   const truncation = discoveryTruncationMessage(discovery.diagnostics);
@@ -1227,8 +1187,8 @@ function tourPage(
         isReachable(element) &&
         !usedTargetKeys.has(elementKey(element)) &&
         worthOpening(element) &&
-        ((isViewSwitch(element) && element.state.selected !== true) ||
-          (revealsView(element) && element.state.expanded !== true)),
+        (isViewSwitch(element) || revealsView(element)) &&
+        !isSatisfiedBefore(element, page),
     );
     if (candidates.length === 0) break;
     // A control that reveals more of the objective is worth more than one
@@ -1472,7 +1432,7 @@ function tourPage(
       (element) =>
         !usedTargetKeys.has(elementKey(element)) &&
         isToggle(element) &&
-        element.state.expanded !== true,
+        !isSatisfiedBefore(element, page),
     ),
     context.intent.controls,
   );
@@ -1697,8 +1657,8 @@ function isSatisfiedBefore(element: DiscoveredElement, page: DiscoveredPage): bo
   if (['checkbox', 'radio', 'switch'].includes(element.role)) {
     return element.state.checked === true;
   }
-  if (isViewSwitch(element)) return element.state.selected === true;
   if (element.state.expanded === true || element.state.pressed === true) return true;
+  if (isViewSwitch(element) && element.state.selected === true) return true;
   const revealsView =
     element.tag === 'summary' || element.state.expanded !== undefined || isViewSwitch(element);
   if (!revealsView) return false;
@@ -1733,6 +1693,7 @@ function describePrerequisiteChains(context: PlanContext): PrerequisiteChain[] {
         const candidate = context.actions[index];
         if (
           candidate &&
+          candidate.pageUrl === action.pageUrl &&
           candidate.element.role === control.role &&
           candidate.element.name === control.name
         ) {
@@ -1768,8 +1729,8 @@ function describeGoalProgress(
       page.elements.some((element) => elementKey(element) === key),
     );
     const firstPage = pagesWith[0];
-    const element = firstPage?.elements.find((candidate) => elementKey(candidate) === key);
-    if (!firstPage || !element) continue;
+    const firstElement = firstPage?.elements.find((candidate) => elementKey(candidate) === key);
+    if (!firstPage || !firstElement) continue;
     const actions = context.actions.filter((action) => elementKey(action.element) === key);
     const excluded = controlExcluded(context, key);
     const satisfiedBefore = goalSatisfiedBefore(context, key);
@@ -1782,6 +1743,9 @@ function describeGoalProgress(
             ? 'satisfied-before'
             : 'not-planned';
     const pageUrl = actions[0]?.pageUrl ?? firstPage.url;
+    const progressPage = pagesWith.find((page) => page.url === pageUrl) ?? firstPage;
+    const element =
+      progressPage.elements.find((candidate) => elementKey(candidate) === key) ?? firstElement;
     const chain = element.requiresChain ?? [];
     const plannedChain = chains.find(
       (candidate) =>
@@ -1806,6 +1770,37 @@ function describeGoalProgress(
     });
   }
   return goals;
+}
+
+/** Remove narrative references to steps that validation dropped from the plan. */
+function pruneNarrative(narrative: NarrativePlan, keptIds: ReadonlySet<string>): NarrativePlan {
+  const goals = narrative.diagnostics.goals?.map((goal) => {
+    const stepIds = goal.stepIds.filter((id) => keptIds.has(id));
+    const status: GoalStatus =
+      goal.status === 'executed' && stepIds.length === 0 ? 'not-planned' : goal.status;
+    const prerequisites = goal.prerequisites?.map((entry) =>
+      entry.stepId && !keptIds.has(entry.stepId) ? { role: entry.role, name: entry.name } : entry,
+    );
+    return { ...goal, status, stepIds, ...(prerequisites ? { prerequisites } : {}) };
+  });
+  const prerequisiteChains = narrative.diagnostics.prerequisiteChains?.flatMap((chain) => {
+    const steps = chain.steps.filter((entry) => keptIds.has(entry.stepId));
+    return steps.length === chain.steps.length ? [{ ...chain, steps }] : [];
+  });
+  return {
+    ...narrative,
+    scenes: narrative.scenes
+      .map((scene) => ({
+        ...scene,
+        stepIds: scene.stepIds.filter((id) => keptIds.has(id)),
+      }))
+      .filter((scene) => scene.stepIds.length > 0),
+    diagnostics: {
+      ...narrative.diagnostics,
+      ...(goals ? { goals } : {}),
+      ...(prerequisiteChains && prerequisiteChains.length > 0 ? { prerequisiteChains } : {}),
+    },
+  };
 }
 
 /** Targetable, non-sensitive elements, deduplicated by locator identity. */
