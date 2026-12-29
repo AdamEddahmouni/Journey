@@ -1,4 +1,4 @@
-import { projectSchema } from '@journey/protocol';
+import { effectiveHoldMs, projectSchema } from '@journey/protocol';
 import { describe, expect, it } from 'vitest';
 import type { DiscoveredElement, DiscoveredPage, DiscoveryResult } from '../explorer/index.js';
 import {
@@ -525,6 +525,25 @@ describe('demonstration value scoring', () => {
     expect(long.diagnostics.duration.estimatedMs).toBeGreaterThan(
       short.diagnostics.duration.estimatedMs,
     );
+  });
+
+  it('never shortens a long-label reading hold to meet a target duration', () => {
+    const longLabel = Array.from({ length: 30 }, (_, index) => `field${index + 1}`).join(' ');
+    const many = page({
+      url: 'http://localhost:3000/',
+      elements: [element({ role: 'textbox', name: longLabel, top: 100 })],
+    });
+    const app: DiscoveryResult = { startUrl: many.url, pages: [many] };
+    const narrative = planNarrativeDeterministic(app, 30, undefined, { targetDurationMs: 60_000 });
+    const field = narrative.steps.find(
+      (step) =>
+        'target' in step && step.target.strategy === 'role' && step.target.name === longLabel,
+    );
+    expect(field).toBeDefined();
+    if (!field) return;
+    expect(effectiveHoldMs(field)).toBe(5_000);
+    expect(field.motion?.durationMs ?? 5_000).toBeLessThanOrEqual(5_000);
+    expect(field.motion?.durationMs ?? 5_000).toBeGreaterThanOrEqual(5_000);
   });
 
   it('keeps the highest-value fields when the field budget binds', () => {

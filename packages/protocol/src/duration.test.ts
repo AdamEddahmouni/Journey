@@ -52,7 +52,7 @@ describe('shared step duration', () => {
       action: 'click',
       target: { strategy: 'role', role: 'button', name: Array(40).fill('word').join(' ') },
     });
-    expect(minimumReadingHoldMs(huge)).toBe(6_000);
+    expect(minimumReadingHoldMs(huge)).toBe(5_000);
     expect(minimumReadingHoldMs(step({ action: 'navigate', url: 'http://localhost:3000' }))).toBe(
       0,
     );

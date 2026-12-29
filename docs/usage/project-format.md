@@ -203,7 +203,7 @@ A target says how to find an element. Prefer accessible semantics or a stable te
 
 Without an explicit `durationMs`, the hold after an interaction is the action and pace hold or the
 minimum reading hold, whichever is longer: 250 ms plus 250 ms per word of target text (and typed
-or asserted text), capped at 6 s. Navigate and wait steps have no reading floor. Fast and
+or asserted text), capped at 5 s. Navigate and wait steps have no reading floor. Fast and
 reduced-motion modes keep the reading floor; an explicit `motion.durationMs` overrides it. The
 camera never crops the target to honour `zoom`; the value is a cap, not a crop instruction.
 

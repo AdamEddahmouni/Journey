@@ -9,8 +9,10 @@
  */
 
 import {
+  MAX_MOTION_DURATION_MS,
   effectiveHoldMs,
   estimateStepDurationMs,
+  readingWordCount,
   stepSchema,
   targetSchema,
   type ElementTarget,
@@ -863,24 +865,6 @@ export function planNarrativeDeterministic(
 }
 
 /**
- * Words a viewer has to read on a step: the demonstrated control's own text
- * plus anything the step types. Used for reading-time pacing, not for ranking.
- */
-function stepReadingWords(step: JourneyStep): number {
-  const target = 'target' in step ? step.target : undefined;
-  const name =
-    target === undefined
-      ? ''
-      : target.strategy === 'role' || target.strategy === 'label' || target.strategy === 'heading'
-        ? target.name
-        : target.strategy === 'text'
-          ? target.text
-          : '';
-  const typed = step.action === 'type' ? step.text : '';
-  return `${name} ${typed}`.trim().split(/\s+/).filter(Boolean).length;
-}
-
-/**
  * Spend the unclaimed part of a requested duration on reading holds: the
  * steps that carry text get a longer hold, proportionate to how much there is
  * to read and bounded per step. No action is added and no target is invented,
@@ -892,7 +876,7 @@ function extendReadingHolds(context: PlanContext, targetMs: number): void {
   let remaining = targetMs - context.estimatedMs;
   if (remaining <= 0) return;
   const candidates = context.steps
-    .map((step) => ({ step, words: stepReadingWords(step) }))
+    .map((step) => ({ step, words: readingWordCount(step) }))
     .filter(({ step, words }) => words > 0 && step.action !== 'navigate' && step.action !== 'wait');
   const totalWords = candidates.reduce((sum, candidate) => sum + candidate.words, 0);
   if (totalWords === 0) return;
@@ -906,14 +890,17 @@ function extendReadingHolds(context: PlanContext, targetMs: number): void {
     );
     if (share < 50) continue;
     // The hold the Actor will apply, not the whole step span: adding to the
-    // span would double-count the action time.
+    // span would double-count the action time. Never lower an existing hold
+    // below its reading floor, and credit only the hold actually added.
     const currentHold = step.motion?.durationMs ?? effectiveHoldMs(step);
+    const added = Math.min(share, Math.max(0, MAX_MOTION_DURATION_MS - currentHold));
+    if (added < 50) continue;
     step.motion = {
       ...step.motion,
-      durationMs: Math.min(5_000, currentHold + share),
+      durationMs: currentHold + added,
     };
-    context.estimatedMs += share;
-    remaining -= share;
+    context.estimatedMs += added;
+    remaining -= added;
   }
 }
 

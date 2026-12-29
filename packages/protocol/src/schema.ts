@@ -218,9 +218,11 @@ const keyframesSchema = z
     { message: 'Keyframe times must be non-decreasing.' },
   );
 
+export const MAX_MOTION_DURATION_MS = 5_000;
+
 export const motionSchema = z.object({
   zoom: z.number().min(1).max(1.5).optional(),
-  durationMs: z.number().int().min(0).max(5_000).optional(),
+  durationMs: z.number().int().min(0).max(MAX_MOTION_DURATION_MS).optional(),
   keyframes: keyframesSchema.optional(),
 });
 

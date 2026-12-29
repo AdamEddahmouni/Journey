@@ -1,3 +1,4 @@
+import { MAX_MOTION_DURATION_MS } from './schema.js';
 import type { ElementTarget, JourneyStep, MotionKeyframe } from './schema.js';
 
 /**
@@ -28,20 +29,28 @@ export function interactionHoldMs(action: JourneyStep['action'], baseHoldMs = 75
 }
 
 /**
- * Minimum hold needed to read a step's label and typed text. The heuristic is
- * 250 ms plus 250 ms per word of target text (and typed text), capped at 6 s.
- * Navigate and wait steps show no target to read, so their floor is zero. An
- * explicit `motion.durationMs` remains an intentional override.
+ * Words a viewer has to read on a step: the demonstrated control's own text
+ * plus typed or asserted text. Used for reading-time pacing, not for ranking.
  */
-export function minimumReadingHoldMs(step: JourneyStep): number {
+export function readingWordCount(step: JourneyStep): number {
   if (step.action === 'navigate' || step.action === 'wait') return 0;
   const target = 'target' in step ? step.target : undefined;
   const label = target === undefined ? '' : targetReadingText(target);
   const extra =
     step.action === 'type' ? step.text : step.action === 'assert' ? (step.text ?? '') : '';
-  const words = `${label} ${extra}`.trim().split(/\s+/).filter(Boolean).length;
+  return `${label} ${extra}`.trim().split(/\s+/).filter(Boolean).length;
+}
+
+/**
+ * Minimum hold needed to read a step's label and typed text. The heuristic is
+ * 250 ms plus 250 ms per word, capped at the protocol's maximum hold (5 s).
+ * Navigate and wait steps show no target to read, so their floor is zero. An
+ * explicit `motion.durationMs` remains an intentional override.
+ */
+export function minimumReadingHoldMs(step: JourneyStep): number {
+  const words = readingWordCount(step);
   if (words === 0) return 0;
-  return Math.min(6_000, 250 + words * 250);
+  return Math.min(MAX_MOTION_DURATION_MS, 250 + words * 250);
 }
 
 function targetReadingText(target: ElementTarget): string {
