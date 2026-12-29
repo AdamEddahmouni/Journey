@@ -9,7 +9,7 @@
  */
 
 import { spawn } from 'node:child_process';
-import { existsSync, readFileSync, renameSync, statSync, unlinkSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import { createCanvas, loadImage, type SKRSContext2D } from '@napi-rs/canvas';
 import {
@@ -393,6 +393,11 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
       if (framePath === framesDir || !framePath.startsWith(framesDir + sep)) {
         throw new Error(`Unsafe frame file name: ${JSON.stringify(source.file)}`);
       }
+      const realFramesDir = realpathSync(framesDir);
+      const realFramePath = realpathSync(framePath);
+      if (realFramePath === realFramesDir || !realFramePath.startsWith(realFramesDir + sep)) {
+        throw new Error(`Frame file escapes the frames directory: ${JSON.stringify(source.file)}`);
+      }
       currentImage = await loadImage(readFileSync(framePath));
       decodedFile = source.file;
     }
@@ -421,7 +426,7 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
 
   interface Encoder {
     process: ReturnType<typeof spawn>;
-    stdin: NodeJS.WritableStream;
+    stdin: NodeJS.WritableStream & { destroy(): void };
     done: Promise<void>;
   }
   const startEncoder = (args: string[]): Encoder => {
@@ -559,7 +564,13 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
       encodeMs += performance.now() - flushStartedAt;
     }
   } catch (error) {
-    encoder?.process.kill();
+    // FFmpeg can stay blocked on an open stdin pipe after SIGTERM while a
+    // frame draw fails, so close the pipe and force termination. Otherwise an
+    // invalid frame path rejects the export only after the test times out.
+    if (encoder) {
+      encoder.stdin.destroy();
+      encoder.process.kill('SIGKILL');
+    }
     // The close handler rejects; consume it so the original error is the one
     // the caller sees instead of an unhandled rejection.
     const encoderError = await encoder?.done.then(
