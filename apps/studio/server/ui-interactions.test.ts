@@ -8,6 +8,7 @@ import type { FastifyInstance } from 'fastify';
 import { chromium, type Browser, type Download, type Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { closeServer, startFixtureServer } from '../../../tests/helpers/fixture-server.js';
+import type { HealthCapabilities } from '../shared/types.js';
 import { createStudioServer } from './app.js';
 
 /**
@@ -19,6 +20,23 @@ import { createStudioServer } from './app.js';
 const uiDir = fileURLToPath(new URL('../dist', import.meta.url));
 const hasUi = existsSync(join(uiDir, 'index.html'));
 const hasFfmpeg = spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status === 0;
+
+// This suite qualifies browser editing and planning interactions, not the
+// host's tool probe. Declaring the capabilities ready keeps the start-screen
+// flow deterministic on runners where, for example, FFmpeg is not installed;
+// missing-tool behavior is covered in ui-start-screen.test.ts and app tests.
+const readyCapabilities: HealthCapabilities = {
+  recording: {
+    ready: true,
+    detail: 'Playwright Chromium is installed.',
+    hint: 'No action needed.',
+  },
+  export: {
+    ready: true,
+    detail: 'FFmpeg and ffprobe are available.',
+    hint: 'No action needed.',
+  },
+};
 
 function poll<T>(read: () => T | Promise<T>, timeout = 10_000) {
   return expect.poll(read, { timeout });
@@ -86,6 +104,7 @@ describe.skipIf(!hasUi)('Studio UI interactions', () => {
       runsDir: join(directory, 'runs'),
       projectsDir: join(directory, 'projects'),
       uiDir,
+      healthCapabilities: readyCapabilities,
     });
     baseUrl = await app.listen({ port: 0, host: '127.0.0.1' });
     browser = await chromium.launch({ headless: true });
@@ -539,18 +558,26 @@ describe.skipIf(!hasUi)('Studio UI interactions', () => {
     await poll(() => page.getByText(/Selected step 6:/).count()).toBe(1);
   }, 120_000);
 
-  it('discovers and plans from the source panel, showing planning explanations', async () => {
+  it('plans from the start screen URL field, showing planning explanations', async () => {
     const target = `${fixture.origin}/stateful/`;
     await page.goto(baseUrl);
     await page.getByLabel('URL', { exact: true }).fill(target);
-    await page.getByLabel(/Demonstration objective/).fill('Show the workspace views and filters');
-    await page.getByRole('button', { name: 'Discover & plan' }).click();
-    // The job panel reports progress, then the plan replaces the editor.
+    await page.getByRole('button', { name: 'Record URL' }).click();
+    // The job panel reports planning, then the plan replaces the start screen
+    // and the automatic recording starts.
     await poll(() => page.getByLabel('Project name').inputValue(), 60_000).toBe(
       '127.0.0.1 demonstration',
     );
     await poll(() => page.getByText(/Planning explanations \(\d+\)/).count()).toBe(1);
     await poll(async () => await rows().count()).toBeGreaterThan(0);
+    const cancel = page.getByRole('button', { name: 'Cancel' });
+    if ((await cancel.count()) > 0) {
+      await cancel.click();
+      await poll(
+        () => page.getByRole('heading', { name: /Recording · cancelled/ }).count(),
+        30_000,
+      ).toBe(1);
+    }
   }, 180_000);
 
   it('maps and persists exclusions before planning', async () => {
@@ -809,15 +836,12 @@ describe.skipIf(!hasUi)('Studio UI interactions', () => {
       await poll(() =>
         page.getByText(/Recording|Composing|Saved|completed/i).count(),
       ).toBeGreaterThan(0);
-      // The run appears in the runs panel with a playable video.
-      await poll(
-        () => page.getByRole('button', { name: /^Play run / }).count(),
-        90_000,
-      ).toBeGreaterThan(0);
-      await page
-        .getByRole('button', { name: /^Play run / })
-        .first()
-        .click();
+      // The run appears in the runs panel; wait until its video exists and
+      // the Play control is enabled before clicking it.
+      const play = page.getByRole('button', { name: /^Play run / }).first();
+      await poll(() => play.count(), 90_000).toBeGreaterThan(0);
+      await poll(() => play.isEnabled(), 90_000).toBe(true);
+      await play.click();
       await poll(() => page.locator('video').count()).toBe(1);
 
       // The run manifest records each local phase separately.
