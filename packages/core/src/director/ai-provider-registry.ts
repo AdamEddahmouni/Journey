@@ -5,6 +5,7 @@ import { deepSeekProvider } from './ai-providers/deepseek.js';
 import { cohereProvider } from './ai-providers/cohere.js';
 import { googleProvider } from './ai-providers/google.js';
 import { groqProvider } from './ai-providers/groq.js';
+import { huggingFaceProvider } from './ai-providers/huggingface.js';
 import { mistralProvider } from './ai-providers/mistral.js';
 import { fireworksProvider } from './ai-providers/fireworks.js';
 import { openAiProvider } from './ai-providers/openai.js';
@@ -34,6 +35,7 @@ export const AI_PROVIDER_SPECS: readonly AiProviderSpec[] = [
   togetherProvider,
   perplexityProvider,
   fireworksProvider,
+  huggingFaceProvider,
 ];
 
 export function findAiProviderSpec(id: string | undefined): AiProviderSpec | undefined {
