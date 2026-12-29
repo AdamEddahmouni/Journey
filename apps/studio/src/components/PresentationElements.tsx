@@ -3,16 +3,8 @@ import {
   type JourneyProject,
   type PresentationElement,
 } from '@journey/protocol';
-import { useEffect, useState } from 'react';
-import {
-  brandFromProfile,
-  brandProfileFromInput,
-  clearBrandProfile,
-  contrastIssues,
-  loadBrandProfile,
-  saveBrandProfile,
-  type BrandProfile,
-} from '../lib/brand-profile.js';
+import { useState } from 'react';
+import { BrandProfileControls } from './BrandProfileControls.js';
 
 // min-w-0 lets a field shrink inside a flex row instead of forcing the page wide.
 const fieldClass =
@@ -28,10 +20,6 @@ function newElementId(kind: string): string {
 
 const clamp = (value: number, min: number, max: number): number =>
   Math.min(max, Math.max(min, value));
-
-function browserStorage() {
-  return typeof window === 'undefined' ? null : window.localStorage;
-}
 
 const KIND_LABELS: Record<PresentationElement['kind'], string> = {
   title: 'Title card',
@@ -69,10 +57,6 @@ export function PresentationElements({
   const brand = presentation.brand;
   const [template, setTemplate] = useState(PRESENTATION_TEMPLATES[0]?.id ?? '');
   const [newKind, setNewKind] = useState<PresentationElement['kind']>('chapter');
-  const [savedProfile, setSavedProfile] = useState<BrandProfile | null>(null);
-  const [rightsHolder, setRightsHolder] = useState('');
-  const [rightsConfirmed, setRightsConfirmed] = useState(false);
-  const [profileMessage, setProfileMessage] = useState('');
 
   const setElements = (next: PresentationElement[]) =>
     onChange({ elements: next.length === 0 ? undefined : next.slice(0, 40) });
@@ -111,51 +95,6 @@ export function PresentationElements({
 
   const setBrand = (patch: Partial<NonNullable<JourneyProject['presentation']['brand']>>) =>
     onChange({ brand: { ...brand, ...patch } });
-
-  useEffect(() => {
-    setSavedProfile(loadBrandProfile(browserStorage()));
-  }, []);
-
-  const currentContrast = brand?.accent ? contrastIssues(brand.accent) : [];
-
-  const saveProfile = () => {
-    const result = brandProfileFromInput({
-      name: brand?.name,
-      accent: brand?.accent ?? '#38bdf8',
-      font: brand?.font ?? 'system',
-      logoText: brand?.logo?.text,
-      logoPosition: brand?.logo?.position ?? 'top-right',
-      rightsHolder,
-      rightsConfirmed,
-    });
-    if (!result.profile) {
-      setProfileMessage(result.issues.map((issue) => issue.message).join(' '));
-      return;
-    }
-    if (!saveBrandProfile(browserStorage(), result.profile)) {
-      setProfileMessage('Could not save the brand profile in this browser.');
-      return;
-    }
-    setSavedProfile(result.profile);
-    const warnings = result.issues.filter((issue) => issue.severity === 'warning');
-    setProfileMessage(
-      warnings.length === 0
-        ? 'Saved brand profile.'
-        : `Saved with warnings: ${warnings.map((issue) => issue.message).join(' ')}`,
-    );
-  };
-
-  const applySavedProfile = () => {
-    if (!savedProfile) return;
-    onChange({ brand: brandFromProfile(savedProfile) });
-    setProfileMessage('Applied saved brand profile.');
-  };
-
-  const removeProfile = () => {
-    clearBrandProfile(browserStorage());
-    setSavedProfile(null);
-    setProfileMessage('Removed saved brand profile.');
-  };
 
   return (
     <div className="grid min-w-0 gap-3 rounded-md border border-neutral-800 bg-neutral-900/40 p-3">
@@ -512,66 +451,7 @@ export function PresentationElements({
           </select>
         </label>
       </div>
-      <div className="grid gap-2 border-t border-neutral-800 pt-2">
-        <div className="grid gap-2 sm:grid-cols-2">
-          <label className="grid gap-1 text-xs text-neutral-400">
-            Rights holder
-            <input
-              aria-label="Brand rights holder"
-              className={fieldClass}
-              placeholder="Your company or name"
-              value={rightsHolder}
-              onChange={(event) => setRightsHolder(event.target.value)}
-            />
-          </label>
-          <label className="flex items-start gap-2 text-xs text-neutral-400">
-            <input
-              aria-label="Confirm brand rights"
-              type="checkbox"
-              className="mt-0.5"
-              checked={rightsConfirmed}
-              onChange={(event) => setRightsConfirmed(event.target.checked)}
-            />
-            <span>I have the right to use this brand mark</span>
-          </label>
-        </div>
-        {currentContrast.map((issue) => (
-          <p key={issue.theme} role="status" className="text-xs text-amber-300">
-            {issue.message}
-          </p>
-        ))}
-        <div className="flex flex-wrap items-center gap-2">
-          <button type="button" className={smallButtonClass} onClick={saveProfile}>
-            Save brand profile
-          </button>
-          <button
-            type="button"
-            className={smallButtonClass}
-            disabled={!savedProfile}
-            onClick={applySavedProfile}
-          >
-            Apply saved brand
-          </button>
-          <button
-            type="button"
-            className={smallButtonClass}
-            disabled={!savedProfile}
-            onClick={removeProfile}
-          >
-            Remove saved brand
-          </button>
-          {profileMessage && (
-            <span role="status" className="text-xs text-neutral-400">
-              {profileMessage}
-            </span>
-          )}
-        </div>
-        <p className="text-xs text-neutral-400">
-          Brand profiles stay in this browser. Logo marks are text in schema version 1; check your
-          right to use the mark before saving. Accent contrast is checked against the dark and light
-          stages at 3:1.
-        </p>
-      </div>
+      <BrandProfileControls brand={brand} onApply={(next) => onChange({ brand: next })} />
       <p className="text-xs text-neutral-400">
         Elements are drawn over the stage in layer order and fade in and out. A highlight or callout
         region is in the application viewport's pixels at that moment.

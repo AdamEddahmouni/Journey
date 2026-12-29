@@ -348,6 +348,21 @@ describe.skipIf(!hasUi)('Studio UI interactions', () => {
     await page.getByRole('button', { name: 'Apply saved brand' }).click();
     await poll(() => page.getByLabel('Brand name').inputValue()).toBe('Atlas');
     expect(await page.getByLabel('Brand rights holder').inputValue()).toBe('Atlas Studio');
+
+    // The profile survives a reload, restores the rights fields, and can be removed.
+    await page.reload();
+    await importProject();
+    await poll(() => page.getByRole('button', { name: 'Apply saved brand' }).isEnabled()).toBe(
+      true,
+    );
+    expect(await page.getByLabel('Brand rights holder').inputValue()).toBe('Atlas Studio');
+    expect(await page.getByLabel('Confirm brand rights').isChecked()).toBe(true);
+    await page.getByRole('button', { name: 'Apply saved brand' }).click();
+    await poll(() => page.getByLabel('Brand name').inputValue()).toBe('Atlas');
+    await page.getByRole('button', { name: 'Remove saved brand' }).click();
+    await poll(() => page.getByRole('button', { name: 'Apply saved brand' }).isDisabled()).toBe(
+      true,
+    );
   }, 120_000);
 
   it('persists a complex edit through save and reopen, and exports a valid project', async () => {

@@ -51,6 +51,23 @@ export interface BrandStorage {
   removeItem(key: string): void;
 }
 
+/**
+ * Browser local storage, or null when it is unavailable. Reading the
+ * `localStorage` property itself can throw in privacy or sandboxed contexts.
+ */
+export function browserBrandStorage(
+  source: { readonly localStorage?: BrandStorage | undefined } | undefined = typeof window ===
+  'undefined'
+    ? undefined
+    : window,
+): BrandStorage | null {
+  try {
+    return source?.localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export type BrandIssueCode =
   | 'invalid-accent'
   | 'invalid-name'
@@ -144,7 +161,8 @@ export function brandProfileFromInput(input: BrandProfileInput): {
   const issues: BrandIssue[] = [];
   const accent = input.accent.trim().toLowerCase();
   const name = input.name?.trim();
-  const logoText = input.logoText?.trim() ?? '';
+  const rawLogoText = input.logoText;
+  const logoText = rawLogoText?.trim() ?? '';
   const rightsHolder = input.rightsHolder.trim();
 
   if (!/^#[0-9a-f]{6}$/.test(accent)) {
@@ -161,7 +179,13 @@ export function brandProfileFromInput(input: BrandProfileInput): {
       message: 'Brand name must be 1 to 60 characters when set.',
     });
   }
-  if (logoText.length > 40) {
+  if (rawLogoText !== undefined && rawLogoText.length > 0 && logoText.length === 0) {
+    issues.push({
+      code: 'invalid-logo',
+      severity: 'error',
+      message: 'Logo text cannot be blank.',
+    });
+  } else if (logoText.length > 40) {
     issues.push({
       code: 'invalid-logo',
       severity: 'error',
@@ -205,13 +229,24 @@ export function brandProfileFromInput(input: BrandProfileInput): {
     rights: { confirmed: true, holder: rightsHolder },
   });
   if (!parsed.success) {
+    const first = parsed.error.issues[0];
+    const field = first?.path.join('.') ?? '';
+    const code: BrandIssueCode = field.startsWith('rights')
+      ? field.includes('holder')
+        ? 'missing-rights-holder'
+        : 'rights-not-confirmed'
+      : field === 'accent'
+        ? 'invalid-accent'
+        : field === 'name'
+          ? 'invalid-name'
+          : 'invalid-logo';
     return {
       issues: [
         ...issues,
         {
-          code: 'invalid-logo',
+          code,
           severity: 'error',
-          message: parsed.error.issues[0]?.message ?? 'The brand profile is not valid.',
+          message: first?.message ?? 'The brand profile is not valid.',
         },
       ],
     };

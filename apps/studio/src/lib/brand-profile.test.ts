@@ -3,6 +3,7 @@ import {
   BRAND_PROFILE_CACHE_NAME,
   brandContrast,
   brandFromProfile,
+  browserBrandStorage,
   brandProfileFromInput,
   clearBrandProfile,
   contrastIssues,
@@ -101,6 +102,10 @@ describe('brand profile validation', () => {
 
     const noLogo = brandProfileFromInput({ ...validInput, logoText: '' });
     expect(noLogo.profile?.logo).toBeUndefined();
+
+    const blankLogo = brandProfileFromInput({ ...validInput, logoText: '   ' });
+    expect(blankLogo.profile).toBeUndefined();
+    expect(blankLogo.issues.map((issue) => issue.code)).toContain('invalid-logo');
   });
 });
 
@@ -139,6 +144,15 @@ describe('brand profile storage', () => {
     expect(loadBrandProfile(null)).toBeNull();
     expect(saveBrandProfile(null, profile)).toBe(false);
     expect(() => clearBrandProfile(null)).not.toThrow();
+    const blocked = Object.defineProperty({}, 'localStorage', {
+      get() {
+        throw new Error('SecurityError');
+      },
+    });
+    expect(browserBrandStorage(blocked)).toBeNull();
+    expect(browserBrandStorage(undefined)).toBeNull();
+    const memory = new MemoryStorage();
+    expect(browserBrandStorage({ localStorage: memory })).toBe(memory);
 
     const storage = new MemoryStorage();
     storage.failWrites = true;
