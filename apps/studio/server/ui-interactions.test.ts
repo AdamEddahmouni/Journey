@@ -403,18 +403,26 @@ describe.skipIf(!hasUi)('Studio UI interactions', () => {
     await poll(() => page.getByText(/Selected step 6:/).count()).toBe(1);
   }, 120_000);
 
-  it('discovers and plans from the source panel, showing planning explanations', async () => {
+  it('plans from the start screen URL field, showing planning explanations', async () => {
     const target = `${fixture.origin}/stateful/`;
     await page.goto(baseUrl);
-    await page.getByLabel('URL', { exact: true }).fill(target);
-    await page.getByLabel(/Demonstration objective/).fill('Show the workspace views and filters');
-    await page.getByRole('button', { name: 'Discover & plan' }).click();
-    // The job panel reports progress, then the plan replaces the editor.
+    await page.getByLabel('Application URL', { exact: true }).fill(target);
+    await page.getByRole('button', { name: 'Record URL' }).click();
+    // The job panel reports planning, then the plan replaces the start screen
+    // and the automatic recording starts.
     await poll(() => page.getByLabel('Project name').inputValue(), 60_000).toBe(
       '127.0.0.1 demonstration',
     );
     await poll(() => page.getByText(/Planning explanations \(\d+\)/).count()).toBe(1);
     await poll(async () => await rows().count()).toBeGreaterThan(0);
+    const cancel = page.getByRole('button', { name: 'Cancel' });
+    if ((await cancel.count()) > 0) {
+      await cancel.click();
+      await poll(
+        () => page.getByRole('heading', { name: /Recording · cancelled/ }).count(),
+        30_000,
+      ).toBe(1);
+    }
   }, 180_000);
 
   it('has named, labelled controls, a sane tab order and visible focus', async () => {

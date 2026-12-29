@@ -1,6 +1,7 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { HealthCapabilities, SignalDemoResponse } from '../shared/types.js';
@@ -113,6 +114,20 @@ describe('Studio start screen API', () => {
           step.target.name === '30 days',
       ),
     ).toBe(true);
+  });
+
+  it('packages the Signal fixture with Studio and keeps it in sync with the site sample', () => {
+    const studioFixture = fileURLToPath(new URL('../assets/signal/', import.meta.url));
+    const siteFixture = fileURLToPath(new URL('../../../site/signal/', import.meta.url));
+    for (const name of ['index.html', 'demo.journey.json']) {
+      expect(readFileSync(join(studioFixture, name), 'utf8')).toBe(
+        readFileSync(join(siteFixture, name), 'utf8'),
+      );
+    }
+    const packageJson = JSON.parse(
+      readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8'),
+    ) as { files?: string[] };
+    expect(packageJson.files).toContain('assets');
   });
 
   it('marks captured and export-stopped runs as recoverable', async () => {

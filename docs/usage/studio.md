@@ -35,14 +35,14 @@ Host and Origin checks are precise:
 
 ## Start screen
 
-When no project is open, Studio shows a start screen with four entry points and any local
-capability warnings:
+When no project is open, the start screen replaces the editor and shows four entry points and
+any local capability warnings:
 
 - **Record from URL** enters an application URL, plans a short automatic tour, then records it
   with the current theme and pace. The action is disabled with a warning when Chromium,
   FFmpeg or ffprobe is missing; editing and opening projects still work.
-- **Try Signal** loads the bundled Signal sample project and points its steps at the loopback
-  `/signal/` page served by Studio. It needs no external network.
+- **Try Signal** loads the Signal sample packaged with Studio (`assets/signal`) and points its
+  steps at the loopback `/signal/` page served by Studio. It needs no external network.
 - **Open a project** imports a project JSON file and lists saved projects. Agent sessions remain
   available below the editor.
 - **Resume run** reconnects to a plan, preview, recording or export job that is still running on
@@ -208,8 +208,8 @@ See [Project format](project-format.md#desktop-projects-schemaversion-2) for the
 
 The Studio HTTP API is an internal interface for the bundled UI, not a stable public API. Its routes
 at this revision are: `GET /api/health` (with `capabilities.recording` and `capabilities.export`
-checks); `GET /api/session`; `GET /api/demo/signal`, `GET /signal/` and `GET /signal/index.html`
-for the bundled Signal sample; `POST /api/plan`, `POST /api/discover`, `GET /api/runs` (each run
+checks); `GET /api/session`; `GET /api/demo/signal`, `GET /signal` (redirects to `/signal/`),
+`GET /signal/` and `GET /signal/index.html` for the packaged Signal sample; `POST /api/plan`, `POST /api/discover`, `GET /api/runs` (each run
 marks `recoverable` when capture completed without a video or export stopped), `POST /api/runs`,
 `GET /api/runs/:id`, `GET /api/runs/:id/video`, `POST /api/runs/:id/export`; `GET /api/jobs`,
 `GET /api/jobs/:id`, `POST /api/jobs/:id/cancel`, `GET /api/jobs/:id/events`; `GET /api/sessions`,

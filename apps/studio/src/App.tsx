@@ -636,6 +636,14 @@ export default function App() {
           </div>
         )}
 
+        <input
+          ref={importInput}
+          type="file"
+          accept="application/json,.json"
+          className="hidden"
+          onChange={(event) => void importProject(event)}
+        />
+
         {desktopProject ? (
           <DesktopProjectEditor
             project={desktopProject}
@@ -645,27 +653,8 @@ export default function App() {
             savedId={savedId}
             sourceRunId={sourceRunId}
           />
-        ) : (
+        ) : project ? (
           <>
-            {!project && (
-              <StartScreen
-                url={source.url}
-                onUrlChange={(url) => setSource((current) => ({ ...current, url }))}
-                onRecordUrl={() => void recordFromUrl()}
-                capabilities={capabilities}
-                busy={busy === 'plan' || jobRunning}
-                loadingSignal={signalLoading}
-                onTrySignal={() => void trySignal()}
-                onImport={() => importInput.current?.click()}
-                refreshKey={projectRefresh}
-                onOpenProject={(id) => void openProject(id)}
-                onDeletedProject={handleProjectDeleted}
-                runningJob={resumableJob}
-                onResumeJob={resumeJob}
-                recoverableRuns={recoverableRuns}
-                onResumeRun={(runId) => void startExport(runId)}
-              />
-            )}
             <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[1.1fr_1fr]">
               <SourcePanel
                 options={source}
@@ -690,145 +679,125 @@ export default function App() {
                     <span className="text-xs text-neutral-400">{project.steps.length} steps</span>
                   )}
                 </div>
-                {project ? (
-                  <>
+                <input
+                  aria-label="Project name"
+                  className={fieldClass}
+                  value={project.name}
+                  onChange={(event) => updateProject({ name: event.target.value }, 'project:name')}
+                />
+                <PresentationControls
+                  presentation={project.presentation}
+                  onChange={updatePresentation}
+                />
+                <PresentationElements
+                  presentation={project.presentation}
+                  title={project.name}
+                  compositionMs={stepTimeline(project.steps).totalMs}
+                  onChange={updatePresentation}
+                />
+                <Timeline
+                  steps={project.steps}
+                  elements={project.presentation.elements}
+                  onChange={updateSteps}
+                  selectedIndex={selectedStep}
+                  onSelect={setSelectedStep}
+                />
+                <StepList steps={project.steps} onChange={updateSteps} />
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    className={secondaryButton}
+                    disabled={undoStack.length === 0}
+                    onClick={undo}
+                  >
+                    Undo
+                  </button>
+                  <button
+                    type="button"
+                    className={secondaryButton}
+                    disabled={redoStack.length === 0}
+                    onClick={redo}
+                  >
+                    Redo
+                  </button>
+                  <button type="button" className={secondaryButton} onClick={exportProject}>
+                    Export JSON
+                  </button>
+                  <button
+                    type="button"
+                    className={secondaryButton}
+                    onClick={() => importInput.current?.click()}
+                  >
+                    Import JSON
+                  </button>
+                  <button
+                    type="button"
+                    className={secondaryButton}
+                    disabled={busy === 'save'}
+                    onClick={() => void saveProject()}
+                  >
+                    {savedId ? 'Update saved project' : 'Save project'}
+                  </button>
+                  <button
+                    type="button"
+                    className={secondaryButton}
+                    disabled={jobRunning}
+                    onClick={() => void startRun('preview')}
+                  >
+                    Preview run
+                  </button>
+                  <button
+                    type="button"
+                    className={primaryButton}
+                    disabled={jobRunning}
+                    onClick={() => void startRun('record')}
+                  >
+                    Record {project.presentation.width}×{project.presentation.height}
+                  </button>
+                  <label
+                    className={`flex items-center gap-2 text-xs ${allowConsequential ? 'text-amber-300' : 'text-neutral-400'}`}
+                  >
                     <input
-                      aria-label="Project name"
-                      className={fieldClass}
-                      value={project.name}
-                      onChange={(event) =>
-                        updateProject({ name: event.target.value }, 'project:name')
-                      }
+                      type="checkbox"
+                      checked={allowConsequential}
+                      onChange={(event) => setAllowConsequential(event.target.checked)}
                     />
-                    <PresentationControls
-                      presentation={project.presentation}
-                      onChange={updatePresentation}
-                    />
-                    <PresentationElements
-                      presentation={project.presentation}
-                      title={project.name}
-                      compositionMs={stepTimeline(project.steps).totalMs}
-                      onChange={updatePresentation}
-                    />
-                    <Timeline
-                      steps={project.steps}
-                      elements={project.presentation.elements}
-                      onChange={updateSteps}
-                      selectedIndex={selectedStep}
-                      onSelect={setSelectedStep}
-                    />
-                    <StepList steps={project.steps} onChange={updateSteps} />
-                    <div className="flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        className={secondaryButton}
-                        disabled={undoStack.length === 0}
-                        onClick={undo}
-                      >
-                        Undo
-                      </button>
-                      <button
-                        type="button"
-                        className={secondaryButton}
-                        disabled={redoStack.length === 0}
-                        onClick={redo}
-                      >
-                        Redo
-                      </button>
-                      <button type="button" className={secondaryButton} onClick={exportProject}>
-                        Export JSON
-                      </button>
-                      <button
-                        type="button"
-                        className={secondaryButton}
-                        onClick={() => importInput.current?.click()}
-                      >
-                        Import JSON
-                      </button>
-                      <input
-                        ref={importInput}
-                        type="file"
-                        accept="application/json,.json"
-                        className="hidden"
-                        onChange={(event) => void importProject(event)}
-                      />
-                      <button
-                        type="button"
-                        className={secondaryButton}
-                        disabled={busy === 'save'}
-                        onClick={() => void saveProject()}
-                      >
-                        {savedId ? 'Update saved project' : 'Save project'}
-                      </button>
-                      <button
-                        type="button"
-                        className={secondaryButton}
-                        disabled={jobRunning}
-                        onClick={() => void startRun('preview')}
-                      >
-                        Preview run
-                      </button>
-                      <button
-                        type="button"
-                        className={primaryButton}
-                        disabled={jobRunning}
-                        onClick={() => void startRun('record')}
-                      >
-                        Record {project.presentation.width}×{project.presentation.height}
-                      </button>
-                      <label
-                        className={`flex items-center gap-2 text-xs ${allowConsequential ? 'text-amber-300' : 'text-neutral-400'}`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={allowConsequential}
-                          onChange={(event) => setAllowConsequential(event.target.checked)}
-                        />
-                        Allow purchase/delete actions
-                      </label>
-                    </div>
-                  </>
-                ) : (
-                  <div className="grid gap-2">
-                    <p className="text-sm text-neutral-400">
-                      Plan a demonstration from a URL, open a saved project below, or import a
-                      project file.
-                    </p>
-                    <div className="flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        className={secondaryButton}
-                        onClick={() => importInput.current?.click()}
-                      >
-                        Import JSON
-                      </button>
-                      <input
-                        ref={importInput}
-                        type="file"
-                        accept="application/json,.json"
-                        className="hidden"
-                        onChange={(event) => void importProject(event)}
-                      />
-                    </div>
-                  </div>
-                )}
+                    Allow purchase/delete actions
+                  </label>
+                </div>
               </section>
             </div>
 
-            {project && (
-              <section className={cardClass}>
-                <ApplicationMap
-                  key={project.target.url}
-                  url={project.target.url}
-                  steps={project.steps}
-                  excluded={excluded}
-                  onToggleExcluded={toggleExcluded}
-                  onAddStep={addStep}
-                  notes={notes}
-                />
-              </section>
-            )}
+            <section className={cardClass}>
+              <ApplicationMap
+                key={project.target.url}
+                url={project.target.url}
+                steps={project.steps}
+                excluded={excluded}
+                onToggleExcluded={toggleExcluded}
+                onAddStep={addStep}
+                notes={notes}
+              />
+            </section>
           </>
+        ) : (
+          <StartScreen
+            url={source.url}
+            onUrlChange={(url) => setSource((current) => ({ ...current, url }))}
+            onRecordUrl={() => void recordFromUrl()}
+            capabilities={capabilities}
+            busy={busy === 'plan' || jobRunning}
+            loadingSignal={signalLoading}
+            onTrySignal={() => void trySignal()}
+            onImport={() => importInput.current?.click()}
+            refreshKey={projectRefresh}
+            onOpenProject={(id) => void openProject(id)}
+            onDeletedProject={handleProjectDeleted}
+            runningJob={resumableJob}
+            onResumeJob={resumeJob}
+            recoverableRuns={recoverableRuns}
+            onResumeRun={(runId) => void startExport(runId)}
+          />
         )}
 
         {job && <JobPanel job={job} logLines={logLines} onCancel={() => void cancelJob()} />}

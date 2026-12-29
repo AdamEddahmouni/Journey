@@ -129,13 +129,13 @@ describe.skipIf(!hasUi)('Studio start screen', () => {
     ).toBeGreaterThan(0);
   }, 180_000);
 
-  it('reconnects to a running server job from the start screen', async () => {
+  it('reconnects to a running server job and completes its plan', async () => {
     const slow = await startRouteServer({
       '/slow': (_request, response) => {
         setTimeout(() => {
           if (response.writableEnded) return;
           response.writeHead(200, { 'content-type': 'text/html' });
-          response.end('<html><body><h1>Slow app</h1></body></html>');
+          response.end('<html><body><h1>Slow app</h1><button>Continue</button></body></html>');
         }, 3_000);
       },
     });
@@ -157,21 +157,19 @@ describe.skipIf(!hasUi)('Studio start screen', () => {
       await page.reload();
       await poll(() => page.getByRole('button', { name: 'Resume run' }).count(), 10_000).toBe(1);
       await page.getByRole('button', { name: 'Resume run' }).click();
+      await poll(() => page.getByLabel('Project name').inputValue(), 60_000).toBe(
+        '127.0.0.1 demonstration',
+      );
       await poll(
-        () => page.getByRole('heading', { name: /Planning · running/ }).count(),
-        10_000,
-      ).toBe(1);
-      await page.getByRole('button', { name: 'Cancel' }).click();
-      await poll(
-        () => page.getByRole('heading', { name: /Planning · cancelled/ }).count(),
-        30_000,
-      ).toBe(1);
+        async () => await page.locator('ol li[data-step]').count(),
+        60_000,
+      ).toBeGreaterThan(0);
     } finally {
       await closeServer(slow.server);
     }
-  }, 60_000);
+  }, 90_000);
 
-  it('lists a capture-only run that can be resumed', async () => {
+  it('lists a capture-only run and starts its resume export', async () => {
     const runDir = join(directory, 'runs', 'capture-only');
     mkdirSync(runDir, { recursive: true });
     writeFileSync(
@@ -194,6 +192,13 @@ describe.skipIf(!hasUi)('Studio start screen', () => {
       10_000,
     ).toBe(1);
     expect(await page.getByText('capture only').count()).toBeGreaterThan(0);
+    await page.getByRole('button', { name: 'Resume run capture-only' }).click();
+    await poll(() => page.getByRole('heading', { name: /Export · / }).count(), 10_000).toBe(1);
+    // The synthetic capture has no frames to encode, so the job reports a
+    // clear failure instead of pretending the export succeeded.
+    await poll(() => page.getByRole('heading', { name: /Export · failed/ }).count(), 20_000).toBe(
+      1,
+    );
   }, 60_000);
 
   it('reflows the start screen without horizontal overflow at narrow widths', async () => {

@@ -654,23 +654,17 @@ function defaultHealthCapabilities(): HealthCapabilities {
         missing.length === 0
           ? 'FFmpeg and ffprobe are available.'
           : `Missing on PATH: ${missing.join(' and ')}.`,
-      hint: 'Install FFmpeg and ffprobe from the same installation and add its bin directory to PATH: https://ffmpeg.org/download.html',
+      hint: 'Install FFmpeg and ffprobe from the same installation and add its bin directory to PATH, or run journey doctor for a full environment check: https://ffmpeg.org/download.html',
     },
   };
 }
 
-/** Locate the CLI-owned Signal fixture from both source and built server paths. */
+/** Locate the Signal fixture packaged with Studio (assets/signal). */
 function signalFixtureDir(): string | null {
   const candidates = [
-    // Source server path -> repository site fixture.
-    fileURLToPath(new URL('../../../site/signal/', import.meta.url)),
-    // Built server path (dist-server/server) -> repository site fixture.
-    fileURLToPath(new URL('../../../../site/signal/', import.meta.url)),
-    fileURLToPath(new URL('../../cli/demo/signal/', import.meta.url)),
-    fileURLToPath(new URL('../../../cli/demo/signal/', import.meta.url)),
-    join(process.cwd(), 'site', 'signal'),
-    join(process.cwd(), '..', 'site', 'signal'),
-    join(process.cwd(), 'apps', 'cli', 'demo', 'signal'),
+    // Source server path (server/app.ts) and built path (dist-server/server/app.js).
+    fileURLToPath(new URL('../assets/signal/', import.meta.url)),
+    fileURLToPath(new URL('../../assets/signal/', import.meta.url)),
   ];
   return (
     candidates.find(

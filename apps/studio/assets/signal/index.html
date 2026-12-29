@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>Signal · Journey sample</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      background: #10151d;
+      color: #f4f7ff;
+      font:
+        clamp(14px, 1.55vw, 23px) Arial,
+        sans-serif;
+      margin: 0;
+    }
+    main {
+      margin: auto;
+      width: min(90%, 148vh);
+      padding: 4vh 0;
+    }
+    header,
+    section,
+    footer,
+    nav {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.5em;
+    }
+    header {
+      border-bottom: 1px solid #37404c;
+      padding-bottom: 1em;
+    }
+    strong {
+      font-size: 1.5em;
+      letter-spacing: -0.05em;
+    }
+    i {
+      color: #76f5d4;
+      font-style: normal;
+    }
+    p {
+      color: #b2bfd0;
+      margin: 0;
+    }
+    section {
+      margin: 4vh 0 2vh;
+    }
+    h1 {
+      font-size: 2.2em;
+      margin: 0;
+      letter-spacing: -0.04em;
+    }
+    nav {
+      background: #222b38;
+      border-radius: 12px;
+      padding: 5px;
+      gap: 2px;
+    }
+    button {
+      background: none;
+      color: #d2dceb;
+      border: 0;
+      border-radius: 8px;
+      padding: 0.65em 1em;
+      font: bold 0.85em Arial;
+      cursor: pointer;
+    }
+    button[aria-pressed='true'] {
+      background: #b7a4fc;
+      color: #171527;
+    }
+    button:hover {
+      box-shadow: inset 0 0 0 2px #fff;
+    }
+    article {
+      background: #1a222f;
+      padding: 1.5em 1.7em;
+      border-radius: 18px;
+    }
+    output {
+      font-size: 3em;
+      letter-spacing: -0.05em;
+      font-weight: 700;
+      display: inline-block;
+      margin: 0.1em 0.35em 0 0;
+    }
+    small {
+      color: #71f2cb;
+      font-size: 1em;
+    }
+    svg {
+      width: 100%;
+      display: block;
+      margin: 0.4em auto;
+    }
+    footer {
+      font-size: 0.84em;
+      color: #b2bfd0;
+    }
+    aside {
+      display: flex;
+      justify-content: center;
+      gap: 1.8em;
+      font-weight: 600;
+      margin-top: 1.3em;
+    }
+    span:before {
+      content: '';
+      display: inline-block;
+      width: 0.7em;
+      height: 0.7em;
+      background: var(--c);
+      border-radius: 50%;
+      margin-right: 0.5em;
+    }
+    @media (max-width: 650px) {
+      section {
+        align-items: start;
+        flex-direction: column;
+      }
+      article {
+        padding: 1em;
+      }
+      aside {
+        gap: 1em;
+        font-size: 0.85em;
+      }
+      output {
+        font-size: 2em;
+      }
+    }
+  </style>
+  <main>
+    <header>
+      <strong><i>◢</i> Signal</strong>
+      <p>North Studio &nbsp; / &nbsp; Demo data</p>
+    </header>
+    <section>
+      <h1>Audience</h1>
+      <nav aria-label="Time range">
+        <button>7 days</button><button>30 days</button><button>90 days</button>
+      </nav>
+    </section>
+    <article>
+      <p>Total listeners</p>
+      <output></output><small></small>
+      <svg
+        viewBox="0 0 1000 252"
+        role="img"
+        aria-label="Listeners by channel across the selected period"
+      ></svg>
+      <footer></footer>
+    </article>
+    <aside>
+      <span style="--c: #6debd0">Direct</span><span style="--c: #a597ff">Playlists</span
+      ><span style="--c: #ff976b">Radio</span>
+    </aside>
+  </main>
+  <script>
+    const buttons = [...document.querySelectorAll('button')];
+    function draw(k) {
+      buttons.forEach((b, i) => b.setAttribute('aria-pressed', String(i === k)));
+      document.querySelector('output').textContent = ['18,432', '86,210', '241,590'][k];
+      document.querySelector('small').textContent = ['↗ 12.8%', '↗ 31.4%', '↗ 46.2%'][k];
+      const labels = [
+        ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
+        ['Day 1', 'Day 6', 'Day 12', 'Day 18', 'Day 24', 'Day 30'],
+        ['April', 'May', 'June'],
+      ][k];
+      document.querySelector('footer').innerHTML = labels
+        .map((x) => '<div>' + x + '</div>')
+        .join('');
+      let paths = '';
+      for (let i = 0; i < 4; i++)
+        paths +=
+          '<path stroke="#354255" stroke-dasharray="4 5" d="M0 ' + (30 + i * 65) + 'h1000"/>';
+      const n = [21, 30, 60][k],
+        w = 1000 / n;
+      for (let j = 0; j < n; j++) {
+        let y = 252;
+        ['#6debd0', '#a597ff', '#ff976b'].forEach((color, l) => {
+          const h =
+            14 +
+            (23 * j) / n +
+            22 * (1 + Math.sin(j * 0.7 + k * 4 + l * 0.6)) +
+            10 * Math.cos(j * 1.6 + l) +
+            8 * Math.sin(j * 0.32);
+          y -= h;
+          paths +=
+            '<rect rx="3" x="' +
+            (j * w + 2) +
+            '" y="' +
+            y +
+            '" width="' +
+            (w - 4) +
+            '" height="' +
+            (h - 2) +
+            '" fill="' +
+            color +
+            '"/>';
+        });
+      }
+      document.querySelector('svg').innerHTML = paths;
+    }
+    buttons.forEach((b, i) => (b.onclick = () => draw(i)));
+    draw(0);
+  </script>
+</html>
