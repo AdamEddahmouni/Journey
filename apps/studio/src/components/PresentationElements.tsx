@@ -500,7 +500,7 @@ export function PresentationElements({
             <option value="bottom-right">bottom-right</option>
           </select>
         </label>
-        <label className="grid gap-1 text-xs text-neutral-400 sm:col-span-2">
+        <label className="grid min-w-0 gap-1 text-xs text-neutral-400 sm:col-span-2">
           Logo image (PNG, JPEG or WebP; up to {Math.round(BRAND_LOGO_IMAGE_LIMITS.maxBytes / 1024)}{' '}
           KiB, {BRAND_LOGO_IMAGE_LIMITS.maxDimension} px per side and{' '}
           {BRAND_LOGO_IMAGE_LIMITS.maxPixels.toLocaleString('en-US')} pixels)
@@ -508,7 +508,7 @@ export function PresentationElements({
             aria-label="Logo image"
             type="file"
             accept="image/png,image/jpeg,image/webp"
-            className="text-xs text-neutral-300 file:mr-2 file:rounded file:border file:border-neutral-700 file:bg-neutral-950 file:px-2 file:py-1 file:text-xs file:text-neutral-200"
+            className="w-full min-w-0 max-w-full text-xs text-neutral-300 file:mr-2 file:rounded file:border file:border-neutral-700 file:bg-neutral-950 file:px-2 file:py-1 file:text-xs file:text-neutral-200"
             onChange={(event) => {
               const file = event.target.files?.[0];
               event.target.value = '';
