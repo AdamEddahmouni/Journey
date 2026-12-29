@@ -329,7 +329,73 @@ describe('compositor rendering', () => {
     expect(changed).toBeGreaterThan(10_000);
   });
 
-  it('rasterizes every presentation element kind and the brand mark', () => {
+  it('rasterizes an image logo mark alone and beside logo text', async () => {
+    const layout = stageLayout({ width: 640, height: 360 }, viewport);
+    const base = {
+      image: null,
+      layout,
+      viewport,
+      tMs: 0,
+      theme: THEMES.dark,
+      caption: 'example.test',
+      profile: DEFAULT_MOTION_PROFILE,
+      cameraKeyframes: planCamera([], viewport),
+      cursorPlan: planCursor([], viewport),
+      ripples: [],
+    } satisfies DrawState;
+    const render = (
+      brand?: DrawState['brand'],
+      brandLogo?: DrawState['brandLogo'],
+    ): Uint8ClampedArray => {
+      const canvas = createCanvas(640, 360);
+      const context = canvas.getContext('2d');
+      drawStage(context, {
+        ...base,
+        ...(brand ? { brand } : {}),
+        ...(brandLogo ? { brandLogo } : {}),
+      });
+      return context.getImageData(0, 0, 640, 360).data;
+    };
+    const plain = render();
+    const changedPixels = (other: Uint8ClampedArray): number => {
+      let changed = 0;
+      for (let index = 0; index < other.length; index += 4) {
+        const delta =
+          Math.abs(other[index]! - plain[index]!) +
+          Math.abs(other[index + 1]! - plain[index + 1]!) +
+          Math.abs(other[index + 2]! - plain[index + 2]!);
+        if (delta > 12) changed += 1;
+      }
+      return changed;
+    };
+    const logoCanvas = createCanvas(48, 24);
+    const logoContext = logoCanvas.getContext('2d');
+    logoContext.fillStyle = '#ff00ff';
+    logoContext.fillRect(0, 0, 48, 24);
+    logoContext.fillStyle = '#00ffff';
+    logoContext.fillRect(24, 0, 24, 24);
+    const logoBuffer = logoCanvas.toBuffer('image/png');
+    const logoImage = await loadImage(logoBuffer);
+    const logoUrl = `data:image/png;base64,${logoBuffer.toString('base64')}`;
+    expect(
+      changedPixels(
+        render({ name: 'Atlas', logo: { image: logoUrl, position: 'bottom-left' } }, logoImage),
+      ),
+    ).toBeGreaterThan(100);
+    expect(
+      changedPixels(
+        render(
+          {
+            name: 'Atlas',
+            logo: { text: 'Atlas', image: logoUrl, position: 'top-left' },
+          },
+          logoImage,
+        ),
+      ),
+    ).toBeGreaterThan(100);
+  });
+
+  it('rasterizes every presentation element kind and the brand mark', async () => {
     const layout = stageLayout({ width: 640, height: 360 }, viewport);
     const events: TimelineEvent[] = [];
     const base = {
@@ -347,6 +413,7 @@ describe('compositor rendering', () => {
     const render = (
       elements?: DrawState['elements'],
       brand?: DrawState['brand'],
+      brandLogo?: DrawState['brandLogo'],
     ): Uint8ClampedArray => {
       const canvas = createCanvas(640, 360);
       const context = canvas.getContext('2d');
@@ -354,6 +421,7 @@ describe('compositor rendering', () => {
         ...base,
         ...(elements ? { elements } : {}),
         ...(brand ? { brand } : {}),
+        ...(brandLogo ? { brandLogo } : {}),
       });
       return context.getImageData(0, 0, 640, 360).data;
     };
@@ -421,6 +489,32 @@ describe('compositor rendering', () => {
       logo: { text: 'Atlas', position: 'top-right' },
     });
     expect(changedPixels(branded)).toBeGreaterThan(20);
+
+    const logoCanvas = createCanvas(48, 24);
+    const logoContext = logoCanvas.getContext('2d');
+    logoContext.fillStyle = '#ff00ff';
+    logoContext.fillRect(0, 0, 48, 24);
+    logoContext.fillStyle = '#00ffff';
+    logoContext.fillRect(24, 0, 24, 24);
+    const logoBuffer = logoCanvas.toBuffer('image/png');
+    const logoImage = await loadImage(logoBuffer);
+    const logoUrl = `data:image/png;base64,${logoBuffer.toString('base64')}`;
+    const imageOnly = render(
+      undefined,
+      { name: 'Atlas', accent: '#ff8800', logo: { image: logoUrl, position: 'bottom-left' } },
+      logoImage,
+    );
+    expect(changedPixels(imageOnly)).toBeGreaterThan(100);
+    const imageWithText = render(
+      undefined,
+      {
+        name: 'Atlas',
+        accent: '#ff8800',
+        logo: { text: 'Atlas', image: logoUrl, position: 'top-left' },
+      },
+      logoImage,
+    );
+    expect(changedPixels(imageWithText)).toBeGreaterThan(100);
   });
 
   it('maps export quality to documented encoder settings', () => {

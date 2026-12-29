@@ -91,4 +91,20 @@ describe('PresentationElements', () => {
     expect(markup).toContain('Brand profiles stay in this browser');
     expect(markup).toContain('contrast on the dark stage');
   });
+
+  it('shows logo image upload, preview and removal controls', () => {
+    const image =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAABHNCSVQICAgIfAhkiAAAAAFzUkdCAK7OHOkAAAANSURBVAiZY/jPwPAfAAUAAf+rzjaJAAAAAElFTkSuQmCC';
+    const markup = render({
+      ...DEFAULT_PRESENTATION,
+      brand: { logo: { image, position: 'bottom-left' } },
+    });
+    expect(markup).toContain('aria-label="Logo image"');
+    expect(markup).toContain('type="file"');
+    expect(markup).toContain('accept="image/png,image/jpeg,image/webp"');
+    expect(markup).toContain('alt="Brand logo preview"');
+    expect(markup).toContain(`src="${image}"`);
+    expect(markup).toContain('Remove logo image');
+    expect(markup).toContain('value="bottom-left"');
+  });
 });

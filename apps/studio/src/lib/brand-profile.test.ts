@@ -14,6 +14,9 @@ import {
   type BrandStorage,
 } from './brand-profile.js';
 
+const PNG_URL =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAABHNCSVQICAgIfAhkiAAAAAFzUkdCAK7OHOkAAAANSURBVAiZY/jPwPAfAAUAAf+rzjaJAAAAAElFTkSuQmCC';
+
 const validInput: BrandProfileInput = {
   name: 'Atlas',
   accent: '#38BDF8',
@@ -107,6 +110,46 @@ describe('brand profile validation', () => {
     expect(blankLogo.profile).toBeUndefined();
     expect(blankLogo.issues.map((issue) => issue.code)).toContain('invalid-logo');
   });
+
+  it('stores an embedded logo image alone or with text', () => {
+    const imageOnly = brandProfileFromInput({
+      ...validInput,
+      logoText: '',
+      logoImage: PNG_URL,
+      accent: '#777777',
+    });
+    expect(imageOnly.issues).toEqual([]);
+    expect(imageOnly.profile?.logo).toEqual({ image: PNG_URL, position: 'bottom-left' });
+    expect(imageOnly.profile && brandFromProfile(imageOnly.profile)).toEqual({
+      name: 'Atlas',
+      accent: '#777777',
+      font: 'serif',
+      logo: { image: PNG_URL, position: 'bottom-left' },
+    });
+
+    const both = brandProfileFromInput({ ...validInput, logoImage: PNG_URL });
+    expect(both.profile?.logo).toEqual({
+      text: 'Atlas',
+      image: PNG_URL,
+      position: 'bottom-left',
+    });
+  });
+
+  it('rejects an invalid logo image asset', () => {
+    for (const logoImage of [
+      'https://example.test/logo.png',
+      'data:image/svg+xml;base64,PHN2Zy8+',
+      `data:image/jpeg;base64,${PNG_URL.split(',')[1]}`,
+      'data:image/png;base64,AAAA',
+    ]) {
+      const result = brandProfileFromInput({ ...validInput, logoText: '', logoImage });
+      expect(result.profile, logoImage).toBeUndefined();
+      expect(
+        result.issues.map((issue) => issue.code),
+        logoImage,
+      ).toContain('invalid-logo');
+    }
+  });
 });
 
 describe('brand profile storage', () => {
@@ -138,6 +181,27 @@ describe('brand profile storage', () => {
     expect(loadBrandProfile(storage)).toBeNull();
     storage.setItem(BRAND_PROFILE_CACHE_NAME, JSON.stringify({ ...profile, logo: { text: '' } }));
     expect(loadBrandProfile(storage)).toBeNull();
+    storage.setItem(
+      BRAND_PROFILE_CACHE_NAME,
+      JSON.stringify({
+        ...profile,
+        logo: { image: 'https://example.test/logo.png', position: 'top-right' },
+      }),
+    );
+    expect(loadBrandProfile(storage)).toBeNull();
+  });
+
+  it('round-trips a saved logo image profile', () => {
+    const { profile: imageProfile } = brandProfileFromInput({
+      ...validInput,
+      logoText: '',
+      logoImage: PNG_URL,
+    });
+    if (!imageProfile) throw new Error('test fixture must build a valid image profile');
+    const storage = new MemoryStorage();
+    expect(saveBrandProfile(storage, imageProfile)).toBe(true);
+    expect(loadBrandProfile(storage)).toEqual(imageProfile);
+    expect(storage.getItem(BRAND_PROFILE_CACHE_NAME)).toContain('data:image/png;base64,');
   });
 
   it('does not throw when storage is missing or blocked', () => {

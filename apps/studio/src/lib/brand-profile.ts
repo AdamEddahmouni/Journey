@@ -1,20 +1,25 @@
 /**
  * Local brand profile for Studio.
  *
- * A profile keeps the current brand values (name, accent colour, typography
- * and text logo) in browser-local storage so a user can reuse them across
- * projects. Stored data is untrusted input and is validated before use.
- * Validation checks the text logo, the rights declaration and the accent
- * contrast against the dark and light stage backdrops. Nothing leaves the
- * browser and no image upload is accepted in schema version 1.
+ * A profile keeps the current brand values (name, accent colour, typography,
+ * text logo and embedded logo image) in browser-local storage so a user can
+ * reuse them across projects. Stored data is untrusted input and is validated
+ * before use. Validation checks the logo text and image asset, the rights
+ * declaration and the accent contrast against the dark and light stage
+ * backdrops. Nothing leaves the browser.
  */
-import type { Brand } from '@journey/protocol';
+import {
+  BRAND_LOGO_POSITIONS,
+  logoImageDataUrlSchema,
+  validateBrandLogoImage,
+  type Brand,
+} from '@journey/protocol';
 import { z } from 'zod';
 
 export const BRAND_PROFILE_CACHE_NAME = 'journey.brand.v1';
 export const BRAND_FONTS = ['system', 'serif', 'mono'] as const;
 export type BrandFont = (typeof BRAND_FONTS)[number];
-export const LOGO_POSITIONS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'] as const;
+export const LOGO_POSITIONS = BRAND_LOGO_POSITIONS;
 export type LogoPosition = (typeof LOGO_POSITIONS)[number];
 
 /** Stage backdrops used by the compositor for the two themes. */
@@ -34,8 +39,18 @@ export const brandProfileSchema = z.object({
   font: z.enum(BRAND_FONTS),
   logo: z
     .object({
-      text: z.string().trim().min(1).max(40),
+      text: z.string().trim().min(1).max(40).optional(),
+      image: logoImageDataUrlSchema.optional(),
       position: z.enum(LOGO_POSITIONS),
+    })
+    .superRefine((logo, context) => {
+      if (logo.text === undefined && logo.image === undefined) {
+        context.addIssue({
+          code: 'custom',
+          message: 'A brand logo needs text, an image, or both.',
+          path: [],
+        });
+      }
     })
     .optional(),
   rights: z.object({
@@ -89,6 +104,7 @@ export interface BrandProfileInput {
   accent: string;
   font: BrandFont;
   logoText?: string | undefined;
+  logoImage?: string | undefined;
   logoPosition?: LogoPosition | undefined;
   rightsHolder: string;
   rightsConfirmed: boolean;
@@ -163,6 +179,7 @@ export function brandProfileFromInput(input: BrandProfileInput): {
   const name = input.name?.trim();
   const rawLogoText = input.logoText;
   const logoText = rawLogoText?.trim() ?? '';
+  const logoImage = input.logoImage === '' ? undefined : input.logoImage;
   const rightsHolder = input.rightsHolder.trim();
 
   if (!/^#[0-9a-f]{6}$/.test(accent)) {
@@ -203,6 +220,12 @@ export function brandProfileFromInput(input: BrandProfileInput): {
       message: 'Logo text cannot contain control characters.',
     });
   }
+  if (logoImage !== undefined) {
+    const image = validateBrandLogoImage(logoImage);
+    if (!image.ok) {
+      issues.push({ code: 'invalid-logo', severity: 'error', message: image.error });
+    }
+  }
   if (!input.rightsConfirmed) {
     issues.push({
       code: 'rights-not-confirmed',
@@ -220,12 +243,20 @@ export function brandProfileFromInput(input: BrandProfileInput): {
   if (issues.some((issue) => issue.severity === 'error')) return { issues };
   if (/^#[0-9a-f]{6}$/.test(accent)) issues.push(...contrastIssues(accent));
 
+  const logo =
+    logoText || logoImage
+      ? {
+          ...(logoText ? { text: logoText } : {}),
+          ...(logoImage ? { image: logoImage } : {}),
+          position: input.logoPosition ?? 'top-right',
+        }
+      : undefined;
   const parsed = brandProfileSchema.safeParse({
     schemaVersion: 1,
     ...(name ? { name } : {}),
     accent,
     font: input.font,
-    ...(logoText ? { logo: { text: logoText, position: input.logoPosition ?? 'top-right' } } : {}),
+    ...(logo ? { logo } : {}),
     rights: { confirmed: true, holder: rightsHolder },
   });
   if (!parsed.success) {
@@ -260,7 +291,15 @@ export function brandFromProfile(profile: BrandProfile): Brand {
     ...(profile.name ? { name: profile.name } : {}),
     accent: profile.accent,
     font: profile.font,
-    ...(profile.logo ? { logo: { text: profile.logo.text, position: profile.logo.position } } : {}),
+    ...(profile.logo
+      ? {
+          logo: {
+            ...(profile.logo.text ? { text: profile.logo.text } : {}),
+            ...(profile.logo.image ? { image: profile.logo.image } : {}),
+            position: profile.logo.position,
+          },
+        }
+      : {}),
   };
 }
 

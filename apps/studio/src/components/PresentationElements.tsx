@@ -1,9 +1,12 @@
 import {
+  BRAND_LOGO_IMAGE_LIMITS,
   PRESENTATION_TEMPLATES,
+  validateBrandLogoImage,
   type JourneyProject,
   type PresentationElement,
 } from '@journey/protocol';
 import { useState } from 'react';
+import type { LogoPosition } from '../lib/brand-profile.js';
 import { BrandProfileControls } from './BrandProfileControls.js';
 
 // min-w-0 lets a field shrink inside a flex row instead of forcing the page wide.
@@ -57,6 +60,7 @@ export function PresentationElements({
   const brand = presentation.brand;
   const [template, setTemplate] = useState(PRESENTATION_TEMPLATES[0]?.id ?? '');
   const [newKind, setNewKind] = useState<PresentationElement['kind']>('chapter');
+  const [logoImageMessage, setLogoImageMessage] = useState('');
 
   const setElements = (next: PresentationElement[]) =>
     onChange({ elements: next.length === 0 ? undefined : next.slice(0, 40) });
@@ -95,6 +99,58 @@ export function PresentationElements({
 
   const setBrand = (patch: Partial<NonNullable<JourneyProject['presentation']['brand']>>) =>
     onChange({ brand: { ...brand, ...patch } });
+
+  const updateLogo = (patch: {
+    text?: string | undefined;
+    image?: string | undefined;
+    position?: LogoPosition | undefined;
+  }) => {
+    const text = 'text' in patch ? patch.text : brand?.logo?.text;
+    const image = 'image' in patch ? patch.image : brand?.logo?.image;
+    const position = patch.position ?? brand?.logo?.position;
+    if (!text && !image) {
+      setBrand({ logo: undefined });
+      return;
+    }
+    setBrand({
+      logo: {
+        ...(text ? { text } : {}),
+        ...(image ? { image } : {}),
+        ...(position ? { position } : {}),
+      },
+    });
+  };
+
+  const addLogoImage = async (file: File | undefined): Promise<void> => {
+    if (!file) return;
+    setLogoImageMessage('');
+    const maxKiB = Math.round(BRAND_LOGO_IMAGE_LIMITS.maxBytes / 1024);
+    if (file.size > BRAND_LOGO_IMAGE_LIMITS.maxBytes) {
+      setLogoImageMessage(`Logo image is larger than ${maxKiB} KiB.`);
+      return;
+    }
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      setLogoImageMessage('Choose a PNG, JPEG or WebP image.');
+      return;
+    }
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+        reader.onerror = () => reject(reader.error ?? new Error('The file could not be read.'));
+        reader.readAsDataURL(file);
+      });
+      const validation = validateBrandLogoImage(dataUrl);
+      if (!validation.ok) {
+        setLogoImageMessage(validation.error);
+        return;
+      }
+      updateLogo({ image: dataUrl });
+      setLogoImageMessage(`Added ${validation.image.width}x${validation.image.height} logo image.`);
+    } catch {
+      setLogoImageMessage('The logo image could not be read.');
+    }
+  };
 
   return (
     <div className="grid min-w-0 gap-3 rounded-md border border-neutral-800 bg-neutral-900/40 p-3">
@@ -414,12 +470,7 @@ export function PresentationElements({
             placeholder="None"
             value={brand?.logo?.text ?? ''}
             onChange={(event) =>
-              setBrand({
-                logo:
-                  event.target.value === ''
-                    ? undefined
-                    : { text: event.target.value, position: brand?.logo?.position },
-              })
+              updateLogo({ text: event.target.value === '' ? undefined : event.target.value })
             }
           />
         </label>
@@ -428,21 +479,11 @@ export function PresentationElements({
           <select
             aria-label="Logo position"
             className={fieldClass}
-            // Position belongs to a logo that exists: without logo text there
+            // Position belongs to a logo that exists: without text or image there
             // is nothing to place, and choosing one must not invent a mark.
-            disabled={!brand?.logo?.text}
+            disabled={!brand?.logo?.text && !brand?.logo?.image}
             value={brand?.logo?.position ?? 'top-right'}
-            onChange={(event) => {
-              const text = brand?.logo?.text;
-              if (!text) return;
-              setBrand({
-                logo: {
-                  text,
-                  position: event.target.value as
-                    'top-left' | 'top-right' | 'bottom-left' | 'bottom-right',
-                },
-              });
-            }}
+            onChange={(event) => updateLogo({ position: event.target.value as LogoPosition })}
           >
             <option value="top-left">top-left</option>
             <option value="top-right">top-right</option>
@@ -450,6 +491,45 @@ export function PresentationElements({
             <option value="bottom-right">bottom-right</option>
           </select>
         </label>
+        <label className="grid gap-1 text-xs text-neutral-400 sm:col-span-2">
+          Logo image (PNG, JPEG or WebP; up to {Math.round(BRAND_LOGO_IMAGE_LIMITS.maxBytes / 1024)}{' '}
+          KiB and {BRAND_LOGO_IMAGE_LIMITS.maxDimension} px per side)
+          <input
+            aria-label="Logo image"
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            className="text-xs text-neutral-300 file:mr-2 file:rounded file:border file:border-neutral-700 file:bg-neutral-950 file:px-2 file:py-1 file:text-xs file:text-neutral-200"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = '';
+              void addLogoImage(file);
+            }}
+          />
+        </label>
+        {brand?.logo?.image && (
+          <div className="flex flex-wrap items-center gap-2 sm:col-span-2">
+            <img
+              alt="Brand logo preview"
+              src={brand.logo.image}
+              className="h-10 max-w-40 rounded border border-neutral-700 bg-neutral-950 object-contain p-1"
+            />
+            <button
+              type="button"
+              className={smallButtonClass}
+              onClick={() => {
+                updateLogo({ image: undefined });
+                setLogoImageMessage('Removed logo image.');
+              }}
+            >
+              Remove logo image
+            </button>
+          </div>
+        )}
+        {logoImageMessage && (
+          <p role="status" className="text-xs text-neutral-400 sm:col-span-2">
+            {logoImageMessage}
+          </p>
+        )}
       </div>
       <BrandProfileControls brand={brand} onApply={(next) => onChange({ brand: next })} />
       <p className="text-xs text-neutral-400">

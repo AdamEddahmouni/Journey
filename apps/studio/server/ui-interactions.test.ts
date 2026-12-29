@@ -338,6 +338,27 @@ describe.skipIf(!hasUi)('Studio UI interactions', () => {
         .count(),
     ).toBe(1);
 
+    // SVG logo uploads are refused before they reach the project.
+    await page.getByLabel('Logo image').setInputFiles({
+      name: 'logo.svg',
+      mimeType: 'image/svg+xml',
+      buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'),
+    });
+    await poll(() => page.getByText('Choose a PNG, JPEG or WebP image.').count()).toBe(1);
+    expect(await page.locator('img[alt="Brand logo preview"]').count()).toBe(0);
+
+    const logoPng = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAABHNCSVQICAgIfAhkiAAAAAFzUkdCAK7OHOkAAAANSURBVAiZY/jPwPAfAAUAAf+rzjaJAAAAAElFTkSuQmCC',
+      'base64',
+    );
+    await page.getByLabel('Logo image').setInputFiles({
+      name: 'logo.png',
+      mimeType: 'image/png',
+      buffer: logoPng,
+    });
+    await poll(() => page.getByText('Added 1x1 logo image.').count()).toBe(1);
+    await poll(() => page.locator('img[alt="Brand logo preview"]').count()).toBe(1);
+
     await page.getByLabel('Brand rights holder').fill('Atlas Studio');
     await page.getByLabel('Confirm brand rights').check();
     await page.getByRole('button', { name: 'Save brand profile' }).click();
@@ -345,11 +366,14 @@ describe.skipIf(!hasUi)('Studio UI interactions', () => {
     await poll(() => page.getByText(/Saved with warnings:/).count()).toBe(1);
 
     await page.getByLabel('Brand name').fill('Changed');
+    await page.getByRole('button', { name: 'Remove logo image' }).click();
+    await poll(() => page.locator('img[alt="Brand logo preview"]').count()).toBe(0);
     await page.getByRole('button', { name: 'Apply saved brand' }).click();
     await poll(() => page.getByLabel('Brand name').inputValue()).toBe('Atlas');
     expect(await page.getByLabel('Brand rights holder').inputValue()).toBe('Atlas Studio');
+    await poll(() => page.locator('img[alt="Brand logo preview"]').count()).toBe(1);
 
-    // The profile survives a reload, restores the rights fields, and can be removed.
+    // The profile survives a reload, restores the rights fields and image, and can be removed.
     await page.reload();
     await importProject();
     await poll(() => page.getByRole('button', { name: 'Apply saved brand' }).isEnabled()).toBe(
@@ -359,6 +383,10 @@ describe.skipIf(!hasUi)('Studio UI interactions', () => {
     expect(await page.getByLabel('Confirm brand rights').isChecked()).toBe(true);
     await page.getByRole('button', { name: 'Apply saved brand' }).click();
     await poll(() => page.getByLabel('Brand name').inputValue()).toBe('Atlas');
+    await poll(() => page.locator('img[alt="Brand logo preview"]').count()).toBe(1);
+    expect(await page.locator('img[alt="Brand logo preview"]').getAttribute('src')).toBe(
+      `data:image/png;base64,${logoPng.toString('base64')}`,
+    );
     await page.getByRole('button', { name: 'Remove saved brand' }).click();
     await poll(() => page.getByRole('button', { name: 'Apply saved brand' }).isDisabled()).toBe(
       true,

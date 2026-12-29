@@ -45,6 +45,7 @@ export function BrandProfileControls({ brand, onApply }: BrandProfileControlsPro
       accent: brand?.accent ?? '#38bdf8',
       font: brand?.font ?? 'system',
       logoText: brand?.logo?.text,
+      logoImage: brand?.logo?.image,
       logoPosition: brand?.logo?.position ?? 'top-right',
       rightsHolder,
       rightsConfirmed,
@@ -136,9 +137,9 @@ export function BrandProfileControls({ brand, onApply }: BrandProfileControlsPro
         )}
       </div>
       <p className="text-xs text-neutral-400">
-        Brand profiles stay in this browser. Logo marks are text in schema version 1; check your
-        right to use the mark before saving. Accent contrast is checked against the dark and light
-        stages at 3:1.
+        Brand profiles stay in this browser, including any embedded logo image. Check your right to
+        use the mark before saving. Accent contrast is checked against the dark and light stages at
+        3:1.
       </p>
     </div>
   );
