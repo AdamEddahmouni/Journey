@@ -223,7 +223,10 @@ Planning modes:
   content. It has no minimum length. Candidate controls are scored on visibility, novelty, content
   value and risk, with stable tie breaks by objective clause, document position and accessible
   name. The narrative is exposed as structured scenes and scoring decisions
-  (`planNarrativeDeterministic`, or `journey plan --json`).
+  (`planNarrativeDeterministic`, or `journey plan --json`). With a goal,
+  `narrative.diagnostics.goals` lists each matched goal control as `satisfied-before`,
+  `executed`, `excluded` or `not-planned`; executed goals name their `stepIds`, and
+  `prerequisiteChains` lists the ordered prerequisite steps activated before a target.
 - **ai** (experimental) - one bounded request to an OpenAI-compatible provider, validated through
   the same plan boundary, with at most one repair request and a deterministic fallback. The CLI
   prints what leaves the machine before planning. Requires `JOURNEY_AI_*` (see below). The
