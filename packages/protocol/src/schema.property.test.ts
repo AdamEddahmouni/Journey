@@ -186,10 +186,9 @@ describe('browser v1 schema properties', () => {
       fc.property(fc.integer({ min: -10_000, max: 319 }), (width) => {
         expect(
           safeParseProject(
-            baseProject(
-              { width, height: 1080, fps: 30, theme: 'dark', motion: 'smooth' },
-              [{ id: 's1', action: 'wait', durationMs: 1 }],
-            ),
+            baseProject({ width, height: 1080, fps: 30, theme: 'dark', motion: 'smooth' }, [
+              { id: 's1', action: 'wait', durationMs: 1 },
+            ]),
           ).success,
         ).toBe(false);
       }),
@@ -202,10 +201,9 @@ describe('browser v1 schema properties', () => {
       fc.property(fc.integer({ min: 7_681, max: 9_000 }), (width) => {
         expect(
           safeParseProject(
-            baseProject(
-              { width, height: 1080, fps: 30, theme: 'dark', motion: 'smooth' },
-              [{ id: 's1', action: 'wait', durationMs: 1 }],
-            ),
+            baseProject({ width, height: 1080, fps: 30, theme: 'dark', motion: 'smooth' }, [
+              { id: 's1', action: 'wait', durationMs: 1 },
+            ]),
           ).success,
         ).toBe(false);
       }),
@@ -218,10 +216,9 @@ describe('browser v1 schema properties', () => {
       fc.property(fc.integer({ min: 0, max: 239 }), (height) => {
         expect(
           safeParseProject(
-            baseProject(
-              { width: 1920, height, fps: 30, theme: 'dark', motion: 'smooth' },
-              [{ id: 's1', action: 'wait', durationMs: 1 }],
-            ),
+            baseProject({ width: 1920, height, fps: 30, theme: 'dark', motion: 'smooth' }, [
+              { id: 's1', action: 'wait', durationMs: 1 },
+            ]),
           ).success,
         ).toBe(false);
       }),
@@ -234,10 +231,9 @@ describe('browser v1 schema properties', () => {
       fc.property(fc.integer({ min: 121, max: 200 }), (fps) => {
         expect(
           safeParseProject(
-            baseProject(
-              { width: 1920, height: 1080, fps, theme: 'dark', motion: 'smooth' },
-              [{ id: 's1', action: 'wait', durationMs: 1 }],
-            ),
+            baseProject({ width: 1920, height: 1080, fps, theme: 'dark', motion: 'smooth' }, [
+              { id: 's1', action: 'wait', durationMs: 1 },
+            ]),
           ).success,
         ).toBe(false);
       }),
@@ -248,10 +244,9 @@ describe('browser v1 schema properties', () => {
   it('rejects fractional presentation dimensions', () => {
     expect(
       safeParseProject(
-        baseProject(
-          { width: 1920.5, height: 1080, fps: 30, theme: 'dark', motion: 'smooth' },
-          [{ id: 's1', action: 'wait', durationMs: 1 }],
-        ),
+        baseProject({ width: 1920.5, height: 1080, fps: 30, theme: 'dark', motion: 'smooth' }, [
+          { id: 's1', action: 'wait', durationMs: 1 },
+        ]),
       ).success,
     ).toBe(false);
   });
@@ -261,10 +256,9 @@ describe('browser v1 schema properties', () => {
       fc.property(fc.integer({ min: 30_001, max: 50_000 }), (durationMs) => {
         expect(
           safeParseProject(
-            baseProject(
-              { width: 1920, height: 1080, fps: 30, theme: 'dark', motion: 'smooth' },
-              [{ id: 's1', action: 'wait', durationMs }],
-            ),
+            baseProject({ width: 1920, height: 1080, fps: 30, theme: 'dark', motion: 'smooth' }, [
+              { id: 's1', action: 'wait', durationMs },
+            ]),
           ).success,
         ).toBe(false);
       }),
@@ -277,17 +271,14 @@ describe('browser v1 schema properties', () => {
       fc.property(fc.constantFrom(-10_001, 10_001), (offsetY) => {
         expect(
           safeParseProject(
-            baseProject(
-              { width: 1920, height: 1080, fps: 30, theme: 'dark', motion: 'smooth' },
-              [
-                {
-                  id: 's1',
-                  action: 'scroll',
-                  target: { strategy: 'label', name: 'Main' },
-                  offsetY,
-                },
-              ],
-            ),
+            baseProject({ width: 1920, height: 1080, fps: 30, theme: 'dark', motion: 'smooth' }, [
+              {
+                id: 's1',
+                action: 'scroll',
+                target: { strategy: 'label', name: 'Main' },
+                offsetY,
+              },
+            ]),
           ).success,
         ).toBe(false);
       }),
@@ -328,7 +319,9 @@ describe('packaging boundary', () => {
     };
     expect(pkg.files).toEqual(['dist']);
 
-    const tsconfig = JSON.parse(readFileSync(new URL('../tsconfig.json', import.meta.url), 'utf8')) as {
+    const tsconfig = JSON.parse(
+      readFileSync(new URL('../tsconfig.json', import.meta.url), 'utf8'),
+    ) as {
       exclude: string[];
     };
     expect(tsconfig.exclude).toContain('**/*.test.ts');
