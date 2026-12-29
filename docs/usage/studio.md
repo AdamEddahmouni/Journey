@@ -67,6 +67,15 @@ Host and Origin checks are precise:
 - Presentation elements and branding: add title/end cards, chapters, captions, lower thirds,
   callouts, highlights and numbered steps; edit their text, timing, layer, anchor, position and
   region; apply a template; and set the brand name, accent colour, typography and logo mark.
+  The logo mark accepts text, an embedded image (PNG, JPEG or WebP up to 512 KiB, 2048 px per
+  side and 2,000,000 pixels), or both; upload a logo image to preview it and use **Remove logo
+  image** to clear it. Remote URLs and SVG are rejected, and the image stays in the project file.
+  A local brand profile saves those values, including the logo image, in this browser for reuse:
+  give a rights holder, confirm the right to use the brand mark and press **Save brand profile**.
+  Saving checks the accent contrast against the dark and light stages at 3:1 and warns when
+  either is below it; warnings do not block saving. **Apply saved brand** copies the profile into
+  the open project and **Remove saved brand** clears it. Stored entries are validated before use,
+  including the embedded image.
   Every field is validated by the protocol and covered by undo/redo.
 - Demonstration video safe areas: the video panel draws dashed 90% action-safe and 80% title-safe
   guides over the result, with a legend, for MP4, WebM and GIF previews.

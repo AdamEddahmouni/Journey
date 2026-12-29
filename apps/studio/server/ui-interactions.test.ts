@@ -55,6 +55,13 @@ const project: JourneyProject = {
   ],
 };
 
+// A real 1x1 PNG used by both logo tests: upload, profile persistence and save/reopen.
+const LOGO_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAABHNCSVQICAgIfAhkiAAAAAFzUkdCAK7OHOkAAAANSURBVAiZY/jPwPAfAAUAAf+rzjaJAAAAAElFTkSuQmCC',
+  'base64',
+);
+const LOGO_PNG_URL = `data:image/png;base64,${LOGO_PNG.toString('base64')}`;
+
 // A silent skip would report a passing browser qualification with nothing
 // executed; the browser project must be run after a build.
 describe('Studio UI interaction preconditions', () => {
@@ -325,6 +332,78 @@ describe.skipIf(!hasUi)('Studio UI interactions', () => {
     await poll(async () => page.getByText(countAfterTemplate).count()).toBeGreaterThan(0);
   }, 120_000);
 
+  it('saves and reapplies a local brand profile with rights and contrast warnings', async () => {
+    await importProject();
+    await page.getByLabel('Brand name').fill('Atlas');
+
+    // Without the rights declaration the profile is refused with clear advice.
+    await page.getByRole('button', { name: 'Save brand profile' }).click();
+    await poll(() =>
+      page
+        .getByRole('status')
+        .filter({ hasText: /Confirm that you have/ })
+        .count(),
+    ).toBe(1);
+
+    // SVG and truncated PNG uploads are refused before they reach the project.
+    await page.getByLabel('Logo image').setInputFiles({
+      name: 'logo.svg',
+      mimeType: 'image/svg+xml',
+      buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'),
+    });
+    await poll(() => page.getByText('Choose a PNG, JPEG or WebP image.').count()).toBe(1);
+    expect(await page.locator('img[alt="Brand logo preview"]').count()).toBe(0);
+    await page.getByLabel('Logo image').setInputFiles({
+      name: 'broken.png',
+      mimeType: 'image/png',
+      buffer: LOGO_PNG.subarray(0, 20),
+    });
+    await poll(() => page.getByText(/complete PNG, JPEG or WebP file/).count()).toBe(1);
+    expect(await page.locator('img[alt="Brand logo preview"]').count()).toBe(0);
+
+    // A generic file MIME type still works because the bytes decide the format.
+    await page.getByLabel('Logo image').setInputFiles({
+      name: 'logo.png',
+      mimeType: 'application/octet-stream',
+      buffer: LOGO_PNG,
+    });
+    await poll(() => page.getByText('Added 1x1 logo image.').count()).toBe(1);
+    await poll(() => page.locator('img[alt="Brand logo preview"]').count()).toBe(1);
+
+    await page.getByLabel('Brand rights holder').fill('Atlas Studio');
+    await page.getByLabel('Confirm brand rights').check();
+    await page.getByRole('button', { name: 'Save brand profile' }).click();
+    // The default accent has low contrast on the light stage: save works with a warning.
+    await poll(() => page.getByText(/Saved with warnings:/).count()).toBe(1);
+
+    await page.getByLabel('Brand name').fill('Changed');
+    await page.getByRole('button', { name: 'Remove logo image' }).click();
+    await poll(() => page.locator('img[alt="Brand logo preview"]').count()).toBe(0);
+    await page.getByRole('button', { name: 'Apply saved brand' }).click();
+    await poll(() => page.getByLabel('Brand name').inputValue()).toBe('Atlas');
+    expect(await page.getByLabel('Brand rights holder').inputValue()).toBe('Atlas Studio');
+    await poll(() => page.locator('img[alt="Brand logo preview"]').count()).toBe(1);
+
+    // The profile survives a reload, restores the rights fields and image, and can be removed.
+    await page.reload();
+    await importProject();
+    await poll(() => page.getByRole('button', { name: 'Apply saved brand' }).isEnabled()).toBe(
+      true,
+    );
+    expect(await page.getByLabel('Brand rights holder').inputValue()).toBe('Atlas Studio');
+    expect(await page.getByLabel('Confirm brand rights').isChecked()).toBe(true);
+    await page.getByRole('button', { name: 'Apply saved brand' }).click();
+    await poll(() => page.getByLabel('Brand name').inputValue()).toBe('Atlas');
+    await poll(() => page.locator('img[alt="Brand logo preview"]').count()).toBe(1);
+    expect(await page.locator('img[alt="Brand logo preview"]').getAttribute('src')).toBe(
+      LOGO_PNG_URL,
+    );
+    await page.getByRole('button', { name: 'Remove saved brand' }).click();
+    await poll(() => page.getByRole('button', { name: 'Apply saved brand' }).isDisabled()).toBe(
+      true,
+    );
+  }, 120_000);
+
   it('persists a complex edit through save and reopen, and exports a valid project', async () => {
     await importProject();
     // A realistic mixed sequence: reorder, group scene, hold, keyframe, element.
@@ -369,6 +448,63 @@ describe.skipIf(!hasUi)('Studio UI interactions', () => {
     expect(exported.steps.filter((step) => step.motion?.durationMs === 900).length).toBeGreaterThan(
       0,
     );
+  }, 120_000);
+
+  it('saves an uploaded logo image and restores it after reopening the project', async () => {
+    const projectName = 'Logo save project';
+    await importProject({ ...project, name: projectName });
+
+    await page.getByLabel('Logo image').setInputFiles({
+      name: 'logo.png',
+      mimeType: 'image/png',
+      buffer: LOGO_PNG,
+    });
+    await poll(() => page.getByText('Added 1x1 logo image.').count()).toBe(1);
+    await page.getByLabel('Brand name').fill('Atlas');
+    await page.getByLabel('Logo position').selectOption('bottom-left');
+    await poll(() => page.locator('img[alt="Brand logo preview"]').getAttribute('src')).toBe(
+      LOGO_PNG_URL,
+    );
+
+    const saveResponsePromise = page.waitForResponse(
+      (response) =>
+        response.url().endsWith('/api/projects') && response.request().method() === 'POST',
+    );
+    await page.getByRole('button', { name: 'Save project' }).click();
+    const saveResponse = await saveResponsePromise;
+    expect(saveResponse.ok()).toBe(true);
+    const saved = (await saveResponse.json()) as { id: string; name: string };
+    expect(saved.name).toBe(projectName);
+    await poll(() => page.getByRole('button', { name: 'Update saved project' }).count()).toBe(1);
+
+    // The exact data URL must reach disk through the validated save path.
+    const stored = JSON.parse(
+      readFileSync(join(directory, 'projects', `${saved.id}.journey.json`), 'utf8'),
+    ) as { project: JourneyProject };
+    expect(stored.project.presentation.brand).toEqual({
+      name: 'Atlas',
+      logo: { image: LOGO_PNG_URL, position: 'bottom-left' },
+    });
+
+    // Reopen from the saved-projects list in a fresh page load.
+    await page.reload();
+    const savedRow = page.getByRole('listitem').filter({ hasText: projectName });
+    await poll(() => savedRow.count()).toBe(1);
+    await savedRow.getByRole('button', { name: 'Open' }).click();
+    await poll(() => page.getByLabel('Project name').inputValue()).toBe(projectName);
+    await poll(() => page.getByLabel('Brand name').inputValue()).toBe('Atlas');
+    await poll(() => page.getByLabel('Logo position').inputValue()).toBe('bottom-left');
+    await poll(() => page.locator('img[alt="Brand logo preview"]').getAttribute('src')).toBe(
+      LOGO_PNG_URL,
+    );
+
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Export JSON' }).click();
+    const exported = await readDownload(await download);
+    expect(exported.presentation.brand).toEqual({
+      name: 'Atlas',
+      logo: { image: LOGO_PNG_URL, position: 'bottom-left' },
+    });
   }, 120_000);
 
   it('maps a real application, excludes a control and inserts a grounded step', async () => {

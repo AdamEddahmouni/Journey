@@ -210,6 +210,35 @@ describe.skipIf(!hasFfmpeg)('media export', () => {
     expect(manifest.timings?.exportMs).toBeGreaterThanOrEqual(0);
   }, 60_000);
 
+  it('draws an embedded brand logo image from the stored project', async () => {
+    const runDir = await makeRun({ frameTimes: [0, 200], endedAtMs: 300 });
+    const logoCanvas = createCanvas(48, 24);
+    const logoContext = logoCanvas.getContext('2d');
+    logoContext.fillStyle = '#ff00ff';
+    logoContext.fillRect(0, 0, 48, 24);
+    const image = `data:image/png;base64,${logoCanvas.toBuffer('image/png').toString('base64')}`;
+    const projectPath = join(runDir, 'demo.journey.json');
+    const project = JSON.parse(readFileSync(projectPath, 'utf8')) as {
+      presentation: Record<string, unknown>;
+    };
+    project.presentation.brand = {
+      name: 'Atlas',
+      logo: { image, position: 'top-left' },
+    };
+    writeFileSync(projectPath, JSON.stringify(project));
+
+    const output = await exportRun(runDir, {
+      outputPath: join(runDir, 'logo.mp4'),
+      cache: false,
+    });
+    expect(probe(output).streams?.[0]).toMatchObject({ width: 1_280, height: 720 });
+    // At 1280x720 the top-left logo is 48x24 px at about (15, 19).
+    const [red, green, blue] = await framePixel(output, 0.2, 30, 18);
+    expect(red).toBeGreaterThan(200);
+    expect(green).toBeLessThan(80);
+    expect(blue).toBeGreaterThan(200);
+  }, 60_000);
+
   it('never shows a blank frame captured before the first navigation', async () => {
     const runDir = await makeRun({
       frameTimes: [60, 450, 950],
