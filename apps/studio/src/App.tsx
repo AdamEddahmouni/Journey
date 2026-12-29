@@ -9,12 +9,14 @@ import {
 import type {
   CreateRunResponse,
   ExportResponse,
+  HealthCapabilities,
   HealthResponse,
   JobEvent,
   JobSummary,
   OpenSessionResponse,
   PlanJobResponse,
   RunSummary,
+  SignalDemoResponse,
   StoredProjectSummary,
 } from '@shared/types';
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
@@ -28,6 +30,7 @@ import { PresentationControls } from '@/components/PresentationControls';
 import { PresentationElements } from '@/components/PresentationElements';
 import { RunsPanel } from '@/components/RunsPanel';
 import { SourcePanel, type SourceOptions } from '@/components/SourcePanel';
+import { StartScreen } from '@/components/StartScreen';
 import { StepList } from '@/components/StepList';
 import { Timeline } from '@/components/Timeline';
 import { VideoPanel } from '@/components/VideoPanel';
@@ -89,6 +92,9 @@ export default function App() {
   const [runs, setRuns] = useState<RunSummary[]>([]);
   const [projectRefresh, setProjectRefresh] = useState(0);
   const [aiInfo, setAiInfo] = useState<HealthResponse['ai'] | null>(null);
+  const [capabilities, setCapabilities] = useState<HealthCapabilities | null>(null);
+  const [resumableJob, setResumableJob] = useState<JobSummary | null>(null);
+  const [signalLoading, setSignalLoading] = useState(false);
   const [undoStack, setUndoStack] = useState<JourneyProject[]>([]);
   const [redoStack, setRedoStack] = useState<JourneyProject[]>([]);
   /** The last continuous edit, so its changes share one undo entry. */
@@ -96,6 +102,12 @@ export default function App() {
   const [selectedStep, setSelectedStep] = useState<number | null>(null);
   /** Targets excluded from the next plan, chosen in the application map. */
   const [excluded, setExcluded] = useState<Set<string>>(new Set());
+  /** Set when "Record URL" requests an automatic recording after planning. */
+  const pendingRecord = useRef(false);
+  /** Latest startRun for callbacks created before startRun is declared. */
+  const startRunRef = useRef<(kind: 'record', targetProject: JourneyProject) => Promise<void>>(
+    async () => {},
+  );
 
   // Exclusions belong to the application they were chosen in: a different
   // project target must not inherit them.
@@ -115,9 +127,19 @@ export default function App() {
     }
   }, []);
 
+  const refreshResumableJob = useCallback(async () => {
+    try {
+      const payload = await api<{ jobs: JobSummary[] }>('/api/jobs');
+      setResumableJob(payload.jobs.find((candidate) => candidate.status === 'running') ?? null);
+    } catch {
+      // Resume is an optional convenience; the start screen still works.
+    }
+  }, []);
+
   useEffect(() => {
     void refreshRuns();
-  }, [refreshRuns]);
+    void refreshResumableJob();
+  }, [refreshRuns, refreshResumableJob]);
 
   // What the AI planner would send, and where - shown before anything leaves
   // the machine. The endpoint is an origin; the key never reaches the UI.
@@ -126,6 +148,7 @@ export default function App() {
       try {
         const health = await api<HealthResponse>('/api/health');
         setAiInfo(health.ai ?? null);
+        setCapabilities(health.capabilities ?? null);
       } catch {
         // Generic disclosure wording is used if health is unavailable.
       }
@@ -159,10 +182,13 @@ export default function App() {
         };
       });
       if (event.type !== 'done') return;
+      void refreshResumableJob();
       // A finished plan loads into the editor. A failed or cancelled plan keeps
       // its job panel (with the error) so the reason stays visible.
       const planResult = event.result?.plan;
       if (planResult) {
+        const autoRecord = pendingRecord.current;
+        pendingRecord.current = false;
         projectEpoch.current += 1;
         editVersion.current = 0;
         setProject(planResult.project);
@@ -179,8 +205,11 @@ export default function App() {
         setEvents([]);
         // Move keyboard focus to the result so it is announced and editable.
         requestAnimationFrame(() => sequenceHeading.current?.focus());
+        // "Record URL" records as soon as the plan is ready.
+        if (autoRecord) void startRunRef.current('record', planResult.project);
         return;
       }
+      pendingRecord.current = false;
       setViewedRunId(null);
       if (event.result?.runId) {
         setVideoUrl(`/api/runs/${encodeURIComponent(event.result.runId)}/video?t=${Date.now()}`);
@@ -188,7 +217,7 @@ export default function App() {
       }
       void refreshRuns();
     },
-    [refreshRuns],
+    [refreshRuns, refreshResumableJob],
   );
 
   useJobStream(jobId, handleJobEvent);
@@ -237,18 +266,22 @@ export default function App() {
       });
       startJob('plan', response.jobId);
     } catch (cause) {
+      pendingRecord.current = false;
       setError(errorMessage(cause));
     } finally {
       setBusy((current) => (current === 'plan' ? null : current));
     }
   };
 
-  const startRun = async (kind: 'preview' | 'record') => {
-    if (!project) return;
+  const startRun = async (
+    kind: 'preview' | 'record',
+    targetProject: JourneyProject | null = project,
+  ) => {
+    if (!targetProject) return;
     setError(null);
     try {
       const response = await postJson<CreateRunResponse>('/api/runs', {
-        project,
+        project: targetProject,
         kind,
         theme: source.theme,
         pace: source.pace,
@@ -258,6 +291,26 @@ export default function App() {
     } catch (cause) {
       setError(errorMessage(cause));
     }
+  };
+  startRunRef.current = startRun;
+
+  const recordFromUrl = async () => {
+    if (!confirmReplace()) return;
+    if (capabilities && (!capabilities.recording.ready || !capabilities.export.ready)) {
+      return;
+    }
+    pendingRecord.current = true;
+    await planProject();
+  };
+
+  const resumeJob = (summary: JobSummary) => {
+    setError(null);
+    setViewedRunId(null);
+    setResumableJob(null);
+    setEvents([]);
+    setVideoUrl(null);
+    setJob(summary);
+    setJobId(summary.id);
   };
 
   const startExport = async (runId: string) => {
@@ -302,6 +355,20 @@ export default function App() {
     setJob(null);
     setJobId(null);
     setVideoUrl(null);
+  };
+
+  const trySignal = async () => {
+    if (!confirmReplace()) return;
+    setSignalLoading(true);
+    setError(null);
+    try {
+      const payload = await api<SignalDemoResponse>('/api/demo/signal');
+      loadProject(payload.project, null);
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setSignalLoading(false);
+    }
   };
 
   const activeProject: AnyJourneyProject | null = desktopProject ?? project;
@@ -385,6 +452,12 @@ export default function App() {
     } catch (cause) {
       setError(errorMessage(cause));
     }
+  };
+
+  const handleProjectDeleted = (projectId: string) => {
+    if (savedId !== projectId) return;
+    projectEpoch.current += 1;
+    setSavedId(null);
   };
 
   /**
@@ -537,6 +610,7 @@ export default function App() {
   // first (it keeps running with no cancel control). Controls wait instead.
   const jobRunning = job?.status === 'running';
   const viewedRun = viewedRunId ? runs.find((run) => run.id === viewedRunId) : undefined;
+  const recoverableRuns = runs.filter((run) => run.recoverable === true);
 
   return (
     <main className="min-h-screen bg-neutral-950 text-neutral-100">
@@ -573,6 +647,25 @@ export default function App() {
           />
         ) : (
           <>
+            {!project && (
+              <StartScreen
+                url={source.url}
+                onUrlChange={(url) => setSource((current) => ({ ...current, url }))}
+                onRecordUrl={() => void recordFromUrl()}
+                capabilities={capabilities}
+                busy={busy === 'plan' || jobRunning}
+                loadingSignal={signalLoading}
+                onTrySignal={() => void trySignal()}
+                onImport={() => importInput.current?.click()}
+                refreshKey={projectRefresh}
+                onOpenProject={(id) => void openProject(id)}
+                onDeletedProject={handleProjectDeleted}
+                runningJob={resumableJob}
+                onResumeJob={resumeJob}
+                recoverableRuns={recoverableRuns}
+                onResumeRun={(runId) => void startExport(runId)}
+              />
+            )}
             <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[1.1fr_1fr]">
               <SourcePanel
                 options={source}
@@ -763,7 +856,9 @@ export default function App() {
           onError={setError}
         />
 
-        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
+        <div
+          className={`grid grid-cols-1 items-start gap-6 ${activeProject ? 'lg:grid-cols-2' : ''}`}
+        >
           <RunsPanel
             runs={runs}
             exportFormat={exportFormat}
@@ -778,23 +873,21 @@ export default function App() {
             onExport={(runId) => void startExport(runId)}
           />
 
-          <section aria-labelledby="saved-heading" className={cardClass}>
-            <h2
-              id="saved-heading"
-              className="text-sm font-semibold uppercase tracking-wide text-neutral-400"
-            >
-              Saved projects
-            </h2>
-            <ProjectsPanel
-              refreshKey={projectRefresh}
-              onOpen={(id) => void openProject(id)}
-              onDeleted={(id) => {
-                if (savedId !== id) return;
-                projectEpoch.current += 1;
-                setSavedId(null);
-              }}
-            />
-          </section>
+          {activeProject && (
+            <section aria-labelledby="saved-heading" className={cardClass}>
+              <h2
+                id="saved-heading"
+                className="text-sm font-semibold uppercase tracking-wide text-neutral-400"
+              >
+                Saved projects
+              </h2>
+              <ProjectsPanel
+                refreshKey={projectRefresh}
+                onOpen={(id) => void openProject(id)}
+                onDeleted={handleProjectDeleted}
+              />
+            </section>
+          )}
         </div>
       </div>
     </main>

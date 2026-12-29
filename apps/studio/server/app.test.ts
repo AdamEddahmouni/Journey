@@ -38,10 +38,15 @@ describe('Studio API', () => {
   it('reports health', async () => {
     const response = await app.inject({ method: 'GET', url: '/api/health', headers: host });
     expect(response.statusCode).toBe(200);
-    const body = response.json() as { ai?: { configured: boolean; endpoint: string | null } };
+    const body = response.json() as {
+      ai?: { configured: boolean; endpoint: string | null };
+      capabilities?: { recording?: { ready: boolean }; export?: { ready: boolean } };
+    };
     expect(response.json()).toMatchObject({ ok: true, service: 'journey-studio' });
     expect(body.ai).toHaveProperty('configured');
     expect(body.ai).toHaveProperty('endpoint');
+    expect(body.capabilities?.recording?.ready).toBeTypeOf('boolean');
+    expect(body.capabilities?.export?.ready).toBeTypeOf('boolean');
   });
 
   it('reports the AI endpoint origin without the key', async () => {

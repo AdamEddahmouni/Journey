@@ -1,0 +1,127 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { FastifyInstance } from 'fastify';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { HealthCapabilities, SignalDemoResponse } from '../shared/types.js';
+import { createStudioServer } from './app.js';
+
+const host = { host: '127.0.0.1:4317' };
+
+const capabilities: HealthCapabilities = {
+  recording: {
+    ready: false,
+    detail: 'Chromium is missing for this test.',
+    hint: 'Install Chromium before recording.',
+  },
+  export: {
+    ready: false,
+    detail: 'FFmpeg is missing for this test.',
+    hint: 'Install FFmpeg before export.',
+  },
+};
+
+function writeRun(
+  runsDir: string,
+  id: string,
+  status: 'completed' | 'captured' | 'failed',
+  failureStage?: 'export',
+): void {
+  const runDir = join(runsDir, id);
+  mkdirSync(runDir, { recursive: true });
+  writeFileSync(
+    join(runDir, 'run.json'),
+    JSON.stringify({
+      schemaVersion: 1,
+      id,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      status,
+      project: 'demo.journey.json',
+      video: null,
+      durationMs: null,
+      frames: 1,
+      viewport: { width: 1280, height: 720 },
+      ...(failureStage ? { failureStage } : {}),
+    }),
+  );
+}
+
+describe('Studio start screen API', () => {
+  let app: FastifyInstance;
+  let directory: string;
+
+  beforeAll(async () => {
+    directory = mkdtempSync(join(tmpdir(), 'journey-studio-start-'));
+    const runsDir = join(directory, 'runs');
+    writeRun(runsDir, 'complete', 'completed');
+    writeRun(runsDir, 'captured-run', 'captured');
+    writeRun(runsDir, 'failed-export', 'failed', 'export');
+    app = await createStudioServer({
+      port: 4317,
+      runsDir,
+      projectsDir: join(directory, 'projects'),
+      uiDir: join(directory, 'missing-ui'),
+      healthCapabilities: capabilities,
+    });
+  });
+
+  afterAll(async () => {
+    await app.close();
+    rmSync(directory, { recursive: true, force: true });
+  });
+
+  it('reports local capability checks from health', async () => {
+    const response = await app.inject({ method: 'GET', url: '/api/health', headers: host });
+    expect(response.statusCode).toBe(200);
+    expect((response.json() as { capabilities: HealthCapabilities }).capabilities).toEqual(
+      capabilities,
+    );
+  });
+
+  it('serves the bundled Signal sample on loopback', async () => {
+    const response = await app.inject({ method: 'GET', url: '/signal/', headers: host });
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['content-type']).toContain('text/html');
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(response.body).toContain('<title>Signal · Journey sample</title>');
+    expect(response.body).toContain('Time range');
+  });
+
+  it('redirects the Signal path without a trailing slash', async () => {
+    const response = await app.inject({ method: 'GET', url: '/signal', headers: host });
+    expect(response.statusCode).toBe(302);
+    expect(response.headers.location).toBe('/signal/');
+  });
+
+  it('loads the Signal project with URLs pointed at the Studio server', async () => {
+    const response = await app.inject({ method: 'GET', url: '/api/demo/signal', headers: host });
+    expect(response.statusCode).toBe(200);
+    const { project } = response.json() as SignalDemoResponse;
+    expect(project.name).toBe('Signal audience');
+    expect(project.target.url).toBe('http://127.0.0.1:4317/signal/');
+    expect(project.steps).toHaveLength(8);
+    for (const step of project.steps) {
+      if (step.action === 'navigate') {
+        expect(step.url).toBe('http://127.0.0.1:4317/signal/');
+      }
+    }
+    expect(
+      project.steps.some(
+        (step) =>
+          step.action === 'click' &&
+          step.target.strategy === 'role' &&
+          step.target.name === '30 days',
+      ),
+    ).toBe(true);
+  });
+
+  it('marks captured and export-stopped runs as recoverable', async () => {
+    const response = await app.inject({ method: 'GET', url: '/api/runs', headers: host });
+    expect(response.statusCode).toBe(200);
+    const runs = (response.json() as { runs: Array<{ id: string; recoverable: boolean }> }).runs;
+    const byId = new Map(runs.map((run) => [run.id, run.recoverable]));
+    expect(byId.get('complete')).toBe(false);
+    expect(byId.get('captured-run')).toBe(true);
+    expect(byId.get('failed-export')).toBe(true);
+  });
+});
