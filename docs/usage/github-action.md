@@ -7,7 +7,7 @@ repository secrets.
 
 ## Composite action
 
-The action installs Node.js 22, ensures the published `@journey/demo` CLI and Chromium are ready,
+The action installs Node.js 22, ensures the published `journey-demo` CLI and Chromium are ready,
 records one project and uploads the runs directory as an artifact.
 
 | Input           | Required | Default             | Meaning                                       |
@@ -15,7 +15,7 @@ records one project and uploads the runs directory as an artifact.
 | `project`       | yes      | none                | Project file path in the workspace to record  |
 | `out`           | no       | `artifacts/journey` | Runs directory for the recorded run and video |
 | `theme`         | no       | none                | Optional theme override (`light` or `dark`)   |
-| `version`       | no       | `latest`            | npm version or dist-tag of `@journey/demo`    |
+| `version`       | no       | `latest`            | npm version or dist-tag of `journey-demo`     |
 | `artifact-name` | no       | `journey-demo-run`  | Artifact name when upload is enabled          |
 | `upload`        | no       | `true`              | Upload the runs directory (`true` or `false`) |
 

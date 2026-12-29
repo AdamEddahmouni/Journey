@@ -54,14 +54,17 @@ mid-run is not implemented; record the authenticated path with a saved session i
 ## Detect drift in CI against a reviewed baseline
 
 ```sh
+# Path of the reviewed run directory printed by `journey record` or `journey demo`:
+RUN="artifacts/runs/2026-12-28T12-00-00-000-signal"
+
 # Once, from a reviewed run:
-journey drift baseline artifacts/runs/<run> --out drift-baseline
+journey drift baseline "$RUN" --out drift-baseline
 
 # On every later run:
-journey --ci drift compare artifacts/runs/<run> --baseline drift-baseline --report artifacts/drift-report
+journey --ci drift compare "$RUN" --baseline drift-baseline --report artifacts/drift-report
 
 # After a reviewer accepts an intended change:
-journey drift accept artifacts/runs/<run> --baseline drift-baseline --reviewer "Name" --note "New button colour"
+journey drift accept "$RUN" --baseline drift-baseline --reviewer "Name" --note "New button colour"
 
 # Restore the previous baseline if the acceptance was wrong:
 journey drift rollback --baseline drift-baseline --reviewer "Name"
@@ -71,7 +74,7 @@ journey drift rollback --baseline drift-baseline --reviewer "Name"
 errors. For a live clock or volatile value, add a reviewed mask with a reason:
 
 ```sh
-journey drift compare artifacts/runs/<run> --baseline drift-baseline \
+journey drift compare "$RUN" --baseline drift-baseline \
   --mask "clock:live clock time:1600,40,300,60"
 ```
 

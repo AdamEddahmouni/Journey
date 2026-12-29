@@ -52,8 +52,9 @@ contract (backup, dry run, source preservation) are in
 `@journey/protocol` is the schema boundary and `@journey/core` is the shared engine. Because the
 engine is pre-1.0, its raw exported signatures may change between minor versions; the CLI, Studio
 and the SDK facade are the supported interfaces. The SDK facade `createJourneyClient()` wraps
-`validateProject`, `plan`, `record` and `exportRun` with plain result objects, a `JourneySdkError`
-shape for invalid project input and aborted runs, and injected drivers only for tests. Its surface
+`validateProject`, `plan`, `record` and `exportRun` with plain result objects and a typed
+`JourneySdkError` (`code: 'invalid-project' | 'aborted'`) for invalid input and cancellation;
+optional drivers exist for tests and embedding. Its surface
 falls under this promise: breaking changes follow the deprecation rule above and the standalone
 consumer in `examples/sdk-consumer` typechecks against the built package. Compatibility against
 the last published package (0.2.x, which predates the SDK) starts with the 0.3.0 release.

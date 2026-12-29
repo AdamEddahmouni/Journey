@@ -2,10 +2,10 @@
  * Public SDK facade (roadmap K5).
  *
  * One stable entry point for programmatic use: validate a project, plan a
- * demonstration and record it. The facade accepts plain values, returns plain
- * results and never launches a browser from validation or planning. Recording
- * still requires explicit options and runs the same preflight, validation and
- * safety checks as the CLI.
+ * demonstration, record it and re-export an existing run. The facade accepts
+ * plain values, returns plain results and never launches a browser from
+ * validation, planning or export. Recording still requires explicit options
+ * and runs the same preflight, validation and safety checks as the CLI.
  */
 
 import { projectSchema, type JourneyProject } from '@journey/protocol';
@@ -30,7 +30,21 @@ export type SdkValidationResult =
 
 export type SdkPlanInput = Omit<PlanRequest, 'mode'> & { mode?: PlanRequest['mode'] };
 
+export type JourneySdkErrorCode = 'invalid-project' | 'aborted';
+
+/** Typed error thrown by the SDK facade for invalid input and cancellation. */
+export class JourneySdkError extends Error {
+  readonly code: JourneySdkErrorCode;
+
+  constructor(code: JourneySdkErrorCode, message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = 'JourneySdkError';
+    this.code = code;
+  }
+}
+
 export interface JourneySdkDrivers {
+  /** Optional drivers for tests and embedding; normal callers omit them. */
   plan?: (request: PlanRequest) => Promise<PlanResult>;
   record?: (project: JourneyProject, options: RecordOptions) => Promise<RecordResult>;
   exportRun?: (runDir: string, options?: ExportOptions) => Promise<string>;
@@ -67,9 +81,29 @@ function schemaIssues(error: unknown): SdkIssue[] {
   ];
 }
 
+function abortError(cause: unknown): JourneySdkError {
+  return new JourneySdkError('aborted', 'Journey SDK operation was aborted.', { cause });
+}
+
+function assertNotAborted(signal: AbortSignal | undefined): void {
+  if (signal?.aborted === true) {
+    throw abortError(signal.reason);
+  }
+}
+
+function isAbort(error: unknown, signal: AbortSignal | undefined): boolean {
+  if (signal?.aborted === true) return true;
+  return error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError');
+}
+
+function mapCancellation(error: unknown, signal: AbortSignal | undefined): unknown {
+  if (error instanceof JourneySdkError) return error;
+  return isAbort(error, signal) ? abortError(error) : error;
+}
+
 /**
- * Create a Journey client. Drivers exist for tests and embedding; normal
- * callers omit them and get the core implementation.
+ * Create a Journey client. Normal callers omit the drivers argument and get
+ * the core implementation.
  */
 export function createJourneyClient(drivers: JourneySdkDrivers = {}): JourneyClient {
   const planImpl = drivers.plan ?? planWithDirector;
@@ -89,22 +123,35 @@ export function createJourneyClient(drivers: JourneySdkDrivers = {}): JourneyCli
       return { ok: !issues.some((issue) => issue.severity === 'error'), issues };
     },
     async plan(input) {
-      return planImpl({ ...input, mode: input.mode ?? 'automatic' });
+      assertNotAborted(input.signal);
+      try {
+        return await planImpl({ ...input, mode: input.mode ?? 'automatic' });
+      } catch (error) {
+        throw mapCancellation(error, input.signal);
+      }
     },
     async record(projectInput, options) {
+      assertNotAborted(options.signal);
       const parsed = projectSchema.safeParse(projectInput);
       if (!parsed.success) {
         const issues = schemaIssues(parsed.error);
-        const error = new Error(
+        throw new JourneySdkError(
+          'invalid-project',
           `Invalid Journey project: ${issues.map((issue) => issue.message).join('; ')}`,
         );
-        error.name = 'JourneySdkValidationError';
-        throw error;
       }
-      return recordImpl(parsed.data, options);
+      try {
+        return await recordImpl(parsed.data, options);
+      } catch (error) {
+        throw mapCancellation(error, options.signal);
+      }
     },
     async exportRun(runDir, options) {
-      return exportImpl(runDir, options);
+      try {
+        return await exportImpl(runDir, options);
+      } catch (error) {
+        throw mapCancellation(error, options?.signal);
+      }
     },
   };
 }

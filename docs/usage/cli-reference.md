@@ -118,23 +118,27 @@ it under `result`:
 
 Result payloads:
 
-| Command           | `result`                                                                                          |
-| ----------------- | ------------------------------------------------------------------------------------------------- |
-| `init`            | `out`, `name`, `steps`                                                                            |
-| `demo`            | `runDir`, `videoPath`, `durationMs`, `frameCount`, `output`, `recoveries`, `demo` (URL, port)     |
-| `discover`        | The discovery result (`startUrl`, `pages`)                                                        |
-| `plan`            | `out`, `planner`, `steps`, `notes`                                                                |
-| `validate`        | `valid`, `issues`, `project` summary                                                              |
-| `preview`         | `events` (count), `recoveries`, `guard` (when enabled)                                            |
-| `record`          | `runDir`, `videoPath`, `durationMs`, `frameCount`, `output`, `recoveries`, `guard` (when enabled) |
-| `export`          | `output`                                                                                          |
-| `compose`         | `outputPath`, `frames`, `durationMs`                                                              |
-| `generate`        | `plan`, `run` (`null` when nothing was recorded)                                                  |
-| `present`         | `completed`, `executed`, `total`, `stopped`, `failure`                                            |
-| `agent`           | `session` (the `agent.session` document), `out`                                                   |
-| `doctor`          | `ok`, `checks` (with `capability` and `status`), `capabilities`, `fixes` (when requested)         |
-| `session clear`   | `removed`                                                                                         |
-| `session project` | `runDir`, `project`, `steps`, `frames`, `redaction`, `warnings`                                   |
+| Command           | `result`                                                                                                   |
+| ----------------- | ---------------------------------------------------------------------------------------------------------- |
+| `init`            | `out`, `name`, `steps`                                                                                     |
+| `demo`            | `runDir`, `videoPath`, `durationMs`, `frameCount`, `output`, `recoveries`, `demo` (URL, port)              |
+| `discover`        | The discovery result (`startUrl`, `pages`)                                                                 |
+| `plan`            | `out`, `planner`, `steps`, `notes`                                                                         |
+| `validate`        | `valid`, `issues`, `project` summary                                                                       |
+| `preview`         | `events` (count), `recoveries`, `guard` (when enabled)                                                     |
+| `record`          | `runDir`, `videoPath`, `durationMs`, `frameCount`, `output`, `recoveries`, `guard` (when enabled)          |
+| `export`          | `output`                                                                                                   |
+| `compose`         | `outputPath`, `frames`, `durationMs`                                                                       |
+| `generate`        | `plan`, `run` (`null` when nothing was recorded)                                                           |
+| `present`         | `completed`, `executed`, `total`, `stopped`, `failure`                                                     |
+| `agent`           | `session` (the `agent.session` document), `out`                                                            |
+| `doctor`          | `ok`, `checks` (with `capability` and `status`), `capabilities`, `fixes` (when requested)                  |
+| `drift baseline`  | `baselineDir`, `digest`, `steps`, `frames`, `masks`                                                        |
+| `drift compare`   | `comparison`, `reportPath` (`null` when no `--report`)                                                     |
+| `drift accept`    | `baselineDir`, `digest`, `previousDigest`, `classification`, `code`, `reviewer`, `backupDir`, `reportPath` |
+| `drift rollback`  | `baselineDir`, `digest`, `replacedDigest`                                                                  |
+| `session clear`   | `removed`                                                                                                  |
+| `session project` | `runDir`, `project`, `steps`, `frames`, `redaction`, `warnings`                                            |
 
 Artifact paths (`out`, `runDir`, `videoPath`, `output`, the agent's `out` and `removed`) are
 absolute paths on the machine that ran the command, so an upload step can consume them without

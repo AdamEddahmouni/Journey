@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import type { RecordOptions, RecordResult } from '../replay/index.js';
 import type { JourneyProject } from '@journey/protocol';
-import { createJourneyClient } from './index.js';
+import { createJourneyClient, JourneySdkError } from './index.js';
 
 const fixturePath = fileURLToPath(
   new URL('../../../../examples/fixture-demo/demo.journey.json', import.meta.url),
@@ -64,10 +64,45 @@ describe('Journey SDK facade', () => {
         theme: 'dark',
       },
     );
-    await expect(client.record({ schemaVersion: 99 }, { outputDir: '/tmp/out' })).rejects.toThrow(
-      /Invalid Journey project/,
-    );
+    await expect(
+      client.record({ schemaVersion: 99 }, { outputDir: '/tmp/out' }),
+    ).rejects.toMatchObject({
+      name: 'JourneySdkError',
+      code: 'invalid-project',
+    });
+    await expect(
+      client.record({ schemaVersion: 99 }, { outputDir: '/tmp/out' }),
+    ).rejects.toBeInstanceOf(JourneySdkError);
     expect(recordDriver).toHaveBeenCalledTimes(1);
+  });
+
+  it('maps invalid input and cancellation to typed JourneySdkError codes', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const recordDriver = vi.fn();
+    const planDriver = vi.fn();
+    const client = createJourneyClient({ record: recordDriver, plan: planDriver });
+
+    const invalid = await client
+      .record({ schemaVersion: 99 }, { outputDir: '/tmp/out' })
+      .catch((error) => error);
+    expect(invalid).toBeInstanceOf(JourneySdkError);
+    expect(invalid.code).toBe('invalid-project');
+
+    await expect(
+      client.record(fixture, { outputDir: '/tmp/out', signal: controller.signal }),
+    ).rejects.toMatchObject({ name: 'JourneySdkError', code: 'aborted' });
+    expect(recordDriver).not.toHaveBeenCalled();
+
+    const abortingPlan = vi.fn(async () => {
+      const error = new Error('cancelled');
+      error.name = 'AbortError';
+      throw error;
+    });
+    const abortedClient = createJourneyClient({ plan: abortingPlan });
+    const aborted = await abortedClient.plan({ url: 'http://app.test/' }).catch((error) => error);
+    expect(aborted).toBeInstanceOf(JourneySdkError);
+    expect(aborted.code).toBe('aborted');
   });
 
   it('re-composes an existing run through the export driver', async () => {

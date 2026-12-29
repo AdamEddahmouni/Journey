@@ -231,8 +231,8 @@ export function listSessions(directory: string, now: Date = new Date()): Session
 }
 
 /**
- * Remove a session file, its sidecar and any backup copies. Returns the
- * files removed; deleting does not sign out the application.
+ * Remove a session file and its metadata sidecar. Returns the files
+ * removed; deleting does not sign out the application.
  */
 export function removeSession(sessionPathInput: string): string[] {
   const sessionPath = resolve(sessionPathInput);

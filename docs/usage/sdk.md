@@ -32,8 +32,11 @@ const result = await client.record(projectJson, {
 | `exportRun(runDir, options?)`   | `Promise<string>`       | Re-composes an existing run with a different theme or format and returns the video path                               |
 
 Validation issues carry `code`, `severity` (`error` or `warning`) and `message`. Schema failures
-are reported as `schema-invalid` issues instead of thrown errors from `validateProject`; `record`
-throws a `JourneySdkValidationError` for an invalid project before any run directory is created.
+are reported as `schema-invalid` issues instead of thrown errors from `validateProject`. `record`
+throws a `JourneySdkError` with code `invalid-project` for an invalid project before any run
+directory is created. A pre-aborted or cancelled plan, record or export throws `JourneySdkError`
+with code `aborted`; other engine failures propagate unchanged. Import the class from
+`@journey/core` (`import { JourneySdkError } from '@journey/core'`).
 
 Recording options are the same as the CLI: `outputDir` is required; `theme`, `pace`,
 `skipExport`, `signal`, `storageState`, `noSideEffects`, `allowRequests`, `allowConsequentialActions`

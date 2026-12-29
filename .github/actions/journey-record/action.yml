@@ -17,7 +17,7 @@ inputs:
     required: false
     default: ''
   version:
-    description: npm version or dist-tag of @journey/demo to run.
+    description: npm version or dist-tag of journey-demo to run.
     required: false
     default: latest
   artifact-name:
@@ -48,7 +48,7 @@ runs:
         JOURNEY_VERSION: ${{ inputs.version }}
       run: |
         set -euo pipefail
-        npx --yes "@journey/demo@${JOURNEY_VERSION}" doctor --fix --apply
+        npx --yes "journey-demo@${JOURNEY_VERSION}" doctor --fix --apply
 
     - name: Record the demo
       id: record
@@ -60,7 +60,7 @@ runs:
         JOURNEY_VERSION: ${{ inputs.version }}
       run: |
         set -euo pipefail
-        args=(--yes "@journey/demo@${JOURNEY_VERSION}" --ci record "$JOURNEY_PROJECT" --out "$JOURNEY_OUT")
+        args=(--yes "journey-demo@${JOURNEY_VERSION}" --ci record "$JOURNEY_PROJECT" --out "$JOURNEY_OUT")
         if [ -n "$JOURNEY_THEME" ]; then
           args+=(--theme "$JOURNEY_THEME")
         fi

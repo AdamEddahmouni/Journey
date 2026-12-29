@@ -86,6 +86,18 @@ describe('workflow supply-chain policy (B6)', () => {
     expect(text).toContain('commitlint-pr.config.mjs');
   });
 
+  it('installs the published CLI package name in the record composite action', () => {
+    const action = readFileSync(
+      join(repoRoot, '.github', 'actions', 'journey-record', 'action.yml'),
+      'utf8',
+    );
+    const readme = readFileSync(join(repoRoot, 'README.md'), 'utf8');
+    expect(readme).toContain('npm install -g journey-demo@');
+    expect(action).toContain('npx --yes "journey-demo@${JOURNEY_VERSION}" doctor --fix --apply');
+    expect(action).toContain('"journey-demo@${JOURNEY_VERSION}" --ci record');
+    expect(action).not.toContain('@journey/demo');
+  });
+
   it('keeps Release Please manual, serialized and unable to publish', () => {
     const text = texts['release-please.yml'];
     const block = triggers(text);
