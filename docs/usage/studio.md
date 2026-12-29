@@ -68,6 +68,8 @@ Host and Origin checks are precise:
   callouts, highlights and numbered steps; edit their text, timing, layer, anchor, position and
   region; apply a template; and set the brand name, accent colour, typography and logo mark.
   Every field is validated by the protocol and covered by undo/redo.
+- Demonstration video safe areas: the video panel draws dashed 90% action-safe and 80% title-safe
+  guides over the result, with a legend, for MP4, WebM and GIF previews.
 - Undo and redo: buttons plus `Ctrl+Z` / `Ctrl+Shift+Z` (or `Ctrl+Y`). Shortcuts stay out of text
   fields, where the browser's native undo applies.
 - Import and export project JSON (browser schema v1 or desktop schema v2). Import validates the
