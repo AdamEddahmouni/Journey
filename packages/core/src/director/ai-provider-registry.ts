@@ -1,5 +1,6 @@
 import type { AiProviderSpec } from './ai-provider-core.js';
 import { anthropicProvider } from './ai-providers/anthropic.js';
+import { azureProvider } from './ai-providers/azure.js';
 import { googleProvider } from './ai-providers/google.js';
 import { openAiProvider } from './ai-providers/openai.js';
 import { openAiCompatibleProvider } from './ai-providers/openai-compatible.js';
@@ -14,6 +15,7 @@ export const AI_PROVIDER_SPECS: readonly AiProviderSpec[] = [
   openAiProvider,
   anthropicProvider,
   googleProvider,
+  azureProvider,
 ];
 
 export function findAiProviderSpec(id: string | undefined): AiProviderSpec | undefined {

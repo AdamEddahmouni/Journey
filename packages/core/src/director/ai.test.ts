@@ -756,6 +756,69 @@ describe('Google Gemini provider protocol', () => {
   });
 });
 
+describe('Azure OpenAI provider protocol', () => {
+  it('uses deployment URLs, api-key auth and api-version from the environment', async () => {
+    const requests: Array<{
+      url?: string;
+      headers: Record<string, string | string[] | undefined>;
+      body: Record<string, unknown>;
+    }> = [];
+    const server = createServer((request, response) => {
+      let raw = '';
+      request.on('data', (chunk: Buffer) => {
+        raw += chunk.toString();
+      });
+      request.on('end', () => {
+        requests.push({
+          url: request.url,
+          headers: request.headers,
+          body: JSON.parse(raw) as Record<string, unknown>,
+        });
+        response.writeHead(200, { 'content-type': 'application/json' }).end(
+          JSON.stringify({
+            choices: [{ message: { content: JSON.stringify({ steps: [navigate] }) } }],
+          }),
+        );
+      });
+    });
+    servers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    if (address === null || typeof address === 'string') throw new Error('No server address.');
+    const baseUrl = `http://127.0.0.1:${address.port}`;
+    const config = aiProviderFromEnv({
+      JOURNEY_AI_PROVIDER: 'azure',
+      AZURE_OPENAI_ENDPOINT: baseUrl,
+      AZURE_OPENAI_API_KEY: 'azure-secret-key',
+      AZURE_OPENAI_API_VERSION: '2024-12-01-preview',
+      JOURNEY_AI_MODEL: 'my-deployment',
+    });
+    expect(config).toMatchObject({
+      provider: 'azure',
+      baseUrl,
+      apiKey: 'azure-secret-key',
+      model: 'my-deployment',
+      apiVersion: '2024-12-01-preview',
+    });
+    const result = await plan({
+      url: discovery.startUrl,
+      mode: 'ai',
+      discovery,
+      ai: config!,
+    });
+    expect(result.planner).toBe('ai');
+    expect(requests).toHaveLength(1);
+    const request = requests[0]!;
+    expect(request.url).toBe(
+      '/openai/deployments/my-deployment/chat/completions?api-version=2024-12-01-preview',
+    );
+    expect(request.headers['api-key']).toBe('azure-secret-key');
+    expect(request.headers.authorization).toBeUndefined();
+    expect(request.body.model).toBeUndefined();
+    expect(request.body.response_format).toEqual({ type: 'json_object' });
+  });
+});
+
 describe('AI provider registry', () => {
   it('keeps provider ids, aliases and defaults consistent', () => {
     const ids = AI_PROVIDER_SPECS.map((spec) => spec.id);

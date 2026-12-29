@@ -61,6 +61,7 @@ Rules that apply to every provider:
 | `openai`            | OpenAI API             | `OPENAI_API_KEY`          | `https://api.openai.com/v1`                        |
 | `anthropic`         | Anthropic Messages API | `ANTHROPIC_API_KEY`       | `https://api.anthropic.com/v1`                     |
 | `google`            | Google Gemini API      | `GEMINI_API_KEY`          | `https://generativelanguage.googleapis.com/v1beta` |
+| `azure`             | Azure OpenAI           | `AZURE_OPENAI_API_KEY`    | `AZURE_OPENAI_ENDPOINT` (required)                 |
 
 Provider-specific sections below give the exact endpoint, key variable, model example and request
 shape. Some compatible clouds omit `response_format` and rely on the JSON prompt plus validation
@@ -156,6 +157,29 @@ export JOURNEY_AI_MODEL=gemini-4-carbon
 - **Model examples:** `gemini-4-carbon`, `gemini-helium`, `gemini-3.5-flash-lite` or another model
   available to your key. A leading `models/` in `JOURNEY_AI_MODEL` is accepted.
 - **Aliases:** `gemini`, `google-gemini`.
+
+## Azure OpenAI
+
+```sh
+export JOURNEY_AI_PROVIDER=azure
+export AZURE_OPENAI_ENDPOINT=https://your-resource.openai.azure.com
+export AZURE_OPENAI_API_KEY=...
+export JOURNEY_AI_MODEL=your-deployment-name
+# Optional; defaults to 2024-10-21.
+export AZURE_OPENAI_API_VERSION=2024-10-21
+```
+
+- **Endpoint:** set `AZURE_OPENAI_ENDPOINT` (or `JOURNEY_AI_BASE_URL`) to the resource endpoint
+  root, such as `https://your-resource.openai.azure.com`. Journey calls
+  `/openai/deployments/{model}/chat/completions?api-version={version}`.
+- **Auth:** `api-key: $AZURE_OPENAI_API_KEY` (or `JOURNEY_AI_API_KEY`). Microsoft Entra ID bearer
+  tokens and managed identity are not configured by this adapter.
+- **Model:** `JOURNEY_AI_MODEL` is the deployment name, not the base model family name.
+- **Model examples:** deploy a current model such as `gpt-5.4-mini` or `gpt-6.3-astra`, then use
+  its deployment name (for example `my-gpt-5-4-mini`) in `JOURNEY_AI_MODEL`.
+- **Request:** Chat Completions with `response_format: { "type": "json_object" }`; the deployment's
+  model must support JSON-object output.
+- **Aliases:** `azure-openai`.
 
 ## Status and verification
 
