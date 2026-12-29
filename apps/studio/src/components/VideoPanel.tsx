@@ -43,20 +43,33 @@ export function VideoPanel({
           </button>
         )}
       </div>
-      {videoFormat === 'gif' ? (
-        <img
-          className="w-full rounded-lg border border-neutral-800"
-          src={videoUrl}
-          alt="Demonstration GIF"
-        />
-      ) : (
-        <video
-          aria-label="Demonstration video"
-          className="w-full rounded-lg border border-neutral-800"
-          controls
-          src={videoUrl}
-        />
-      )}
+      <div>
+        <div className="relative overflow-hidden rounded-lg border border-neutral-800">
+          {videoFormat === 'gif' ? (
+            <img className="block w-full" src={videoUrl} alt="Demonstration GIF" />
+          ) : (
+            <video
+              aria-label="Demonstration video"
+              className="block w-full"
+              controls
+              src={videoUrl}
+            />
+          )}
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+            <div
+              data-safe-area="action"
+              className="absolute inset-[5%] border border-dashed border-white/45"
+            />
+            <div
+              data-safe-area="title"
+              className="absolute inset-[10%] border border-dashed border-white/35"
+            />
+          </div>
+        </div>
+        <p className="mt-1 text-xs text-neutral-400">
+          Dashed guides: 90% action safe (outer) and 80% title safe (inner).
+        </p>
+      </div>
       {meta?.durationMs != null && (
         <p className="text-xs text-neutral-400">
           {(meta.durationMs / 1000).toFixed(1)}s

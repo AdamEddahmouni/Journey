@@ -305,7 +305,14 @@ export async function createStudioServer(
             presentation: DEFAULT_PRESENTATION,
             steps: result.steps,
           });
-          jobs.complete(job, { plan: { project, planner: result.planner, notes: result.notes } });
+          jobs.complete(job, {
+            plan: {
+              project,
+              planner: result.planner,
+              notes: result.notes,
+              timings: result.timings,
+            },
+          });
         } catch (error) {
           jobs.fail(job, error);
         }

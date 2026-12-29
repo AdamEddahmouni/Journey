@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import {
@@ -35,12 +35,14 @@ import {
   type DesktopRuntime,
   type DesktopSurface,
   type ExportQuality,
+  type ExportTimings,
   type ModelProvider,
   type PlannerMode,
   type Pace,
-  type PhaseTimings,
   type PlanResult,
+  type PlanTimings,
   type RecordResult,
+  type RunTimings,
   type ThemeName,
   type VideoFormat,
   writeDesktopProjection,
@@ -51,7 +53,9 @@ import {
   parseAgentSession,
   parseProject,
   projectSchema,
+  serializeProjectJsonSchema,
   stepSchema,
+  type ProjectSchemaVersion,
   type AgentAction,
   type JourneyProject,
   type JourneyStep,
@@ -294,6 +298,35 @@ export function registerCommands(program: Command): void {
       runtime.report('validate', { ok: true, result: { valid: true, issues, project: summary } });
     });
 
+  program
+    .command('schema')
+    .description('Print the JSON Schema for a Journey project format')
+    .option('--schema-version <version>', 'project schema version: 1 or 2', '1')
+    .option('-o, --out <file>', 'write the schema to a file instead of stdout')
+    .action((options: { schemaVersion: string; out?: string }) => {
+      const version = parseProjectSchemaVersion(options.schemaVersion);
+      const document = serializeProjectJsonSchema(version);
+      if (options.out !== undefined) {
+        const output = resolve(options.out);
+        mkdirSync(dirname(output), { recursive: true });
+        writeFileSync(output, document);
+        runtime.info(`Wrote project JSON Schema v${version} to ${output}`);
+        runtime.report('schema', {
+          ok: true,
+          result: { output, version, bytes: Buffer.byteLength(document) },
+        });
+        return;
+      }
+      if (runtime.ci) {
+        fail('Use --out <file> to write the project schema in --ci mode.');
+      }
+      process.stdout.write(document);
+      runtime.report('schema', {
+        ok: true,
+        result: { version, bytes: Buffer.byteLength(document) },
+      });
+    });
+
   addSideEffectOptions(
     program
       .command('preview <file>')
@@ -390,7 +423,7 @@ export function registerCommands(program: Command): void {
         const runDir = resolve(run);
         if (!existsSync(runDir)) fail(`Run directory not found: ${runDir}.`);
         runtime.progress('Composing video', 0);
-        let timings: PhaseTimings | undefined;
+        let timings: ExportTimings | undefined;
         const output = await withInterruptCancellation((signal) =>
           exportRun(runDir, {
             theme,
@@ -1057,7 +1090,9 @@ function readProject(file: string): JourneyProject {
   }
 }
 
-function formatTimings(timings: PhaseTimings | undefined): string {
+type TimingsInput = Partial<PlanTimings & RunTimings>;
+
+function formatTimings(timings: TimingsInput | undefined): string {
   if (!timings) return '';
   const parts: string[] = [];
   const add = (label: string, value: number | undefined): void => {
@@ -1066,6 +1101,7 @@ function formatTimings(timings: PhaseTimings | undefined): string {
   add('launch', timings.launchMs);
   add('discovery', timings.discoveryMs);
   add('planning', timings.planningMs);
+  add('plan total', timings.planTotalMs);
   add('capture', timings.captureMs);
   if (timings.cacheHit !== undefined) parts.push(`cache ${timings.cacheHit ? 'hit' : 'miss'}`);
   add('cache', timings.cacheMs);
@@ -1116,6 +1152,12 @@ function assertNever(_value: never): never {
 function parsePlannerMode(value: string): PlannerMode {
   if (value === 'automatic' || value === 'ai' || value === 'manual') return value;
   return fail(`Unknown planner "${value}". Use automatic, ai or manual.`);
+}
+
+function parseProjectSchemaVersion(value: string): ProjectSchemaVersion {
+  if (value === '1') return 1;
+  if (value === '2') return 2;
+  return fail(`Unknown project schema version "${value}". Use 1 or 2.`);
 }
 
 function parseTheme(value: string | undefined): ThemeName | undefined {

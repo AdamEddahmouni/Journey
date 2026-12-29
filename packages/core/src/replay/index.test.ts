@@ -138,6 +138,14 @@ describe('run directories', () => {
       createdAt: '2026-01-04T00:00:00.000Z',
       status: 'pending',
     });
+    write('bad-timings', {
+      ...base,
+      id: 'bad-timings',
+      createdAt: '2026-01-04T00:00:01.000Z',
+      status: 'completed',
+      video: 'demo.mp4',
+      timings: { renderMs: -5 },
+    });
     write('corrupt', '{not json');
 
     expect(listRuns(runsDir).map((run) => run.id)).toEqual(['exported', 'captured', 'legacy']);
@@ -172,11 +180,18 @@ describe('run directories', () => {
             requested: 'button "Continue"',
             recovered: 'button "Continue"',
           },
+          {
+            action: 'click',
+            reason: 'region-context',
+            requested: 'button "Save"',
+            recovered: 'button "Save" in form: Billing / Billing',
+          },
         ],
       }),
     );
     // The durable evidence the release notes point at must survive a read.
-    expect(listRuns(runsDir)[0]?.recoveries).toHaveLength(1);
+    expect(listRuns(runsDir)[0]?.recoveries).toHaveLength(2);
+    expect(listRuns(runsDir)[0]?.recoveries?.[1]?.reason).toBe('region-context');
   });
 
   it('returns an empty list for a missing output directory', () => {

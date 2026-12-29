@@ -11,7 +11,7 @@
 | Published releases    | `0.3.0`                                                                                             |
 | Open changes          | `Unreleased` ([CHANGELOG.md](../../CHANGELOG.md))                                                   |
 | License               | Apache-2.0 ([LICENSE](../../LICENSE), [NOTICE](../../NOTICE))                                       |
-| Documentation         | 90 markdown files under `docs/`                                                                     |
+| Documentation         | 94 markdown files under `docs/`                                                                     |
 | Decision records      | 10 ADRs in [docs/decisions](../decisions/README.md)                                                 |
 | Platform support      | See [compatibility](../product/compatibility.md)                                                    |
 | Release gates         | [release-and-maintenance.md](release-and-maintenance.md)                                            |

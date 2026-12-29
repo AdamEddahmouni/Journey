@@ -46,7 +46,7 @@ import {
   type SideEffectGuardReport,
 } from '../safety/index.js';
 import { newJourneyContext, requestGuardFor } from '../browser.js';
-import { elapsedMs, type PhaseTimings } from '../timings.js';
+import { elapsedMs, runTimingsSchema, type ExportTimings, type RunTimings } from '../timings.js';
 import { APPLICATION_VIEWPORT, type Timeline, type TimelineEvent } from '../timeline.js';
 import { assertValidProject } from '../validation/index.js';
 import { ExportCache, exportCacheKey, type ExportCacheOptions } from './cache.js';
@@ -83,7 +83,7 @@ export interface RecordResult {
   /** The guard report, present when no-side-effects mode was enabled. */
   guard?: SideEffectGuardReport | undefined;
   /** Local wall-clock phase durations for the capture and export. */
-  timings?: PhaseTimings | undefined;
+  timings?: RunTimings | undefined;
 }
 
 export interface RunManifest {
@@ -124,7 +124,7 @@ export interface RunManifest {
   /** Redacted report of the opt-in no-side-effects guard, when enabled. */
   guard?: SideEffectGuardReport | undefined;
   /** Local wall-clock phase durations; absent on runs from older versions. */
-  timings?: PhaseTimings | undefined;
+  timings?: RunTimings | undefined;
   /**
    * Where the run came from. Browser runs omit it for compatibility; desktop
    * projections set `desktop` and the original session id (ADR 0009).
@@ -149,7 +149,7 @@ export interface RunManifest {
   recoveries?:
     | Array<{
         action: string;
-        reason: 'delayed' | 'equivalent-identity';
+        reason: 'delayed' | 'equivalent-identity' | 'region-context';
         requested: string;
         recovered: string;
       }>
@@ -582,7 +582,7 @@ export interface ExportOptions {
   /** Reports whether this export came from the cache, for CLI/Studio display. */
   onCache?: ((hit: boolean) => void) | undefined;
   /** Reports the local export phase timings once the export succeeds. */
-  onTimings?: ((timings: PhaseTimings) => void) | undefined;
+  onTimings?: ((timings: ExportTimings) => void) | undefined;
   onProgress?: ((fraction: number) => void) | undefined;
   signal?: AbortSignal | undefined;
 }
@@ -680,15 +680,20 @@ export async function exportRun(runDirInput: string, options: ExportOptions = {}
   }
   const cacheMs = cache ? elapsedMs(cacheStartedAt) : 0;
 
-  const timings: PhaseTimings = { cacheMs, cacheHit: false };
+  // A cache hit performs no compositor rebuild, render or encode work, so
+  // those phases stay 0.
+  const timings: ExportTimings = {
+    cacheMs,
+    cacheHit: false,
+    rebuildMs: 0,
+    renderMs: 0,
+    encodeMs: 0,
+    exportMs: 0,
+  };
   let composed: ComposeResult;
   if (cached?.media) {
     composed = cached.media;
     timings.cacheHit = true;
-    // A cache hit performs no compositor rebuild, render or encode work.
-    timings.rebuildMs = 0;
-    timings.renderMs = 0;
-    timings.encodeMs = 0;
     options.onCache?.(true);
     options.onProgress?.(1);
   } else {
@@ -850,27 +855,13 @@ const runManifestSchema = z.object({
     .array(
       z.object({
         action: z.string(),
-        reason: z.enum(['delayed', 'equivalent-identity']),
+        reason: z.enum(['delayed', 'equivalent-identity', 'region-context']),
         requested: z.string(),
         recovered: z.string(),
       }),
     )
     .optional(),
-  timings: z
-    .object({
-      launchMs: z.number().nonnegative().optional(),
-      discoveryMs: z.number().nonnegative().optional(),
-      planningMs: z.number().nonnegative().optional(),
-      planTotalMs: z.number().nonnegative().optional(),
-      captureMs: z.number().nonnegative().optional(),
-      rebuildMs: z.number().nonnegative().optional(),
-      renderMs: z.number().nonnegative().optional(),
-      encodeMs: z.number().nonnegative().optional(),
-      cacheMs: z.number().nonnegative().optional(),
-      cacheHit: z.boolean().optional(),
-      exportMs: z.number().nonnegative().optional(),
-    })
-    .optional(),
+  timings: runTimingsSchema.optional(),
 });
 
 /**

@@ -2,7 +2,8 @@
 
 Why Journey is built the way it is. Each record states the context, the decision and its
 consequences. An accepted record is not rewritten: a changed decision gets a new record that
-supersedes the old one.
+supersedes the old one. When to open an RFC-style discussion versus writing an ADR is described in
+[RFC and ADR process](../engineering/rfc-and-adr-process.md).
 
 - Status values: `proposed`, `accepted`, `superseded`, `rejected`.
 - New records: copy [template.md](template.md), number it with the next four-digit sequence, and

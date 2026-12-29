@@ -19,14 +19,18 @@ Start with [CONTRIBUTING.md](../../CONTRIBUTING.md) for setup. Agents start with
 | ---------------------------------------------------------------------- | ------- |
 | [AI contribution policy](ai-contribution-policy.md)                    | current |
 | [Capture cadence benchmark](capture-benchmark.md)                      | current |
+| [Contributor progression](contributor-progression.md)                  | current |
 | [Deprecation policy](deprecation-policy.md)                            | current |
 | [Development workflow](development-workflow.md)                        | current |
 | [Journey Engineering Standard](engineering-standard.md)                | current |
+| [OSPS Baseline self-assessment](osps-baseline-assessment.md)           | current |
 | [Development procedures](procedures.md)                                | current |
 | [Quality and validation](quality-and-validation.md)                    | current |
 | [Release and maintenance](release-and-maintenance.md)                  | current |
 | [Development and verification resource profiles](resource-profiles.md) | current |
+| [RFC and ADR process](rfc-and-adr-process.md)                          | current |
 | [Repository status](status.md)                                         | current |
+| [Task coordination and ownership](task-coordination.md)                | current |
 | [Tooling](tooling.md)                                                  | current |
 
 ## Active engineering work

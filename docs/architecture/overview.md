@@ -81,6 +81,9 @@ the [desktop agent master plan](../engineering/agent-master-plan.md) and
   - `explorer` - bounded same-origin discovery from DOM and accessibility data; never clicks or
     submits. It models sections, views (tab panels, dialogs, regions), declared transitions and
     control prerequisites; opt-in probing activates safe view controls and reloads to restore.
+    The `index.ts` entrypoint owns browser setup only: `traversal.ts` walks the same-origin queue,
+    `page-identity.ts` inspects pages and resolves control identity, `observation.ts` models views
+    and menus and runs probing, and `budgets.ts` enforces the shared page and time limits.
   - `director` - automatic, AI-assisted or manual planning into validated steps; goal-focused
     deterministic tours and fallback. A tour shows the targets it discovered in the current
     state before a control that commits state (select, checkbox/radio/switch, search box),
@@ -88,7 +91,8 @@ the [desktop agent master plan](../engineering/agent-master-plan.md) and
     change may have removed.
   - `actor` - Playwright execution by accessible role/name, label, heading, test id, text or stable
     selector; smooth scrolling; interaction timeline; pacing; the 180 s bound; bounded recovery
-    (wait for a delayed target, then at most one uniquely equivalent control).
+    (wait for a delayed target, re-resolve duplicate names by region and heading context, then at
+    most one uniquely equivalent control; stop with an explicit ambiguity error instead of guessing).
   - `motion` - cinematic composition: grouped camera shots with hysteresis and page-change resets,
     Fitts-aware eased cursor travel, click ripples, pace profiles.
   - `capture` - Playwright screencast frames; the canvas compositor; FFmpeg encoding for MP4,

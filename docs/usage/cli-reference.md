@@ -36,6 +36,7 @@ show whether a flag is active by default.
 | `preview <file>`            | Execute a project in a visible browser without recording   |
 | `record <file>`             | Execute, capture and export a demonstration                |
 | `export <run>`              | Re-compose an existing run into MP4, WebM or GIF           |
+| `schema`                    | Print the JSON Schema for a project format                 |
 | `compose <file>`            | Render a multi-clip composition document (experimental)    |
 | `generate <url>`            | Plan, confirm, then record in one step                     |
 | `present <file>`            | Present a project step by step in a real browser           |
@@ -104,15 +105,16 @@ it under `result`:
 }
 ```
 
-| Field           | Meaning                                               |
-| --------------- | ----------------------------------------------------- |
-| `schemaVersion` | Document format version, currently `1`                |
-| `command`       | Command that ran (`session save` for nested commands) |
-| `ok`            | Whether the command succeeded                         |
-| `exitCode`      | The process exit code, repeated for consumers         |
-| `error.kind`    | `validation`, `safety` or `runtime`                   |
-| `error.message` | The same message written to stderr                    |
-| `result`        | Command payload (below); may be partial on failure    |
+| Field           | Meaning                                                                            |
+| --------------- | ---------------------------------------------------------------------------------- |
+| `schemaVersion` | Document format version, currently `1`                                             |
+| `command`       | Command that ran (`session save` for nested commands)                              |
+| `ok`            | Whether the command succeeded                                                      |
+| `exitCode`      | The process exit code, repeated for consumers                                      |
+| `error.kind`    | `validation`, `safety` or `runtime`                                                |
+| `error.message` | The same message written to stderr                                                 |
+| `error.code`    | Optional stable code when the failure carries one (for example `AMBIGUOUS_TARGET`) |
+| `result`        | Command payload (below); may be partial on failure                                 |
 
 Result payloads:
 
@@ -125,6 +127,7 @@ Result payloads:
 | `preview`         | `events` (count), `recoveries`, `guard` (when enabled)                                            |
 | `record`          | `runDir`, `videoPath`, `durationMs`, `frameCount`, `output`, `recoveries`, `guard` (when enabled) |
 | `export`          | `output`                                                                                          |
+| `schema`          | `output` (with `--out`), `version`, `bytes`                                                       |
 | `compose`         | `outputPath`, `frames`, `durationMs`                                                              |
 | `generate`        | `plan`, `run` (`null` when nothing was recorded)                                                  |
 | `present`         | `completed`, `executed`, `total`, `stopped`, `failure`                                            |
@@ -220,7 +223,10 @@ Planning modes:
   content. It has no minimum length. Candidate controls are scored on visibility, novelty, content
   value and risk, with stable tie breaks by objective clause, document position and accessible
   name. The narrative is exposed as structured scenes and scoring decisions
-  (`planNarrativeDeterministic`, or `journey plan --json`).
+  (`planNarrativeDeterministic`, or `journey plan --json`). With a goal,
+  `narrative.diagnostics.goals` lists each matched goal control as `satisfied-before`,
+  `executed`, `excluded` or `not-planned`; executed goals name their `stepIds`, and
+  `prerequisiteChains` lists the ordered prerequisite steps activated before a target.
 - **ai** (experimental) - one bounded request to an OpenAI-compatible provider, validated through
   the same plan boundary, with at most one repair request and a deterministic fallback. The CLI
   prints what leaves the machine before planning. Requires `JOURNEY_AI_*` (see below). The
@@ -307,12 +313,25 @@ Target resolution is conservative and bounded (5 seconds by default):
 
 1. It prefers an exact accessible name, so a substring sibling cannot steal the action.
 2. If the target is missing, it waits for a delayed application to render it.
-3. Only then does it accept one uniquely equivalent control: same role, near-identical accessible
-   name. An ambiguous match fails explicitly instead of guessing.
+3. If several controls match, it re-resolves by region and heading context: it accepts the
+   candidate only when exactly one is in the same labeled landmark (`dialog`, `form`, `main`,
+   `nav` and similar) or has the same nearest heading as the previous resolved target. This
+   handles re-rendered nodes with duplicate names and records `region-context`. The remembered
+   context is cleared on navigation and when a click changes the visible view (for example opens
+   a dialog or switches a tab). If no unique candidate remains, the step fails with the typed
+   `AmbiguousTargetError` (`code: AMBIGUOUS_TARGET`) and lists the candidates. The message starts
+   with `Run stopped: ambiguous target ...`: the run is terminated and is not a resumable pause.
+   In CI mode the CLI exits with code 1 and `error.kind: "runtime"` with
+   `error.code: "AMBIGUOUS_TARGET"`; live presentation reports the failed step instead of guessing. Earlier releases surfaced Playwright's `strict mode violation`
+   message for the same terminal failure.
+4. Only then does it accept one uniquely equivalent control: same role or label, near-identical
+   accessible name, using region and heading context when several controls are equivalent. An
+   ambiguous match fails explicitly instead of guessing.
 
-Every recovery is printed and stored in `run.json` under `recoveries` (`delayed` or
-`equivalent-identity`, with the requested and recovered target). Recovery never changes the
-intended identity of a step; if the application changed too much, update the step target.
+Every recovery is printed and stored in `run.json` under `recoveries` (`delayed`,
+`equivalent-identity` or `region-context`, with the requested and recovered target). Recovery
+never changes the intended identity of a step; if the application changed too much or the
+candidates remain ambiguous, update the step target.
 
 ### No-side-effects mode
 
@@ -388,11 +407,16 @@ x264 preset (crf 26) for iteration, `balanced` is the previous default (medium, 
 `high` uses the slow preset (crf 16) for the final output. For WebM the same three levels map to
 VP9 crf 38/32/26 and a faster or slower `cpu-used`.
 
-`journey export` reports local `timings` in the printout, the CI document and `run.json`:
-`cacheMs` (digest and cache lookup), `cacheHit`, `rebuildMs` (frame order, layout and motion plans),
-`renderMs` (canvas frames streamed into the encoder, including encoder backpressure), `encodeMs`
-(final encoder flush and close) and `exportMs` (the whole call). A cache hit reports zero
-`rebuildMs`, `renderMs` and `encodeMs` because no compose work happens.
+`journey export` reports local `timings` in the printout and CI document, and updates `run.json`
+when the output stays inside the run directory; an external `-o` path reports only in the CLI
+output: `cacheMs` (cache digest, lookup, verification and copy on a hit), `cacheHit`, `rebuildMs`
+(compositor validation, frame order, layout and motion plans; replaced by the Studio step-edit
+`rebuildMs` when a projected desktop project is saved), `renderMs` (canvas frame
+generation: image decode, drawing and pixel read), `encodeMs` (writing raw frames to FFmpeg,
+including encoder backpressure, then the final flush and close) and `exportMs` (through the video
+being ready; it excludes the manifest write and callback). A two-pass GIF export sums `renderMs`
+and `encodeMs` across both passes. A cache hit reports zero `rebuildMs`, `renderMs` and `encodeMs`
+because no compose work happens.
 
 Exports are content-addressed and cached per run: an identical export (same timeline, frames,
 project presentation, overlays, branding and settings) copies the verified artifact instead of
@@ -400,6 +424,23 @@ encoding again, and `--no-cache` forces a fresh encode. A corrupt or missing cac
 miss, never wrong output. GIF's `--gif-palette auto` uses the one-pass filter graph for short clips
 and a bounded two-pass palette when the raw frames would exceed 512 MiB; both produce identical
 bytes (measured), the two-pass path just uses far less memory.
+
+## `schema`
+
+```text
+journey schema [options]
+```
+
+Prints a JSON Schema (draft 2020-12) for a Journey project document, generated from the same Zod
+schema the readers use. `--schema-version 1` covers browser projects and `--schema-version 2` covers desktop
+projects. The schema describes structure and field bounds; cross-field rules such as unique step
+ids and reachable targets are checked by `journey validate`. Without `--out` the schema is
+written to stdout, so `--ci` requires `--out`.
+
+| Option                       | Default | Meaning                                      |
+| ---------------------------- | ------- | -------------------------------------------- |
+| `--schema-version <version>` | `1`     | Project schema version: `1` or `2`           |
+| `-o, --out <file>`           | stdout  | Write the schema to a file (parents created) |
 
 ## `compose <file>`
 
@@ -665,10 +706,12 @@ need to glob the timestamped directory.
 duration, output size/fps/frame count, stored frame bytes, the failure stage and error when
 relevant, any target recoveries, the redacted `guard` report when `--no-side-effects` was
 enabled, and local `timings` when measured: `launchMs`, `captureMs`, `rebuildMs`, `renderMs`,
-`encodeMs`, `cacheMs`, `cacheHit` and `exportMs`. Recording fills `launchMs`, `captureMs` and the
-export phases; a later `journey export` updates only the export phases and keeps the capture
-values. Timings are local wall-clock measurements in whole milliseconds; they are not a
-performance score and are never sent anywhere. A run recorded with `--no-export` ends as `captured`;
+`encodeMs`, `cacheMs`, `cacheHit` and `exportMs`. After an export, `rebuildMs` is compositor
+setup; after Studio saves edits to a projected desktop run, `rebuildMs` is that step-edit run
+rebuild before artifacts are written. Recording fills `launchMs`, `captureMs` and the export phases; a
+later `journey export` updates only the export phases and keeps the capture values, and only
+when the output stays inside the run directory. Timings are local wall-clock measurements in
+whole milliseconds; they are not a performance score and are never sent anywhere. A run recorded with `--no-export` ends as `captured`;
 `completed` always means the requested video exists. A failed or cancelled export never replaces
 an earlier valid video.
 

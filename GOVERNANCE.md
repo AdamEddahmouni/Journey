@@ -13,6 +13,11 @@ The current people in each role are listed in [MAINTAINERS.md](MAINTAINERS.md).
   sustained, high-quality contribution and wants the responsibility.
 - **Contributors** - anyone who files a useful issue, improves docs, sends a reviewed PR, or helps others.
   No formal membership is required.
+- **Reviewers** - contributors the maintainers trust to review pull requests in an area (`area:*`
+  labels). Review does not imply merge rights.
+- **Module / area stewards** - regular contributors who help triage issues and docs in a bounded
+  area (for example `packages/protocol` or Studio). Stewards coordinate with maintainers; they do not
+  merge without maintainer approval.
 
 ## How decisions are made
 
@@ -32,7 +37,13 @@ is willing to own it, it proceeds.
 
 There is no application form. Consistent, thoughtful contributions and reviews over time, good judgment
 about scope, and willingness to help others are the criteria. A current maintainer proposes it; the lead
-maintainer confirms it. Maintainers can step down at any time.
+maintainer confirms it. Maintainers can step down at any time. A fuller description of stages and
+expectations is in [contributor progression](docs/engineering/contributor-progression.md).
+
+## Design and architecture decisions
+
+Use [RFC and ADR process](docs/engineering/rfc-and-adr-process.md) for when to discuss in issues, when
+to write an ADR, and how records are indexed.
 
 ## Roadmap
 
