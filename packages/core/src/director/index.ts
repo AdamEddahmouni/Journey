@@ -9,8 +9,10 @@
  */
 
 import {
+  MAX_MOTION_DURATION_MS,
+  effectiveHoldMs,
   estimateStepDurationMs,
-  interactionHoldMs,
+  readingWordCount,
   stepSchema,
   targetSchema,
   type ElementTarget,
@@ -22,13 +24,47 @@ import {
 export { estimateStepDurationMs };
 import {
   discover,
+  discoveryTruncationMessage,
   DEFAULT_EXPLORER_OPTIONS,
   type DiscoveredElement,
   type DiscoveredPage,
   type DiscoveryResult,
 } from '../explorer/index.js';
 import { elementKey, normalizeName } from '../identity.js';
+import { elapsedMs, type PlanTimings } from '../timings.js';
 import { stripFragment } from '../url.js';
+import {
+  describeGoalProgress,
+  describePrerequisiteChains,
+  goalSatisfiedBefore,
+  isSatisfiedBefore,
+  pruneGoalDiagnostics,
+  type GoalProgress,
+  type PlannedAction,
+  type PrerequisiteChain,
+} from './goal-progress.js';
+import {
+  bestCandidate,
+  isToggle,
+  isViewSwitch,
+  rankCandidates,
+  scoreCandidate,
+} from './scoring.js';
+
+export type { GoalProgress, GoalStatus, PrerequisiteChain } from './goal-progress.js';
+
+export {
+  bestCandidate,
+  compareCandidateOrder,
+  isToggle,
+  isViewSwitch,
+  rankCandidates,
+  scoreCandidate,
+  type CandidateDimensions,
+  type CandidateScore,
+  type RankedCandidate,
+  type ScoringContext,
+} from './scoring.js';
 import {
   createAiUrlRedaction,
   looksSensitiveValue,
@@ -387,6 +423,8 @@ export interface PlanResult {
    * absent when an AI plan was accepted, since scenes are its own.
    */
   narrative?: NarrativePlan;
+  /** Local wall-clock phase durations for this call; never sent anywhere. */
+  timings: PlanTimings;
 }
 
 const DEFAULT_MAX_STEPS = 16;
@@ -400,17 +438,31 @@ const MULTI_PAGE_LIMIT = 3;
 
 export async function plan(request: PlanRequest): Promise<PlanResult> {
   const maxSteps = request.maxSteps ?? DEFAULT_MAX_STEPS;
+  const startedAt = performance.now();
   request.signal?.throwIfAborted();
 
   if (request.mode === 'manual') {
+    const planningStartedAt = performance.now();
     const steps = request.manualSteps ?? [];
     assertValidPlan(steps, { targetUrl: request.url });
-    return { steps, planner: 'manual', notes: [] };
+    return {
+      steps,
+      planner: 'manual',
+      notes: [],
+      timings: {
+        discoveryMs: 0,
+        planningMs: elapsedMs(planningStartedAt),
+        planTotalMs: elapsedMs(startedAt),
+      },
+    };
   }
 
-  const discovery =
-    request.discovery ??
-    (await discover(request.url, {
+  const discoveryStartedAt = performance.now();
+  let discovery: DiscoveryResult;
+  if (request.discovery) {
+    discovery = request.discovery;
+  } else {
+    discovery = await discover(request.url, {
       ...DEFAULT_EXPLORER_OPTIONS,
       timeoutMs: request.explorerTimeoutMs ?? DEFAULT_EXPLORER_OPTIONS.timeoutMs,
       maxPages: request.explorerMaxPages ?? DEFAULT_EXPLORER_OPTIONS.maxPages,
@@ -419,7 +471,15 @@ export async function plan(request: PlanRequest): Promise<PlanResult> {
       noSideEffects: request.noSideEffects,
       allowRequests: request.allowRequests,
       signal: request.signal,
-    }));
+    });
+  }
+  const discoveryMs = request.discovery ? 0 : elapsedMs(discoveryStartedAt);
+  const planningStartedAt = performance.now();
+  const timings = (): PlanTimings => ({
+    discoveryMs,
+    planningMs: elapsedMs(planningStartedAt),
+    planTotalMs: elapsedMs(startedAt),
+  });
   request.signal?.throwIfAborted();
 
   const narrative = planNarrativeDeterministic(discovery, maxSteps, request.goal, {
@@ -435,20 +495,17 @@ export async function plan(request: PlanRequest): Promise<PlanResult> {
   // step that is no longer in the plan.
   const keptIds = new Set(checkedDeterministic.steps.map((step) => step.id));
   const narrativeForResult: NarrativePlan =
-    keptIds.size === deterministic.length
-      ? narrative
-      : {
-          ...narrative,
-          scenes: narrative.scenes
-            .map((scene) => ({
-              ...scene,
-              stepIds: scene.stepIds.filter((id) => keptIds.has(id)),
-            }))
-            .filter((scene) => scene.stepIds.length > 0),
-        };
+    keptIds.size === deterministic.length ? narrative : pruneNarrative(narrative, keptIds);
   const intent = interpretGoal(request.goal, discovery);
   const goalNotes = request.goal ? [`Goal: ${intent.explanation}`] : [];
-  const fallbackNotes = [...goalNotes, ...narrative.notes, ...checkedDeterministic.notes];
+  const truncation = discoveryTruncationMessage(discovery.diagnostics);
+  const discoveryNotes = truncation ? [truncation] : [];
+  const fallbackNotes = [
+    ...goalNotes,
+    ...discoveryNotes,
+    ...narrative.notes,
+    ...checkedDeterministic.notes,
+  ];
 
   if (request.mode === 'automatic') {
     return {
@@ -456,6 +513,7 @@ export async function plan(request: PlanRequest): Promise<PlanResult> {
       planner: 'automatic',
       notes: fallbackNotes,
       narrative: narrativeForResult,
+      timings: timings(),
     };
   }
 
@@ -468,6 +526,7 @@ export async function plan(request: PlanRequest): Promise<PlanResult> {
         ...fallbackNotes,
       ],
       narrative: narrativeForResult,
+      timings: timings(),
     };
   }
 
@@ -503,12 +562,14 @@ export async function plan(request: PlanRequest): Promise<PlanResult> {
           ...accepted.notes,
         ],
         narrative: narrativeForResult,
+        timings: timings(),
       };
     }
     return {
       steps: accepted.steps,
       planner: 'ai',
-      notes: [...outcome.notes, ...accepted.notes],
+      notes: [...discoveryNotes, ...outcome.notes, ...accepted.notes],
+      timings: timings(),
     };
   } catch (error) {
     // A cancelled plan must not be disguised as a successful deterministic one.
@@ -521,6 +582,7 @@ export async function plan(request: PlanRequest): Promise<PlanResult> {
         ...fallbackNotes,
       ],
       narrative: narrativeForResult,
+      timings: timings(),
     };
   }
 }
@@ -546,6 +608,8 @@ interface PlanContext {
   sceneMarks: SceneMark[];
   /** Why each page transition was chosen, with the alternatives it beat. */
   decisions: NarrativeDecision[];
+  /** Planned steps that target a control, in execution order. */
+  actions: PlannedAction[];
 }
 
 /** Where one page's part of the demonstration begins and why it was chosen. */
@@ -591,6 +655,10 @@ export interface NarrativeDiagnostics {
   duration: { estimatedMs: number; targetMs: number | null };
   pagesVisited: string[];
   decisions: NarrativeDecision[];
+  /** Objective controls split into already satisfied, executed, excluded or unplanned. */
+  goals?: GoalProgress[] | undefined;
+  /** Prerequisite chains unlocked by planned steps. */
+  prerequisiteChains?: PrerequisiteChain[] | undefined;
   stoppedBecause: 'budget' | 'page-limit' | 'no-more-pages' | 'complete';
   /** How much the planner trusts its own narrative, and why. */
   confidence: { level: 'low' | 'medium' | 'high'; score: number; reasons: string[] };
@@ -647,9 +715,13 @@ export function planNarrativeDeterministic(
     estimatedMs: 0,
     sceneMarks: [],
     decisions: [],
+    actions: [],
   };
   let counter = 0;
-  const push = (step: Record<string, unknown>): boolean => {
+  const push = (
+    step: Record<string, unknown>,
+    source?: { pageUrl: string; element: DiscoveredElement },
+  ): boolean => {
     if (context.steps.length >= context.maxSteps) return false;
     const parsed = stepSchema.safeParse({
       ...step,
@@ -663,6 +735,13 @@ export function planNarrativeDeterministic(
     context.estimatedMs += estimateStepDurationMs(parsed.data);
     const target = 'target' in parsed.data ? parsed.data.target : undefined;
     if (target?.strategy === 'role') context.shown.add(`${target.role}\u0000${target.name}`);
+    if (source && target) {
+      context.actions.push({
+        pageUrl: source.pageUrl,
+        element: source.element,
+        stepId: parsed.data.id,
+      });
+    }
     return true;
   };
 
@@ -807,6 +886,15 @@ export function planNarrativeDeterministic(
     `Confidence: ${confidenceLevel} (${confidenceScore}) - ${confidenceReasons.join('; ')}`,
   );
 
+  const prerequisiteChains = describePrerequisiteChains(context.actions);
+  const goals = describeGoalProgress({
+    controls: context.intent.controls,
+    pages: context.discovery.pages,
+    actions: context.actions,
+    isExcluded: (key) => controlExcluded(context, key),
+    chains: prerequisiteChains,
+  });
+
   return {
     steps: context.steps,
     scenes,
@@ -824,6 +912,8 @@ export function planNarrativeDeterministic(
       },
       pagesVisited: [...context.visited],
       decisions: context.decisions,
+      ...(goals.length > 0 ? { goals } : {}),
+      ...(prerequisiteChains.length > 0 ? { prerequisiteChains } : {}),
       stoppedBecause,
       confidence: {
         level: confidenceLevel,
@@ -832,24 +922,6 @@ export function planNarrativeDeterministic(
       },
     },
   };
-}
-
-/**
- * Words a viewer has to read on a step: the demonstrated control's own text
- * plus anything the step types. Used for reading-time pacing, not for ranking.
- */
-function stepReadingWords(step: JourneyStep): number {
-  const target = 'target' in step ? step.target : undefined;
-  const name =
-    target === undefined
-      ? ''
-      : target.strategy === 'role' || target.strategy === 'label' || target.strategy === 'heading'
-        ? target.name
-        : target.strategy === 'text'
-          ? target.text
-          : '';
-  const typed = step.action === 'type' ? step.text : '';
-  return `${name} ${typed}`.trim().split(/\s+/).filter(Boolean).length;
 }
 
 /**
@@ -864,7 +936,7 @@ function extendReadingHolds(context: PlanContext, targetMs: number): void {
   let remaining = targetMs - context.estimatedMs;
   if (remaining <= 0) return;
   const candidates = context.steps
-    .map((step) => ({ step, words: stepReadingWords(step) }))
+    .map((step) => ({ step, words: readingWordCount(step) }))
     .filter(({ step, words }) => words > 0 && step.action !== 'navigate' && step.action !== 'wait');
   const totalWords = candidates.reduce((sum, candidate) => sum + candidate.words, 0);
   if (totalWords === 0) return;
@@ -878,14 +950,17 @@ function extendReadingHolds(context: PlanContext, targetMs: number): void {
     );
     if (share < 50) continue;
     // The hold the Actor will apply, not the whole step span: adding to the
-    // span would double-count the action time.
-    const currentHold = step.motion?.durationMs ?? interactionHoldMs(step.action);
+    // span would double-count the action time. Never lower an existing hold
+    // below its reading floor, and credit only the hold actually added.
+    const currentHold = step.motion?.durationMs ?? effectiveHoldMs(step);
+    const added = Math.min(share, Math.max(0, MAX_MOTION_DURATION_MS - currentHold));
+    if (added < 50) continue;
     step.motion = {
       ...step.motion,
-      durationMs: Math.min(5_000, currentHold + share),
+      durationMs: currentHold + added,
     };
-    context.estimatedMs += share;
-    remaining -= share;
+    context.estimatedMs += added;
+    remaining -= added;
   }
 }
 
@@ -923,7 +998,10 @@ interface TourOptions {
  * The step sink is typed loosely on purpose: every step is parsed by
  * `stepSchema` in the closure that owns the step counter.
  */
-type PushStep = (step: Record<string, unknown>) => boolean;
+type PushStep = (
+  step: Record<string, unknown>,
+  source?: { pageUrl: string; element: DiscoveredElement },
+) => boolean;
 
 function tourPage(
   context: PlanContext,
@@ -1026,28 +1104,28 @@ function tourPage(
   /** Show a view's own best controls while it is the visible one. */
   const tourRevealed = (view: { elements: string[] }): void => {
     const inside = new Set(view.elements);
-    const fields = targets
-      .filter(
-        (element) =>
-          inside.has(elementKey(element)) &&
-          !usedTargetKeys.has(elementKey(element)) &&
-          isDemonstrableField(element),
-      )
-      .map((element, index, eligible) => ({
-        element,
-        score: scoreCandidate(element, {
-          goalControls: context.intent.controls,
-          index,
-          total: eligible.length,
-        }).score,
-      }))
-      .sort((a, b) => b.score - a.score || a.element.top - b.element.top)
-      .slice(0, perViewFieldBudget);
+    const fields = rankCandidates(
+      targets
+        .filter(
+          (element) =>
+            inside.has(elementKey(element)) &&
+            !usedTargetKeys.has(elementKey(element)) &&
+            isDemonstrableField(element),
+        )
+        .map((element, index, eligible) => ({
+          element,
+          ...scoreCandidate(element, {
+            goalControls: context.intent.controls,
+            index,
+            total: eligible.length,
+          }),
+        })),
+    ).slice(0, perViewFieldBudget);
     for (const { element } of fields) {
       // The page field budget is shared with the document-order pass.
       if (reachedTarget() || fieldsUsed >= options.fieldBudget) break;
       usedTargetKeys.add(elementKey(element));
-      if (addFieldStep(push, element)) fieldsUsed += 1;
+      if (addFieldStep(push, element, page.url)) fieldsUsed += 1;
     }
   };
 
@@ -1082,14 +1160,14 @@ function tourPage(
         isReachable(element) &&
         !usedTargetKeys.has(elementKey(element)) &&
         worthOpening(element) &&
-        ((isViewSwitch(element) && element.state.selected !== true) ||
-          (revealsView(element) && element.state.expanded !== true)),
+        (isViewSwitch(element) || revealsView(element)) &&
+        !isSatisfiedBefore(element, page),
     );
     if (candidates.length === 0) break;
     // A control that reveals more of the objective is worth more than one
     // that merely matches it, and earlier clauses come first.
-    const ranked = candidates
-      .map((element) => {
+    const ranked = rankCandidates(
+      candidates.map((element) => {
         const inside = new Set(viewOf(element)?.elements ?? []);
         const goalInside = context.intent.controls.filter((key) => inside.has(key)).length;
         return {
@@ -1099,11 +1177,14 @@ function tourPage(
             scoreCandidate(element, { goalControls: context.intent.controls }).score +
             2 * goalInside,
         };
-      })
-      .sort((a, b) => a.rank - b.rank || b.score - a.score || a.element.top - b.element.top);
+      }),
+    );
     const choice = ranked[0]!.element;
     usedTargetKeys.add(elementKey(choice));
-    if (!push({ action: 'click', target: targetFor(choice) })) break;
+    if (
+      !push({ action: 'click', target: targetFor(choice) }, { pageUrl: page.url, element: choice })
+    )
+      break;
     lastTop = choice.top;
     // The switch may reveal a view whose controls were previously excluded.
     activated.add(elementKey({ role: choice.role, name: choice.name }));
@@ -1129,7 +1210,12 @@ function tourPage(
         break;
       }
       usedTargetKeys.add(elementKey(dismiss));
-      if (!push({ action: 'click', target: targetFor(dismiss) })) {
+      if (
+        !push(
+          { action: 'click', target: targetFor(dismiss) },
+          { pageUrl: page.url, element: dismiss },
+        )
+      ) {
         modalOpened = true;
         break;
       }
@@ -1167,17 +1253,20 @@ function tourPage(
   // With more demonstrable fields than the budget, keep the highest-value ones;
   // document order still sequences them so the tour moves down the page.
   const selectedFieldKeys = new Set(
-    fieldTargets
-      .filter((element) => !usedTargetKeys.has(elementKey(element)) && isDemonstrableField(element))
-      .map((element, index, eligible) => ({
-        element,
-        score: scoreCandidate(element, {
-          goalControls: context.intent.controls,
-          index,
-          total: eligible.length,
-        }).score,
-      }))
-      .sort((a, b) => b.score - a.score || a.element.top - b.element.top)
+    rankCandidates(
+      fieldTargets
+        .filter(
+          (element) => !usedTargetKeys.has(elementKey(element)) && isDemonstrableField(element),
+        )
+        .map((element, index, eligible) => ({
+          element,
+          ...scoreCandidate(element, {
+            goalControls: context.intent.controls,
+            index,
+            total: eligible.length,
+          }),
+        })),
+    )
       .slice(0, options.fieldBudget)
       .map((entry) => elementKey(entry.element)),
   );
@@ -1216,7 +1305,7 @@ function tourPage(
     const element = moment.element;
     if (!element || fieldsUsed >= options.fieldBudget) continue;
     usedTargetKeys.add(elementKey(element));
-    if (addFieldStep(push, element)) {
+    if (addFieldStep(push, element, page.url)) {
       fieldsUsed += 1;
       lastTop = element.top;
       if (commitsState(element)) sceneClosed = true;
@@ -1276,7 +1365,13 @@ function tourPage(
             !isExcluded(context, element) &&
             isReachable(element),
         );
-        if (!mapped || !push({ action: 'click', target: targetFor(mapped) })) {
+        if (
+          !mapped ||
+          !push(
+            { action: 'click', target: targetFor(mapped) },
+            { pageUrl: page.url, element: mapped },
+          )
+        ) {
           opened = false;
           break;
         }
@@ -1291,8 +1386,12 @@ function tourPage(
       // chain was opened.
       if (opened && isReachable(unlocked)) {
         usedTargetKeys.add(elementKey(unlocked));
-        if (isToggle(unlocked)) push({ action: 'click', target: targetFor(unlocked) });
-        else addFieldStep(push, unlocked);
+        if (isToggle(unlocked))
+          push(
+            { action: 'click', target: targetFor(unlocked) },
+            { pageUrl: page.url, element: unlocked },
+          );
+        else addFieldStep(push, unlocked, page.url);
       }
       // Opening a modal here ends the page like any other modal.
       if (activeDialogId !== null) return;
@@ -1306,13 +1405,13 @@ function tourPage(
       (element) =>
         !usedTargetKeys.has(elementKey(element)) &&
         isToggle(element) &&
-        element.state.expanded !== true,
+        !isSatisfiedBefore(element, page),
     ),
     context.intent.controls,
   );
   if (toggle && remaining() > 1 && fieldsUsed === 0 && sectionsUsed === 0 && !reachedTarget()) {
     usedTargetKeys.add(elementKey(toggle));
-    push({ action: 'click', target: targetFor(toggle) });
+    push({ action: 'click', target: targetFor(toggle) }, { pageUrl: page.url, element: toggle });
     return;
   }
 
@@ -1337,13 +1436,18 @@ function tourPage(
     unusedGoalControls.length > 0 &&
     context.intent.category !== 'overview' &&
     context.intent.category !== 'unsupported';
-  // Once a supported objective's controls have all been demonstrated (or
-  // excluded by the viewer), more pages would pad the narrative instead of
-  // advancing it.
+  // Once a supported objective's controls are all demonstrated, already
+  // satisfied or excluded by the viewer, more pages would pad the narrative
+  // instead of advancing it.
   const goalComplete =
     (context.intent.category === 'feature' || context.intent.category === 'workflow') &&
     context.intent.controls.length > 0 &&
-    context.intent.controls.every((key) => context.shown.has(key) || controlExcluded(context, key));
+    context.intent.controls.every(
+      (key) =>
+        context.shown.has(key) ||
+        controlExcluded(context, key) ||
+        goalSatisfiedBefore(context.discovery.pages, key),
+    );
   // An unmatched objective is a search, not a grand tour: once this page has
   // shown what it has, only follow a link whose own words speak to the
   // objective. Wandering through unrelated pages would pad the demonstration
@@ -1381,7 +1485,10 @@ function tourPage(
       }
 
       context.visited.add(next.page.url);
-      push({ action: 'click', target: targetFor(next.link) });
+      push(
+        { action: 'click', target: targetFor(next.link) },
+        { pageUrl: page.url, element: next.link },
+      );
       tourPage(context, next.page, push, {
         // Keep moving through the application while the narrative budget
         // allows: the opening page, one related page and one more.
@@ -1413,12 +1520,13 @@ function tourPage(
   }
 }
 
-function addFieldStep(push: PushStep, element: DiscoveredElement): boolean {
+function addFieldStep(push: PushStep, element: DiscoveredElement, pageUrl: string): boolean {
   if (isSensitiveField(element.name)) return false;
+  const source = { pageUrl, element };
 
   if (element.role === 'checkbox' || element.role === 'radio' || element.role === 'switch') {
     if (element.state.checked !== false) return false;
-    return push({ action: 'click', target: targetFor(element) });
+    return push({ action: 'click', target: targetFor(element) }, source);
   }
 
   if (element.role === 'combobox' || element.tag === 'select') {
@@ -1428,13 +1536,13 @@ function addFieldStep(push: PushStep, element: DiscoveredElement): boolean {
       (option) => option.length > 0 && option.length <= 200 && option !== current,
     );
     if (!choice) return false;
-    return push({ action: 'select', target: targetFor(element), value: choice });
+    return push({ action: 'select', target: targetFor(element), value: choice }, source);
   }
 
   if (['textbox', 'searchbox', 'spinbutton'].includes(element.role)) {
     const text = syntheticValueFor(element);
     if (!text) return false;
-    return push({ action: 'type', target: targetFor(element), text });
+    return push({ action: 'type', target: targetFor(element), text }, source);
   }
 
   return false;
@@ -1517,6 +1625,23 @@ function controlExcluded(context: PlanContext, key: string): boolean {
   );
 }
 
+/** Remove narrative references to steps that validation dropped from the plan. */
+function pruneNarrative(narrative: NarrativePlan, keptIds: ReadonlySet<string>): NarrativePlan {
+  return {
+    ...narrative,
+    scenes: narrative.scenes
+      .map((scene) => ({
+        ...scene,
+        stepIds: scene.stepIds.filter((id) => keptIds.has(id)),
+      }))
+      .filter((scene) => scene.stepIds.length > 0),
+    diagnostics: {
+      ...narrative.diagnostics,
+      ...pruneGoalDiagnostics(narrative.diagnostics, keptIds),
+    },
+  };
+}
+
 /** Targetable, non-sensitive elements, deduplicated by locator identity. */
 function uniqueTargets(
   page: DiscoveredPage,
@@ -1544,18 +1669,6 @@ function uniqueTargets(
     result.push(element);
   }
   return result;
-}
-
-function isViewSwitch(element: DiscoveredElement): boolean {
-  return element.role === 'tab' || element.state.selected !== undefined;
-}
-
-function isToggle(element: DiscoveredElement): boolean {
-  return (
-    element.state.expanded !== undefined ||
-    element.state.pressed !== undefined ||
-    element.role === 'menuitem'
-  );
 }
 
 /**
@@ -1590,93 +1703,17 @@ function isDemonstrableField(element: DiscoveredElement): boolean {
   return false;
 }
 
-/** Explicit demonstration value of one candidate control, with its reasons. */
-export interface CandidateScore {
-  score: number;
-  reasons: string[];
-}
-
-/**
- * Explicit demonstration value of one discovered control. The features are
- * deliberately few and documented so a reviewer can justify every step:
- * the kind of state it changes, whether the objective named it, how
- * descriptive and unambiguous its label is, whether it is already in view,
- * and its place on the page.
- */
-export function scoreCandidate(
-  element: DiscoveredElement,
-  context: { goalControls?: readonly string[]; index?: number; total?: number } = {},
-): CandidateScore {
-  const reasons: string[] = [];
-  let score = 0;
-  if (isViewSwitch(element)) {
-    score += 5;
-    reasons.push('reveals a view');
-  } else if (isToggle(element)) {
-    score += 3;
-    reasons.push('disclosure');
-  } else if (
-    ['checkbox', 'radio', 'switch', 'combobox'].includes(element.role) ||
-    element.tag === 'select'
-  ) {
-    score += 4;
-    reasons.push('changes application state');
-  } else if (['textbox', 'searchbox', 'spinbutton'].includes(element.role)) {
-    score += 3;
-    reasons.push('accepts input');
-  } else if (element.role === 'button') {
-    score += 2;
-    reasons.push('action');
-  } else if (element.role === 'link') {
-    score += 1;
-    reasons.push('navigation');
-  }
-  if (context.goalControls?.includes(elementKey(element))) {
-    score += 4;
-    reasons.push('matches the objective');
-  }
-  if (element.name.length >= 12) {
-    score += 1;
-    reasons.push('descriptive label');
-  } else if (element.name.length <= 3) {
-    score -= 1;
-    reasons.push('vague label');
-  }
-  if (element.inViewport) {
-    score += 1;
-    reasons.push('already in view');
-  }
-  if (element.unique) {
-    score += 1;
-    reasons.push('unambiguous');
-  }
-  if (element.requires) {
-    score -= 2;
-    reasons.push('needs a prerequisite');
-  }
-  if (context.index !== undefined && context.total !== undefined && context.total > 0) {
-    // Earlier content is more likely to be what a viewer needs first.
-    score += Math.max(0, 1 - context.index / context.total);
-  }
-  return { score, reasons };
-}
-
-/** Highest demonstration value; document order breaks ties deterministically. */
+/** Highest demonstration value with the same stable order as `rankCandidates`. */
 function bestByScore(
   elements: readonly DiscoveredElement[],
   goalControls: readonly string[],
 ): DiscoveredElement | undefined {
-  return elements
-    .map((element, index) => ({
+  return bestCandidate(
+    elements.map((element, index) => ({
       element,
       ...scoreCandidate(element, { goalControls, index, total: elements.length }),
-    }))
-    .sort(
-      (a, b) =>
-        b.score - a.score ||
-        a.element.top - b.element.top ||
-        a.element.name.localeCompare(b.element.name),
-    )[0]?.element;
+    })),
+  )?.element;
 }
 
 /**
@@ -1858,7 +1895,13 @@ function chooseNextPage(
     if (!previous || score > previous.score) {
       considered.set(targetPage.url, { pageUrl: targetPage.url, score, reason });
     }
-    if (!best || score > best.score) {
+    if (
+      !best ||
+      score > best.score ||
+      (score === best.score &&
+        (element.top < best.link.top ||
+          (element.top === best.link.top && element.name.localeCompare(best.link.name) < 0)))
+    ) {
       best = { link: element, page: targetPage, score, reason };
     }
   }
@@ -1866,7 +1909,11 @@ function chooseNextPage(
   if (!best) return null;
   return {
     ...best,
-    considered: [...considered.values()].sort((a, b) => b.score - a.score),
+    // Stable tie break: when two pages score the same, the URL order keeps
+    // the recorded alternatives deterministic.
+    considered: [...considered.values()].sort(
+      (a, b) => b.score - a.score || a.pageUrl.localeCompare(b.pageUrl),
+    ),
   };
 }
 

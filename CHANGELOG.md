@@ -8,6 +8,9 @@ Desktop agent program work from main; not part of the v0.3.0 release candidate.
 
 ### Added
 
+- `journey schema [--schema-version 1|2]` and `projectJsonSchema()` / `serializeProjectJsonSchema()`
+  export draft 2020-12 JSON Schema documents for editor validation, generated from the same Zod
+  project schemas the readers use.
 - Desktop session-to-demo pipeline (M3, ADR 0009): `journey agent --record <dir>` saves opt-in
   frames and a timeline; `journey session project` projects a validated `agent.session` into a
   schemaVersion 2 desktop project and run directory (executed actions only, trimmed idle gaps,
@@ -61,6 +64,12 @@ Desktop agent program work from main; not part of the v0.3.0 release candidate.
 
 ### Fixed
 
+- Ambiguous replay targets now stop with the typed `AmbiguousTargetError` (`code:
+AMBIGUOUS_TARGET`) and a message that starts `Run stopped: ambiguous target ...`. The previous
+  `Paused on ambiguous target` and Playwright strict-mode wording are retired because the run is
+  terminal, not resumable. The error lists the candidates, no click is dispatched, and CI mode
+  exits with code 1. Region and heading context recovery applies only when exactly one candidate
+  matches.
 - Visually hidden but semantically valid controls (for example Vikunja's `sr-only` task
   checkbox) are activated through their visible label or fail with the specific hidden-control
   error; no force-click is used (#62).

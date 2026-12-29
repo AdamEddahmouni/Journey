@@ -121,6 +121,11 @@
     { "path": "docs/engineering/README.md", "section": "engineering-policy", "status": "current" },
     { "path": "docs/engineering/status.md", "section": "engineering-policy", "status": "current" },
     {
+      "path": "docs/engineering/task-coordination.md",
+      "section": "engineering-policy",
+      "status": "current"
+    },
+    {
       "path": "docs/engineering/capture-benchmark.md",
       "section": "engineering-policy",
       "status": "current"
@@ -163,6 +168,21 @@
     },
     {
       "path": "docs/engineering/deprecation-policy.md",
+      "section": "engineering-policy",
+      "status": "current"
+    },
+    {
+      "path": "docs/engineering/contributor-progression.md",
+      "section": "engineering-policy",
+      "status": "current"
+    },
+    {
+      "path": "docs/engineering/osps-baseline-assessment.md",
+      "section": "engineering-policy",
+      "status": "current"
+    },
+    {
+      "path": "docs/engineering/rfc-and-adr-process.md",
       "section": "engineering-policy",
       "status": "current"
     },

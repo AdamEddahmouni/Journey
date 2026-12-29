@@ -27,7 +27,13 @@ describe('stateful discovery', () => {
       expect(filters?.control).toEqual({ role: 'button', name: 'More filters' });
       expect(page?.views?.filter((view) => view.active)).toHaveLength(1);
       expect(discovery.diagnostics?.pagesVisited).toBe(1);
-      expect(discovery.diagnostics?.stopReason).toBe('queue-empty');
+      // Depth 0 stops before the same-origin links on this page are followed.
+      expect(discovery.diagnostics?.stopReason).toBe('depth-limit');
+      expect(discovery.diagnostics?.limits).toEqual({
+        maxPages: 1,
+        maxDepth: 0,
+        timeoutMs: 45_000,
+      });
 
       // The Members tab declares a transition to its panel.
       const members = page?.transitions?.find((entry) => entry.control.name === 'Members');

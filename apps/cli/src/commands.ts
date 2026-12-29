@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import {
@@ -14,6 +14,7 @@ import {
   DesktopRecorder,
   describeAiEndpoint,
   discover,
+  discoveryTruncationMessage,
   experimentalCompose,
   exportRun,
   FakeDesktop,
@@ -34,11 +35,14 @@ import {
   type DesktopRuntime,
   type DesktopSurface,
   type ExportQuality,
+  type ExportTimings,
   type ModelProvider,
   type PlannerMode,
   type Pace,
   type PlanResult,
+  type PlanTimings,
   type RecordResult,
+  type RunTimings,
   type ThemeName,
   type VideoFormat,
   writeDesktopProjection,
@@ -49,7 +53,9 @@ import {
   parseAgentSession,
   parseProject,
   projectSchema,
+  serializeProjectJsonSchema,
   stepSchema,
+  type ProjectSchemaVersion,
   type AgentAction,
   type JourneyProject,
   type JourneyStep,
@@ -185,6 +191,8 @@ export function registerCommands(program: Command): void {
             runtime.info(
               `\nDiscovery: ${diagnostics.pagesVisited} page(s), ${diagnostics.pagesSkipped} skipped, ${(diagnostics.elapsedMs / 1_000).toFixed(1)}s, stopped: ${diagnostics.stopReason}`,
             );
+            const truncation = discoveryTruncationMessage(diagnostics);
+            if (truncation) runtime.info(`  ${truncation}`);
             if (diagnostics.probes) {
               const probes = diagnostics.probes;
               runtime.info(
@@ -232,6 +240,7 @@ export function registerCommands(program: Command): void {
               steps: result.steps,
               notes: result.notes,
               narrative: result.narrative ?? null,
+              timings: result.timings,
             },
             null,
             2,
@@ -241,6 +250,8 @@ export function registerCommands(program: Command): void {
         return;
       }
       printPlan(runtime, result.steps, result.notes);
+      const timingLine = formatTimings(result.timings);
+      if (timingLine) runtime.info(`\nTimings: ${timingLine}`);
       runtime.info(`\nWrote ${options.out}`);
       runtime.report('plan', {
         ok: true,
@@ -249,6 +260,7 @@ export function registerCommands(program: Command): void {
           planner: result.planner,
           steps: result.steps,
           notes: result.notes,
+          timings: result.timings,
         },
       });
     },
@@ -285,6 +297,35 @@ export function registerCommands(program: Command): void {
         `\nValid project: ${project.name} (${project.steps.length} steps, target ${project.target.url})`,
       );
       runtime.report('validate', { ok: true, result: { valid: true, issues, project: summary } });
+    });
+
+  program
+    .command('schema')
+    .description('Print the JSON Schema for a Journey project format')
+    .option('--schema-version <version>', 'project schema version: 1 or 2', '1')
+    .option('-o, --out <file>', 'write the schema to a file instead of stdout')
+    .action((options: { schemaVersion: string; out?: string }) => {
+      const version = parseProjectSchemaVersion(options.schemaVersion);
+      const document = serializeProjectJsonSchema(version);
+      if (options.out !== undefined) {
+        const output = resolve(options.out);
+        mkdirSync(dirname(output), { recursive: true });
+        writeFileSync(output, document);
+        runtime.info(`Wrote project JSON Schema v${version} to ${output}`);
+        runtime.report('schema', {
+          ok: true,
+          result: { output, version, bytes: Buffer.byteLength(document) },
+        });
+        return;
+      }
+      if (runtime.ci) {
+        fail('Use --out <file> to write the project schema in --ci mode.');
+      }
+      process.stdout.write(document);
+      runtime.report('schema', {
+        ok: true,
+        result: { version, bytes: Buffer.byteLength(document) },
+      });
     });
 
   addSideEffectOptions(
@@ -383,6 +424,7 @@ export function registerCommands(program: Command): void {
         const runDir = resolve(run);
         if (!existsSync(runDir)) fail(`Run directory not found: ${runDir}.`);
         runtime.progress('Composing video', 0);
+        let timings: ExportTimings | undefined;
         const output = await withInterruptCancellation((signal) =>
           exportRun(runDir, {
             theme,
@@ -398,11 +440,19 @@ export function registerCommands(program: Command): void {
             onCache: (hit) => {
               if (hit) runtime.info('Reused a cached export for identical inputs.');
             },
+            onTimings: (value) => {
+              timings = value;
+            },
             onProgress: (fraction) => runtime.progress('Composing video', fraction),
           }),
         );
+        const timingLine = formatTimings(timings);
+        if (timingLine) runtime.info(`\nTimings: ${timingLine}`);
         runtime.info(`\nExported ${output}`);
-        runtime.report('export', { ok: true, result: { output } });
+        runtime.report('export', {
+          ok: true,
+          result: { output, ...(timings === undefined ? {} : { timings }) },
+        });
       },
     );
 
@@ -445,7 +495,12 @@ export function registerCommands(program: Command): void {
       runtime.progress(`Planning demonstration for ${url}`);
       const result = await planFromOptions(runtime, url, options);
       printPlan(runtime, result.steps, result.notes);
-      const planned = { planner: result.planner, steps: result.steps, notes: result.notes };
+      const planned = {
+        planner: result.planner,
+        steps: result.steps,
+        notes: result.notes,
+        timings: result.timings,
+      };
 
       // CI never prompts: it proceeds like --yes. Without either, a "no" keeps
       // the planned project unwritten and the command successful.
@@ -992,6 +1047,8 @@ async function recordFromOptions(
   );
   runtime.info(`\nRun:   ${run.runDir}`);
   if (run.videoPath) runtime.info(`Video: ${run.videoPath}`);
+  const timingLine = formatTimings(run.timings);
+  if (timingLine) runtime.info(`Timings: ${timingLine}`);
   for (const recovery of run.recoveries) {
     runtime.info(`Recovered: ${recovery.requested} -> ${recovery.recovered} (${recovery.reason})`);
   }
@@ -1036,6 +1093,28 @@ function readProject(file: string): JourneyProject {
   }
 }
 
+type TimingsInput = Partial<PlanTimings & RunTimings>;
+
+function formatTimings(timings: TimingsInput | undefined): string {
+  if (!timings) return '';
+  const parts: string[] = [];
+  const add = (label: string, value: number | undefined): void => {
+    if (value !== undefined) parts.push(`${label} ${value}ms`);
+  };
+  add('launch', timings.launchMs);
+  add('discovery', timings.discoveryMs);
+  add('planning', timings.planningMs);
+  add('plan total', timings.planTotalMs);
+  add('capture', timings.captureMs);
+  if (timings.cacheHit !== undefined) parts.push(`cache ${timings.cacheHit ? 'hit' : 'miss'}`);
+  add('cache', timings.cacheMs);
+  add('rebuild', timings.rebuildMs);
+  add('render', timings.renderMs);
+  add('encode', timings.encodeMs);
+  add('export', timings.exportMs);
+  return parts.join(', ');
+}
+
 function printPlan(runtime: CliRuntime, steps: JourneyStep[], notes: string[]): void {
   runtime.info(`\nDemonstration sequence (${steps.length} steps):`);
   steps.forEach((step, index) => {
@@ -1076,6 +1155,12 @@ function assertNever(_value: never): never {
 function parsePlannerMode(value: string): PlannerMode {
   if (value === 'automatic' || value === 'ai' || value === 'manual') return value;
   return fail(`Unknown planner "${value}". Use automatic, ai or manual.`);
+}
+
+function parseProjectSchemaVersion(value: string): ProjectSchemaVersion {
+  if (value === '1') return 1;
+  if (value === '2') return 2;
+  return fail(`Unknown project schema version "${value}". Use 1 or 2.`);
 }
 
 function parseTheme(value: string | undefined): ThemeName | undefined {

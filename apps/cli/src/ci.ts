@@ -74,6 +74,13 @@ export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** A stable error code when the engine attaches one (for example AMBIGUOUS_TARGET). */
+export function errorCode(error: unknown): string | undefined {
+  if (typeof error !== 'object' || error === null || !('code' in error)) return undefined;
+  const code = (error as { code?: unknown }).code;
+  return typeof code === 'string' && code.length > 0 ? code : undefined;
+}
+
 export interface CliResultDocument<T = unknown> {
   schemaVersion: 1;
   command: string;
@@ -87,7 +94,7 @@ export interface CliErrorDocument {
   command: string;
   ok: false;
   exitCode: Exclude<ExitCode, 0>;
-  error: { kind: FailureKind; message: string };
+  error: { kind: FailureKind; message: string; code?: string };
   /** Partial command output, when the failure still produced something to inspect. */
   result?: unknown;
 }
@@ -153,6 +160,7 @@ export function createRuntime(isCi: () => boolean): CliRuntime {
         return;
       }
       const { kind, exitCode } = classifyError(outcome.error);
+      const code = errorCode(outcome.error);
       process.exitCode = exitCode;
       if (!isCi()) return;
       writeDocument({
@@ -160,7 +168,11 @@ export function createRuntime(isCi: () => boolean): CliRuntime {
         command,
         ok: false,
         exitCode,
-        error: { kind, message: errorMessage(outcome.error) },
+        error: {
+          kind,
+          message: errorMessage(outcome.error),
+          ...(code === undefined ? {} : { code }),
+        },
         ...(outcome.result === undefined ? {} : { result: outcome.result }),
       });
     },

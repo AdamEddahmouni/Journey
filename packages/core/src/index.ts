@@ -8,6 +8,7 @@
 export const CORE_VERSION = '0.3.0';
 
 export * from './timeline.js';
+export * from './timings.js';
 export * from './explorer/index.js';
 export * from './director/index.js';
 export * from './actor/index.js';

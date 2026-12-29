@@ -33,6 +33,8 @@ import { Timeline } from '@/components/Timeline';
 import { VideoPanel } from '@/components/VideoPanel';
 import { useJobStream } from '@/hooks/useJobStream';
 import { api, postJson } from '@/lib/api';
+import type { MapSnapshot } from '@/lib/app-map';
+import { loadSavedPlanning, planningUrlKey, saveSavedPlanning } from '@/lib/planning-store';
 import { stepsChangeKey } from '@/lib/steps';
 import { errorMessage } from '@/lib/utils';
 
@@ -96,13 +98,23 @@ export default function App() {
   const [selectedStep, setSelectedStep] = useState<number | null>(null);
   /** Targets excluded from the next plan, chosen in the application map. */
   const [excluded, setExcluded] = useState<Set<string>>(new Set());
+  /** Last mapped application for the current source URL, restored from storage. */
+  const [discovery, setDiscovery] = useState<MapSnapshot | null>(null);
+  /** Latest exclusions for async discovery completion, before its render lands. */
+  const excludedRef = useRef<Set<string>>(new Set());
+  const planningUrl = source.url.trim();
 
-  // Exclusions belong to the application they were chosen in: a different
-  // project target must not inherit them.
-  const projectTarget = project?.target.url;
+  // The map and exclusions belong to one application URL and are restored
+  // after a reload, a project switch or reopening Studio. Explanations from a
+  // previous URL's plan must not stay above the new application's map.
   useEffect(() => {
-    setExcluded(new Set());
-  }, [projectTarget]);
+    const saved = loadSavedPlanning(browserStorage(), planningUrl);
+    const restored = new Set(saved?.excluded ?? []);
+    excludedRef.current = restored;
+    setDiscovery(saved?.discovery ?? null);
+    setExcluded(restored);
+    setNotes([]);
+  }, [planningUrl]);
   const importInput = useRef<HTMLInputElement | null>(null);
   const sequenceHeading = useRef<HTMLHeadingElement | null>(null);
 
@@ -228,9 +240,7 @@ export default function App() {
         goal: source.goal.trim() || undefined,
         mode: source.mode,
         // Only exclusions chosen for this very application apply.
-        ...(project && source.url === project.target.url && excluded.size > 0
-          ? { exclude: [...excluded] }
-          : {}),
+        ...(planningUrl && excluded.size > 0 ? { exclude: [...excluded] } : {}),
         ...(maxPages === undefined ? {} : { maxPages }),
         ...(maxDepth === undefined ? {} : { maxDepth }),
         ...(timeoutSeconds === undefined ? {} : { timeoutSeconds }),
@@ -291,6 +301,11 @@ export default function App() {
     } else {
       setProject(next);
       setDesktopProject(null);
+      // The source URL drives the pre-plan map and replanning; keep it in
+      // step with the project that is now open.
+      setSource((current) =>
+        current.url === next.target.url ? current : { ...current, url: next.target.url },
+      );
     }
     setSavedId(id);
     setSourceRunId(runId);
@@ -423,12 +438,20 @@ export default function App() {
   };
 
   const toggleExcluded = (identity: string) => {
-    setExcluded((current) => {
-      const next = new Set(current);
-      if (next.has(identity)) next.delete(identity);
-      else next.add(identity);
-      return next;
-    });
+    const next = new Set(excluded);
+    if (next.has(identity)) next.delete(identity);
+    else next.add(identity);
+    excludedRef.current = next;
+    setExcluded(next);
+    if (discovery) {
+      saveSavedPlanning(browserStorage(), planningUrl, discovery, [...next]);
+    }
+  };
+
+  const handleDiscovered = (url: string, result: MapSnapshot) => {
+    if (planningUrlKey(url) !== planningUrlKey(source.url)) return;
+    setDiscovery(result);
+    saveSavedPlanning(browserStorage(), source.url, result, [...excludedRef.current]);
   };
 
   /** Replacing the open project is only allowed with nothing unsaved, or after a confirmation. */
@@ -574,14 +597,30 @@ export default function App() {
         ) : (
           <>
             <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[1.1fr_1fr]">
-              <SourcePanel
-                options={source}
-                onChange={(patch) => setSource((current) => ({ ...current, ...patch }))}
-                aiInfo={aiInfo}
-                busy={busy === 'plan' || jobRunning}
-                notes={notes}
-                onPlan={() => void planProject()}
-              />
+              <div className="grid min-w-0 gap-6">
+                <SourcePanel
+                  options={source}
+                  onChange={(patch) => setSource((current) => ({ ...current, ...patch }))}
+                  aiInfo={aiInfo}
+                  busy={busy === 'plan' || jobRunning}
+                  notes={notes}
+                  onPlan={() => void planProject()}
+                />
+                <section className={cardClass}>
+                  <ApplicationMap
+                    key={planningUrlKey(planningUrl)}
+                    url={planningUrl}
+                    discovery={discovery}
+                    onDiscovery={(result) => handleDiscovered(planningUrl, result)}
+                    canAddSteps={Boolean(project)}
+                    steps={project?.steps ?? []}
+                    excluded={excluded}
+                    onToggleExcluded={toggleExcluded}
+                    onAddStep={addStep}
+                    notes={notes}
+                  />
+                </section>
+              </div>
 
               <section aria-labelledby="sequence-heading" className={cardClass}>
                 <div className="flex items-center justify-between gap-3">
@@ -721,20 +760,6 @@ export default function App() {
                 )}
               </section>
             </div>
-
-            {project && (
-              <section className={cardClass}>
-                <ApplicationMap
-                  key={project.target.url}
-                  url={project.target.url}
-                  steps={project.steps}
-                  excluded={excluded}
-                  onToggleExcluded={toggleExcluded}
-                  onAddStep={addStep}
-                  notes={notes}
-                />
-              </section>
-            )}
           </>
         )}
 
@@ -808,4 +833,12 @@ function formatFromPath(path: string | null | undefined): 'mp4' | 'webm' | 'gif'
   if (lower.endsWith('.gif')) return 'gif';
   if (lower.endsWith('.mp4')) return 'mp4';
   return null;
+}
+
+function browserStorage(): Storage | null {
+  try {
+    return typeof window === 'undefined' ? null : window.localStorage;
+  } catch {
+    return null;
+  }
 }

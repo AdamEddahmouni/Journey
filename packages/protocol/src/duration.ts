@@ -1,4 +1,5 @@
-import type { JourneyStep, MotionKeyframe } from './schema.js';
+import { MAX_MOTION_DURATION_MS } from './schema.js';
+import type { ElementTarget, JourneyStep, MotionKeyframe } from './schema.js';
 
 /**
  * Default hold after an interaction at normal pace, in milliseconds. The Actor
@@ -25,6 +26,54 @@ export function interactionHoldMs(action: JourneyStep['action'], baseHoldMs = 75
                     ? 0.3
                     : 1;
   return Math.round(baseHoldMs * factor);
+}
+
+/**
+ * Words a viewer has to read on a step: the demonstrated control's own text
+ * plus typed or asserted text. Used for reading-time pacing, not for ranking.
+ */
+export function readingWordCount(step: JourneyStep): number {
+  if (step.action === 'navigate' || step.action === 'wait') return 0;
+  const target = 'target' in step ? step.target : undefined;
+  const label = target === undefined ? '' : targetReadingText(target);
+  const extra =
+    step.action === 'type' ? step.text : step.action === 'assert' ? (step.text ?? '') : '';
+  return `${label} ${extra}`.trim().split(/\s+/).filter(Boolean).length;
+}
+
+/**
+ * Minimum hold needed to read a step's label and typed text. The heuristic is
+ * 250 ms plus 250 ms per word, capped at the protocol's maximum hold (5 s).
+ * Navigate and wait steps show no target to read, so their floor is zero. An
+ * explicit `motion.durationMs` remains an intentional override.
+ */
+export function minimumReadingHoldMs(step: JourneyStep): number {
+  const words = readingWordCount(step);
+  if (words === 0) return 0;
+  return Math.min(MAX_MOTION_DURATION_MS, 250 + words * 250);
+}
+
+function targetReadingText(target: ElementTarget): string {
+  switch (target.strategy) {
+    case 'role':
+    case 'label':
+    case 'heading':
+      return target.name;
+    case 'text':
+      return target.text;
+    case 'testId':
+      return target.value;
+    case 'css':
+      return '';
+  }
+}
+
+/**
+ * The default hold after an interaction: the action and pace hold, but never
+ * less than the minimum reading hold. Reduced motion keeps this floor too.
+ */
+export function effectiveHoldMs(step: JourneyStep, baseHoldMs = 750): number {
+  return Math.max(interactionHoldMs(step.action, baseHoldMs), minimumReadingHoldMs(step));
 }
 
 /**
@@ -62,15 +111,15 @@ function actionTimeMs(step: JourneyStep): number {
  * The action constants are calibrated against real executed plans on Windows
  * 11 (headless Chromium, normal pace: click 1084 ms, type 1347 ms, select
  * 1028 ms, navigate 927 ms as medians) and split into browser work plus the
- * hold the Actor actually applies. A per-step `motion.durationMs` replaces the
- * hold, exactly as it does in the Actor, so a step with an explicit hold is
- * estimated as action time plus that hold. Keyframe times remain relative to
- * the hold.
+ * hold the Actor actually applies, including the minimum reading floor. A
+ * per-step `motion.durationMs` replaces the hold, exactly as it does in the
+ * Actor, so a step with an explicit hold is estimated as action time plus that
+ * hold. Keyframe times remain relative to the hold.
  */
 export function estimateStepDurationMs(step: JourneyStep): number {
   // A wait is its own duration; the Actor applies no additional hold.
   if (step.action === 'wait') return step.durationMs;
-  const hold = step.motion?.durationMs ?? interactionHoldMs(step.action);
+  const hold = step.motion?.durationMs ?? effectiveHoldMs(step);
   return actionTimeMs(step) + hold;
 }
 

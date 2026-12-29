@@ -1,0 +1,169 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`deterministic plan snapshots > keeps the planned steps, scenes, notes and diagnostics stable 1`] = `
+{
+  "diagnostics": {
+    "budget": {
+      "maxSteps": 20,
+      "pageLimit": 3,
+      "used": 7,
+    },
+    "confidence": {
+      "level": "high",
+      "reasons": [
+        "3 pages visited",
+        "the narrative ended naturally",
+      ],
+      "score": 0.7,
+    },
+    "decisions": [
+      {
+        "chosen": {
+          "pageUrl": "http://localhost:3000/features",
+          "reason": "/features: main content, 2 new controls, scroll cost",
+          "score": 24.377777777777776,
+        },
+        "considered": [
+          {
+            "pageUrl": "http://localhost:3000/features",
+            "reason": "/features: main content, 2 new controls, scroll cost",
+            "score": 24.377777777777776,
+          },
+        ],
+        "fromPage": "http://localhost:3000/",
+      },
+      {
+        "chosen": {
+          "pageUrl": "http://localhost:3000/pricing",
+          "reason": "/pricing: main content, 3 new controls, scroll cost",
+          "score": 24.644444444444446,
+        },
+        "considered": [
+          {
+            "pageUrl": "http://localhost:3000/pricing",
+            "reason": "/pricing: main content, 3 new controls, scroll cost",
+            "score": 24.644444444444446,
+          },
+        ],
+        "fromPage": "http://localhost:3000/features",
+      },
+    ],
+    "duration": {
+      "estimatedMs": 9518,
+      "targetMs": null,
+    },
+    "intent": {
+      "category": "overview",
+      "controls": [],
+      "explanation": "No goal given: showing a general overview.",
+      "pages": [],
+      "sections": [],
+    },
+    "pagesVisited": [
+      "http://localhost:3000/",
+      "http://localhost:3000/features",
+      "http://localhost:3000/pricing",
+    ],
+    "stoppedBecause": "complete",
+  },
+  "notes": [
+    "Narrative: / (3) -> /features (2) -> /pricing (1)",
+    "Confidence: high (0.7) - 3 pages visited; the narrative ended naturally",
+  ],
+  "scenes": [
+    {
+      "pageUrl": "http://localhost:3000/",
+      "reason": "",
+      "role": "opening",
+      "stepIds": [
+        "step-002",
+        "step-003",
+        "step-004",
+      ],
+      "title": "Atlas home",
+    },
+    {
+      "pageUrl": "http://localhost:3000/features",
+      "reason": "/features: main content, 2 new controls, scroll cost",
+      "role": "progression",
+      "stepIds": [
+        "step-005",
+        "step-006",
+      ],
+      "title": "Features",
+    },
+    {
+      "pageUrl": "http://localhost:3000/pricing",
+      "reason": "/pricing: main content, 3 new controls, scroll cost",
+      "role": "conclusion",
+      "stepIds": [
+        "step-007",
+      ],
+      "title": "Pricing",
+    },
+  ],
+  "steps": [
+    {
+      "action": "navigate",
+      "id": "step-001",
+      "url": "http://localhost:3000/",
+    },
+    {
+      "action": "click",
+      "id": "step-002",
+      "target": {
+        "name": "Overview",
+        "role": "tab",
+        "strategy": "role",
+      },
+    },
+    {
+      "action": "type",
+      "id": "step-003",
+      "target": {
+        "name": "Workspace name",
+        "role": "textbox",
+        "strategy": "role",
+      },
+      "text": "Journey demo",
+    },
+    {
+      "action": "click",
+      "id": "step-004",
+      "target": {
+        "name": "Features",
+        "role": "link",
+        "strategy": "role",
+      },
+    },
+    {
+      "action": "type",
+      "id": "step-005",
+      "target": {
+        "name": "Filter features",
+        "role": "textbox",
+        "strategy": "role",
+      },
+      "text": "Journey demo",
+    },
+    {
+      "action": "click",
+      "id": "step-006",
+      "target": {
+        "name": "Pricing",
+        "role": "link",
+        "strategy": "role",
+      },
+    },
+    {
+      "action": "click",
+      "id": "step-007",
+      "target": {
+        "name": "Enable weekly digest",
+        "role": "checkbox",
+        "strategy": "role",
+      },
+    },
+  ],
+}
+`;

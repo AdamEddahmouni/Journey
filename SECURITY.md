@@ -18,6 +18,9 @@ unavailable, ask the maintainer for a private channel through
 
 You should receive an acknowledgement, and coordinated disclosure can be arranged after a fix is available.
 
+For a maintainer-facing summary of security practices and known gaps against the OpenSSF OSPS
+Baseline, see [OSPS Baseline self-assessment](docs/engineering/osps-baseline-assessment.md).
+
 ## Security model
 
 - Restricted, versioned action protocols: browser runs use the closed browser action protocol;
