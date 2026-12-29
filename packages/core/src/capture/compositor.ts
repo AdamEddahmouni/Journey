@@ -41,6 +41,7 @@ import { elapsedMs } from '../timings.js';
 import type { CapturedFrame } from './index.js';
 import {
   applicationFrames,
+  assertSafeFrameFileName,
   framePresentationMs,
   MAX_FRAME_TIME_MS,
   orderFramesForComposition,
@@ -387,7 +388,9 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
   const renderFrame = async (t: number): Promise<Buffer> => {
     const source = sourceFrameAt(orderedFrames, t);
     if (source && source.file !== decodedFile) {
-      currentImage = await loadImage(readFileSync(join(runDir, 'frames', source.file)));
+      currentImage = await loadImage(
+        readFileSync(join(runDir, 'frames', assertSafeFrameFileName(source.file))),
+      );
       decodedFile = source.file;
     }
     drawStage(context, {

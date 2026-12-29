@@ -17,6 +17,24 @@ import type { CapturedFrame } from './index.js';
  */
 export const MAX_FRAME_TIME_MS = 60 * 60 * 1_000;
 
+/** Frame names are one plain path segment: letters, digits, dot, dash, underscore. */
+const FRAME_FILE_PATTERN = /^(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9._-]*$/;
+const MAX_FRAME_FILE_LENGTH = 255;
+
+/**
+ * Validate a frame file name before joining it under the run's frames directory.
+ *
+ * `frames.json` is untrusted input. Callers that read source frames must validate
+ * at the filesystem boundary as well as when parsing the manifest, so a stored
+ * or composed frame descriptor cannot escape the run's frames directory.
+ */
+export function assertSafeFrameFileName(file: string): string {
+  if (file.length === 0 || file.length > MAX_FRAME_FILE_LENGTH || !FRAME_FILE_PATTERN.test(file)) {
+    throw new Error(`Unsafe frame file name: ${JSON.stringify(file)}`);
+  }
+  return file;
+}
+
 /**
  * Presentation time of a frame on the run clock.
  *

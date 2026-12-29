@@ -23,6 +23,7 @@ import {
 } from '@napi-rs/canvas';
 import { z } from 'zod';
 import { drawStage, encoderSettings, THEMES, type ThemeName } from '../capture/compositor.js';
+import { assertSafeFrameFileName } from '../capture/frames.js';
 import { stageLayout } from '../capture/layout.js';
 import {
   applyKeyframeMotion,
@@ -484,7 +485,9 @@ export async function exportComposition(
     if (!frame) return null;
     const current = decoded.get(clip.clip.id);
     if (current && current.file === frame.file) return current.image;
-    const image = await loadImage(readFileSync(join(clip.runDir, 'frames', frame.file)));
+    const image = await loadImage(
+      readFileSync(join(clip.runDir, 'frames', assertSafeFrameFileName(frame.file))),
+    );
     decoded.set(clip.clip.id, { file: frame.file, image });
     return image;
   };
