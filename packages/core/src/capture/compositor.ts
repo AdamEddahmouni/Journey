@@ -10,11 +10,12 @@
 
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, renameSync, statSync, unlinkSync } from 'node:fs';
-import { join } from 'node:path';
+import { resolve, sep } from 'node:path';
 import { createCanvas, loadImage, type SKRSContext2D } from '@napi-rs/canvas';
 import {
   elementOpacity,
   resolvePresentationElements,
+  validateBrandLogoImage,
   type Brand,
   type PresentationElement,
   type ResolvedPresentationElement,
@@ -36,9 +37,11 @@ import {
   type Point,
 } from '../motion/index.js';
 import type { Box, Timeline, ViewportSize } from '../timeline.js';
+import { elapsedMs } from '../timings.js';
 import type { CapturedFrame } from './index.js';
 import {
   applicationFrames,
+  assertSafeFrameFileName,
   framePresentationMs,
   MAX_FRAME_TIME_MS,
   orderFramesForComposition,
@@ -215,6 +218,15 @@ export interface ComposeOptions {
   signal?: AbortSignal | undefined;
 }
 
+export interface ComposeTimings {
+  /** Compositor setup before frame rendering: validation, frame order, layout and motion plans. */
+  rebuildMs: number;
+  /** Canvas frame generation: image decode, drawing and pixel read. */
+  renderMs: number;
+  /** Writing raw frames to FFmpeg (including backpressure) and the final flush and close. */
+  encodeMs: number;
+}
+
 export interface ComposeResult {
   /** Encoded media duration: rendered frames at the output rate. */
   durationMs: number;
@@ -222,6 +234,8 @@ export interface ComposeResult {
   width: number;
   height: number;
   fps: number;
+  /** Local phase timings; present on a fresh compose, absent on cached media. */
+  timings?: ComposeTimings | undefined;
 }
 
 export interface Theme {
@@ -266,6 +280,7 @@ const TAIL_MS = 1_200;
 
 export async function composeVideo(options: ComposeOptions): Promise<ComposeResult> {
   if (options.signal?.aborted) throw new Error('Export cancelled.');
+  const rebuildStartedAt = performance.now();
   const { runDir, frames, timeline, outputPath } = options;
   const fps = options.fps ?? 30;
   // The protocol caps presentation fps at 120; an export override must not be
@@ -325,6 +340,16 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
     options.elements && options.elements.length > 0
       ? resolvePresentationElements(options.elements, durationMs)
       : [];
+  let brandLogoImage: Awaited<ReturnType<typeof loadImage>> | null = null;
+  if (options.brand?.logo?.image) {
+    const image = validateBrandLogoImage(options.brand.logo.image);
+    if (!image.ok) throw new Error(`Brand logo image is invalid: ${image.error}`);
+    try {
+      brandLogoImage = await loadImage(Buffer.from(image.image.bytes));
+    } catch {
+      throw new Error('Brand logo image could not be decoded.');
+    }
+  }
 
   const canvas = createCanvas(stage.width, stage.height);
   const context = canvas.getContext('2d');
@@ -363,7 +388,12 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
   const renderFrame = async (t: number): Promise<Buffer> => {
     const source = sourceFrameAt(orderedFrames, t);
     if (source && source.file !== decodedFile) {
-      currentImage = await loadImage(readFileSync(join(runDir, 'frames', source.file)));
+      const framesDir = resolve(runDir, 'frames');
+      const framePath = resolve(framesDir, assertSafeFrameFileName(source.file));
+      if (framePath === framesDir || !framePath.startsWith(framesDir + sep)) {
+        throw new Error(`Unsafe frame file name: ${JSON.stringify(source.file)}`);
+      }
+      currentImage = await loadImage(readFileSync(framePath));
       decodedFile = source.file;
     }
     drawStage(context, {
@@ -380,6 +410,7 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
       ...(options.appearance ? { appearance: options.appearance } : {}),
       ...(elements.length > 0 ? { elements } : {}),
       ...(options.brand ? { brand: options.brand } : {}),
+      brandLogo: brandLogoImage,
     });
     // The stage starts with an opaque full-frame background, so every pixel
     // is opaque and the canvas's stored (premultiplied) RGBA bytes are
@@ -435,6 +466,9 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
     '-',
   ];
 
+  const rebuildMs = elapsedMs(rebuildStartedAt);
+  let renderMs = 0;
+  let encodeMs = 0;
   let encoder: Encoder | null = null;
   try {
     if (gifTwoPass) {
@@ -458,11 +492,18 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
       encoder = palette;
       for (let frameIndex = 0; frameIndex < totalFrames; frameIndex += 1) {
         if (options.signal?.aborted) throw new Error('Export cancelled.');
-        await writeToStream(palette.stdin, await renderFrame(frameIndex * frameMs));
+        const frameStartedAt = performance.now();
+        const frame = await renderFrame(frameIndex * frameMs);
+        renderMs += performance.now() - frameStartedAt;
+        const writeStartedAt = performance.now();
+        await writeToStream(palette.stdin, frame);
+        encodeMs += performance.now() - writeStartedAt;
         if (frameIndex % 15 === 0) options.onProgress?.((frameIndex / totalFrames) * 0.5);
       }
+      const paletteFlushStartedAt = performance.now();
       palette.stdin.end();
       await palette.done;
+      encodeMs += performance.now() - paletteFlushStartedAt;
       // Pass 2: encode with the prepared palette.
       encoder = startEncoder([
         '-y',
@@ -480,11 +521,18 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
       ]);
       for (let frameIndex = 0; frameIndex < totalFrames; frameIndex += 1) {
         if (options.signal?.aborted) throw new Error('Export cancelled.');
-        await writeToStream(encoder.stdin, await renderFrame(frameIndex * frameMs));
+        const frameStartedAt = performance.now();
+        const frame = await renderFrame(frameIndex * frameMs);
+        renderMs += performance.now() - frameStartedAt;
+        const writeStartedAt = performance.now();
+        await writeToStream(encoder.stdin, frame);
+        encodeMs += performance.now() - writeStartedAt;
         if (frameIndex % 15 === 0) options.onProgress?.(0.5 + (frameIndex / totalFrames) * 0.5);
       }
+      const palettePassFlushStartedAt = performance.now();
       encoder.stdin.end();
       await encoder.done;
+      encodeMs += performance.now() - palettePassFlushStartedAt;
     } else {
       encoder = startEncoder([
         '-y',
@@ -497,11 +545,18 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
       ]);
       for (let frameIndex = 0; frameIndex < totalFrames; frameIndex += 1) {
         if (options.signal?.aborted) throw new Error('Export cancelled.');
-        await writeToStream(encoder.stdin, await renderFrame(frameIndex * frameMs));
+        const frameStartedAt = performance.now();
+        const frame = await renderFrame(frameIndex * frameMs);
+        renderMs += performance.now() - frameStartedAt;
+        const writeStartedAt = performance.now();
+        await writeToStream(encoder.stdin, frame);
+        encodeMs += performance.now() - writeStartedAt;
         if (frameIndex % 15 === 0) options.onProgress?.(frameIndex / totalFrames);
       }
+      const flushStartedAt = performance.now();
       encoder.stdin.end();
       await encoder.done;
+      encodeMs += performance.now() - flushStartedAt;
     }
   } catch (error) {
     encoder?.process.kill();
@@ -572,6 +627,11 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
     width: stage.width,
     height: stage.height,
     fps,
+    timings: {
+      rebuildMs,
+      renderMs: Math.max(0, Math.round(renderMs)),
+      encodeMs: Math.max(0, Math.round(encodeMs)),
+    },
   };
 }
 
@@ -592,6 +652,8 @@ export interface DrawState {
   /** Elements already resolved against the composition clock. */
   elements?: ResolvedPresentationElement[] | undefined;
   brand?: Brand | undefined;
+  /** Decoded brand logo image for this composition, when the brand has one. */
+  brandLogo?: Awaited<ReturnType<typeof loadImage>> | null | undefined;
 }
 
 export interface StageTransform {
@@ -1214,21 +1276,48 @@ function drawPresentationElement(
 /** A subtle, persistent brand mark in one corner. */
 function drawBrandMark(ctx: SKRSContext2D, state: DrawState): void {
   const brand: Brand | undefined = state.brand;
-  const text = brand?.logo?.text ?? brand?.name;
-  if (!text) return;
+  if (brand?.logo?.image && !state.brandLogo) {
+    throw new Error('Brand logo image was not prepared for drawing.');
+  }
+  const image = brand?.logo?.image ? state.brandLogo : null;
+  // A logo image is the mark; only fall back to the brand name when there is
+  // neither logo text nor an image.
+  const text = brand?.logo?.text ?? (image ? undefined : brand?.name);
+  if (!text && !image) return;
   const position = brand?.logo?.position ?? 'top-right';
   const { stage, scale } = state.layout;
   const pad = 22 * scale;
-  ctx.font = elementFont(state, 13, 600);
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  const width = ctx.measureText(text).width;
-  const x = position.endsWith('left') ? pad : stage.width - width - pad;
   const y = position.startsWith('top') ? pad + 6 * scale : stage.height - pad;
-  ctx.fillStyle = accentOf(state);
-  ctx.fillRect(x - 9 * scale, y - 2.5 * scale, 5 * scale, 5 * scale);
-  ctx.fillStyle = state.theme.caption;
-  ctx.fillText(text, x, y);
+
+  let imageWidth = 0;
+  let imageHeight = 0;
+  if (image) {
+    const fit = Math.min((140 * scale) / image.width, (36 * scale) / image.height);
+    imageWidth = Math.max(1, image.width * fit);
+    imageHeight = Math.max(1, image.height * fit);
+  }
+  let textWidth = 0;
+  if (text) {
+    ctx.font = elementFont(state, 13, 600);
+    textWidth = ctx.measureText(text).width;
+  }
+  const gap = image && text ? 8 * scale : 0;
+  const totalWidth = imageWidth + gap + textWidth;
+  const x = position.endsWith('left') ? pad : stage.width - totalWidth - pad;
+  if (image) {
+    ctx.drawImage(image, x, y - imageHeight / 2, imageWidth, imageHeight);
+  }
+  if (text) {
+    const textX = x + imageWidth + gap;
+    if (!image) {
+      ctx.fillStyle = accentOf(state);
+      ctx.fillRect(textX - 9 * scale, y - 2.5 * scale, 5 * scale, 5 * scale);
+    }
+    ctx.fillStyle = state.theme.caption;
+    ctx.fillText(text, textX, y);
+  }
 }
 
 function roundedRect(

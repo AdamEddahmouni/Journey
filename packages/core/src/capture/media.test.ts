@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { afterAll, describe, expect, it } from 'vitest';
+import type { ExportTimings, RunTimings } from '../timings.js';
 import { exportRun } from '../replay/index.js';
 
 /**
@@ -194,12 +195,48 @@ describe.skipIf(!hasFfmpeg)('media export', () => {
       video: string | null;
       durationMs: number | null;
       output?: { width: number; height: number; fps: number; frames: number };
+      timings?: RunTimings;
     };
     // A capture-only run becomes completed once its video exists.
     expect(manifest.status).toBe('completed');
     expect(manifest.video).toBe('demo.mp4');
     expect(manifest.durationMs).toBeCloseTo(1_800, 5);
     expect(manifest.output).toEqual({ width: 1_280, height: 720, fps: 30, frames: 54 });
+    expect(manifest.timings).toMatchObject({ cacheHit: false });
+    expect(manifest.timings?.cacheMs).toBeGreaterThanOrEqual(0);
+    expect(manifest.timings?.rebuildMs).toBeGreaterThanOrEqual(0);
+    expect(manifest.timings?.renderMs).toBeGreaterThanOrEqual(0);
+    expect(manifest.timings?.encodeMs).toBeGreaterThanOrEqual(0);
+    expect(manifest.timings?.exportMs).toBeGreaterThanOrEqual(0);
+  }, 60_000);
+
+  it('draws an embedded brand logo image from the stored project', async () => {
+    const runDir = await makeRun({ frameTimes: [0, 200], endedAtMs: 300 });
+    const logoCanvas = createCanvas(48, 24);
+    const logoContext = logoCanvas.getContext('2d');
+    logoContext.fillStyle = '#ff00ff';
+    logoContext.fillRect(0, 0, 48, 24);
+    const image = `data:image/png;base64,${logoCanvas.toBuffer('image/png').toString('base64')}`;
+    const projectPath = join(runDir, 'demo.journey.json');
+    const project = JSON.parse(readFileSync(projectPath, 'utf8')) as {
+      presentation: Record<string, unknown>;
+    };
+    project.presentation.brand = {
+      name: 'Atlas',
+      logo: { image, position: 'top-left' },
+    };
+    writeFileSync(projectPath, JSON.stringify(project));
+
+    const output = await exportRun(runDir, {
+      outputPath: join(runDir, 'logo.mp4'),
+      cache: false,
+    });
+    expect(probe(output).streams?.[0]).toMatchObject({ width: 1_280, height: 720 });
+    // At 1280x720 the top-left logo is 48x24 px at about (15, 19).
+    const [red, green, blue] = await framePixel(output, 0.2, 30, 18);
+    expect(red).toBeGreaterThan(200);
+    expect(green).toBeLessThan(80);
+    expect(blue).toBeGreaterThan(200);
   }, 60_000);
 
   it('never shows a blank frame captured before the first navigation', async () => {
@@ -365,12 +402,15 @@ describe.skipIf(!hasFfmpeg)('media export', () => {
     });
     const single = join(runDir, 'single.gif');
     const two = join(runDir, 'two.gif');
+    const singleTimings: ExportTimings[] = [];
+    const twoPassTimings: ExportTimings[] = [];
     await exportRun(runDir, {
       outputPath: single,
       format: 'gif',
       fps: 10,
       gifPalette: 'single-pass',
       cache: false,
+      onTimings: (value) => singleTimings.push(value),
     });
     await exportRun(runDir, {
       outputPath: two,
@@ -378,7 +418,17 @@ describe.skipIf(!hasFfmpeg)('media export', () => {
       fps: 10,
       gifPalette: 'two-pass',
       cache: false,
+      onTimings: (value) => twoPassTimings.push(value),
     });
+    // Both passes report canvas render work and FFmpeg write work separately.
+    for (const timings of [singleTimings[0], twoPassTimings[0]]) {
+      expect(timings).toBeDefined();
+      expect(timings?.rebuildMs).toBeGreaterThanOrEqual(0);
+      expect(timings?.renderMs).toBeGreaterThan(0);
+      expect(timings?.encodeMs).toBeGreaterThan(0);
+      expect(timings?.exportMs).toBeGreaterThanOrEqual(timings?.renderMs ?? 0);
+      expect(timings?.exportMs).toBeGreaterThanOrEqual(timings?.encodeMs ?? 0);
+    }
     // The two-pass path is a memory optimization: same palette, same bytes.
     expect(readFileSync(two)).toEqual(readFileSync(single));
     expect(existsSync(`${two}.palette.png`)).toBe(false);
@@ -438,14 +488,35 @@ describe.skipIf(!hasFfmpeg)('export cache integration', () => {
     const first = join(runDir, 'first.mp4');
     const second = join(runDir, 'second.mp4');
     const hits: boolean[] = [];
-    await exportRun(runDir, { outputPath: first, onCache: (hit) => hits.push(hit) });
+    const timings: ExportTimings[] = [];
+    await exportRun(runDir, {
+      outputPath: first,
+      onCache: (hit) => hits.push(hit),
+      onTimings: (value) => timings.push(value),
+    });
     const started = Date.now();
-    await exportRun(runDir, { outputPath: second, onCache: (hit) => hits.push(hit) });
+    await exportRun(runDir, {
+      outputPath: second,
+      onCache: (hit) => hits.push(hit),
+      onTimings: (value) => timings.push(value),
+    });
     const elapsed = Date.now() - started;
     expect(hits).toEqual([false, true]);
     expect(readFileSync(second)).toEqual(readFileSync(first));
     // A hit copies bytes instead of composing frames.
     expect(elapsed).toBeLessThan(5_000);
+    expect(timings).toHaveLength(2);
+    expect(timings[0]).toMatchObject({ cacheHit: false });
+    expect(timings[0]?.rebuildMs).toBeGreaterThanOrEqual(0);
+    expect(timings[0]?.renderMs).toBeGreaterThan(0);
+    expect(timings[0]?.encodeMs).toBeGreaterThan(0);
+    expect(timings[0]?.exportMs).toBeGreaterThanOrEqual(timings[0]?.cacheMs ?? 0);
+    // A cache hit does no rebuild, render or encode work.
+    expect(timings[1]).toMatchObject({ cacheHit: true, rebuildMs: 0, renderMs: 0, encodeMs: 0 });
+    const manifest = JSON.parse(readFileSync(join(runDir, 'run.json'), 'utf8')) as {
+      timings?: RunTimings;
+    };
+    expect(manifest.timings).toMatchObject({ cacheHit: true, renderMs: 0, encodeMs: 0 });
   }, 120_000);
 
   it('re-encodes when the settings, the project or the source frames change', async () => {

@@ -8,7 +8,7 @@
 
 import {
   describeTarget,
-  interactionHoldMs,
+  effectiveHoldMs,
   type ElementTarget,
   type JourneyStep,
 } from '@journey/protocol';
@@ -31,6 +31,12 @@ import {
   type TimelineEvent,
 } from '../timeline.js';
 import { findVisibleLabel, inspectClickTarget } from './activation.js';
+import {
+  describeCandidateElements,
+  selectCandidateIndexByContext,
+  type ResolutionCandidate,
+  type TargetContext,
+} from './target-context.js';
 
 export class ActorAbortError extends Error {
   override name = 'ActorAbortError';
@@ -43,6 +49,28 @@ export class ActorAbortError extends Error {
  */
 export class HiddenControlError extends Error {
   override name = 'HiddenControlError';
+}
+
+/** Stable machine-readable code for an ambiguous target failure. */
+export const AMBIGUOUS_TARGET_CODE = 'AMBIGUOUS_TARGET' as const;
+
+/**
+ * A target still matches several controls after region and context recovery.
+ * The run stops at this step instead of choosing one; the error lists the
+ * candidates so the author can make the target unique. The message begins
+ * with "Run stopped:" because this is a terminal resolution failure, not a
+ * resumable pause.
+ */
+export class AmbiguousTargetError extends Error {
+  override name = 'AmbiguousTargetError';
+  /** Stable code for machine consumers, exposed as `error.code` in CLI CI JSON. */
+  readonly code = AMBIGUOUS_TARGET_CODE;
+  readonly candidates: readonly string[];
+
+  constructor(message: string, candidates: readonly string[]) {
+    super(message);
+    this.candidates = [...candidates];
+  }
 }
 
 export interface ActorOptions {
@@ -67,13 +95,14 @@ export interface ActorOptions {
 /**
  * One conservative recovery the Actor made while resolving a target. A
  * decision is only recorded when the intended identity was preserved: a
- * delayed element that appeared, or a uniquely equivalent control whose
- * accessible name changed. Ambiguous substitutions are refused instead.
+ * delayed element that appeared, a uniquely equivalent control whose
+ * accessible name changed, or a same-named control chosen by the previous
+ * target's region or heading context. Ambiguous substitutions are refused.
  */
 export interface RecoveryDecision {
   /** The step action this recovery belongs to, e.g. "click". */
   action: string;
-  reason: 'delayed' | 'equivalent-identity';
+  reason: 'delayed' | 'equivalent-identity' | 'region-context';
   /** The target as written in the project. */
   requested: string;
   /** What actually resolved, in human-readable form. */
@@ -91,6 +120,8 @@ export class Actor {
    * instead of a generic "the application may have changed".
    */
   private lastStateChange: JourneyStep | null = null;
+  /** Region and heading context of the last resolved target on this page. */
+  private targetContext: TargetContext | null = null;
 
   constructor(page: Page, options: ActorOptions) {
     this.page = page;
@@ -166,8 +197,9 @@ export class Actor {
         // each action type gets its own viewing time.
         const hold =
           step.motion?.durationMs ??
-          this.options.postInteractionHoldMs ??
-          holdForAction(step.action, this.options.pace);
+          (this.options.postInteractionHoldMs !== undefined
+            ? Math.max(this.options.postInteractionHoldMs, effectiveHoldMs(step, 0))
+            : holdForAction(step, this.options.pace));
         await this.hold(hold);
       }
     }
@@ -176,11 +208,13 @@ export class Actor {
   private async navigate(url: string): Promise<void> {
     assertApprovedNavigation(url, this.options.policy);
     this.record({ type: 'navigate', tMs: this.now(), url });
+    this.targetContext = null;
     await this.page.goto(url, { waitUntil: 'load', timeout: this.timeout });
   }
 
   private async click(target: ElementTarget, motion?: PointerMotion): Promise<void> {
     const beforeUrl = this.page.url();
+    const beforeView = await this.viewStateFingerprint();
     const resolved = await this.resolve(target, 'click');
     const label = await this.describe(resolved);
     assertActionAllowed(label, this.options.policy);
@@ -199,6 +233,43 @@ export class Actor {
     await this.page.waitForLoadState('domcontentloaded', { timeout: 3_000 }).catch(() => {});
     await this.settle();
     this.recordNavigation(beforeUrl);
+    if (beforeView !== (await this.viewStateFingerprint())) this.targetContext = null;
+  }
+
+  /**
+   * Fingerprint the visible view state so a click that opens a dialog or
+   * switches a tab/disclosure clears the previous target's region and heading
+   * before the next duplicate-name target is resolved.
+   */
+  private async viewStateFingerprint(): Promise<string> {
+    return this.page
+      .evaluate(() => {
+        const clean = (value: string | null | undefined): string =>
+          (value ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
+        const dialogs = Array.from(
+          document.querySelectorAll(
+            'dialog[open], [role="dialog"]:not([hidden]), [role="alertdialog"]:not([hidden]), [aria-modal="true"]:not([hidden])',
+          ),
+        )
+          .map((el) =>
+            clean(
+              el.getAttribute('aria-label') ??
+                el.querySelector('h1,h2,h3,h4,h5,h6')?.textContent ??
+                el.textContent,
+            ),
+          )
+          .join('|');
+        const selected = Array.from(
+          document.querySelectorAll(
+            '[aria-selected="true"], [aria-expanded="true"], [aria-pressed="true"]',
+          ),
+        )
+          .map((el) => clean(el.getAttribute('aria-label') ?? el.textContent))
+          .join('|');
+        const hidden = document.querySelectorAll('[hidden], [aria-hidden="true"]').length;
+        return `${dialogs}::${selected}::${hidden}`;
+      })
+      .catch(() => 'unavailable');
   }
 
   /**
@@ -530,11 +601,10 @@ export class Actor {
           recovered: describeTarget(target),
         });
       }
+      await this.rememberContext(base);
       return base;
     }
-    // More than one match: Playwright's strict mode reports it precisely, and
-    // substituting one of them here would be a silent ambiguous choice.
-    if (count > 1) return base;
+    if (count > 1) return this.resolveAmbiguous(target, base, count, action);
 
     const recovered = await this.recoverEquivalent(target, action);
     if (recovered) return recovered;
@@ -544,6 +614,67 @@ export class Actor {
         (this.options.recoveryBudgetMs ?? 5_000) / 1_000,
       )}s exceeded: could not resolve ${describeTarget(target)} for "${action}" and no unique equivalent control was found.${this.stateChangeHint()}`,
     );
+  }
+
+  /** Remember the resolved target's region and heading for the next target. */
+  private async rememberContext(locator: Locator): Promise<void> {
+    const candidates = await locator
+      .evaluateAll(describeCandidateElements)
+      .catch(() => [] as ResolutionCandidate[]);
+    const first = candidates[0];
+    this.targetContext = first ? { region: first.region, context: first.context } : null;
+  }
+
+  /**
+   * More than one match: accept one only when exactly one candidate is in the
+   * previous target's region or heading context. Otherwise stop and list the
+   * candidates; choosing one would be a silent ambiguous substitution.
+   */
+  private async resolveAmbiguous(
+    target: ElementTarget,
+    base: Locator,
+    count: number,
+    action: string,
+  ): Promise<Locator> {
+    const metadata = await base
+      .evaluateAll(describeCandidateElements)
+      .catch(() => [] as ResolutionCandidate[]);
+    const candidates = metadata.length === count ? metadata : [];
+    const chosenIndex = selectCandidateIndexByContext(candidates, this.targetContext);
+    if (chosenIndex !== null) {
+      const candidate = candidates[chosenIndex];
+      const choice = base.nth(chosenIndex);
+      if (candidate && (await choice.count().catch(() => 0)) === 1) {
+        this.noteRecovery({
+          action,
+          reason: 'region-context',
+          requested: describeTarget(target),
+          recovered: `${describeTarget(target)} in ${this.describeLocation(candidate)}`,
+        });
+        this.targetContext = { region: candidate.region, context: candidate.context };
+        return choice;
+      }
+    }
+    const described = candidates
+      .slice(0, 5)
+      .map((candidate, index) => this.describeCandidate(candidate, index));
+    const candidateText = described.length > 0 ? described.join('; ') : `${count} matched controls`;
+    throw new AmbiguousTargetError(
+      `Run stopped: ambiguous target ${describeTarget(target)} resolved to ${count} elements (${candidateText}); refusing to guess.${this.stateChangeHint()}`,
+      described,
+    );
+  }
+
+  private describeLocation(candidate: TargetContext): string {
+    return [candidate.region, candidate.context].filter(Boolean).join(' / ') || 'matching region';
+  }
+
+  private describeCandidate(candidate: ResolutionCandidate, index: number): string {
+    const name = candidate.name || 'unnamed control';
+    const location = this.describeLocation(candidate);
+    return location === 'matching region'
+      ? `${name} (candidate ${index + 1})`
+      : `${name} in ${location}`;
   }
 
   /**
@@ -594,82 +725,57 @@ export class Actor {
   }
 
   /**
-   * The only substitution allowed: the same role with a near-identical
-   * accessible name (normalized, or a small edit distance), and only when
-   * exactly one candidate exists and its name is stable as a locator.
+   * A changed accessible name may still identify the same control: the same
+   * role or label with a near-identical normalized name. Accept one unique
+   * equivalent, or one selected by the previous target's region/context when
+   * several are equivalent. Never guess between remaining candidates.
    */
   private async recoverEquivalent(target: ElementTarget, action: string): Promise<Locator | null> {
     if (target.strategy !== 'role' && target.strategy !== 'label') return null;
-    const role = target.strategy === 'role' ? target.role : null;
-    const names = await this.page
-      .evaluate((roleName) => {
-        const clean = (value: string | null | undefined): string =>
-          (value ?? '').replace(/\s+/g, ' ').trim();
-        const labelledby = (el: Element): string => {
-          const ids = clean(el.getAttribute('aria-labelledby'));
-          if (!ids) return '';
-          return ids
-            .split(/\s+/)
-            .map((id) => clean(document.getElementById(id)?.textContent))
-            .join(' ');
-        };
-        const candidates = roleName
-          ? Array.from(document.querySelectorAll('*')).filter((el) => {
-              const explicit = clean(el.getAttribute('role'));
-              const tag = el.tagName.toLowerCase();
-              const implicitRole =
-                tag === 'button'
-                  ? 'button'
-                  : tag === 'a'
-                    ? 'link'
-                    : tag === 'input'
-                      ? el.getAttribute('type') === 'checkbox'
-                        ? 'checkbox'
-                        : 'textbox'
-                      : '';
-              return (explicit || implicitRole) === roleName;
-            })
-          : Array.from(
-              document.querySelectorAll('input, select, textarea, [aria-label], [aria-labelledby]'),
-            );
-        return candidates
-          .map((el) =>
-            clean(
-              [el.getAttribute('aria-label'), labelledby(el), el.textContent]
-                .filter(Boolean)
-                .join(' '),
-            ),
-          )
-          .filter((name) => name.length > 0)
-          .slice(0, 200);
-      }, role)
-      .catch(() => [] as string[]);
-
-    const wanted = normalizeName(target.name);
-    const equivalents = names.filter((name) => equivalentName(wanted, normalizeName(name)));
-    if (equivalents.length === 0) return null;
-    if (equivalents.length > 1) {
-      throw new Error(
-        `${describeTarget(target)} is missing and ${equivalents.length} controls are equivalent (${equivalents
-          .slice(0, 5)
-          .join('; ')}); refusing to guess.`,
-      );
-    }
-    const candidateName = equivalents[0] as string;
-    const candidate =
+    const pool =
       target.strategy === 'role'
         ? this.page.getByRole(target.role as Parameters<Page['getByRole']>[0], {
-            name: candidateName,
-            exact: true,
+            name: /[\s\S]+/,
           })
-        : this.page.getByLabel(candidateName, { exact: true });
+        : this.page.getByLabel(/[\s\S]+/);
+    const metadata = (
+      await pool.evaluateAll(describeCandidateElements).catch(() => [] as ResolutionCandidate[])
+    ).slice(0, 200);
+    const wanted = normalizeName(target.name);
+    const equivalents = metadata
+      .map((candidate, index) => ({ candidate, index }))
+      .filter(
+        ({ candidate }) =>
+          candidate.name.length > 0 && equivalentName(wanted, normalizeName(candidate.name)),
+      );
+    if (equivalents.length === 0) return null;
+    const chosenIndex = selectCandidateIndexByContext(
+      equivalents.map(({ candidate }) => candidate),
+      this.targetContext,
+    );
+    if (equivalents.length > 1 && chosenIndex === null) {
+      const described = equivalents
+        .slice(0, 5)
+        .map(({ candidate, index }) => this.describeCandidate(candidate, index));
+      throw new AmbiguousTargetError(
+        `Run stopped: ambiguous target for ${describeTarget(target)}; it is missing and ${equivalents.length} controls are equivalent (${described.join('; ')}); refusing to guess.${this.stateChangeHint()}`,
+        described,
+      );
+    }
+    const selected = equivalents[chosenIndex ?? 0];
+    if (!selected) return null;
+    const candidate = pool.nth(selected.index);
     if ((await candidate.count().catch(() => 0)) !== 1) return null;
     this.noteRecovery({
       action,
-      reason: 'equivalent-identity',
+      reason: equivalents.length > 1 ? 'region-context' : 'equivalent-identity',
       requested: describeTarget(target),
-      recovered: `${target.strategy === 'role' ? target.role : 'label'} "${candidateName}"`,
+      recovered: this.describeCandidate(selected.candidate, selected.index),
     });
+    this.targetContext = {
+      region: selected.candidate.region,
+      context: selected.candidate.context,
+    };
     return candidate;
   }
 
@@ -809,6 +915,7 @@ export class Actor {
     // change: the camera should not reset as if a new document loaded.
     const withoutHash = (value: string): string => value.split('#')[0] ?? value;
     if (withoutHash(after) === withoutHash(beforeUrl)) return;
+    this.targetContext = null;
     this.record({ type: 'navigate', tMs: this.now(), url: after });
   }
 
@@ -900,9 +1007,9 @@ export class Actor {
  * A click that changed state deserves more viewing time than a hover; typing
  * already consumed time while the text appeared.
  */
-function holdForAction(action: JourneyStep['action'], pace?: Pace): number {
+function holdForAction(step: JourneyStep, pace?: Pace): number {
   // One definition of the hold, shared with the planner's duration estimate.
-  return interactionHoldMs(action, motionProfileForPace(pace ?? 'normal').postInteractionHoldMs);
+  return effectiveHoldMs(step, motionProfileForPace(pace ?? 'normal').postInteractionHoldMs);
 }
 
 /** Human-readable form of a target, used in errors and recovery reports. */

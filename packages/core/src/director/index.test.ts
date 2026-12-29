@@ -1,4 +1,4 @@
-import { projectSchema } from '@journey/protocol';
+import { effectiveHoldMs, projectSchema } from '@journey/protocol';
 import { describe, expect, it } from 'vitest';
 import type { DiscoveredElement, DiscoveredPage, DiscoveryResult } from '../explorer/index.js';
 import {
@@ -376,6 +376,77 @@ describe('plan cancellation', () => {
   });
 });
 
+describe('plan truncation notes', () => {
+  it('names the discovery limit and retry in plan notes', async () => {
+    const truncated: DiscoveryResult = {
+      ...discovery,
+      diagnostics: {
+        elapsedMs: 1_500,
+        pagesVisited: 1,
+        pagesSkipped: 0,
+        linksDiscovered: 4,
+        linksQueued: 3,
+        linksFiltered: 0,
+        stopReason: 'page-limit',
+        limits: { maxPages: 1, maxDepth: 2, timeoutMs: 60_000 },
+        inaccessible: { viewsWithoutControl: 0, hiddenElementsWithoutPrerequisite: 0 },
+        unsupportedInteractions: [],
+      },
+    };
+    const result = await plan({
+      url: discovery.startUrl,
+      mode: 'automatic',
+      discovery: truncated,
+    });
+    expect(result.notes).toContain(
+      'Discovery stopped at the page limit (1 page); retry with --max-pages 2 to scan more.',
+    );
+  });
+
+  it('reports separate planning timings in automatic and manual modes', async () => {
+    const automatic = await plan({
+      url: discovery.startUrl,
+      mode: 'automatic',
+      discovery,
+    });
+    expect(automatic.timings.discoveryMs).toBe(0);
+    expect(automatic.timings.planningMs).toBeGreaterThanOrEqual(0);
+    expect(automatic.timings.planTotalMs).toBeGreaterThanOrEqual(automatic.timings.planningMs);
+
+    const manual = await plan({
+      url: discovery.startUrl,
+      mode: 'manual',
+      manualSteps: [{ id: 'step-001', action: 'wait', durationMs: 100 }],
+    });
+    expect(manual.timings.discoveryMs).toBe(0);
+    expect(manual.timings.planTotalMs).toBeGreaterThanOrEqual(manual.timings.planningMs);
+  });
+
+  it('adds no truncation note when discovery stopped on its own', async () => {
+    const complete: DiscoveryResult = {
+      ...discovery,
+      diagnostics: {
+        elapsedMs: 1_500,
+        pagesVisited: 2,
+        pagesSkipped: 0,
+        linksDiscovered: 1,
+        linksQueued: 1,
+        linksFiltered: 0,
+        stopReason: 'queue-empty',
+        limits: { maxPages: 10, maxDepth: 2, timeoutMs: 60_000 },
+        inaccessible: { viewsWithoutControl: 0, hiddenElementsWithoutPrerequisite: 0 },
+        unsupportedInteractions: [],
+      },
+    };
+    const result = await plan({
+      url: discovery.startUrl,
+      mode: 'automatic',
+      discovery: complete,
+    });
+    expect(result.notes.some((note) => note.startsWith('Discovery stopped'))).toBe(false);
+  });
+});
+
 describe('demonstration value scoring', () => {
   it('prefers a control that changes state over a plain link', () => {
     const checkbox = element({ role: 'checkbox', name: 'Accept terms', state: { checked: false } });
@@ -473,6 +544,25 @@ describe('demonstration value scoring', () => {
     expect(long.diagnostics.duration.estimatedMs).toBeGreaterThan(
       short.diagnostics.duration.estimatedMs,
     );
+  });
+
+  it('never shortens a long-label reading hold to meet a target duration', () => {
+    const longLabel = Array.from({ length: 30 }, (_, index) => `field${index + 1}`).join(' ');
+    const many = page({
+      url: 'http://localhost:3000/',
+      elements: [element({ role: 'textbox', name: longLabel, top: 100 })],
+    });
+    const app: DiscoveryResult = { startUrl: many.url, pages: [many] };
+    const narrative = planNarrativeDeterministic(app, 30, undefined, { targetDurationMs: 60_000 });
+    const field = narrative.steps.find(
+      (step) =>
+        'target' in step && step.target.strategy === 'role' && step.target.name === longLabel,
+    );
+    expect(field).toBeDefined();
+    if (!field) return;
+    expect(effectiveHoldMs(field)).toBe(5_000);
+    expect(field.motion?.durationMs ?? 5_000).toBeLessThanOrEqual(5_000);
+    expect(field.motion?.durationMs ?? 5_000).toBeGreaterThanOrEqual(5_000);
   });
 
   it('keeps the highest-value fields when the field budget binds', () => {

@@ -15,16 +15,17 @@ never a public issue.
 
 - Report a bug with the issue template (include version, environment, steps, logs).
 - Propose a feature, or improve the docs, examples or website.
-- Pick a `good first issue` or a `help wanted` issue.
+- Pick a `good first issue` or a `help wanted` issue ([contributor progression](docs/engineering/contributor-progression.md)).
 - Improve a demonstration, add a fixture, or write tests.
 - Review a pull request.
 
 For anything larger than a small fix, **open an issue first**. It saves you from building something the
-project will not merge. `main` is at **v0.3.0**, a qualified milestone that is not tagged or
-published; `v0.1.0` is the only tag. Current status and open items are in
-[repository status](docs/engineering/status.md), the [roadmap](docs/product/roadmap.md),
-[CHANGELOG.md](CHANGELOG.md) and the issue tracker. The
-[v0.3.0 release notes](docs/release/v0.3.0.md) are a snapshot of that cut.
+project will not merge. Significant design work should follow the
+[RFC and ADR process](docs/engineering/rfc-and-adr-process.md). **Release and qualification state**
+are authoritative in [`docs/releases.json`](docs/releases.json) and the generated
+[repository status](docs/engineering/status.md) — not hard-coded version sentences in this file.
+The [roadmap](docs/product/roadmap.md), [CHANGELOG.md](CHANGELOG.md), and issue tracker carry open
+work; per-release notes under `docs/release/` are snapshots for a named cut.
 
 ## Set up
 
@@ -110,7 +111,7 @@ fix(protocol)!: rename the step timeout field
 ## Pull request expectations
 
 - CI must be green; a red PR is not ready for review.
-- The PR title follows the commit convention - it becomes the squash commit message.
+- The PR title follows the commit convention - it becomes the squash commit message. The Conventional Commits GitHub Actions check uses commitlint on the title, including title edits. Keep breaking-change footers in the squash commit body.
 - Explain how you tested it - real command output, not a description of intent.
 - New protocol actions or fields start in `packages/protocol` with validation and tests.
 - Update docs when behavior or commands change.
@@ -134,7 +135,9 @@ You never have to reveal private agent conversations or use a particular agent t
 ## Licensing
 
 Journey is licensed under the [Apache License 2.0](LICENSE), with attribution notices in
-[NOTICE](NOTICE). No CLA or DCO is required: by submitting a contribution you agree it is provided
+[NOTICE](NOTICE). Machine-readable licensing is in [REUSE.toml](REUSE.toml) and
+[LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt). Run `reuse lint` after changing licenses or annotations.
+No CLA or DCO is required: by submitting a contribution you agree it is provided
 under the license (Apache-2.0 section 5), the same terms as the project itself.
 
 ## Getting stuck

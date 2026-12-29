@@ -199,6 +199,24 @@ describe('applyDesktopProjectToRun', () => {
     expect(existsSync(join(runDir, 'frames', '00003.png'))).toBe(true);
   });
 
+  it('records Studio edit rebuild time in the run manifest and keeps earlier timings', () => {
+    const { runDir, project } = projectRun();
+    const manifestPath = join(runDir, 'run.json');
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as Record<string, unknown>;
+    writeFileSync(manifestPath, JSON.stringify({ ...manifest, timings: { exportMs: 42 } }));
+
+    const updated = applyDesktopProjectToRun(runDir, {
+      ...project,
+      steps: [{ ...project.steps[0]!, holdMs: 500 }],
+    });
+
+    expect(updated.rebuildMs).toBeGreaterThanOrEqual(0);
+    const saved = JSON.parse(readFileSync(manifestPath, 'utf8')) as {
+      timings?: { exportMs?: number; rebuildMs?: number };
+    };
+    expect(saved.timings).toEqual({ exportMs: 42, rebuildMs: updated.rebuildMs });
+  });
+
   it('re-times old projected runs whose frames have no step identity', () => {
     const { runDir, project } = projectRun();
     const framesPath = join(runDir, 'frames.json');

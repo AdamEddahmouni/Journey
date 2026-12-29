@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,6 +8,7 @@ import type { FastifyInstance } from 'fastify';
 import { chromium, type Browser, type Download, type Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { closeServer, startFixtureServer } from '../../../tests/helpers/fixture-server.js';
+import type { HealthCapabilities } from '../shared/types.js';
 import { createStudioServer } from './app.js';
 
 /**
@@ -19,6 +20,23 @@ import { createStudioServer } from './app.js';
 const uiDir = fileURLToPath(new URL('../dist', import.meta.url));
 const hasUi = existsSync(join(uiDir, 'index.html'));
 const hasFfmpeg = spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status === 0;
+
+// This suite qualifies browser editing and planning interactions, not the
+// host's tool probe. Declaring the capabilities ready keeps the start-screen
+// flow deterministic on runners where, for example, FFmpeg is not installed;
+// missing-tool behavior is covered in ui-start-screen.test.ts and app tests.
+const readyCapabilities: HealthCapabilities = {
+  recording: {
+    ready: true,
+    detail: 'Playwright Chromium is installed.',
+    hint: 'No action needed.',
+  },
+  export: {
+    ready: true,
+    detail: 'FFmpeg and ffprobe are available.',
+    hint: 'No action needed.',
+  },
+};
 
 function poll<T>(read: () => T | Promise<T>, timeout = 10_000) {
   return expect.poll(read, { timeout });
@@ -55,6 +73,13 @@ const project: JourneyProject = {
   ],
 };
 
+// A real 1x1 PNG used by both logo tests: upload, profile persistence and save/reopen.
+const LOGO_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAABHNCSVQICAgIfAhkiAAAAAFzUkdCAK7OHOkAAAANSURBVAiZY/jPwPAfAAUAAf+rzjaJAAAAAElFTkSuQmCC',
+  'base64',
+);
+const LOGO_PNG_URL = `data:image/png;base64,${LOGO_PNG.toString('base64')}`;
+
 // A silent skip would report a passing browser qualification with nothing
 // executed; the browser project must be run after a build.
 describe('Studio UI interaction preconditions', () => {
@@ -79,6 +104,7 @@ describe.skipIf(!hasUi)('Studio UI interactions', () => {
       runsDir: join(directory, 'runs'),
       projectsDir: join(directory, 'projects'),
       uiDir,
+      healthCapabilities: readyCapabilities,
     });
     baseUrl = await app.listen({ port: 0, host: '127.0.0.1' });
     browser = await chromium.launch({ headless: true });
@@ -325,6 +351,78 @@ describe.skipIf(!hasUi)('Studio UI interactions', () => {
     await poll(async () => page.getByText(countAfterTemplate).count()).toBeGreaterThan(0);
   }, 120_000);
 
+  it('saves and reapplies a local brand profile with rights and contrast warnings', async () => {
+    await importProject();
+    await page.getByLabel('Brand name').fill('Atlas');
+
+    // Without the rights declaration the profile is refused with clear advice.
+    await page.getByRole('button', { name: 'Save brand profile' }).click();
+    await poll(() =>
+      page
+        .getByRole('status')
+        .filter({ hasText: /Confirm that you have/ })
+        .count(),
+    ).toBe(1);
+
+    // SVG and truncated PNG uploads are refused before they reach the project.
+    await page.getByLabel('Logo image').setInputFiles({
+      name: 'logo.svg',
+      mimeType: 'image/svg+xml',
+      buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'),
+    });
+    await poll(() => page.getByText('Choose a PNG, JPEG or WebP image.').count()).toBe(1);
+    expect(await page.locator('img[alt="Brand logo preview"]').count()).toBe(0);
+    await page.getByLabel('Logo image').setInputFiles({
+      name: 'broken.png',
+      mimeType: 'image/png',
+      buffer: LOGO_PNG.subarray(0, 20),
+    });
+    await poll(() => page.getByText(/complete PNG, JPEG or WebP file/).count()).toBe(1);
+    expect(await page.locator('img[alt="Brand logo preview"]').count()).toBe(0);
+
+    // A generic file MIME type still works because the bytes decide the format.
+    await page.getByLabel('Logo image').setInputFiles({
+      name: 'logo.png',
+      mimeType: 'application/octet-stream',
+      buffer: LOGO_PNG,
+    });
+    await poll(() => page.getByText('Added 1x1 logo image.').count()).toBe(1);
+    await poll(() => page.locator('img[alt="Brand logo preview"]').count()).toBe(1);
+
+    await page.getByLabel('Brand rights holder').fill('Atlas Studio');
+    await page.getByLabel('Confirm brand rights').check();
+    await page.getByRole('button', { name: 'Save brand profile' }).click();
+    // The default accent has low contrast on the light stage: save works with a warning.
+    await poll(() => page.getByText(/Saved with warnings:/).count()).toBe(1);
+
+    await page.getByLabel('Brand name').fill('Changed');
+    await page.getByRole('button', { name: 'Remove logo image' }).click();
+    await poll(() => page.locator('img[alt="Brand logo preview"]').count()).toBe(0);
+    await page.getByRole('button', { name: 'Apply saved brand' }).click();
+    await poll(() => page.getByLabel('Brand name').inputValue()).toBe('Atlas');
+    expect(await page.getByLabel('Brand rights holder').inputValue()).toBe('Atlas Studio');
+    await poll(() => page.locator('img[alt="Brand logo preview"]').count()).toBe(1);
+
+    // The profile survives a reload, restores the rights fields and image, and can be removed.
+    await page.reload();
+    await importProject();
+    await poll(() => page.getByRole('button', { name: 'Apply saved brand' }).isEnabled()).toBe(
+      true,
+    );
+    expect(await page.getByLabel('Brand rights holder').inputValue()).toBe('Atlas Studio');
+    expect(await page.getByLabel('Confirm brand rights').isChecked()).toBe(true);
+    await page.getByRole('button', { name: 'Apply saved brand' }).click();
+    await poll(() => page.getByLabel('Brand name').inputValue()).toBe('Atlas');
+    await poll(() => page.locator('img[alt="Brand logo preview"]').count()).toBe(1);
+    expect(await page.locator('img[alt="Brand logo preview"]').getAttribute('src')).toBe(
+      LOGO_PNG_URL,
+    );
+    await page.getByRole('button', { name: 'Remove saved brand' }).click();
+    await poll(() => page.getByRole('button', { name: 'Apply saved brand' }).isDisabled()).toBe(
+      true,
+    );
+  }, 120_000);
+
   it('persists a complex edit through save and reopen, and exports a valid project', async () => {
     await importProject();
     // A realistic mixed sequence: reorder, group scene, hold, keyframe, element.
@@ -371,6 +469,63 @@ describe.skipIf(!hasUi)('Studio UI interactions', () => {
     );
   }, 120_000);
 
+  it('saves an uploaded logo image and restores it after reopening the project', async () => {
+    const projectName = 'Logo save project';
+    await importProject({ ...project, name: projectName });
+
+    await page.getByLabel('Logo image').setInputFiles({
+      name: 'logo.png',
+      mimeType: 'image/png',
+      buffer: LOGO_PNG,
+    });
+    await poll(() => page.getByText('Added 1x1 logo image.').count()).toBe(1);
+    await page.getByLabel('Brand name').fill('Atlas');
+    await page.getByLabel('Logo position').selectOption('bottom-left');
+    await poll(() => page.locator('img[alt="Brand logo preview"]').getAttribute('src')).toBe(
+      LOGO_PNG_URL,
+    );
+
+    const saveResponsePromise = page.waitForResponse(
+      (response) =>
+        response.url().endsWith('/api/projects') && response.request().method() === 'POST',
+    );
+    await page.getByRole('button', { name: 'Save project' }).click();
+    const saveResponse = await saveResponsePromise;
+    expect(saveResponse.ok()).toBe(true);
+    const saved = (await saveResponse.json()) as { id: string; name: string };
+    expect(saved.name).toBe(projectName);
+    await poll(() => page.getByRole('button', { name: 'Update saved project' }).count()).toBe(1);
+
+    // The exact data URL must reach disk through the validated save path.
+    const stored = JSON.parse(
+      readFileSync(join(directory, 'projects', `${saved.id}.journey.json`), 'utf8'),
+    ) as { project: JourneyProject };
+    expect(stored.project.presentation.brand).toEqual({
+      name: 'Atlas',
+      logo: { image: LOGO_PNG_URL, position: 'bottom-left' },
+    });
+
+    // Reopen from the saved-projects list in a fresh page load.
+    await page.reload();
+    const savedRow = page.getByRole('listitem').filter({ hasText: projectName });
+    await poll(() => savedRow.count()).toBe(1);
+    await savedRow.getByRole('button', { name: 'Open' }).click();
+    await poll(() => page.getByLabel('Project name').inputValue()).toBe(projectName);
+    await poll(() => page.getByLabel('Brand name').inputValue()).toBe('Atlas');
+    await poll(() => page.getByLabel('Logo position').inputValue()).toBe('bottom-left');
+    await poll(() => page.locator('img[alt="Brand logo preview"]').getAttribute('src')).toBe(
+      LOGO_PNG_URL,
+    );
+
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Export JSON' }).click();
+    const exported = await readDownload(await download);
+    expect(exported.presentation.brand).toEqual({
+      name: 'Atlas',
+      logo: { image: LOGO_PNG_URL, position: 'bottom-left' },
+    });
+  }, 120_000);
+
   it('maps a real application, excludes a control and inserts a grounded step', async () => {
     const target = `${fixture.origin}/stateful/`;
     await importProject({ ...project, target: { url: target } });
@@ -403,18 +558,64 @@ describe.skipIf(!hasUi)('Studio UI interactions', () => {
     await poll(() => page.getByText(/Selected step 6:/).count()).toBe(1);
   }, 120_000);
 
-  it('discovers and plans from the source panel, showing planning explanations', async () => {
+  it('plans from the start screen URL field, showing planning explanations', async () => {
     const target = `${fixture.origin}/stateful/`;
     await page.goto(baseUrl);
     await page.getByLabel('URL', { exact: true }).fill(target);
-    await page.getByLabel(/Demonstration objective/).fill('Show the workspace views and filters');
-    await page.getByRole('button', { name: 'Discover & plan' }).click();
-    // The job panel reports progress, then the plan replaces the editor.
+    await page.getByRole('button', { name: 'Record URL' }).click();
+    // The job panel reports planning, then the plan replaces the start screen
+    // and the automatic recording starts.
     await poll(() => page.getByLabel('Project name').inputValue(), 60_000).toBe(
       '127.0.0.1 demonstration',
     );
     await poll(() => page.getByText(/Planning explanations \(\d+\)/).count()).toBe(1);
     await poll(async () => await rows().count()).toBeGreaterThan(0);
+    const cancel = page.getByRole('button', { name: 'Cancel' });
+    if ((await cancel.count()) > 0) {
+      await cancel.click();
+      await poll(
+        () => page.getByRole('heading', { name: /Recording · cancelled/ }).count(),
+        30_000,
+      ).toBe(1);
+    }
+  }, 180_000);
+
+  it('maps and persists exclusions before planning', async () => {
+    const target = `${fixture.origin}/forms/`;
+    await page.goto(baseUrl);
+    await page.evaluate(() => window.localStorage.clear());
+    await page.getByLabel('URL', { exact: true }).fill(target);
+    await page.getByRole('button', { name: 'Map application' }).click();
+    await poll(() => page.getByText(/pages ·/).count()).toBe(1);
+
+    // Before a project exists the map cannot insert steps, but it can exclude.
+    expect(await page.getByRole('button', { name: /^Add a .* step for / }).count()).toBe(0);
+    await page.getByLabel('Exclude Email').check();
+    await poll(() => page.getByLabel('Exclude Email').isChecked()).toBe(true);
+
+    // A reload restores the saved map and exclusion for the same URL.
+    await page.reload();
+    await page.getByLabel('URL', { exact: true }).fill(target);
+    await poll(() => page.getByText(/pages ·/).count()).toBe(1);
+    await poll(() => page.getByLabel('Exclude Email').isChecked()).toBe(true);
+
+    // Removing an exclusion also persists, then restore it for the plan.
+    await page.getByLabel('Exclude Email').uncheck();
+    await page.reload();
+    await page.getByLabel('URL', { exact: true }).fill(target);
+    await poll(() => page.getByText(/pages ·/).count()).toBe(1);
+    await poll(async () => await page.getByLabel('Exclude Email').isChecked()).toBe(false);
+    await page.getByLabel('Exclude Email').check();
+    await poll(() => page.getByLabel('Exclude Email').isChecked()).toBe(true);
+
+    // The pre-plan exclusion reaches the planner for the project.
+    await page.getByRole('button', { name: 'Discover & plan' }).click();
+    await poll(() => page.getByLabel('Project name').inputValue(), 60_000).toBe(
+      '127.0.0.1 demonstration',
+    );
+    const stepTexts = (await page.locator('ol li[data-step]').allInnerTexts()).join('\n');
+    expect(stepTexts).not.toContain('Email');
+    await page.evaluate(() => window.localStorage.clear());
   }, 180_000);
 
   it('has named, labelled controls, a sane tab order and visible focus', async () => {
@@ -635,16 +836,46 @@ describe.skipIf(!hasUi)('Studio UI interactions', () => {
       await poll(() =>
         page.getByText(/Recording|Composing|Saved|completed/i).count(),
       ).toBeGreaterThan(0);
-      // The run appears in the runs panel with a playable video.
-      await poll(
-        () => page.getByRole('button', { name: /^Play run / }).count(),
-        90_000,
-      ).toBeGreaterThan(0);
-      await page
-        .getByRole('button', { name: /^Play run / })
-        .first()
-        .click();
+      // The run appears in the runs panel; wait until its video exists and
+      // the Play control is enabled before clicking it.
+      const play = page.getByRole('button', { name: /^Play run / }).first();
+      await poll(() => play.count(), 90_000).toBeGreaterThan(0);
+      await poll(() => play.isEnabled(), 90_000).toBe(true);
+      await play.click();
       await poll(() => page.locator('video').count()).toBe(1);
+
+      // The run manifest records each local phase separately.
+      const runsDir = join(directory, 'runs');
+      const recordedTimings = () => {
+        for (const id of readdirSync(runsDir)) {
+          try {
+            const manifest = JSON.parse(readFileSync(join(runsDir, id, 'run.json'), 'utf8')) as {
+              status?: string;
+              timings?: {
+                launchMs?: number;
+                captureMs?: number;
+                rebuildMs?: number;
+                renderMs?: number;
+                encodeMs?: number;
+                exportMs?: number;
+              };
+            };
+            if (manifest.status === 'completed' && manifest.timings) return manifest.timings;
+          } catch {
+            // A run directory may still be writing its manifest.
+          }
+        }
+        return null;
+      };
+      await poll(() => recordedTimings() !== null, 30_000).toBe(true);
+      const timings = recordedTimings();
+      expect(timings).toBeDefined();
+      expect(timings?.launchMs).toBeGreaterThanOrEqual(0);
+      expect(timings?.captureMs).toBeGreaterThan(0);
+      expect(timings?.rebuildMs).toBeGreaterThanOrEqual(0);
+      expect(timings?.renderMs).toBeGreaterThanOrEqual(0);
+      expect(timings?.encodeMs).toBeGreaterThanOrEqual(0);
+      expect(timings?.exportMs).toBeGreaterThanOrEqual(0);
     },
     180_000,
   );

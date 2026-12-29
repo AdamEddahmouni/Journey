@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { logoImageDataUrlSchema } from './brand-image.js';
 
 /** Version of the Journey project and action protocol. */
 export const SCHEMA_VERSION = 1;
@@ -218,9 +219,11 @@ const keyframesSchema = z
     { message: 'Keyframe times must be non-decreasing.' },
   );
 
+export const MAX_MOTION_DURATION_MS = 5_000;
+
 export const motionSchema = z.object({
   zoom: z.number().min(1).max(1.5).optional(),
-  durationMs: z.number().int().min(0).max(5_000).optional(),
+  durationMs: z.number().int().min(0).max(MAX_MOTION_DURATION_MS).optional(),
   keyframes: keyframesSchema.optional(),
 });
 
@@ -371,9 +374,44 @@ export const presentationElementSchema = z.discriminatedUnion('kind', [
 export type PresentationElement = z.infer<typeof presentationElementSchema>;
 export type PresentationElementKind = PresentationElement['kind'];
 
+export const BRAND_LOGO_POSITIONS = [
+  'top-left',
+  'top-right',
+  'bottom-left',
+  'bottom-right',
+] as const;
+
+/**
+ * Persistent brand mark. A logo needs text, an embedded image, or both.
+ * `image` is a validated base64 data URL (PNG, JPEG or WebP); see
+ * `brand-image.ts` for the asset limits.
+ */
+export const brandLogoSchema = z
+  .object({
+    text: z
+      .string()
+      .min(1)
+      .max(40)
+      .refine((value) => value.trim().length > 0, 'Logo text cannot be blank.')
+      .optional(),
+    image: logoImageDataUrlSchema.optional(),
+    position: z.enum(BRAND_LOGO_POSITIONS).optional(),
+  })
+  .superRefine((logo, context) => {
+    if (logo.text === undefined && logo.image === undefined) {
+      context.addIssue({
+        code: 'custom',
+        message: 'A brand logo needs text, an image, or both.',
+        path: [],
+      });
+    }
+  });
+
+export type BrandLogo = z.infer<typeof brandLogoSchema>;
+
 /** Brand configuration shared by every element and the persistent mark. */
 export const brandSchema = z.object({
-  /** Product or team name; also the default logo text. */
+  /** Product or team name; also the default logo text when no image or logo text is set. */
   name: z.string().min(1).max(60).optional(),
   /** Six-digit hex accent used by elements and the logo. */
   accent: z
@@ -381,12 +419,7 @@ export const brandSchema = z.object({
     .regex(/^#[0-9a-fA-F]{6}$/, 'Use a six-digit hex colour such as "#38bdf8"')
     .optional(),
   font: z.enum(['system', 'serif', 'mono']).optional(),
-  logo: z
-    .object({
-      text: z.string().min(1).max(40),
-      position: z.enum(['top-left', 'top-right', 'bottom-left', 'bottom-right']).optional(),
-    })
-    .optional(),
+  logo: brandLogoSchema.optional(),
 });
 
 export type Brand = z.infer<typeof brandSchema>;

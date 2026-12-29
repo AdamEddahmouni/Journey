@@ -121,6 +121,16 @@ describe('run directories', () => {
       durationMs: 5_000,
       framesBytes: 1_234_567,
       output: { width: 1_280, height: 720, fps: 30, frames: 150 },
+      timings: {
+        launchMs: 120,
+        captureMs: 800,
+        rebuildMs: 10,
+        renderMs: 90,
+        encodeMs: 50,
+        cacheMs: 5,
+        cacheHit: false,
+        exportMs: 155,
+      },
     });
     write('unknown-status', {
       ...base,
@@ -128,10 +138,24 @@ describe('run directories', () => {
       createdAt: '2026-01-04T00:00:00.000Z',
       status: 'pending',
     });
+    write('bad-timings', {
+      ...base,
+      id: 'bad-timings',
+      createdAt: '2026-01-04T00:00:01.000Z',
+      status: 'completed',
+      video: 'demo.mp4',
+      timings: { renderMs: -5 },
+    });
     write('corrupt', '{not json');
 
     expect(listRuns(runsDir).map((run) => run.id)).toEqual(['exported', 'captured', 'legacy']);
     expect(listRuns(runsDir).find((run) => run.id === 'exported')?.framesBytes).toBe(1_234_567);
+    expect(listRuns(runsDir).find((run) => run.id === 'exported')?.timings).toMatchObject({
+      launchMs: 120,
+      captureMs: 800,
+      cacheHit: false,
+      exportMs: 155,
+    });
   });
 
   it('keeps reported recoveries in the run manifest', () => {
@@ -156,11 +180,18 @@ describe('run directories', () => {
             requested: 'button "Continue"',
             recovered: 'button "Continue"',
           },
+          {
+            action: 'click',
+            reason: 'region-context',
+            requested: 'button "Save"',
+            recovered: 'button "Save" in form: Billing / Billing',
+          },
         ],
       }),
     );
     // The durable evidence the release notes point at must survive a read.
-    expect(listRuns(runsDir)[0]?.recoveries).toHaveLength(1);
+    expect(listRuns(runsDir)[0]?.recoveries).toHaveLength(2);
+    expect(listRuns(runsDir)[0]?.recoveries?.[1]?.reason).toBe('region-context');
   });
 
   it('returns an empty list for a missing output directory', () => {
