@@ -36,6 +36,16 @@ pnpm journey doctor
 `journey doctor` checks Node.js, FFmpeg, `ffprobe`, Chromium and the optional AI endpoint. Pass a
 project file (`journey doctor demo.journey.json`) to validate it too.
 
+## Try the bundled sample
+
+```sh
+journey demo
+```
+
+`journey demo` serves the bundled Signal sample on `127.0.0.1` at a free port and opens it in the
+browser. Add `--no-open` to only print the URL and `--port <port>` to pick a port. Use
+`pnpm journey demo` in a source checkout. Stop it with Ctrl+C.
+
 ## Use the CLI
 
 ```sh

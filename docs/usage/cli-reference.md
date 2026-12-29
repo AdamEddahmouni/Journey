@@ -30,6 +30,7 @@ show whether a flag is active by default.
 | Command                     | Purpose                                                    |
 | --------------------------- | ---------------------------------------------------------- |
 | `init`                      | Write a minimal draft project                              |
+| `demo`                      | Serve the bundled Signal sample on a local loopback port   |
 | `discover <url>`            | Inspect an application and print its map                   |
 | `plan <url>`                | Generate a demonstration sequence into a project file      |
 | `validate <file>`           | Validate a project against the protocol and semantic rules |
@@ -63,8 +64,8 @@ schema version 2. Studio accepts both versions. See
 
 - **stdin is never read.** `generate` records without asking (as with `--yes`), `present` advances
   automatically, and the agent runs unattended, refusing consequential actions instead of asking.
-  Commands that need a human - `session save`, and the long-running `mcp` and `studio` servers -
-  are refused with exit code 2.
+  Commands that need a human - `session save`, and the long-running `mcp`, `studio` and `demo`
+  servers - are refused with exit code 2.
 - **stdout carries exactly one JSON document** (below). Progress, notes and error messages move to
   stderr, so a pipeline can parse stdout blindly. `--json` output is folded into the document
   instead of printed separately.
@@ -162,6 +163,25 @@ Writes a schema-valid draft containing one `navigate` step and one 1 s `wait`.
 | `-o, --out <file>` | `demo.journey.json`     | Output file        |
 | `--url <url>`      | `http://localhost:3000` | Target application |
 | `--name <name>`    | `Product demonstration` | Project name       |
+
+## `demo`
+
+```text
+journey demo [options]
+```
+
+Serves the bundled Signal sample from the CLI package (`cli/demo/signal` in the npm package) so it
+can be opened or recorded with no app server of your own. The server binds `127.0.0.1` only. It
+chooses a free port unless `--port` is given, prints the URL and stays up until Ctrl+C. `/` and
+`/signal` redirect to `/signal/`; the sample page is at `/signal/` and its project file is at
+`/signal/demo.journey.json`. The fixture stays within a 20 KiB budget.
+
+| Option          | Default     | Meaning                                                  |
+| --------------- | ----------- | -------------------------------------------------------- |
+| `--port <port>` | a free port | Local port for the sample (0-65535; 0 picks a free port) |
+| `--no-open`     | off         | Do not open the browser                                  |
+
+The command is long-running, so `demo --ci` is refused with exit code 2.
 
 ## `discover <url>`
 

@@ -74,6 +74,7 @@ import {
   parseCompletionShell,
   type CompletionShell,
 } from './completions.js';
+import { openInBrowser, startDemoServer } from './demo.js';
 import { runMcpServer } from './mcp.js';
 import { registerVerifyCommands } from './verify.js';
 
@@ -108,6 +109,35 @@ export function registerCommands(program: Command): void {
         ok: true,
         result: { out: resolve(options.out), name: project.name, steps: project.steps.length },
       });
+    });
+
+  program
+    .command('demo')
+    .description('Serve the bundled Signal sample on a local loopback port')
+    .option('--port <port>', 'local port for the sample (default: a free port)')
+    .option('--no-open', 'do not open the browser')
+    .action(async (options: { port?: string; open?: boolean }) => {
+      // A server never reaches the single final document CI mode promises.
+      if (runtime.ci) {
+        throw new CliUsageError(
+          '"journey demo" is a long-running server; --ci does not apply to it.',
+        );
+      }
+      // Parse the port before starting the server so a bad value fails fast.
+      const port = options.port === undefined ? 0 : parsePort(options.port);
+      const server = await startDemoServer({ port });
+      runtime.info(`Journey demo running at ${server.url}`);
+      runtime.info('Serving the bundled Signal sample on 127.0.0.1 only.');
+      runtime.info('Press Ctrl+C to stop.');
+      if (options.open !== false) openInBrowser(server.url);
+      try {
+        await new Promise<void>((resolve) => {
+          process.once('SIGINT', resolve);
+          process.once('SIGTERM', resolve);
+        });
+      } finally {
+        await server.close();
+      }
     });
 
   program
@@ -1378,6 +1408,15 @@ function parseInteger(value: string, option: string, min: number): number {
   const parsed = Number(value);
   if (!Number.isInteger(parsed) || parsed < min) {
     return fail(`--${option} must be an integer >= ${min}, got "${value}".`);
+  }
+  return parsed;
+}
+
+/** Local port: 0 asks the system for a free port; 1-65535 pins one. */
+function parsePort(value: string): number {
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed < 0 || parsed > 65535) {
+    return fail(`--port must be an integer between 0 and 65535, got "${value}".`);
   }
   return parsed;
 }

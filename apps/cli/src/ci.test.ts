@@ -221,6 +221,7 @@ describe('CI mode never reads stdin', () => {
         { args: ['session', 'save', url], exitCode: EXIT_CODES.validation },
         { args: ['mcp'], exitCode: EXIT_CODES.validation },
         { args: ['studio'], exitCode: EXIT_CODES.validation },
+        { args: ['demo'], exitCode: EXIT_CODES.validation },
         {
           args: [
             'agent',
