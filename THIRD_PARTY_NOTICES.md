@@ -6,8 +6,9 @@ under which license family, and what must be audited before any redistribution.
 ## Distribution policy
 
 - Journey's own code is licensed under Apache-2.0 (see `LICENSE` and `NOTICE`).
-  The repository is public. No package, binary or GitHub Release is published
-  yet.
+  The repository is public. The qualified npm package `journey-demo@0.3.0` is
+  published on the public registry (see [`docs/releases.json`](docs/releases.json));
+  GitHub Releases and redistributable binaries remain gated by maintainer publication policy.
 - FFmpeg and Chromium are **external executables the user installs**. Journey does
   not bundle them. FFmpeg builds can be LGPL or GPL depending on configuration and
   codecs, and Playwright's Chromium has its own notices; both must be audited
