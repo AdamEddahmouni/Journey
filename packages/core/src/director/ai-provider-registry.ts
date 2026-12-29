@@ -6,6 +6,7 @@ import { cohereProvider } from './ai-providers/cohere.js';
 import { googleProvider } from './ai-providers/google.js';
 import { groqProvider } from './ai-providers/groq.js';
 import { mistralProvider } from './ai-providers/mistral.js';
+import { fireworksProvider } from './ai-providers/fireworks.js';
 import { openAiProvider } from './ai-providers/openai.js';
 import { openRouterProvider } from './ai-providers/openrouter.js';
 import { openAiCompatibleProvider } from './ai-providers/openai-compatible.js';
@@ -32,6 +33,7 @@ export const AI_PROVIDER_SPECS: readonly AiProviderSpec[] = [
   xaiProvider,
   togetherProvider,
   perplexityProvider,
+  fireworksProvider,
 ];
 
 export function findAiProviderSpec(id: string | undefined): AiProviderSpec | undefined {

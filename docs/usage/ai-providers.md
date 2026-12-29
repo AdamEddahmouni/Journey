@@ -68,6 +68,7 @@ Rules that apply to every provider:
 - `xai` - xAI; key `XAI_API_KEY`; `https://api.grok.com/v1`
 - `together` - Together AI; key `TOGETHER_API_KEY`; `https://api.together.ai/v1`
 - `perplexity` - Perplexity; key `PERPLEXITY_API_KEY`; `https://api.perplexity.ai/orchestrator/v1`
+- `fireworks` - Fireworks AI; key `FIREWORKS_API_KEY`; `https://api.fireworks.ai/inference/v1`
 
 Provider-specific sections below give the exact endpoint, key variable, model example and request
 shape. Some compatible clouds omit `response_format` and rely on the JSON prompt plus validation
@@ -319,6 +320,24 @@ export JOURNEY_AI_MODEL=perplexity/glm-5.3
   in the prompt and checks it with validation.
 - **Model examples:** `perplexity/glm-5.3`, `perplexity/glm-5.3-flash` or another Orchestrator
   model available to your account.
+
+## Fireworks AI
+
+```sh
+export JOURNEY_AI_PROVIDER=fireworks
+export FIREWORKS_API_KEY=...
+export JOURNEY_AI_MODEL=accounts/fireworks/models/glm-5p3-flash
+```
+
+- **Endpoint:** `https://api.fireworks.ai/inference/v1/chat/completions`; override with
+  `JOURNEY_AI_BASE_URL` for a proxy.
+- **Auth:** `Authorization: Bearer $FIREWORKS_API_KEY` (or `JOURNEY_AI_API_KEY`).
+- **Request:** OpenAI-compatible Chat Completions without `response_format`; Journey requests JSON
+  in the prompt and checks it with validation. Fireworks structured output uses JSON schema or
+  grammar, not the `json_object` shape.
+- **Model examples:** use the exact Fireworks model id, commonly
+  `accounts/fireworks/models/...`; for example `accounts/fireworks/models/glm-5p3-flash`.
+- **Aliases:** `fireworks-ai`.
 
 ## Status and verification
 
