@@ -55,11 +55,12 @@ Rules that apply to every provider:
 
 ## Supported providers
 
-| Provider id         | Service                | Standard API key variable | Default endpoint               |
-| ------------------- | ---------------------- | ------------------------- | ------------------------------ |
-| `openai-compatible` | Generic compatible API | `JOURNEY_AI_API_KEY`      | set `JOURNEY_AI_BASE_URL`      |
-| `openai`            | OpenAI API             | `OPENAI_API_KEY`          | `https://api.openai.com/v1`    |
-| `anthropic`         | Anthropic Messages API | `ANTHROPIC_API_KEY`       | `https://api.anthropic.com/v1` |
+| Provider id         | Service                | Standard API key variable | Default endpoint                                   |
+| ------------------- | ---------------------- | ------------------------- | -------------------------------------------------- |
+| `openai-compatible` | Generic compatible API | `JOURNEY_AI_API_KEY`      | set `JOURNEY_AI_BASE_URL`                          |
+| `openai`            | OpenAI API             | `OPENAI_API_KEY`          | `https://api.openai.com/v1`                        |
+| `anthropic`         | Anthropic Messages API | `ANTHROPIC_API_KEY`       | `https://api.anthropic.com/v1`                     |
+| `google`            | Google Gemini API      | `GEMINI_API_KEY`          | `https://generativelanguage.googleapis.com/v1beta` |
 
 Provider-specific sections below give the exact endpoint, key variable, model example and request
 shape. Some compatible clouds omit `response_format` and rely on the JSON prompt plus validation
@@ -137,6 +138,24 @@ export JOURNEY_AI_MODEL=claude-sonnet-5-6
 - **Model examples:** `claude-sonnet-5-6`, `claude-opus-5-6`, `claude-haiku-5-5` or another model
   id available to your account.
 - **Aliases:** `claude`.
+
+## Google Gemini
+
+```sh
+export JOURNEY_AI_PROVIDER=google
+export GEMINI_API_KEY=...   # or GOOGLE_API_KEY
+export JOURNEY_AI_MODEL=gemini-4-carbon
+```
+
+- **Endpoint:**
+  `https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent`;
+  override with `JOURNEY_AI_BASE_URL` for a proxy or another API version.
+- **Auth:** `x-goog-api-key: $GEMINI_API_KEY` (or `GOOGLE_API_KEY`, or `JOURNEY_AI_API_KEY`).
+- **Request:** system messages go in `systemInstruction`, `assistant` messages map to the `model`
+  role, and JSON mode sets `generationConfig.responseMimeType` to `application/json`.
+- **Model examples:** `gemini-4-carbon`, `gemini-helium`, `gemini-3.5-flash-lite` or another model
+  available to your key. A leading `models/` in `JOURNEY_AI_MODEL` is accepted.
+- **Aliases:** `gemini`, `google-gemini`.
 
 ## Status and verification
 
