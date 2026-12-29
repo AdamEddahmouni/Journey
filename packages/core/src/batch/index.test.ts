@@ -89,6 +89,18 @@ describe('batch config', () => {
     );
     expect(() => loadBatchConfig(duplicate)).toThrow(/Duplicate batch item id "same"/);
 
+    const defaultCollision = join(root, 'default-collision.json');
+    writeFileSync(
+      defaultCollision,
+      JSON.stringify({
+        schemaVersion: 1,
+        projects: [{ id: 'project-2', project: 'a.json' }, { project: 'b.json' }],
+      }),
+    );
+    expect(() => loadBatchConfig(defaultCollision)).toThrow(
+      /projects\.1\.id: Duplicate batch item id "project-2"/,
+    );
+
     const badConcurrency = join(root, 'bad-concurrency.json');
     writeFileSync(
       badConcurrency,

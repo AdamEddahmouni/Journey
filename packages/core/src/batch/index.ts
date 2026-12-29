@@ -53,15 +53,15 @@ export const batchConfigSchema = z
   .superRefine((config, context) => {
     const seen = new Set<string>();
     config.projects.forEach((item, index) => {
-      if (item.id === undefined) return;
-      if (seen.has(item.id)) {
+      const id = item.id ?? `project-${index + 1}`;
+      if (seen.has(id)) {
         context.addIssue({
           code: 'custom',
           path: ['projects', index, 'id'],
-          message: `Duplicate batch item id "${item.id}".`,
+          message: `Duplicate batch item id "${id}".`,
         });
       }
-      seen.add(item.id);
+      seen.add(id);
     });
   });
 
