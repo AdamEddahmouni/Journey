@@ -12,7 +12,7 @@ const workspaces = [
   ['apps/cli', 'cli', ['dist']],
   ['packages/core', 'core', ['dist']],
   ['packages/protocol', 'protocol', ['dist']],
-  ['apps/studio', 'studio', ['dist', 'dist-server']],
+  ['apps/studio', 'studio', ['dist', 'dist-server', 'assets']],
 ];
 const imports = {
   '#journey/core': './core/dist/index.js',
