@@ -9,6 +9,7 @@ import {
   MAX_BATCH_CONCURRENCY,
   runBatch,
   watchBatchFiles,
+  type BatchReport,
   type BatchWatcher,
   type LoadedBatchConfig,
   aiProviderFromEnv,
@@ -412,39 +413,17 @@ export function registerCommands(program: Command): void {
           `Recording ${loaded.items.length} project(s) with concurrency ${concurrency}.`,
         );
         const report = await withInterruptCancellation((signal) =>
-          runBatch(
-            loaded.items,
-            (item, context) => {
-              const project = readProject(item.projectPath);
-              return recordProject(project, {
-                outputDir: item.outputDir,
-                skipExport: options.export === false,
-                signal: context.signal,
-                onProgress: (message) => runtime.info(`[${item.id}] ${message}`),
-              });
-            },
-            {
-              concurrency,
-              signal,
-              onEvent: (event) => {
-                if (event.type === 'complete') {
-                  runtime.info(
-                    `Completed ${event.id} in ${(event.elapsedMs / 1_000).toFixed(1)} s`,
-                  );
-                } else if (event.type === 'fail') {
-                  runtime.info(`Failed ${event.id}: ${event.error}`);
-                } else if (event.type === 'skip') {
-                  runtime.info(`Skipped ${event.id}: ${event.error}`);
-                }
-              },
-            },
-          ),
+          executeBatch({
+            loaded,
+            concurrency,
+            skipExport: options.export === false,
+            reportFile: options.report,
+            signal,
+            info: (message) => runtime.info(message),
+          }),
         );
         if (options.report !== undefined) {
-          const reportPath = resolve(options.report);
-          mkdirSync(dirname(reportPath), { recursive: true });
-          writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`);
-          runtime.info(`Wrote batch report to ${reportPath}`);
+          runtime.info(`Wrote batch report to ${resolve(options.report)}`);
         }
         runtime.info(
           `\nBatch complete: ${report.completed} completed, ${report.failed} failed, ${report.skipped} skipped in ${(report.elapsedMs / 1_000).toFixed(1)} s.`,
@@ -1192,6 +1171,55 @@ function parsePlannerMode(value: string): PlannerMode {
   return fail(`Unknown planner "${value}". Use automatic, ai or manual.`);
 }
 
+interface ExecuteBatchOptions {
+  loaded: LoadedBatchConfig;
+  concurrency: number;
+  skipExport: boolean;
+  reportFile: string | undefined;
+  signal: AbortSignal;
+  info: (message: string) => void;
+}
+
+/**
+ * Record every item of a loaded batch config and optionally write the JSON
+ * report. The direct and watch commands share this worker, progress logging
+ * and report writing so their recording behavior cannot diverge.
+ */
+async function executeBatch(options: ExecuteBatchOptions): Promise<BatchReport<RecordResult>> {
+  const { loaded, concurrency, skipExport, reportFile, signal, info } = options;
+  const report = await runBatch(
+    loaded.items,
+    (item, context) => {
+      const project = readProject(item.projectPath);
+      return recordProject(project, {
+        outputDir: item.outputDir,
+        skipExport,
+        signal: context.signal,
+        onProgress: (message) => info(`[${item.id}] ${message}`),
+      });
+    },
+    {
+      concurrency,
+      signal,
+      onEvent: (event) => {
+        if (event.type === 'complete') {
+          info(`Completed ${event.id} in ${(event.elapsedMs / 1_000).toFixed(1)} s`);
+        } else if (event.type === 'fail') {
+          info(`Failed ${event.id}: ${event.error}`);
+        } else if (event.type === 'skip') {
+          info(`Skipped ${event.id}: ${event.error}`);
+        }
+      },
+    },
+  );
+  if (reportFile !== undefined) {
+    const reportPath = resolve(reportFile);
+    mkdirSync(dirname(reportPath), { recursive: true });
+    writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`);
+  }
+  return report;
+}
+
 async function runBatchWatch(
   runtime: CliRuntime,
   configPath: string,
@@ -1227,36 +1255,14 @@ async function runBatchWatch(
     runtime.info(
       `[watch] ${label}: recording ${current.items.length} project(s) with concurrency ${concurrency}.`,
     );
-    const report = await runBatch(
-      current.items,
-      (item, context) => {
-        const project = readProject(item.projectPath);
-        return recordProject(project, {
-          outputDir: item.outputDir,
-          skipExport: options.export === false,
-          signal: context.signal,
-          onProgress: (message) => runtime.info(`[${item.id}] ${message}`),
-        });
-      },
-      {
-        concurrency,
-        signal: abort.signal,
-        onEvent: (event) => {
-          if (event.type === 'complete') {
-            runtime.info(`Completed ${event.id} in ${(event.elapsedMs / 1_000).toFixed(1)} s`);
-          } else if (event.type === 'fail') {
-            runtime.info(`Failed ${event.id}: ${event.error}`);
-          } else if (event.type === 'skip') {
-            runtime.info(`Skipped ${event.id}: ${event.error}`);
-          }
-        },
-      },
-    );
-    if (options.report !== undefined) {
-      const reportPath = resolve(options.report);
-      mkdirSync(dirname(reportPath), { recursive: true });
-      writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`);
-    }
+    const report = await executeBatch({
+      loaded: current,
+      concurrency,
+      skipExport: options.export === false,
+      reportFile: options.report,
+      signal: abort.signal,
+      info: (message) => runtime.info(message),
+    });
     runtime.info(
       `[watch] batch complete: ${report.completed} completed, ${report.failed} failed, ${report.skipped} skipped in ${(report.elapsedMs / 1_000).toFixed(1)} s.`,
     );
