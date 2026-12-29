@@ -119,14 +119,14 @@ for work in this pass. It is the resumable handoff for the next session.
 
 ### I · Selective regeneration
 
-| ID  | Item                                                                                    | Depends on | Owner         | Baseline | This pass                                                                                                                                    |
-| --- | --------------------------------------------------------------------------------------- | ---------- | ------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| I1  | Model dependencies on prior state, viewport, session, theme and narration               | H1         | core engineer | partial  | partial - not started in this pass; baseline state unchanged                                                                                 |
-| I2  | Dry run showing reused, recaptured and rebuilt ranges with estimated cost               | I1         | core engineer | open     | open - not started in this pass; baseline state unchanged                                                                                    |
-| I3  | Assign boundary navigation and transition frames exactly once                           | I1         | core engineer | partial  | partial - not started in this pass; baseline state unchanged                                                                                 |
-| I4  | Cap parallel workers by memory and disk; serial fallback when independence is uncertain | I1         | core engineer | partial  | partial - PR #197 bounds independent project recordings (1-16 workers, default 1); regeneration memory/disk model and serial fallback remain |
-| I5  | Atomic staged replacements; test cancellation, interruption, corrupt cache and resume   | I2         | core engineer | partial  | partial - not started in this pass; baseline state unchanged                                                                                 |
-| I6  | Debounced watch mode with exclusions, coalescing and one pending rerun                  | I2         | CLI engineer  | open     | open - batch recording (not watch) is in PR #197; debounced watch mode and coalescing remain                                                 |
+| ID  | Item                                                                                    | Depends on | Owner         | Baseline | This pass                                                                                                                                                            |
+| --- | --------------------------------------------------------------------------------------- | ---------- | ------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| I1  | Model dependencies on prior state, viewport, session, theme and narration               | H1         | core engineer | partial  | partial - not started in this pass; baseline state unchanged                                                                                                         |
+| I2  | Dry run showing reused, recaptured and rebuilt ranges with estimated cost               | I1         | core engineer | open     | open - not started in this pass; baseline state unchanged                                                                                                            |
+| I3  | Assign boundary navigation and transition frames exactly once                           | I1         | core engineer | partial  | partial - not started in this pass; baseline state unchanged                                                                                                         |
+| I4  | Cap parallel workers by memory and disk; serial fallback when independence is uncertain | I1         | core engineer | partial  | partial - PR #197 bounds independent project recordings (1-16 workers, default 1); regeneration memory/disk model and serial fallback remain                         |
+| I5  | Atomic staged replacements; test cancellation, interruption, corrupt cache and resume   | I2         | core engineer | partial  | partial - not started in this pass; baseline state unchanged                                                                                                         |
+| I6  | Debounced watch mode with exclusions, coalescing and one pending rerun                  | I2         | CLI engineer  | partial  | partial - PR #198 adds `journey batch --watch` with config/project watchers, debounce, coalescing, one pending rerun and a serialized initial run; exclusions remain |
 
 ### J · Studio workflow
 
@@ -253,23 +253,28 @@ for work in this pass. It is the resumable handoff for the next session.
 
 Public GitHub metadata and check runs are readable through the unauthenticated REST API; no GitHub
 token or merge credential exists in this workspace, so no PR was merged, tagged or published. PR
-#193 is open, mergeable and clean with 23/23 checks passing on `f4e6aba` (including REUSE, CodeQL
-and gitleaks after `0d7f329`, `1569edb` and `f4e6aba`). Independent main-based PRs opened on 29
-December:
+#193 is open, mergeable and clean; 23 checks on `fa34004` (19 success, 4 skipped, none failed,
+including REUSE, CodeQL and gitleaks after `0d7f329`, `1569edb` and `f4e6aba`). Independent
+main-based PRs opened on 29 December, with review findings fixed in follow-up commits:
 
-| PR   | Branch                     | Head      | Status observed at update                                                      |
-| ---- | -------------------------- | --------- | ------------------------------------------------------------------------------ |
-| #194 | `feat/caption-sidecars`    | `9458092` | open, ready; 21/21 checks pass                                                 |
-| #195 | `feat/shell-completions`   | `131a818` | open, ready; 21/21 checks pass; CodeQL regex finding fixed in `131a818`        |
-| #196 | `feat/project-json-schema` | `68ecef6` | open, ready; 21/21 checks pass                                                 |
-| #197 | `feat/batch-recording`     | `7138955` | open, ready; CI was still running at this update (12 checks seen, none failed) |
+| PR   | Branch                     | Head      | Status observed at update                                                                                       |
+| ---- | -------------------------- | --------- | --------------------------------------------------------------------------------------------------------------- |
+| #194 | `feat/caption-sidecars`    | `ba00805` | open, ready; 21 checks (17 success, 4 skipped, none failed); CodeQL regex finding fixed in `ba00805`            |
+| #195 | `feat/shell-completions`   | `c07da61` | open, ready; 21 checks (17 success, 4 skipped, none failed); duplicate fish root completion removed             |
+| #196 | `feat/project-json-schema` | `b1bfa9f` | open, ready; 21 checks (17 success, 4 skipped, none failed); unknown fields accepted by schema                  |
+| #197 | `feat/batch-recording`     | `db5015e` | open, ready; 21 checks (17 success, 4 skipped, none failed); defaulted id duplicates rejected                   |
+| #198 | `feat/batch-watch`         | `4e2c9fc` | open, stacked on `feat/batch-recording`; 18 checks (15 success, 3 skipped, none failed); initial run serialized |
 
 Work landed on the #193 branch after the first pass: gitleaks and CodeQL fixes (`0d7f329`), bundled
 Liberation Sans Regular/Bold under OFL-1.1 with REUSE notices (`1569edb`), and a single-line
 REUSE.toml copyright fix (`f4e6aba`; local `reuse lint` 6.2.0 passes 686/686 files). The font fix
-resolves the font-sensitive compositor failure at its cause. Local targeted checks passed for each
-new PR branch (typecheck, lint, format, docs check and the new tests); the full local `pnpm test`
-was not rerun after the Wave 2 fixes, while hosted CI passed all checks on each head above.
+resolves the font-sensitive compositor failure at its cause. Review fixes landed on the new PR
+branches: single WebVTT cue identifiers, shared run clock and core caption-format parsing (#194);
+removed duplicate fish root completion rules (#195); relaxed JSON Schema unknown-field handling
+(#196); validation of effective defaulted batch ids (#197); and a serialized watch initial run
+that queues edits during the first recording (#198). Local targeted checks passed for each new PR
+branch (typecheck, lint, format, docs check and the new tests); the full local `pnpm test` was not
+rerun after the Wave 2 fixes, while hosted CI passed all checks on each head above.
 
 ## Validation summary (this pass)
 
@@ -286,20 +291,20 @@ was not rerun after the Wave 2 fixes, while hosted CI passed all checks on each 
 
 ## Operating scorecard (no fabricated evidence)
 
-| Measure            | Status in this pass                                                                                                                                                                                                   |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| First export       | Not observed with external testers. One real `journey demo` run produced a valid 9 s MP4 locally; external first-export timing is unmeasured.                                                                         |
-| Repeat use         | Not observed. Drift and selective-regeneration work is local evidence only.                                                                                                                                           |
-| Reliability        | PR #193 CI on `f4e6aba` passed 23/23 checks including the verify matrix and media qualify. Local full `pnpm test` was not rerun after the Wave 2 fixes; the font-sensitive compositor test passes with bundled fonts. |
-| Regeneration value | Not measured. Needs matched full builds versus one-scene edits.                                                                                                                                                       |
-| Contributor funnel | Not observed. No community engagement is claimed.                                                                                                                                                                     |
-| Review burden      | Not observed. No issue or PR response times are claimed.                                                                                                                                                              |
-| Release integrity  | Local checks and tarball evidence only. No npm publication, tag or GitHub Release was created in this pass.                                                                                                           |
+| Measure            | Status in this pass                                                                                                                                                                                                                                                                                                                                                   |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| First export       | Not observed with external testers. One real `journey demo` run produced a valid 9 s MP4 locally; external first-export timing is unmeasured.                                                                                                                                                                                                                         |
+| Repeat use         | Not observed. Drift and selective-regeneration work is local evidence only.                                                                                                                                                                                                                                                                                           |
+| Reliability        | PR #193 CI on `fa34004` passed 23 checks (19 success, 4 skipped, none failed) including the verify matrix and media qualify. Wave 2 PR heads passed hosted CI: #194 21 checks, #195/#196/#197 21 checks each, #198 18 checks; no failures. Local full `pnpm test` was not rerun after the Wave 2 fixes; the font-sensitive compositor test passes with bundled fonts. |
+| Regeneration value | Not measured. Needs matched full builds versus one-scene edits.                                                                                                                                                                                                                                                                                                       |
+| Contributor funnel | Not observed. No community engagement is claimed.                                                                                                                                                                                                                                                                                                                     |
+| Review burden      | Not observed. No issue or PR response times are claimed.                                                                                                                                                                                                                                                                                                              |
+| Release integrity  | Local checks and tarball evidence only. No npm publication, tag or GitHub Release was created in this pass.                                                                                                                                                                                                                                                           |
 
 ## How to resume
 
 1. Read this ledger and the latest commits on the working branch.
 2. Run `pnpm install --frozen-lockfile`, `pnpm build` and `pnpm verify` (use a machine with Chromium system libraries and FFmpeg).
 3. Pick the next `open`/`partial` item in the `Now` or `Next` window. Keep one branch per purpose and record the command output in the evidence column.
-4. Monitor CI on open PR heads; #193, #194, #195 and #196 are ready for independent review and merge. Merging needs a GitHub credential with merge permission; no token exists here.
+4. Monitor CI on open PR heads; #193, #194, #195, #196, #197 and #198 are ready for independent review and merge (for stacked #198, merge #197 first or update its base). Merging needs a GitHub credential with merge permission; no token exists here.
 5. Blocked items need explicit authority, hardware or private-repository access. Do not mark them done without that evidence.
