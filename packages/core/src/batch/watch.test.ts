@@ -1,0 +1,253 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  watchBatchFiles,
+  type BatchWatchChange,
+  type DirectoryWatcher,
+  type WatchFactory,
+} from './watch.js';
+
+const dirs: string[] = [];
+
+function tempDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'journey-batch-watch-'));
+  dirs.push(dir);
+  return dir;
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+interface FakeWatch {
+  factory: WatchFactory;
+  emit(directory: string, filename: string | null): void;
+  directories(): string[];
+  closed: string[];
+}
+
+function fakeWatch(): FakeWatch {
+  const listeners = new Map<string, Set<(filename: string | null) => void>>();
+  const closed: string[] = [];
+  return {
+    factory: (directory, listener): DirectoryWatcher => {
+      const set = listeners.get(directory) ?? new Set();
+      set.add(listener);
+      listeners.set(directory, set);
+      return {
+        close: () => {
+          const current = listeners.get(directory);
+          current?.delete(listener);
+          if (current !== undefined && current.size === 0) listeners.delete(directory);
+          closed.push(directory);
+        },
+      };
+    },
+    emit(directory, filename): void {
+      for (const listener of [...(listeners.get(directory) ?? [])]) listener(filename);
+    },
+    directories(): string[] {
+      return [...listeners.keys()].sort();
+    },
+    closed,
+  };
+}
+
+describe('watchBatchFiles', () => {
+  it('watches config and project directories, debounces bursts and ignores unrelated files', async () => {
+    const root = tempDir();
+    const projectDir = join(root, 'projects');
+    mkdirSync(projectDir, { recursive: true });
+    const configPath = join(root, 'batch.json');
+    const projectPath = join(projectDir, 'demo.journey.json');
+    writeFileSync(configPath, '{}');
+    writeFileSync(projectPath, '{}');
+    const fake = fakeWatch();
+    const changes: BatchWatchChange[] = [];
+    const watcher = watchBatchFiles({
+      configPath,
+      loadProjects: () => [projectPath],
+      onChange: (change) => {
+        changes.push(change);
+      },
+      debounceMs: 20,
+      watchFactory: fake.factory,
+    });
+    expect(watcher.watchedDirectories()).toEqual([root, projectDir].sort());
+
+    fake.emit(projectDir, 'unrelated.txt');
+    await delay(35);
+    expect(changes).toEqual([]);
+
+    fake.emit(projectDir, 'demo.journey.json');
+    fake.emit(projectDir, 'demo.journey.json');
+    await vi.waitFor(() => expect(changes).toHaveLength(1));
+    expect(changes[0]).toEqual({
+      configChanged: false,
+      projectPaths: [projectPath],
+      paths: [projectPath],
+    });
+    await delay(35);
+    expect(changes).toHaveLength(1);
+    watcher.close();
+    expect(watcher.watchedDirectories()).toEqual([]);
+    expect(fake.directories()).toEqual([]);
+  });
+
+  it('reloads projects and rewires watchers when the config changes', async () => {
+    const root = tempDir();
+    const oldDir = join(root, 'old');
+    const newDir = join(root, 'new');
+    mkdirSync(oldDir, { recursive: true });
+    mkdirSync(newDir, { recursive: true });
+    const configPath = join(root, 'batch.json');
+    const oldProject = join(oldDir, 'a.journey.json');
+    const newProject = join(newDir, 'b.journey.json');
+    const fake = fakeWatch();
+    let projects = [oldProject];
+    const changes: BatchWatchChange[] = [];
+    const watcher = watchBatchFiles({
+      configPath,
+      loadProjects: () => projects,
+      onChange: (change) => {
+        changes.push(change);
+      },
+      debounceMs: 5,
+      watchFactory: fake.factory,
+    });
+    expect(watcher.watchedDirectories()).toEqual([root, oldDir].sort());
+
+    projects = [newProject];
+    fake.emit(root, 'batch.json');
+    await vi.waitFor(() => expect(changes).toHaveLength(1));
+    expect(changes[0]?.configChanged).toBe(true);
+    expect(watcher.watchedDirectories()).toEqual([root, newDir].sort());
+    expect(fake.closed).toContain(oldDir);
+
+    fake.emit(newDir, 'b.journey.json');
+    await vi.waitFor(() => expect(changes).toHaveLength(2));
+    expect(changes[1]).toEqual({
+      configChanged: false,
+      projectPaths: [newProject],
+      paths: [newProject],
+    });
+    watcher.close();
+  });
+
+  it('runs one pending rerun after an in-flight handler settles', async () => {
+    const root = tempDir();
+    const projectDir = join(root, 'projects');
+    mkdirSync(projectDir, { recursive: true });
+    const configPath = join(root, 'batch.json');
+    const projectPath = join(projectDir, 'demo.journey.json');
+    const fake = fakeWatch();
+    const changes: BatchWatchChange[] = [];
+    let active = 0;
+    let maxActive = 0;
+    let release: (() => void) | undefined;
+    const watcher = watchBatchFiles({
+      configPath,
+      loadProjects: () => [projectPath],
+      onChange: (change) => {
+        changes.push(change);
+        active += 1;
+        maxActive = Math.max(maxActive, active);
+        return new Promise<void>((resolve) => {
+          release = () => {
+            active -= 1;
+            resolve();
+          };
+        });
+      },
+      debounceMs: 10,
+      watchFactory: fake.factory,
+    });
+
+    fake.emit(projectDir, 'demo.journey.json');
+    await vi.waitFor(() => expect(changes).toHaveLength(1));
+    expect(active).toBe(1);
+
+    // Changes during the run accumulate and must not start a concurrent handler.
+    fake.emit(projectDir, 'demo.journey.json');
+    fake.emit(root, 'batch.json');
+    await delay(30);
+    expect(changes).toHaveLength(1);
+    expect(maxActive).toBe(1);
+
+    release?.();
+    await vi.waitFor(() => expect(changes).toHaveLength(2));
+    expect(changes[1]?.configChanged).toBe(true);
+    expect(changes[1]?.projectPaths).toEqual([projectPath]);
+    expect(active).toBe(1);
+    expect(maxActive).toBe(1);
+    release?.();
+    await delay(20);
+    expect(active).toBe(0);
+    watcher.close();
+  });
+
+  it('cancels a pending debounce and ignores events after close', async () => {
+    const root = tempDir();
+    const projectDir = join(root, 'projects');
+    mkdirSync(projectDir, { recursive: true });
+    const configPath = join(root, 'batch.json');
+    const projectPath = join(projectDir, 'demo.journey.json');
+    const fake = fakeWatch();
+    const changes: BatchWatchChange[] = [];
+    const watcher = watchBatchFiles({
+      configPath,
+      loadProjects: () => [projectPath],
+      onChange: (change) => {
+        changes.push(change);
+      },
+      debounceMs: 20,
+      watchFactory: fake.factory,
+    });
+    fake.emit(projectDir, 'demo.journey.json');
+    watcher.close();
+    await delay(35);
+    fake.emit(projectDir, 'demo.journey.json');
+    await delay(35);
+    expect(changes).toEqual([]);
+  });
+
+  it('reports load and watch errors without crashing', () => {
+    const root = tempDir();
+    const errors: string[] = [];
+    const watcher = watchBatchFiles({
+      configPath: join(root, 'batch.json'),
+      loadProjects: () => {
+        throw new Error('config unreadable');
+      },
+      onChange: () => {},
+      watchFactory: () => {
+        throw new Error('watch denied');
+      },
+      onError: (error) => errors.push(error instanceof Error ? error.message : String(error)),
+    });
+    expect(errors).toEqual(['config unreadable', 'watch denied']);
+    expect(watcher.watchedDirectories()).toEqual([]);
+    watcher.close();
+  });
+
+  it('rejects a negative or non-integer debounce', () => {
+    const root = tempDir();
+    for (const debounceMs of [-1, 1.5]) {
+      expect(() =>
+        watchBatchFiles({
+          configPath: join(root, 'batch.json'),
+          loadProjects: () => [],
+          onChange: () => {},
+          debounceMs,
+          watchFactory: fakeWatch().factory,
+        }),
+      ).toThrow(/Watch debounce must be a non-negative integer/);
+    }
+  });
+});

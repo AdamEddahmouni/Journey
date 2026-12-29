@@ -78,4 +78,18 @@ describe('journey batch', () => {
       createProgram().parseAsync(['node', 'journey', 'batch', invalid, '--plan']),
     ).rejects.toThrow(/Batch config .* is invalid/);
   });
+
+  it('rejects watch combined with plan or CI before starting a recording', async () => {
+    const root = tempDir();
+    const config = writeConfig(root, {
+      schemaVersion: 1,
+      projects: [{ project: 'missing.json' }],
+    });
+    await expect(
+      createProgram().parseAsync(['node', 'journey', 'batch', config, '--plan', '--watch']),
+    ).rejects.toThrow(/--plan cannot be combined with --watch/);
+    await expect(
+      createProgram().parseAsync(['node', 'journey', 'batch', config, '--watch', '--ci']),
+    ).rejects.toThrow(/--watch cannot be combined with --ci/);
+  });
 });

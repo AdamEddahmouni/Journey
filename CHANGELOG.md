@@ -8,6 +8,10 @@ Desktop agent program work from main; not part of the v0.3.0 release candidate.
 
 ### Added
 
+- Batch watch mode: `journey batch <config> --watch` records once, then watches the config and
+  referenced project files, debounces bursts by 300 ms, coalesces changes during a run into one
+  pending rerun, reloads project lists on config edits and ignores unrelated files. Core exports
+  `watchBatchFiles`. `--watch` cannot be combined with `--plan` or `--ci`.
 - Batch recording: `journey batch <config>` records multiple browser projects with bounded
   concurrency, continues after per-item failures, supports cancellation, `--plan`, `--no-export`
   and a deterministic JSON report (`--report`). Core exports `runBatch`, `loadBatchConfig` and
