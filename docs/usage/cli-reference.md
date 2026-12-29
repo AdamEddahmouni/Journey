@@ -35,6 +35,7 @@ show whether a flag is active by default.
 | `validate <file>`           | Validate a project against the protocol and semantic rules |
 | `preview <file>`            | Execute a project in a visible browser without recording   |
 | `record <file>`             | Execute, capture and export a demonstration                |
+| `batch <config>`            | Record several projects from a JSON batch config           |
 | `export <run>`              | Re-compose an existing run into MP4, WebM or GIF           |
 | `compose <file>`            | Render a multi-clip composition document (experimental)    |
 | `generate <url>`            | Plan, confirm, then record in one step                     |
@@ -124,6 +125,7 @@ Result payloads:
 | `validate`        | `valid`, `issues`, `project` summary                                                              |
 | `preview`         | `events` (count), `recoveries`, `guard` (when enabled)                                            |
 | `record`          | `runDir`, `videoPath`, `durationMs`, `frameCount`, `output`, `recoveries`, `guard` (when enabled) |
+| `batch`           | `plan`, `concurrency`, `total` with `--plan`; otherwise the full batch report                     |
 | `export`          | `output`                                                                                          |
 | `compose`         | `outputPath`, `frames`, `durationMs`                                                              |
 | `generate`        | `plan`, `run` (`null` when nothing was recorded)                                                  |
@@ -343,6 +345,47 @@ through its visible label instead, and the activation is reported in the progres
 visible label exists, or the control is disabled or hidden from the user, the step fails with a
 hidden-control error naming the reason instead of a click timeout. Journey never forces a click on
 an element the user cannot see.
+
+## `batch <config>`
+
+```text
+journey batch [options] <config>
+```
+
+Records several browser projects from one JSON batch config. A failing project does not stop the
+rest; each item gets its own run directory, and the final summary counts completed, failed and
+skipped projects. Ctrl+C aborts running recordings and skips items not yet started. Relative paths
+in the config resolve against the config file's directory.
+
+```json
+{
+  "schemaVersion": 1,
+  "concurrency": 2,
+  "out": "artifacts/runs",
+  "projects": [
+    { "id": "onboarding", "project": "projects/onboarding.journey.json" },
+    { "project": "projects/checkout.journey.json", "out": "runs/checkout" }
+  ]
+}
+```
+
+Projects are browser v1 projects. `id` is optional (defaults to `project-1`, `project-2`, ...),
+must be unique, and uses letters, digits, `-` and `_`. `out` may be set at config and item level;
+item values win. The config accepts at most 100 projects.
+
+| Option              | Default             | Meaning                                             |
+| ------------------- | ------------------- | --------------------------------------------------- |
+| `--concurrency <n>` | config value or `1` | Maximum parallel recordings (integer from 1 to 16)  |
+| `--report <file>`   | none                | Write the JSON batch report (parents created)       |
+| `--no-export`       | off                 | Capture only; do not compose videos                 |
+| `--plan`            | off                 | Print the resolved plan and paths without recording |
+
+The report is deterministic input order, not completion order: `schemaVersion`, `createdAt`,
+`finishedAt`, `elapsedMs`, `concurrency`, `total`, `completed`, `failed`, `skipped`, and
+`items` (each with `index`, `id`, `projectPath`, `outputDir`, `status`,
+`elapsedMs`, the recording result as `value`, and `error` when failed or skipped). The command
+exits with a runtime failure (1) when any item failed or was skipped, and still writes the report
+and CI result payload.
 
 ## `export <run>`
 

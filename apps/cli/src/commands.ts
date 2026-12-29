@@ -1,10 +1,13 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import {
   agentPlatform,
   aiEndpointIssue,
+  loadBatchConfig,
+  MAX_BATCH_CONCURRENCY,
+  runBatch,
   aiProviderFromEnv,
   checkChromium,
   createDesktopRuntime,
@@ -345,6 +348,95 @@ export function registerCommands(program: Command): void {
     const run = await recordFromOptions(runtime, project, options, options.export === false);
     runtime.report('record', { ok: true, result: run });
   });
+
+  program
+    .command('batch <config>')
+    .description('Record several projects from a batch config')
+    .option('--concurrency <n>', `maximum parallel recordings (1-${MAX_BATCH_CONCURRENCY})`)
+    .option('--report <file>', 'write the JSON batch report')
+    .option('--no-export', 'capture only; do not compose videos')
+    .option('--plan', 'print the resolved batch plan without recording')
+    .action(
+      async (
+        config: string,
+        options: { concurrency?: string; report?: string; export?: boolean; plan?: boolean },
+      ) => {
+        const configPath = resolve(config);
+        if (!existsSync(configPath)) fail(`Batch config not found: ${configPath}.`);
+        let loaded: ReturnType<typeof loadBatchConfig>;
+        try {
+          loaded = loadBatchConfig(configPath);
+        } catch (error) {
+          return fail(error instanceof Error ? error.message : String(error));
+        }
+        const concurrency = parseBatchConcurrency(options.concurrency, loaded.concurrency);
+        if (options.plan) {
+          runtime.info(
+            `Batch plan: ${loaded.items.length} project(s), concurrency ${concurrency}.`,
+          );
+          for (const item of loaded.items) {
+            runtime.info(`${item.id}: ${item.projectPath} -> ${item.outputDir}`);
+          }
+          runtime.report('batch', {
+            ok: true,
+            result: { plan: loaded.items, concurrency, total: loaded.items.length },
+          });
+          return;
+        }
+        runtime.info(
+          `Recording ${loaded.items.length} project(s) with concurrency ${concurrency}.`,
+        );
+        const report = await withInterruptCancellation((signal) =>
+          runBatch(
+            loaded.items,
+            (item, context) => {
+              const project = readProject(item.projectPath);
+              return recordProject(project, {
+                outputDir: item.outputDir,
+                skipExport: options.export === false,
+                signal: context.signal,
+                onProgress: (message) => runtime.info(`[${item.id}] ${message}`),
+              });
+            },
+            {
+              concurrency,
+              signal,
+              onEvent: (event) => {
+                if (event.type === 'complete') {
+                  runtime.info(
+                    `Completed ${event.id} in ${(event.elapsedMs / 1_000).toFixed(1)} s`,
+                  );
+                } else if (event.type === 'fail') {
+                  runtime.info(`Failed ${event.id}: ${event.error}`);
+                } else if (event.type === 'skip') {
+                  runtime.info(`Skipped ${event.id}: ${event.error}`);
+                }
+              },
+            },
+          ),
+        );
+        if (options.report !== undefined) {
+          const reportPath = resolve(options.report);
+          mkdirSync(dirname(reportPath), { recursive: true });
+          writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`);
+          runtime.info(`Wrote batch report to ${reportPath}`);
+        }
+        runtime.info(
+          `\nBatch complete: ${report.completed} completed, ${report.failed} failed, ${report.skipped} skipped in ${(report.elapsedMs / 1_000).toFixed(1)} s.`,
+        );
+        if (report.failed > 0 || report.skipped > 0) {
+          runtime.report('batch', {
+            ok: false,
+            error: new Error(
+              `Batch finished with ${report.failed} failed and ${report.skipped} skipped project(s).`,
+            ),
+            result: report,
+          });
+        } else {
+          runtime.report('batch', { ok: true, result: report });
+        }
+      },
+    );
 
   program
     .command('export <run>')
@@ -1073,6 +1165,17 @@ function assertNever(_value: never): never {
 function parsePlannerMode(value: string): PlannerMode {
   if (value === 'automatic' || value === 'ai' || value === 'manual') return value;
   return fail(`Unknown planner "${value}". Use automatic, ai or manual.`);
+}
+
+function parseBatchConcurrency(value: string | undefined, fallback: number): number {
+  if (value === undefined) return fallback;
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > MAX_BATCH_CONCURRENCY) {
+    return fail(
+      `Batch concurrency must be an integer between 1 and ${MAX_BATCH_CONCURRENCY}, got "${value}".`,
+    );
+  }
+  return parsed;
 }
 
 function parseTheme(value: string | undefined): ThemeName | undefined {
