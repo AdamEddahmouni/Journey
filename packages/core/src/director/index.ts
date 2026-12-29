@@ -29,7 +29,7 @@ import {
   type DiscoveryResult,
 } from '../explorer/index.js';
 import { elementKey, normalizeName } from '../identity.js';
-import { elapsedMs, type PhaseTimings } from '../timings.js';
+import { elapsedMs, type PlanTimings } from '../timings.js';
 import { stripFragment } from '../url.js';
 import {
   bestCandidate,
@@ -410,7 +410,7 @@ export interface PlanResult {
    */
   narrative?: NarrativePlan;
   /** Local wall-clock phase durations for this call; never sent anywhere. */
-  timings: PhaseTimings;
+  timings: PlanTimings;
 }
 
 const DEFAULT_MAX_STEPS = 16;
@@ -461,7 +461,7 @@ export async function plan(request: PlanRequest): Promise<PlanResult> {
   }
   const discoveryMs = request.discovery ? 0 : elapsedMs(discoveryStartedAt);
   const planningStartedAt = performance.now();
-  const timings = (): PhaseTimings => ({
+  const timings = (): PlanTimings => ({
     discoveryMs,
     planningMs: elapsedMs(planningStartedAt),
     planTotalMs: elapsedMs(startedAt),
