@@ -62,6 +62,7 @@ Rules that apply to every provider:
 - `azure` - Azure OpenAI; key `AZURE_OPENAI_API_KEY`; endpoint in `AZURE_OPENAI_ENDPOINT`
 - `cohere` - Cohere Chat v2; key `COHERE_API_KEY`; `https://api.cohere.com/v2`
 - `openrouter` - OpenRouter; key `OPENROUTER_API_KEY`; `https://openrouter.ai/api/v1`
+- `groq` - Groq; key `GROQ_API_KEY`; `https://api.groq.com/openai/v1`
 
 Provider-specific sections below give the exact endpoint, key variable, model example and request
 shape. Some compatible clouds omit `response_format` and rely on the JSON prompt plus validation
@@ -215,6 +216,22 @@ export JOURNEY_AI_MODEL=openai/gpt-5.2
   Choose a routed model that supports JSON-object output and accepts the `json_object` mode.
 - **Model examples:** use the exact OpenRouter model id, including its provider prefix, such as
   `openai/gpt-5.2` or `anthropic/claude-sonnet-5.6`.
+
+## Groq
+
+```sh
+export JOURNEY_AI_PROVIDER=groq
+export GROQ_API_KEY=...
+export JOURNEY_AI_MODEL=llama-3.3-70b-versatile
+```
+
+- **Endpoint:** `https://api.groq.com/openai/v1/chat/completions`; override with
+  `JOURNEY_AI_BASE_URL` for a proxy.
+- **Auth:** `Authorization: Bearer $GROQ_API_KEY` (or `JOURNEY_AI_API_KEY`).
+- **Request:** OpenAI-compatible Chat Completions with `response_format: { "type": "json_object" }`.
+  Choose a Groq model that supports JSON-object output.
+- **Model examples:** `llama-3.3-70b-versatile`, `llama-3.1-8b-instant` or another model available
+  to your account.
 
 ## Status and verification
 
