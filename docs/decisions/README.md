@@ -24,5 +24,6 @@ supersedes the old one. When to open an RFC-style discussion versus writing an A
 | [0008](0008-desktop-capture-method.md)          | Second capture method for desktop perception               | accepted | 2026-12-22 |
 | [0009](0009-desktop-project-schema.md)          | Desktop project schema version 2                           | accepted | 2026-12-24 |
 | [0010](0010-electron-desktop-shell.md)          | Electron desktop shell                                     | accepted | 2026-12-25 |
+| [0012](0012-cloud-ai-providers.md)              | Cloud AI provider adapters and credential handling         | accepted | 2026-12-29 |
 
 <!-- decisions-index:end -->

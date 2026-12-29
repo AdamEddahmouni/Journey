@@ -11,6 +11,7 @@ import {
   Tray,
 } from 'electron';
 import {
+  aiProviderConfigProblem,
   aiProviderFromEnv,
   createModelPlanner,
   createOpenAiCompatibleProvider,
@@ -462,8 +463,10 @@ function registerIpcHandlers(): void {
 
       const ai = aiProviderFromEnv();
       if (ai === undefined) {
-        const error =
-          'AI is not configured. Set JOURNEY_AI_BASE_URL, JOURNEY_AI_API_KEY and JOURNEY_AI_MODEL.';
+        const problem = aiProviderConfigProblem();
+        const error = problem
+          ? `AI is not configured: ${problem}`
+          : 'AI is not configured. Select a provider with JOURNEY_AI_PROVIDER or set JOURNEY_AI_BASE_URL, JOURNEY_AI_API_KEY and JOURNEY_AI_MODEL.';
         publishStatus({ state: 'stopped', caption: error });
         return { ok: false, error };
       }
@@ -483,6 +486,7 @@ function registerIpcHandlers(): void {
         const provider = createOpenAiCompatibleProvider({
           id: 'desktop',
           ai,
+          // Native cloud adapters translate image parts; the provider spec controls vision.
           capabilities: { vision: true },
         });
         const planner = createModelPlanner(provider, { capture: () => surface.capture() });
