@@ -72,6 +72,7 @@ Rules that apply to every provider:
 - `huggingface` - Hugging Face router; key `HF_TOKEN`; `https://router.huggingface.co/v1`
 - `nvidia` - NVIDIA NIM; key `NVIDIA_API_KEY`; `https://integrate.api.nvidia.com/v1`
 - `cerebras` - Cerebras; key `CEREBRAS_API_KEY`; `https://api.cerebras.ai/v1`
+- `sambanova` - SambaNova Cloud; key `SAMBANOVA_API_KEY`; `https://api.sambanova.ai/v1`
 
 Provider-specific sections below give the exact endpoint, key variable, model example and request
 shape. Some compatible clouds omit `response_format` and rely on the JSON prompt plus validation
@@ -400,6 +401,23 @@ export JOURNEY_AI_MODEL=qwen-3.8-27b
 - **Model examples:** use the exact Cerebras model id, such as `qwen-3.8-27b` or
   `gpt-oss-120b` when available to your account.
 - **Aliases:** `cerebras-ai`.
+
+## SambaNova Cloud
+
+```sh
+export JOURNEY_AI_PROVIDER=sambanova
+export SAMBANOVA_API_KEY=...
+export JOURNEY_AI_MODEL=MiniMax-M3.1-Flash
+```
+
+- **Endpoint:** `https://api.sambanova.ai/v1/chat/completions`; override with `JOURNEY_AI_BASE_URL`
+  for a proxy.
+- **Auth:** `Authorization: Bearer $SAMBANOVA_API_KEY` (or `JOURNEY_AI_API_KEY`).
+- **Request:** OpenAI-compatible Chat Completions without `response_format`; Journey requests JSON
+  in the prompt and checks it with validation.
+- **Model examples:** use the exact SambaNova model id, such as `MiniMax-M3.1-Flash`,
+  `gpt-oss-120b` or `GLM-5.3`.
+- **Aliases:** `sambanova-ai`, `samba-nova`.
 
 ## Status and verification
 

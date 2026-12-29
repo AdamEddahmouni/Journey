@@ -13,6 +13,7 @@ import { fireworksProvider } from './ai-providers/fireworks.js';
 import { openAiProvider } from './ai-providers/openai.js';
 import { openRouterProvider } from './ai-providers/openrouter.js';
 import { openAiCompatibleProvider } from './ai-providers/openai-compatible.js';
+import { sambaNovaProvider } from './ai-providers/sambanova.js';
 import { perplexityProvider } from './ai-providers/perplexity.js';
 import { togetherProvider } from './ai-providers/together.js';
 import { xaiProvider } from './ai-providers/xai.js';
@@ -40,6 +41,7 @@ export const AI_PROVIDER_SPECS: readonly AiProviderSpec[] = [
   huggingFaceProvider,
   nvidiaProvider,
   cerebrasProvider,
+  sambaNovaProvider,
 ];
 
 export function findAiProviderSpec(id: string | undefined): AiProviderSpec | undefined {
