@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { frameGaps, verifyMediaOutput } from './verify.js';
 
 /**
@@ -24,7 +24,10 @@ function encode(name: string, extraArgs: string[], filter?: string): string {
   if (filter !== undefined) args.push('-vf', filter);
   args.push(...extraArgs, output);
   const result = spawnSync('ffmpeg', args, { encoding: 'utf8' });
-  expect(result.status, result.stderr).toBe(0);
+  if (result.status !== 0) {
+    const detail = result.stderr.trim() || String(result.error ?? 'no stderr');
+    throw new Error(`ffmpeg failed for ${name} (${String(result.status)}): ${detail}`);
+  }
   return output;
 }
 
@@ -40,12 +43,18 @@ describe('frameGaps', () => {
 });
 
 describe.skipIf(!hasFfmpeg)('verifyMediaOutput', () => {
-  const mp4 = encode('sample.mp4', ['-c:v', 'libx264', '-pix_fmt', 'yuv420p']);
-  const webm = encode('sample.webm', ['-c:v', 'libvpx-vp9', '-b:v', '100k']);
-  const gif = encode('sample.gif', [], 'fps=15,split[a][b];[a]palettegen[p];[b][p]paletteuse');
+  // Fixtures are encoded inside the suite so a skipped run never spawns ffmpeg.
+  let fixtures!: { mp4: string; webm: string; gif: string };
+  beforeAll(() => {
+    fixtures = {
+      mp4: encode('sample.mp4', ['-c:v', 'libx264', '-pix_fmt', 'yuv420p']),
+      webm: encode('sample.webm', ['-c:v', 'libvpx-vp9', '-b:v', '100k']),
+      gif: encode('sample.gif', [], 'fps=15,split[a][b];[a]palettegen[p];[b][p]paletteuse'),
+    };
+  }, 90_000);
 
   it('passes a clean MP4 that matches the expected shape and timing', () => {
-    const report = verifyMediaOutput(mp4, {
+    const report = verifyMediaOutput(fixtures.mp4, {
       format: 'mp4',
       width: 320,
       height: 180,
@@ -71,7 +80,7 @@ describe.skipIf(!hasFfmpeg)('verifyMediaOutput', () => {
   }, 60_000);
 
   it('lists every mismatch against the expected export settings', () => {
-    const report = verifyMediaOutput(mp4, {
+    const report = verifyMediaOutput(fixtures.mp4, {
       format: 'mp4',
       width: 640,
       height: 360,
@@ -90,8 +99,8 @@ describe.skipIf(!hasFfmpeg)('verifyMediaOutput', () => {
 
   it('verifies WebM and GIF exports at their own cadence', () => {
     for (const [format, file] of [
-      ['webm', webm],
-      ['gif', gif],
+      ['webm', fixtures.webm],
+      ['gif', fixtures.gif],
     ] as const) {
       const report = verifyMediaOutput(file, {
         format,
@@ -121,7 +130,7 @@ describe.skipIf(!hasFfmpeg)('verifyMediaOutput', () => {
 
   it('fails a truncated export', () => {
     const truncated = join(directory, 'truncated.mp4');
-    const bytes = readFileSync(mp4);
+    const bytes = readFileSync(fixtures.mp4);
     writeFileSync(truncated, bytes.subarray(0, Math.floor(bytes.length * 0.6)));
     const report = verifyMediaOutput(truncated, { format: 'mp4', frames: 15 });
     expect(report.ok).toBe(false);
