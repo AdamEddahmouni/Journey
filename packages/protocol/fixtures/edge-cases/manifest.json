@@ -1,0 +1,375 @@
+{
+  "schemaVersion": 1,
+  "description": "Deterministic minimal reproducers for protocol edge cases. Every JSON file in this directory except manifest.json is listed here. Expectations are structural schema results; semantic checks live in @journey/core validation.",
+  "cases": [
+    {
+      "id": "negative-wait-duration",
+      "file": "negative-wait-duration.json",
+      "document": "browser",
+      "category": "timing",
+      "expect": "reject"
+    },
+    {
+      "id": "fractional-wait-duration",
+      "file": "fractional-wait-duration.json",
+      "document": "browser",
+      "category": "timing",
+      "expect": "reject"
+    },
+    {
+      "id": "oversized-wait-duration",
+      "file": "oversized-wait-duration.json",
+      "document": "browser",
+      "category": "timing",
+      "expect": "reject"
+    },
+    {
+      "id": "fractional-motion-duration",
+      "file": "fractional-motion-duration.json",
+      "document": "browser",
+      "category": "timing",
+      "expect": "reject"
+    },
+    {
+      "id": "oversized-motion-duration",
+      "file": "oversized-motion-duration.json",
+      "document": "browser",
+      "category": "timing",
+      "expect": "reject"
+    },
+    {
+      "id": "negative-keyframe-time",
+      "file": "negative-keyframe-time.json",
+      "document": "browser",
+      "category": "timing",
+      "expect": "reject"
+    },
+    {
+      "id": "decreasing-keyframes",
+      "file": "decreasing-keyframes.json",
+      "document": "browser",
+      "category": "timing",
+      "expect": "reject"
+    },
+    {
+      "id": "keyframe-time-over-bound",
+      "file": "keyframe-time-over-bound.json",
+      "document": "browser",
+      "category": "timing",
+      "expect": "reject"
+    },
+    {
+      "id": "desktop-negative-at",
+      "file": "desktop-negative-at.json",
+      "document": "desktop",
+      "category": "timing",
+      "expect": "reject"
+    },
+    {
+      "id": "desktop-oversized-hold",
+      "file": "desktop-oversized-hold.json",
+      "document": "desktop",
+      "category": "timing",
+      "expect": "reject"
+    },
+    {
+      "id": "width-too-small",
+      "file": "width-too-small.json",
+      "document": "browser",
+      "category": "bounds",
+      "expect": "reject"
+    },
+    {
+      "id": "width-too-large",
+      "file": "width-too-large.json",
+      "document": "browser",
+      "category": "bounds",
+      "expect": "reject"
+    },
+    {
+      "id": "height-too-large",
+      "file": "height-too-large.json",
+      "document": "browser",
+      "category": "bounds",
+      "expect": "reject"
+    },
+    {
+      "id": "fps-zero",
+      "file": "fps-zero.json",
+      "document": "browser",
+      "category": "bounds",
+      "expect": "reject"
+    },
+    {
+      "id": "fps-too-large",
+      "file": "fps-too-large.json",
+      "document": "browser",
+      "category": "bounds",
+      "expect": "reject"
+    },
+    {
+      "id": "scroll-offset-out-of-range",
+      "file": "scroll-offset-out-of-range.json",
+      "document": "browser",
+      "category": "bounds",
+      "expect": "reject"
+    },
+    {
+      "id": "text-too-long",
+      "file": "text-too-long.json",
+      "document": "browser",
+      "category": "bounds",
+      "expect": "reject"
+    },
+    {
+      "id": "name-too-long",
+      "file": "name-too-long.json",
+      "document": "browser",
+      "category": "bounds",
+      "expect": "reject"
+    },
+    {
+      "id": "name-at-limit",
+      "file": "name-at-limit.json",
+      "document": "browser",
+      "category": "bounds",
+      "expect": "accept"
+    },
+    {
+      "id": "too-many-keyframes",
+      "file": "too-many-keyframes.json",
+      "document": "browser",
+      "category": "bounds",
+      "expect": "reject"
+    },
+    {
+      "id": "max-keyframes",
+      "file": "max-keyframes.json",
+      "document": "browser",
+      "category": "bounds",
+      "expect": "accept"
+    },
+    {
+      "id": "too-many-elements",
+      "file": "too-many-elements.json",
+      "document": "browser",
+      "category": "bounds",
+      "expect": "reject"
+    },
+    {
+      "id": "max-elements",
+      "file": "max-elements.json",
+      "document": "browser",
+      "category": "bounds",
+      "expect": "accept"
+    },
+    {
+      "id": "too-many-steps",
+      "file": "too-many-steps.json",
+      "document": "browser",
+      "category": "bounds",
+      "expect": "reject"
+    },
+    {
+      "id": "max-steps",
+      "file": "max-steps.json",
+      "document": "browser",
+      "category": "bounds",
+      "expect": "accept"
+    },
+    {
+      "id": "infinite-wait-duration",
+      "file": "infinite-wait-duration.json",
+      "document": "browser",
+      "category": "non-finite",
+      "expect": "reject",
+      "note": "Raw JSON 1e999 parses to Infinity."
+    },
+    {
+      "id": "infinite-presentation-width",
+      "file": "infinite-presentation-width.json",
+      "document": "browser",
+      "category": "non-finite",
+      "expect": "reject",
+      "note": "Raw JSON 1e999 parses to Infinity."
+    },
+    {
+      "id": "infinite-keyframe-zoom",
+      "file": "infinite-keyframe-zoom.json",
+      "document": "browser",
+      "category": "non-finite",
+      "expect": "reject",
+      "note": "Raw JSON 1e999 parses to Infinity."
+    },
+    {
+      "id": "null-wait-duration",
+      "file": "null-wait-duration.json",
+      "document": "browser",
+      "category": "non-finite",
+      "expect": "reject"
+    },
+    {
+      "id": "string-wait-duration",
+      "file": "string-wait-duration.json",
+      "document": "browser",
+      "category": "non-finite",
+      "expect": "reject"
+    },
+    {
+      "id": "duplicate-step-ids",
+      "file": "duplicate-step-ids.json",
+      "document": "browser",
+      "category": "conflicting-ids",
+      "expect": "accept",
+      "note": "Duplicate step ids pass the structural schema; semantic validation (validateProject) reports duplicate-step-id."
+    },
+    {
+      "id": "duplicate-element-ids",
+      "file": "duplicate-element-ids.json",
+      "document": "browser",
+      "category": "conflicting-ids",
+      "expect": "reject"
+    },
+    {
+      "id": "duplicate-desktop-step-ids",
+      "file": "duplicate-desktop-step-ids.json",
+      "document": "desktop",
+      "category": "conflicting-ids",
+      "expect": "accept",
+      "note": "Duplicate desktop step ids pass the structural schema; semantic validation reports duplicate step ids."
+    },
+    {
+      "id": "unicode-browser-project",
+      "file": "unicode-browser-project.json",
+      "document": "browser",
+      "category": "unicode",
+      "expect": "accept"
+    },
+    {
+      "id": "unicode-url-path",
+      "file": "unicode-url-path.json",
+      "document": "browser",
+      "category": "unicode",
+      "expect": "accept",
+      "note": "The URL parser accepts Unicode paths and query strings; the hostname stays ASCII."
+    },
+    {
+      "id": "unicode-step-id",
+      "file": "unicode-step-id.json",
+      "document": "browser",
+      "category": "unicode",
+      "expect": "reject",
+      "note": "Step ids are ASCII letters, digits, \"-\" and \"_\"."
+    },
+    {
+      "id": "emoji-name-at-limit",
+      "file": "emoji-name-at-limit.json",
+      "document": "browser",
+      "category": "unicode",
+      "expect": "accept",
+      "note": "60 astral emoji are 60 Unicode code points, within the 120 limit."
+    },
+    {
+      "id": "emoji-name-over-limit",
+      "file": "emoji-name-over-limit.json",
+      "document": "browser",
+      "category": "unicode",
+      "expect": "reject",
+      "note": "Zod counts Unicode code points, not UTF-16 code units: 61 astral emoji are accepted, 121 exceed the 120 limit."
+    },
+    {
+      "id": "unicode-desktop-project",
+      "file": "unicode-desktop-project.json",
+      "document": "desktop",
+      "category": "unicode",
+      "expect": "accept"
+    },
+    {
+      "id": "unknown-action",
+      "file": "unknown-action.json",
+      "document": "browser",
+      "category": "structure",
+      "expect": "reject"
+    },
+    {
+      "id": "null-step",
+      "file": "null-step.json",
+      "document": "browser",
+      "category": "structure",
+      "expect": "reject"
+    },
+    {
+      "id": "missing-schema-version",
+      "file": "missing-schema-version.json",
+      "document": "browser",
+      "category": "structure",
+      "expect": "reject"
+    },
+    {
+      "id": "schema-version-string",
+      "file": "schema-version-string.json",
+      "document": "browser",
+      "category": "structure",
+      "expect": "reject"
+    },
+    {
+      "id": "schema-version-future",
+      "file": "schema-version-future.json",
+      "document": "browser",
+      "category": "structure",
+      "expect": "reject"
+    },
+    {
+      "id": "javascript-url",
+      "file": "javascript-url.json",
+      "document": "browser",
+      "category": "structure",
+      "expect": "reject"
+    },
+    {
+      "id": "invalid-aria-role",
+      "file": "invalid-aria-role.json",
+      "document": "browser",
+      "category": "structure",
+      "expect": "reject"
+    },
+    {
+      "id": "empty-css-selector",
+      "file": "empty-css-selector.json",
+      "document": "browser",
+      "category": "structure",
+      "expect": "reject"
+    },
+    {
+      "id": "desktop-missing-kind",
+      "file": "desktop-missing-kind.json",
+      "document": "desktop",
+      "category": "structure",
+      "expect": "reject",
+      "note": "schemaVersion 2 with project fields needs kind \"desktop\"."
+    },
+    {
+      "id": "desktop-invalid-focus",
+      "file": "desktop-invalid-focus.json",
+      "document": "desktop",
+      "category": "structure",
+      "expect": "reject"
+    },
+    {
+      "id": "desktop-shell-action",
+      "file": "desktop-shell-action.json",
+      "document": "desktop",
+      "category": "structure",
+      "expect": "reject",
+      "note": "The desktop action set is closed: shell actions cannot be expressed."
+    },
+    {
+      "id": "conflicting-desktop-and-composition-markers",
+      "file": "conflicting-desktop-and-composition-markers.json",
+      "document": "desktop",
+      "category": "structure",
+      "expect": "accept",
+      "note": "The desktop schema strips unknown fields; document inspection (inspectProjectDocument) rejects these conflicting markers before parsing."
+    }
+  ]
+}

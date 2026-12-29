@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "name": "演示 🚀 Café — الاختبار",
+  "target": {
+    "url": "http://localhost:3000"
+  },
+  "presentation": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "theme": "dark",
+    "motion": "smooth"
+  },
+  "steps": [
+    {
+      "id": "step-001",
+      "action": "navigate",
+      "url": "http://localhost:3000/路径?q=🚀",
+      "scene": "مقدمة"
+    },
+    {
+      "id": "step-002",
+      "action": "type",
+      "target": {
+        "strategy": "label",
+        "name": "Nom complet — الاسم"
+      },
+      "text": "Zoë 𐍈 日本語"
+    }
+  ]
+}

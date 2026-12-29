@@ -1,0 +1,233 @@
+{
+  "schemaVersion": 1,
+  "name": "Fixture project",
+  "target": {
+    "url": "http://localhost:3000"
+  },
+  "presentation": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "theme": "dark",
+    "motion": "smooth",
+    "elements": [
+      {
+        "id": "el-0",
+        "kind": "caption",
+        "text": "Caption 0"
+      },
+      {
+        "id": "el-1",
+        "kind": "caption",
+        "text": "Caption 1"
+      },
+      {
+        "id": "el-2",
+        "kind": "caption",
+        "text": "Caption 2"
+      },
+      {
+        "id": "el-3",
+        "kind": "caption",
+        "text": "Caption 3"
+      },
+      {
+        "id": "el-4",
+        "kind": "caption",
+        "text": "Caption 4"
+      },
+      {
+        "id": "el-5",
+        "kind": "caption",
+        "text": "Caption 5"
+      },
+      {
+        "id": "el-6",
+        "kind": "caption",
+        "text": "Caption 6"
+      },
+      {
+        "id": "el-7",
+        "kind": "caption",
+        "text": "Caption 7"
+      },
+      {
+        "id": "el-8",
+        "kind": "caption",
+        "text": "Caption 8"
+      },
+      {
+        "id": "el-9",
+        "kind": "caption",
+        "text": "Caption 9"
+      },
+      {
+        "id": "el-10",
+        "kind": "caption",
+        "text": "Caption 10"
+      },
+      {
+        "id": "el-11",
+        "kind": "caption",
+        "text": "Caption 11"
+      },
+      {
+        "id": "el-12",
+        "kind": "caption",
+        "text": "Caption 12"
+      },
+      {
+        "id": "el-13",
+        "kind": "caption",
+        "text": "Caption 13"
+      },
+      {
+        "id": "el-14",
+        "kind": "caption",
+        "text": "Caption 14"
+      },
+      {
+        "id": "el-15",
+        "kind": "caption",
+        "text": "Caption 15"
+      },
+      {
+        "id": "el-16",
+        "kind": "caption",
+        "text": "Caption 16"
+      },
+      {
+        "id": "el-17",
+        "kind": "caption",
+        "text": "Caption 17"
+      },
+      {
+        "id": "el-18",
+        "kind": "caption",
+        "text": "Caption 18"
+      },
+      {
+        "id": "el-19",
+        "kind": "caption",
+        "text": "Caption 19"
+      },
+      {
+        "id": "el-20",
+        "kind": "caption",
+        "text": "Caption 20"
+      },
+      {
+        "id": "el-21",
+        "kind": "caption",
+        "text": "Caption 21"
+      },
+      {
+        "id": "el-22",
+        "kind": "caption",
+        "text": "Caption 22"
+      },
+      {
+        "id": "el-23",
+        "kind": "caption",
+        "text": "Caption 23"
+      },
+      {
+        "id": "el-24",
+        "kind": "caption",
+        "text": "Caption 24"
+      },
+      {
+        "id": "el-25",
+        "kind": "caption",
+        "text": "Caption 25"
+      },
+      {
+        "id": "el-26",
+        "kind": "caption",
+        "text": "Caption 26"
+      },
+      {
+        "id": "el-27",
+        "kind": "caption",
+        "text": "Caption 27"
+      },
+      {
+        "id": "el-28",
+        "kind": "caption",
+        "text": "Caption 28"
+      },
+      {
+        "id": "el-29",
+        "kind": "caption",
+        "text": "Caption 29"
+      },
+      {
+        "id": "el-30",
+        "kind": "caption",
+        "text": "Caption 30"
+      },
+      {
+        "id": "el-31",
+        "kind": "caption",
+        "text": "Caption 31"
+      },
+      {
+        "id": "el-32",
+        "kind": "caption",
+        "text": "Caption 32"
+      },
+      {
+        "id": "el-33",
+        "kind": "caption",
+        "text": "Caption 33"
+      },
+      {
+        "id": "el-34",
+        "kind": "caption",
+        "text": "Caption 34"
+      },
+      {
+        "id": "el-35",
+        "kind": "caption",
+        "text": "Caption 35"
+      },
+      {
+        "id": "el-36",
+        "kind": "caption",
+        "text": "Caption 36"
+      },
+      {
+        "id": "el-37",
+        "kind": "caption",
+        "text": "Caption 37"
+      },
+      {
+        "id": "el-38",
+        "kind": "caption",
+        "text": "Caption 38"
+      },
+      {
+        "id": "el-39",
+        "kind": "caption",
+        "text": "Caption 39"
+      },
+      {
+        "id": "el-40",
+        "kind": "caption",
+        "text": "Caption 40"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "id": "step-001",
+      "action": "navigate",
+      "url": "http://localhost:3000"
+    },
+    {
+      "id": "step-002",
+      "action": "wait",
+      "durationMs": 500
+    }
+  ]
+}

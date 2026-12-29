@@ -12,6 +12,64 @@ Schema version 2 belongs to desktop projects only ([ADR 0009](../decisions/0009-
 Proposed browser changes must use the next free schema version. The experimental multi-clip
 composition document read by `journey compose` is a separate format, not a Journey project.
 
+## Format detection
+
+Two project schemas and the separate composition document share the `schemaVersion` field. A
+reader must classify the document before it decides whether its version is old, current or
+unsupported. `@journey/protocol` exports `inspectProjectDocument(input)` for this decision, plus
+the convenience wrappers `classifyProjectDocument` and `isJourneyProjectDocument`. Inspection is
+pure, browser-safe and never throws.
+
+| Document             | Discriminator                                             | `kind`        | `format`                 | Journey project? |
+| -------------------- | --------------------------------------------------------- | ------------- | ------------------------ | ---------------- |
+| Browser project v1   | `schemaVersion: 1`, no `kind`                             | `browser`     | `journey-project-v1`     | yes              |
+| Desktop project v2   | `schemaVersion: 2`, `kind: "desktop"`                     | `desktop`     | `journey-project-v2`     | yes              |
+| Composition document | `schemaVersion: 2`, `clips` array, no `kind`              | `composition` | `journey-composition-v2` | no               |
+| Anything else        | missing, non-integer or unknown version; markers conflict | `unknown`     | `unknown`                | no               |
+
+The order matters: `schemaVersion: 2` alone is not a project. Without `kind: "desktop"` it is
+either a composition document (`clips`) or an invalid document. Conflicting markers, such as
+`kind: "desktop"` together with `clips`, or `clips` together with project fields (`steps`,
+`target` or `presentation`), are rejected during inspection, before schema parsing. A
+`schemaVersion: 1` document with `clips` is not a composition either.
+
+Inspection is structural, not validation: a browser-shaped document with no steps is still
+classified as browser v1, and the parser then reports the actual schema errors. Unknown and
+future versions produce a reason naming the supported formats instead of a generic schema
+failure. The composition document is experimental and outside the project compatibility
+promise: `journey compose` reads it, while `parseProject`, `anyProjectSchema` and the project
+migrator reject it.
+
+## Migration contract
+
+`migrateProjectDocument(input, { dryRun? })` in `@journey/protocol` is pure and deterministic:
+
+- it classifies the document first, then validates the current format;
+- browser v1 and desktop v2 are both current formats, so each is a validated no-op with
+  `changed: false` and an empty `steps` list; desktop v2 is a separate kind, not a migration of
+  browser v1;
+- it never mutates the input, repeated calls return equal output, and migrating a saved result
+  again produces the same document;
+- unknown or future versions throw `UnsupportedProjectVersionError` (code
+  `unsupported-version`) with `schemaVersion` and `documentKind`; composition documents throw
+  `ProjectMigrationError` with code `not-a-project`; malformed documents throw
+  `ProjectMigrationError` with code `invalid-document` and the source issues as `cause`.
+
+On any failure the original document is unchanged and no partial result exists. A file-level
+caller, such as a future CLI migration command, follows this contract:
+
+1. Read the source JSON and call `migrateProjectDocument(input, { dryRun: true })`. Show the
+   report and change nothing.
+2. Without a dry run, call it again. When `changed` is false, do not write the file.
+3. Before replacing, copy the source to a sibling backup (`<file>.bak`). Write the serialized
+   `document` to a temporary file in the same directory, then rename it over the source.
+4. On any error, remove the temporary file. The source and its backup stay untouched.
+5. Show unsupported-version and invalid-document errors verbatim; never overwrite the source
+   with a guessed conversion.
+
+See [the compatibility promise](../product/compatibility-promise.md) for what each surface
+promises before and at v1.0.
+
 ## Reader support
 
 | Reader or operation                                       | Browser v1                      | Desktop v2                                                    | Notes                                                                                                       |
@@ -338,4 +396,6 @@ v0.1.0 stays valid; an older v1 reader strips fields it does not know (and would
 re-saved the file), so a project using a newer field may need a newer Journey. A breaking browser
 change requires a new schema version and a migration note; schema version 2 is reserved for desktop
 projects. A v1 reader rejects a v2 desktop project explicitly. See
-[Compatibility and migration](../product/compatibility.md).
+[Compatibility and migration](../product/compatibility.md) and the
+[compatibility promise](../product/compatibility-promise.md) for the pre-1.0 contract of every
+surface.

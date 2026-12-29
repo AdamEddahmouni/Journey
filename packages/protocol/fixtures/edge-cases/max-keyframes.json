@@ -1,0 +1,114 @@
+{
+  "schemaVersion": 1,
+  "name": "Fixture project",
+  "target": {
+    "url": "http://localhost:3000"
+  },
+  "presentation": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "theme": "dark",
+    "motion": "smooth"
+  },
+  "steps": [
+    {
+      "id": "step-001",
+      "action": "navigate",
+      "url": "http://localhost:3000"
+    },
+    {
+      "id": "step-002",
+      "action": "click",
+      "target": {
+        "strategy": "role",
+        "role": "button",
+        "name": "Go"
+      },
+      "motion": {
+        "keyframes": [
+          {
+            "atMs": 0,
+            "zoom": 1
+          },
+          {
+            "atMs": 1,
+            "zoom": 1
+          },
+          {
+            "atMs": 2,
+            "zoom": 1
+          },
+          {
+            "atMs": 3,
+            "zoom": 1
+          },
+          {
+            "atMs": 4,
+            "zoom": 1
+          },
+          {
+            "atMs": 5,
+            "zoom": 1
+          },
+          {
+            "atMs": 6,
+            "zoom": 1
+          },
+          {
+            "atMs": 7,
+            "zoom": 1
+          },
+          {
+            "atMs": 8,
+            "zoom": 1
+          },
+          {
+            "atMs": 9,
+            "zoom": 1
+          },
+          {
+            "atMs": 10,
+            "zoom": 1
+          },
+          {
+            "atMs": 11,
+            "zoom": 1
+          },
+          {
+            "atMs": 12,
+            "zoom": 1
+          },
+          {
+            "atMs": 13,
+            "zoom": 1
+          },
+          {
+            "atMs": 14,
+            "zoom": 1
+          },
+          {
+            "atMs": 15,
+            "zoom": 1
+          },
+          {
+            "atMs": 16,
+            "zoom": 1
+          },
+          {
+            "atMs": 17,
+            "zoom": 1
+          },
+          {
+            "atMs": 18,
+            "zoom": 1
+          },
+          {
+            "atMs": 19,
+            "zoom": 1
+          }
+        ]
+      }
+    }
+  ]
+}

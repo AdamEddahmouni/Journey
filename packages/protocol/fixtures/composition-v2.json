@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 2,
+  "name": "Release recap composition",
+  "stage": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30
+  },
+  "theme": "dark",
+  "clips": [
+    {
+      "id": "intro",
+      "kind": "card",
+      "card": {
+        "title": "Release recap",
+        "subtitle": "December 2026",
+        "durationMs": 2500
+      }
+    },
+    {
+      "id": "walkthrough",
+      "kind": "run",
+      "runDir": "artifacts/runs/example-run",
+      "inMs": 0,
+      "outMs": 4000,
+      "transition": {
+        "kind": "fade",
+        "durationMs": 300
+      }
+    }
+  ]
+}

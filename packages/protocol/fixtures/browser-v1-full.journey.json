@@ -1,0 +1,192 @@
+{
+  "schemaVersion": 1,
+  "name": "Full browser walkthrough",
+  "target": {
+    "url": "https://demo.example.test/app"
+  },
+  "presentation": {
+    "width": 1280,
+    "height": 720,
+    "fps": 24,
+    "theme": "light",
+    "motion": "smooth",
+    "stage": {
+      "background": "grid",
+      "radius": 12
+    },
+    "cursor": "dot",
+    "brand": {
+      "name": "Atlas",
+      "accent": "#38bdf8",
+      "font": "serif",
+      "logo": {
+        "text": "Atlas",
+        "position": "top-right"
+      }
+    },
+    "elements": [
+      {
+        "id": "intro",
+        "kind": "title",
+        "text": "Atlas tour",
+        "subtitle": "Synthetic data",
+        "durationMs": 2000
+      },
+      {
+        "id": "chapter-1",
+        "kind": "chapter",
+        "text": "Dashboard",
+        "fromMs": 0,
+        "durationMs": 1500
+      },
+      {
+        "id": "caption-1",
+        "kind": "caption",
+        "text": "A manual caption",
+        "fromMs": 0,
+        "durationMs": 1500
+      },
+      {
+        "id": "lower-1",
+        "kind": "lower-third",
+        "text": "Atlas",
+        "subtitle": "Workspace tour",
+        "fromMs": 0,
+        "durationMs": 1500
+      },
+      {
+        "id": "callout-1",
+        "kind": "callout",
+        "text": "Look here",
+        "region": {
+          "x": 100,
+          "y": 120,
+          "width": 320,
+          "height": 180
+        }
+      },
+      {
+        "id": "highlight-1",
+        "kind": "highlight",
+        "region": {
+          "x": 100,
+          "y": 120,
+          "width": 320,
+          "height": 180
+        }
+      },
+      {
+        "id": "step-1",
+        "kind": "step",
+        "index": 1,
+        "text": "Open the menu",
+        "layer": 3
+      },
+      {
+        "id": "outro",
+        "kind": "end",
+        "text": "Thanks",
+        "anchor": "end"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "id": "step-001",
+      "action": "navigate",
+      "url": "https://demo.example.test/app",
+      "scene": "Opening"
+    },
+    {
+      "id": "step-002",
+      "action": "click",
+      "target": {
+        "strategy": "role",
+        "role": "button",
+        "name": "Open menu"
+      },
+      "motion": {
+        "zoom": 1.25,
+        "durationMs": 800,
+        "keyframes": [
+          {
+            "atMs": 0,
+            "zoom": 1,
+            "easing": "cubic"
+          },
+          {
+            "atMs": 400,
+            "zoom": 1.35,
+            "cursorX": 640,
+            "cursorY": 360
+          },
+          {
+            "atMs": 800,
+            "zoom": 1.1,
+            "easing": "minimum-jerk"
+          }
+        ]
+      }
+    },
+    {
+      "id": "step-003",
+      "action": "hover",
+      "target": {
+        "strategy": "label",
+        "name": "Display name"
+      }
+    },
+    {
+      "id": "step-004",
+      "action": "scroll",
+      "target": {
+        "strategy": "heading",
+        "name": "Features"
+      },
+      "offsetY": 200
+    },
+    {
+      "id": "step-005",
+      "action": "type",
+      "target": {
+        "strategy": "testId",
+        "value": "email"
+      },
+      "text": "demo@example.test",
+      "scene": "Form"
+    },
+    {
+      "id": "step-006",
+      "action": "select",
+      "target": {
+        "strategy": "css",
+        "selector": "#plan"
+      },
+      "value": "team"
+    },
+    {
+      "id": "step-007",
+      "action": "focus",
+      "target": {
+        "strategy": "text",
+        "text": "Continue"
+      }
+    },
+    {
+      "id": "step-008",
+      "action": "assert",
+      "target": {
+        "strategy": "role",
+        "role": "heading",
+        "name": "Welcome"
+      },
+      "state": "visible",
+      "text": "Welcome"
+    },
+    {
+      "id": "step-009",
+      "action": "wait",
+      "durationMs": 750
+    }
+  ]
+}
