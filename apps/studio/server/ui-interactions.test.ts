@@ -338,7 +338,11 @@ describe.skipIf(!hasUi)('Studio UI interactions', () => {
         .count(),
     ).toBe(1);
 
-    // SVG logo uploads are refused before they reach the project.
+    const logoPng = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAABHNCSVQICAgIfAhkiAAAAAFzUkdCAK7OHOkAAAANSURBVAiZY/jPwPAfAAUAAf+rzjaJAAAAAElFTkSuQmCC',
+      'base64',
+    );
+    // SVG and truncated PNG uploads are refused before they reach the project.
     await page.getByLabel('Logo image').setInputFiles({
       name: 'logo.svg',
       mimeType: 'image/svg+xml',
@@ -346,14 +350,18 @@ describe.skipIf(!hasUi)('Studio UI interactions', () => {
     });
     await poll(() => page.getByText('Choose a PNG, JPEG or WebP image.').count()).toBe(1);
     expect(await page.locator('img[alt="Brand logo preview"]').count()).toBe(0);
+    await page.getByLabel('Logo image').setInputFiles({
+      name: 'broken.png',
+      mimeType: 'image/png',
+      buffer: logoPng.subarray(0, 20),
+    });
+    await poll(() => page.getByText(/complete PNG, JPEG or WebP file/).count()).toBe(1);
+    expect(await page.locator('img[alt="Brand logo preview"]').count()).toBe(0);
 
-    const logoPng = Buffer.from(
-      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAABHNCSVQICAgIfAhkiAAAAAFzUkdCAK7OHOkAAAANSURBVAiZY/jPwPAfAAUAAf+rzjaJAAAAAElFTkSuQmCC',
-      'base64',
-    );
+    // A generic file MIME type still works because the bytes decide the format.
     await page.getByLabel('Logo image').setInputFiles({
       name: 'logo.png',
-      mimeType: 'image/png',
+      mimeType: 'application/octet-stream',
       buffer: logoPng,
     });
     await poll(() => page.getByText('Added 1x1 logo image.').count()).toBe(1);

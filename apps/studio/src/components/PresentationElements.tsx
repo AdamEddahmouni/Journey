@@ -1,11 +1,12 @@
 import {
   BRAND_LOGO_IMAGE_LIMITS,
+  detectBrandLogoImageMimeType,
   PRESENTATION_TEMPLATES,
   validateBrandLogoImage,
   type JourneyProject,
   type PresentationElement,
 } from '@journey/protocol';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { LogoPosition } from '../lib/brand-profile.js';
 import { BrandProfileControls } from './BrandProfileControls.js';
 
@@ -58,6 +59,8 @@ export function PresentationElements({
 }) {
   const elements = presentation.elements ?? [];
   const brand = presentation.brand;
+  const brandRef = useRef(brand);
+  brandRef.current = brand;
   const [template, setTemplate] = useState(PRESENTATION_TEMPLATES[0]?.id ?? '');
   const [newKind, setNewKind] = useState<PresentationElement['kind']>('chapter');
   const [logoImageMessage, setLogoImageMessage] = useState('');
@@ -98,16 +101,17 @@ export function PresentationElements({
   };
 
   const setBrand = (patch: Partial<NonNullable<JourneyProject['presentation']['brand']>>) =>
-    onChange({ brand: { ...brand, ...patch } });
+    onChange({ brand: { ...brandRef.current, ...patch } });
 
   const updateLogo = (patch: {
     text?: string | undefined;
     image?: string | undefined;
     position?: LogoPosition | undefined;
   }) => {
-    const text = 'text' in patch ? patch.text : brand?.logo?.text;
-    const image = 'image' in patch ? patch.image : brand?.logo?.image;
-    const position = patch.position ?? brand?.logo?.position;
+    const currentLogo = brandRef.current?.logo;
+    const text = 'text' in patch ? patch.text : currentLogo?.text;
+    const image = 'image' in patch ? patch.image : currentLogo?.image;
+    const position = patch.position ?? currentLogo?.position;
     if (!text && !image) {
       setBrand({ logo: undefined });
       return;
@@ -129,16 +133,21 @@ export function PresentationElements({
       setLogoImageMessage(`Logo image is larger than ${maxKiB} KiB.`);
       return;
     }
-    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
-      setLogoImageMessage('Choose a PNG, JPEG or WebP image.');
-      return;
-    }
     try {
+      const buffer = await file.arrayBuffer();
+      const mimeType = detectBrandLogoImageMimeType(new Uint8Array(buffer));
+      if (!mimeType) {
+        setLogoImageMessage('Choose a PNG, JPEG or WebP image.');
+        return;
+      }
+      // Use the detected type, not the browser's possibly empty file.type, so
+      // the data URL always names the real asset format.
+      const blob = new Blob([buffer], { type: mimeType });
       const dataUrl = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
         reader.onerror = () => reject(reader.error ?? new Error('The file could not be read.'));
-        reader.readAsDataURL(file);
+        reader.readAsDataURL(blob);
       });
       const validation = validateBrandLogoImage(dataUrl);
       if (!validation.ok) {
@@ -493,7 +502,8 @@ export function PresentationElements({
         </label>
         <label className="grid gap-1 text-xs text-neutral-400 sm:col-span-2">
           Logo image (PNG, JPEG or WebP; up to {Math.round(BRAND_LOGO_IMAGE_LIMITS.maxBytes / 1024)}{' '}
-          KiB and {BRAND_LOGO_IMAGE_LIMITS.maxDimension} px per side)
+          KiB, {BRAND_LOGO_IMAGE_LIMITS.maxDimension} px per side and{' '}
+          {BRAND_LOGO_IMAGE_LIMITS.maxPixels.toLocaleString('en-US')} pixels)
           <input
             aria-label="Logo image"
             type="file"

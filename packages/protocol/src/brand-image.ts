@@ -3,9 +3,9 @@
  *
  * A logo image is an embedded base64 data URL so a project stays portable
  * and local: the compositor never fetches a remote URL. Validation checks
- * the media type, base64 shape, byte budget, file signature, image headers
- * and dimensions before any renderer decodes the bytes. SVG is not accepted
- * because it can carry active content.
+ * the media type, base64 shape, byte budget, file signature, image headers,
+ * complete container structure and dimensions before any renderer decodes the
+ * bytes. SVG is not accepted because it can carry active content.
  */
 import { z } from 'zod';
 
@@ -69,8 +69,27 @@ function readUInt32BE(bytes: Uint8Array, offset: number): number {
   );
 }
 
+function readUInt32LE(bytes: Uint8Array, offset: number): number {
+  return (
+    (bytes[offset]! |
+      (bytes[offset + 1]! << 8) |
+      (bytes[offset + 2]! << 16) |
+      (bytes[offset + 3]! << 24)) >>>
+    0
+  );
+}
+
 function readUInt24LE(bytes: Uint8Array, offset: number): number {
   return bytes[offset]! | (bytes[offset + 1]! << 8) | (bytes[offset + 2]! << 16);
+}
+
+function readFourCC(bytes: Uint8Array, offset: number): string {
+  return String.fromCharCode(
+    bytes[offset]!,
+    bytes[offset + 1]!,
+    bytes[offset + 2]!,
+    bytes[offset + 3]!,
+  );
 }
 
 function isPng(bytes: Uint8Array): boolean {
@@ -105,13 +124,48 @@ function isWebp(bytes: Uint8Array): boolean {
   );
 }
 
+/** Detect a supported logo format from its file signature, or null. */
+export function detectBrandLogoImageMimeType(bytes: Uint8Array): BrandLogoImageMimeType | null {
+  if (isPng(bytes)) return 'image/png';
+  if (isJpeg(bytes)) return 'image/jpeg';
+  if (isWebp(bytes)) return 'image/webp';
+  return null;
+}
+
 function pngSize(bytes: Uint8Array): { width: number; height: number } | null {
   if (bytes.length < 33) return null;
-  if (readUInt32BE(bytes, 8) !== 13) return null;
-  if (bytes[12] !== 0x49 || bytes[13] !== 0x48 || bytes[14] !== 0x44 || bytes[15] !== 0x52) {
-    return null;
+  let offset = 8;
+  let width = 0;
+  let height = 0;
+  let sawHeader = false;
+  let sawImageData = false;
+  let sawEnd = false;
+  while (offset + 12 <= bytes.length) {
+    const length = readUInt32BE(bytes, offset);
+    const type = readFourCC(bytes, offset + 4);
+    const dataStart = offset + 8;
+    const dataEnd = dataStart + length;
+    if (dataEnd + 4 > bytes.length) return null;
+    if (!sawHeader) {
+      if (type !== 'IHDR' || length !== 13) return null;
+      width = readUInt32BE(bytes, dataStart);
+      height = readUInt32BE(bytes, dataStart + 4);
+      if (width === 0 || height === 0) return null;
+      sawHeader = true;
+    } else if (type === 'IHDR') {
+      return null;
+    } else if (type === 'IDAT') {
+      if (length > 0) sawImageData = true;
+    } else if (type === 'IEND') {
+      if (length !== 0) return null;
+      sawEnd = true;
+      offset = dataEnd + 4;
+      break;
+    }
+    offset = dataEnd + 4;
   }
-  return { width: readUInt32BE(bytes, 16), height: readUInt32BE(bytes, 20) };
+  if (!sawHeader || !sawImageData || !sawEnd || offset !== bytes.length) return null;
+  return { width, height };
 }
 
 const JPEG_SOF_MARKERS = new Set([
@@ -119,9 +173,7 @@ const JPEG_SOF_MARKERS = new Set([
 ]);
 
 function jpegSize(bytes: Uint8Array): { width: number; height: number } | null {
-  if (bytes.length < 4 || bytes[bytes.length - 2] !== 0xff || bytes[bytes.length - 1] !== 0xd9) {
-    return null;
-  }
+  if (bytes.length < 4) return null;
   let offset = 2;
   let size: { width: number; height: number } | null = null;
   while (offset + 1 < bytes.length) {
@@ -130,7 +182,7 @@ function jpegSize(bytes: Uint8Array): { width: number; height: number } | null {
     if (offset >= bytes.length) return null;
     const marker = bytes[offset]!;
     offset += 1;
-    if (marker === 0xd9 || marker === 0xda) break;
+    if (marker === 0xd9 || marker === 0xd8) return null;
     if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) continue;
     if (offset + 2 > bytes.length) return null;
     const length = readUInt16BE(bytes, offset);
@@ -138,54 +190,82 @@ function jpegSize(bytes: Uint8Array): { width: number; height: number } | null {
     if (JPEG_SOF_MARKERS.has(marker)) {
       if (length < 7) return null;
       size = { height: readUInt16BE(bytes, offset + 3), width: readUInt16BE(bytes, offset + 5) };
-      // Keep scanning only far enough to prove the headers are not malformed;
-      // after SOS the entropy-coded data is opaque.
     }
-    offset += length;
-  }
-  return size;
-}
-
-function webpSize(bytes: Uint8Array): { width: number; height: number } | null {
-  if (bytes.length < 20) return null;
-  const riffSize = bytes[4]! | (bytes[5]! << 8) | (bytes[6]! << 16) | (bytes[7]! << 24);
-  if (riffSize + 8 > bytes.length) return null;
-  const fourcc = String.fromCharCode(bytes[12]!, bytes[13]!, bytes[14]!, bytes[15]!);
-  const chunkSize = bytes[16]! | (bytes[17]! << 8) | (bytes[18]! << 16) | (bytes[19]! << 24);
-  if (chunkSize < 5 || 20 + chunkSize > bytes.length) return null;
-  if (fourcc === 'VP8X') {
-    if (chunkSize < 10) return null;
-    return { width: readUInt24LE(bytes, 24) + 1, height: readUInt24LE(bytes, 27) + 1 };
-  }
-  if (fourcc === 'VP8 ') {
-    if (chunkSize < 10) return null;
-    if (bytes[23] !== 0x9d || bytes[24] !== 0x01 || bytes[25] !== 0x2a) return null;
-    return {
-      width: (bytes[26]! | (bytes[27]! << 8)) & 0x3fff,
-      height: (bytes[28]! | (bytes[29]! << 8)) & 0x3fff,
-    };
-  }
-  if (fourcc === 'VP8L') {
-    if (chunkSize < 5 || bytes[20] !== 0x2f) return null;
-    const bits = (bytes[21]! | (bytes[22]! << 8) | (bytes[23]! << 16) | (bytes[24]! << 24)) >>> 0;
-    return { width: (bits & 0x3fff) + 1, height: ((bits >> 14) & 0x3fff) + 1 };
+    const segmentEnd = offset + length;
+    if (marker === 0xda) {
+      // A scan needs a frame header and at least one entropy-coded byte before
+      // EOI. Progressive JPEGs may have several scans; scanning to EOI is safe
+      // because 0xFF bytes inside entropy data are stuffed or restart markers.
+      if (!size || segmentEnd >= bytes.length) return null;
+      let endOfImage = -1;
+      for (let index = segmentEnd; index + 1 < bytes.length; index += 1) {
+        if (bytes[index] === 0xff && bytes[index + 1] === 0xd9) {
+          endOfImage = index;
+          break;
+        }
+      }
+      if (endOfImage === -1 || endOfImage === segmentEnd) return null;
+      return size;
+    }
+    offset = segmentEnd;
   }
   return null;
 }
 
-function validateBytes(mimeType: BrandLogoImageMimeType, bytes: Uint8Array): BrandLogoImageResult {
-  let detected: BrandLogoImageMimeType | null = null;
-  let size: { width: number; height: number } | null = null;
-  if (isPng(bytes)) {
-    detected = 'image/png';
-    size = pngSize(bytes);
-  } else if (isJpeg(bytes)) {
-    detected = 'image/jpeg';
-    size = jpegSize(bytes);
-  } else if (isWebp(bytes)) {
-    detected = 'image/webp';
-    size = webpSize(bytes);
+function webpSize(bytes: Uint8Array): { width: number; height: number } | null {
+  if (bytes.length < 20) return null;
+  const riffSize = readUInt32LE(bytes, 4);
+  if (riffSize < 4 || riffSize + 8 > bytes.length) return null;
+  let offset = 12;
+  let canvas: { width: number; height: number } | null = null;
+  let image: { width: number; height: number } | null = null;
+  while (offset + 8 <= bytes.length) {
+    const fourcc = readFourCC(bytes, offset);
+    const chunkSize = readUInt32LE(bytes, offset + 4);
+    const dataStart = offset + 8;
+    const dataEnd = dataStart + chunkSize;
+    const paddedEnd = dataEnd + (chunkSize % 2);
+    if (dataEnd > bytes.length || paddedEnd > bytes.length) return null;
+    if (fourcc === 'VP8X') {
+      if (chunkSize < 10) return null;
+      canvas = {
+        width: readUInt24LE(bytes, dataStart + 4) + 1,
+        height: readUInt24LE(bytes, dataStart + 7) + 1,
+      };
+    } else if (fourcc === 'VP8 ') {
+      if (chunkSize < 10) return null;
+      if (
+        bytes[dataStart + 3] !== 0x9d ||
+        bytes[dataStart + 4] !== 0x01 ||
+        bytes[dataStart + 5] !== 0x2a
+      ) {
+        return null;
+      }
+      image = {
+        width: (bytes[dataStart + 6]! | (bytes[dataStart + 7]! << 8)) & 0x3fff,
+        height: (bytes[dataStart + 8]! | (bytes[dataStart + 9]! << 8)) & 0x3fff,
+      };
+    } else if (fourcc === 'VP8L') {
+      if (chunkSize < 5 || bytes[dataStart] !== 0x2f) return null;
+      const bits = readUInt32LE(bytes, dataStart + 1);
+      image = { width: (bits & 0x3fff) + 1, height: ((bits >> 14) & 0x3fff) + 1 };
+    }
+    offset = paddedEnd;
   }
+  if (!image) return null;
+  return canvas ?? image;
+}
+
+function validateBytes(mimeType: BrandLogoImageMimeType, bytes: Uint8Array): BrandLogoImageResult {
+  const detected = detectBrandLogoImageMimeType(bytes);
+  const size =
+    detected === 'image/png'
+      ? pngSize(bytes)
+      : detected === 'image/jpeg'
+        ? jpegSize(bytes)
+        : detected === 'image/webp'
+          ? webpSize(bytes)
+          : null;
   if (!detected || !size) {
     return {
       ok: false,

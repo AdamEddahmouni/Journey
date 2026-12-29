@@ -377,6 +377,9 @@ describe('compositor rendering', () => {
     const logoBuffer = logoCanvas.toBuffer('image/png');
     const logoImage = await loadImage(logoBuffer);
     const logoUrl = `data:image/png;base64,${logoBuffer.toString('base64')}`;
+    expect(() => render({ name: 'Atlas', logo: { image: logoUrl, position: 'top-left' } })).toThrow(
+      'Brand logo image was not prepared',
+    );
     expect(
       changedPixels(
         render({ name: 'Atlas', logo: { image: logoUrl, position: 'bottom-left' } }, logoImage),

@@ -102,6 +102,7 @@ describe('PresentationElements', () => {
     expect(markup).toContain('aria-label="Logo image"');
     expect(markup).toContain('type="file"');
     expect(markup).toContain('accept="image/png,image/jpeg,image/webp"');
+    expect(markup).toContain('2,000,000 pixels');
     expect(markup).toContain('alt="Brand logo preview"');
     expect(markup).toContain(`src="${image}"`);
     expect(markup).toContain('Remove logo image');

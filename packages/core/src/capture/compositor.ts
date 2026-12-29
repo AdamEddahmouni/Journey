@@ -1261,6 +1261,9 @@ function drawPresentationElement(
 /** A subtle, persistent brand mark in one corner. */
 function drawBrandMark(ctx: SKRSContext2D, state: DrawState): void {
   const brand: Brand | undefined = state.brand;
+  if (brand?.logo?.image && !state.brandLogo) {
+    throw new Error('Brand logo image was not prepared for drawing.');
+  }
   const image = brand?.logo?.image ? state.brandLogo : null;
   // A logo image is the mark; only fall back to the brand name when there is
   // neither logo text nor an image.

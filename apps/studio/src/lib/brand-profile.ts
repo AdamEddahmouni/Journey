@@ -8,12 +8,7 @@
  * declaration and the accent contrast against the dark and light stage
  * backdrops. Nothing leaves the browser.
  */
-import {
-  BRAND_LOGO_POSITIONS,
-  logoImageDataUrlSchema,
-  validateBrandLogoImage,
-  type Brand,
-} from '@journey/protocol';
+import { BRAND_LOGO_POSITIONS, brandLogoSchema, type Brand } from '@journey/protocol';
 import { z } from 'zod';
 
 export const BRAND_PROFILE_CACHE_NAME = 'journey.brand.v1';
@@ -37,22 +32,7 @@ export const brandProfileSchema = z.object({
   name: z.string().trim().min(1).max(60).optional(),
   accent: hexColourSchema.transform((value) => value.toLowerCase()),
   font: z.enum(BRAND_FONTS),
-  logo: z
-    .object({
-      text: z.string().trim().min(1).max(40).optional(),
-      image: logoImageDataUrlSchema.optional(),
-      position: z.enum(LOGO_POSITIONS),
-    })
-    .superRefine((logo, context) => {
-      if (logo.text === undefined && logo.image === undefined) {
-        context.addIssue({
-          code: 'custom',
-          message: 'A brand logo needs text, an image, or both.',
-          path: [],
-        });
-      }
-    })
-    .optional(),
+  logo: brandLogoSchema.optional(),
   rights: z.object({
     confirmed: z.literal(true),
     holder: z.string().trim().min(1).max(80),
@@ -220,12 +200,6 @@ export function brandProfileFromInput(input: BrandProfileInput): {
       message: 'Logo text cannot contain control characters.',
     });
   }
-  if (logoImage !== undefined) {
-    const image = validateBrandLogoImage(logoImage);
-    if (!image.ok) {
-      issues.push({ code: 'invalid-logo', severity: 'error', message: image.error });
-    }
-  }
   if (!input.rightsConfirmed) {
     issues.push({
       code: 'rights-not-confirmed',
@@ -296,7 +270,7 @@ export function brandFromProfile(profile: BrandProfile): Brand {
           logo: {
             ...(profile.logo.text ? { text: profile.logo.text } : {}),
             ...(profile.logo.image ? { image: profile.logo.image } : {}),
-            position: profile.logo.position,
+            ...(profile.logo.position ? { position: profile.logo.position } : {}),
           },
         }
       : {}),
