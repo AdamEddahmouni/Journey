@@ -63,6 +63,7 @@ import {
 import type { Command } from 'commander';
 import { askConfirmation, CliUsageError, createRuntime, type CliRuntime } from './ci.js';
 import { runMcpServer } from './mcp.js';
+import { registerVerifyCommands } from './verify.js';
 
 /**
  * The CLI contract from the MVP specification (section 7.4). Commands are
@@ -706,6 +707,8 @@ export function registerCommands(program: Command): void {
     .command('doctor [project]')
     .description('Diagnose installation and dependency problems, and validate a project file')
     .action((project?: string) => runDoctor(runtime, project));
+
+  registerVerifyCommands(program, runtime);
 
   const session = program
     .command('session')
