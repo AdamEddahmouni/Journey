@@ -689,6 +689,73 @@ describe('Anthropic provider protocol', () => {
   });
 });
 
+describe('Google Gemini provider protocol', () => {
+  it('uses generateContent, x-goog-api-key and Gemini content parts', async () => {
+    const requests: Array<{
+      url?: string;
+      headers: Record<string, string | string[] | undefined>;
+      body: Record<string, unknown>;
+    }> = [];
+    const server = createServer((request, response) => {
+      let raw = '';
+      request.on('data', (chunk: Buffer) => {
+        raw += chunk.toString();
+      });
+      request.on('end', () => {
+        requests.push({
+          url: request.url,
+          headers: request.headers,
+          body: JSON.parse(raw) as Record<string, unknown>,
+        });
+        response.writeHead(200, { 'content-type': 'application/json' }).end(
+          JSON.stringify({
+            candidates: [
+              { content: { parts: [{ text: JSON.stringify({ steps: [navigate, clickStart] }) }] } },
+            ],
+            usageMetadata: { promptTokenCount: 9, candidatesTokenCount: 4 },
+          }),
+        );
+      });
+    });
+    servers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    if (address === null || typeof address === 'string') throw new Error('No server address.');
+    const result = await plan({
+      url: discovery.startUrl,
+      mode: 'ai',
+      discovery,
+      ai: {
+        provider: 'google',
+        baseUrl: `http://127.0.0.1:${address.port}/v1beta`,
+        apiKey: 'gemini-secret-key',
+        model: 'models/gemini-test',
+      },
+    });
+    expect(result.planner).toBe('ai');
+    expect(result.steps.map((step) => step.action)).toEqual(['navigate', 'click']);
+    expect(requests).toHaveLength(1);
+    const request = requests[0]!;
+    expect(request.url).toBe('/v1beta/models/gemini-test:generateContent');
+    expect(request.headers['x-goog-api-key']).toBe('gemini-secret-key');
+    expect(request.headers.authorization).toBeUndefined();
+    expect(JSON.stringify(request.body.systemInstruction)).toMatch(/You are the Journey Director/);
+    const contents = request.body.contents as Array<{ role: string; parts: unknown[] }>;
+    expect(contents.map((entry) => entry.role)).toEqual(['user']);
+    expect(request.body.generationConfig).toMatchObject({
+      maxOutputTokens: 2_000,
+      responseMimeType: 'application/json',
+    });
+    expect(
+      aiProviderFromEnv({
+        JOURNEY_AI_PROVIDER: 'google',
+        GOOGLE_API_KEY: 'google-key',
+        JOURNEY_AI_MODEL: 'gemini-test',
+      }),
+    ).toMatchObject({ provider: 'google', apiKey: 'google-key' });
+  });
+});
+
 describe('AI provider registry', () => {
   it('keeps provider ids, aliases and defaults consistent', () => {
     const ids = AI_PROVIDER_SPECS.map((spec) => spec.id);
