@@ -134,7 +134,6 @@ describe('ApplicationMapView', () => {
         planned: new Set<string>(),
         excluded: new Set([JSON.stringify({ strategy: 'role', role: 'textbox', name: 'Email' })]),
         onToggleExcluded: () => {},
-        onAddStep: () => {},
         canAddSteps: false,
       }),
     );
@@ -152,7 +151,6 @@ describe('ApplicationMapView', () => {
         steps: [],
         excluded: new Set<string>(),
         onToggleExcluded: () => {},
-        onAddStep: () => {},
         notes: [],
         canAddSteps: false,
       }),

@@ -31,7 +31,7 @@ import {
 } from '@napi-rs/canvas';
 import { z } from 'zod';
 import { drawStage, encoderSettings, THEMES, type ThemeName } from '../capture/compositor.js';
-import { assertSafeFrameFileName } from '../capture/frames.js';
+import { assertSafeFrameFileName, isSafeFrameFileName } from '../capture/frames.js';
 import { stageLayout } from '../capture/layout.js';
 import {
   applyKeyframeMotion,
@@ -282,8 +282,7 @@ function readRunAssets(runDir: string): RunAssets {
   if (!Array.isArray(rawFrames)) throw new Error(`frames.json is invalid in ${runDir}.`);
   const frames: CapturedFrame[] = rawFrames.map((frame) => {
     if (
-      typeof frame.file !== 'string' ||
-      !/^(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9._-]*$/.test(frame.file) ||
+      !isSafeFrameFileName(frame.file) ||
       typeof frame.tMs !== 'number' ||
       !Number.isFinite(frame.tMs) ||
       frame.tMs < 0

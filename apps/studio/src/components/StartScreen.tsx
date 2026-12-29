@@ -284,7 +284,6 @@ export function StartScreen({
           steps={[]}
           excluded={excluded}
           onToggleExcluded={onToggleExcluded}
-          onAddStep={() => {}}
           notes={[]}
           canAddSteps={false}
         />
