@@ -62,6 +62,7 @@ Rules that apply to every provider:
 | `anthropic`         | Anthropic Messages API | `ANTHROPIC_API_KEY`       | `https://api.anthropic.com/v1`                     |
 | `google`            | Google Gemini API      | `GEMINI_API_KEY`          | `https://generativelanguage.googleapis.com/v1beta` |
 | `azure`             | Azure OpenAI           | `AZURE_OPENAI_API_KEY`    | `AZURE_OPENAI_ENDPOINT` (required)                 |
+| `cohere`            | Cohere Chat v2         | `COHERE_API_KEY`          | `https://api.cohere.com/v2`                        |
 
 Provider-specific sections below give the exact endpoint, key variable, model example and request
 shape. Some compatible clouds omit `response_format` and rely on the JSON prompt plus validation
@@ -180,6 +181,25 @@ export AZURE_OPENAI_API_VERSION=2024-10-21
 - **Request:** Chat Completions with `response_format: { "type": "json_object" }`; the deployment's
   model must support JSON-object output.
 - **Aliases:** `azure-openai`.
+
+## Cohere
+
+```sh
+export JOURNEY_AI_PROVIDER=cohere
+export COHERE_API_KEY=...
+export JOURNEY_AI_MODEL=command-a-plus-05-2026
+```
+
+- **Endpoint:** `https://api.cohere.com/v2/chat`; override with `JOURNEY_AI_BASE_URL` for a
+  compatible proxy.
+- **Auth:** `Authorization: Bearer $COHERE_API_KEY` (or `JOURNEY_AI_API_KEY`).
+- **Request:** v2 Chat messages with `model`, `temperature` and `max_tokens`. Journey does not send
+  `response_format`; the prompt asks for JSON and the normal validation repair applies.
+- **Response:** reads text blocks from `message.content` and token usage from
+  `usage.tokens` (with `usage.billed_units` fallback).
+- **Model examples:** `command-a-plus-05-2026`, `command-a-03-2025` or another chat model
+  available to your account.
+- **Aliases:** `cohere-v2`.
 
 ## Status and verification
 
