@@ -55,10 +55,11 @@ Rules that apply to every provider:
 
 ## Supported providers
 
-| Provider id         | Service                | Standard API key variable | Default endpoint            |
-| ------------------- | ---------------------- | ------------------------- | --------------------------- |
-| `openai-compatible` | Generic compatible API | `JOURNEY_AI_API_KEY`      | set `JOURNEY_AI_BASE_URL`   |
-| `openai`            | OpenAI API             | `OPENAI_API_KEY`          | `https://api.openai.com/v1` |
+| Provider id         | Service                | Standard API key variable | Default endpoint               |
+| ------------------- | ---------------------- | ------------------------- | ------------------------------ |
+| `openai-compatible` | Generic compatible API | `JOURNEY_AI_API_KEY`      | set `JOURNEY_AI_BASE_URL`      |
+| `openai`            | OpenAI API             | `OPENAI_API_KEY`          | `https://api.openai.com/v1`    |
+| `anthropic`         | Anthropic Messages API | `ANTHROPIC_API_KEY`       | `https://api.anthropic.com/v1` |
 
 Provider-specific sections below give the exact endpoint, key variable, model example and request
 shape. Some compatible clouds omit `response_format` and rely on the JSON prompt plus validation
@@ -117,6 +118,25 @@ export JOURNEY_AI_MODEL=gpt-6.3-astra
 - **Model examples:** `gpt-6.3-astra`, `gpt-6.2-sol` or another chat model available to your
   account. Use an organization or project scoped key if your workspace requires one.
 - **Aliases:** `openai-api`.
+
+## Anthropic
+
+```sh
+export JOURNEY_AI_PROVIDER=anthropic
+export ANTHROPIC_API_KEY=...
+export JOURNEY_AI_MODEL=claude-sonnet-5-6
+```
+
+- **Endpoint:** `https://api.anthropic.com/v1/messages`; override with `JOURNEY_AI_BASE_URL` only
+  when using a compatible proxy.
+- **Auth:** `Authorization: Bearer $ANTHROPIC_API_KEY` (or `JOURNEY_AI_API_KEY`) and
+  `anthropic-version: 2026-10-21`.
+- **Request:** the system prompt is sent in Anthropic's top-level `system` field, conversation
+  messages use `user` and `assistant` roles, and `max_tokens` is required by the API. Journey does
+  not send `response_format`; the prompt asks for JSON and the normal validation repair applies.
+- **Model examples:** `claude-sonnet-5-6`, `claude-opus-5-6`, `claude-haiku-5-5` or another model
+  id available to your account.
+- **Aliases:** `claude`.
 
 ## Status and verification
 
