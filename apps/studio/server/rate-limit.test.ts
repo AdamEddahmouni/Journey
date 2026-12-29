@@ -56,4 +56,40 @@ describe('Studio request rate limiting', () => {
     const allowed = await instance.inject({ method: 'GET', url: '/api/health', headers: host });
     expect(allowed.statusCode).toBe(200);
   });
+
+  it('declares an explicit limit on filesystem routes and enforces it', async () => {
+    const instance = await server({ max: 2, timeWindow: 60_000 });
+    for (const url of [
+      '/api/runs/valid/video',
+      '/api/batches/batch-test-0001/outputs/run-a/output-1',
+    ]) {
+      const first = await instance.inject({ method: 'GET', url, headers: host });
+      expect(first.headers['x-ratelimit-limit'], url).toBe('2');
+      const second = await instance.inject({ method: 'GET', url, headers: host });
+      expect(second.headers['x-ratelimit-limit'], url).toBe('2');
+      const limited = await instance.inject({ method: 'GET', url, headers: host });
+      expect(limited.statusCode, url).toBe(429);
+      expect(limited.json()).toEqual({ error: expect.stringContaining('Rate limit exceeded') });
+    }
+  });
+
+  it('uses a tighter default limit for batch routes than the global default', async () => {
+    directory = mkdtempSync(join(tmpdir(), 'journey-studio-rate-'));
+    app = await createStudioServer({
+      port: 4317,
+      runsDir: join(directory, 'runs'),
+      projectsDir: join(directory, 'projects'),
+      uiDir: join(directory, 'missing-ui'),
+    });
+    const listed = await app.inject({ method: 'GET', url: '/api/batches', headers: host });
+    expect(listed.statusCode).toBe(200);
+    expect(listed.headers['x-ratelimit-limit']).toBe('120');
+    const output = await app.inject({
+      method: 'GET',
+      url: '/api/batches/batch-test-0001/outputs/run-a/output-1',
+      headers: host,
+    });
+    expect(output.statusCode).toBe(404);
+    expect(output.headers['x-ratelimit-limit']).toBe('120');
+  });
 });

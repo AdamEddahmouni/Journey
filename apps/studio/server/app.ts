@@ -54,6 +54,12 @@ import type {
   SessionSummary,
   SignalDemoResponse,
 } from '../shared/types.js';
+import {
+  StudioBatchConflictError,
+  StudioBatchManager,
+  StudioBatchNotFoundError,
+  StudioBatchValidationError,
+} from './batches.js';
 import { JobManager, type Job } from './jobs.js';
 import { ProjectStore } from './projects.js';
 
@@ -149,12 +155,14 @@ export async function createStudioServer(
   // after the sockets close - and an open SSE stream stays open for exactly as
   // long as its job runs, which is the case shutdown must interrupt.
   app.addHook('preClose', async () => {
+    await batches.shutdown();
     const drained = await jobs.shutdown();
     // A job that ignored its abort signal must not keep the process alive
     // forever: after the bounded drain, drop the remaining connections.
     if (!drained) app.server.closeAllConnections();
   });
   const projects = new ProjectStore(projectsDir);
+  const batches = new StudioBatchManager({ runsDir });
   const sessionToken = randomUUID();
   // Capability checks spawn tools; run them once for the server lifetime.
   const healthCapabilities = options.healthCapabilities ?? defaultHealthCapabilities();
@@ -200,6 +208,12 @@ export async function createStudioServer(
     max: options.rateLimit?.max ?? 600,
     timeWindow: options.rateLimit?.timeWindow ?? 60_000,
   });
+  // Routes that read files also declare their own limit, so the guarantee is
+  // visible at the route and does not depend on the global default alone.
+  const fileRouteRateLimit = {
+    max: options.rateLimit?.max ?? 120,
+    timeWindow: options.rateLimit?.timeWindow ?? 60_000,
+  };
 
   app.get('/api/health', async () => {
     const ai = aiProviderFromEnv();
@@ -355,13 +369,17 @@ export async function createStudioServer(
     return manifest;
   });
 
-  app.get<{ Params: { id: string } }>('/api/runs/:id/video', (request, reply) => {
-    const manifest = findRun(request.params.id);
-    if (!manifest) return reply.code(404).send({ error: 'Run not found.' });
-    const videoPath = resolveRunVideo(runsDir, manifest);
-    if (!videoPath) return reply.code(404).send({ error: 'This run has no exported video.' });
-    return sendVideo(request, reply, videoPath);
-  });
+  app.get<{ Params: { id: string } }>(
+    '/api/runs/:id/video',
+    { config: { rateLimit: fileRouteRateLimit } },
+    (request, reply) => {
+      const manifest = findRun(request.params.id);
+      if (!manifest) return reply.code(404).send({ error: 'Run not found.' });
+      const videoPath = resolveRunVideo(runsDir, manifest);
+      if (!videoPath) return reply.code(404).send({ error: 'This run has no exported video.' });
+      return sendVideo(request, reply, videoPath);
+    },
+  );
 
   app.post<{ Params: { id: string }; Body: ExportRequest }>(
     '/api/runs/:id/export',
@@ -472,6 +490,96 @@ export async function createStudioServer(
     request.raw.on('close', () => job.emitter.off('event', listener));
     return reply;
   });
+
+  // Batch exports: jobs name existing runs by id. Output paths are derived
+  // from validated ids and every served file is re-checked for containment.
+  const sendBatchError = (reply: FastifyReply, error: unknown): FastifyReply => {
+    if (error instanceof StudioBatchValidationError) {
+      return reply.code(400).send({ error: error.message });
+    }
+    if (error instanceof StudioBatchNotFoundError) {
+      return reply.code(404).send({ error: error.message });
+    }
+    if (error instanceof StudioBatchConflictError) {
+      return reply.code(409).send({ error: error.message });
+    }
+    throw error;
+  };
+
+  app.get('/api/batches', { config: { rateLimit: fileRouteRateLimit } }, async () => ({
+    batches: batches.list(),
+  }));
+
+  app.post<{ Body: unknown }>(
+    '/api/batches',
+    { config: { rateLimit: fileRouteRateLimit } },
+    async (request, reply) => {
+      try {
+        return reply.code(202).send(batches.create(request.body));
+      } catch (error) {
+        return sendBatchError(reply, error);
+      }
+    },
+  );
+
+  app.get<{ Params: { id: string } }>(
+    '/api/batches/:id',
+    { config: { rateLimit: fileRouteRateLimit } },
+    async (request, reply) => {
+      try {
+        return batches.get(request.params.id);
+      } catch (error) {
+        return sendBatchError(reply, error);
+      }
+    },
+  );
+
+  app.post<{ Params: { id: string } }>(
+    '/api/batches/:id/cancel',
+    { config: { rateLimit: fileRouteRateLimit } },
+    async (request, reply) => {
+      try {
+        return reply.code(202).send(batches.cancel(request.params.id));
+      } catch (error) {
+        return sendBatchError(reply, error);
+      }
+    },
+  );
+
+  app.post<{ Params: { id: string } }>(
+    '/api/batches/:id/resume',
+    { config: { rateLimit: fileRouteRateLimit } },
+    async (request, reply) => {
+      try {
+        return reply.code(202).send(batches.resume(request.params.id));
+      } catch (error) {
+        return sendBatchError(reply, error);
+      }
+    },
+  );
+
+  app.get<{ Params: { id: string; jobId: string; outputName: string } }>(
+    '/api/batches/:id/outputs/:jobId/:outputName',
+    { config: { rateLimit: fileRouteRateLimit } },
+    (request, reply) => {
+      try {
+        const filePath = batches.outputFile(
+          request.params.id,
+          request.params.jobId,
+          request.params.outputName,
+        );
+        return sendVideo(request, reply, filePath);
+      } catch (error) {
+        if (
+          error instanceof StudioBatchNotFoundError ||
+          error instanceof StudioBatchValidationError
+        ) {
+          return reply.code(404).send({ error: 'Output not found.' });
+        }
+        return sendBatchError(reply, error);
+      }
+    },
+  );
 
   const sessionSummary = (id: string): SessionSummary | null => {
     if (!RUN_ID_PATTERN.test(id)) return null;
