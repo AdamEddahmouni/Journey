@@ -325,6 +325,31 @@ describe.skipIf(!hasUi)('Studio UI interactions', () => {
     await poll(async () => page.getByText(countAfterTemplate).count()).toBeGreaterThan(0);
   }, 120_000);
 
+  it('saves and reapplies a local brand profile with rights and contrast warnings', async () => {
+    await importProject();
+    await page.getByLabel('Brand name').fill('Atlas');
+
+    // Without the rights declaration the profile is refused with clear advice.
+    await page.getByRole('button', { name: 'Save brand profile' }).click();
+    await poll(() =>
+      page
+        .getByRole('status')
+        .filter({ hasText: /Confirm that you have/ })
+        .count(),
+    ).toBe(1);
+
+    await page.getByLabel('Brand rights holder').fill('Atlas Studio');
+    await page.getByLabel('Confirm brand rights').check();
+    await page.getByRole('button', { name: 'Save brand profile' }).click();
+    // The default accent has low contrast on the light stage: save works with a warning.
+    await poll(() => page.getByText(/Saved with warnings:/).count()).toBe(1);
+
+    await page.getByLabel('Brand name').fill('Changed');
+    await page.getByRole('button', { name: 'Apply saved brand' }).click();
+    await poll(() => page.getByLabel('Brand name').inputValue()).toBe('Atlas');
+    expect(await page.getByLabel('Brand rights holder').inputValue()).toBe('Atlas Studio');
+  }, 120_000);
+
   it('persists a complex edit through save and reopen, and exports a valid project', async () => {
     await importProject();
     // A realistic mixed sequence: reorder, group scene, hold, keyframe, element.

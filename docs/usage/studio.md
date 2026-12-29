@@ -67,6 +67,12 @@ Host and Origin checks are precise:
 - Presentation elements and branding: add title/end cards, chapters, captions, lower thirds,
   callouts, highlights and numbered steps; edit their text, timing, layer, anchor, position and
   region; apply a template; and set the brand name, accent colour, typography and logo mark.
+  A local brand profile saves those values in this browser for reuse: give a rights holder,
+  confirm the right to use the text logo and press **Save brand profile**. Saving checks the
+  accent contrast against the dark and light stages at 3:1 and warns when either is below it;
+  warnings do not block saving. **Apply saved brand** copies the profile into the open project
+  and **Remove saved brand** clears it. Stored entries are validated before use, and schema
+  version 1 logo marks are text only (no image upload).
   Every field is validated by the protocol and covered by undo/redo.
 - Undo and redo: buttons plus `Ctrl+Z` / `Ctrl+Shift+Z` (or `Ctrl+Y`). Shortcuts stay out of text
   fields, where the browser's native undo applies.

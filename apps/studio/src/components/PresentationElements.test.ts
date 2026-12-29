@@ -77,4 +77,18 @@ describe('PresentationElements', () => {
     expect(markup).toContain('value="#ff8800"');
     expect(markup).toContain('value="bottom-left"');
   });
+
+  it('shows local brand profile controls, rights fields and contrast warnings', () => {
+    const markup = render({
+      ...DEFAULT_PRESENTATION,
+      brand: { accent: '#111111', font: 'mono' },
+    });
+    expect(markup).toContain('aria-label="Brand rights holder"');
+    expect(markup).toContain('aria-label="Confirm brand rights"');
+    expect(markup).toContain('Save brand profile');
+    expect(markup).toContain('Apply saved brand');
+    expect(markup).toContain('Remove saved brand');
+    expect(markup).toContain('Brand profiles stay in this browser');
+    expect(markup).toContain('contrast on the dark stage');
+  });
 });
