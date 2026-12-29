@@ -1262,12 +1262,11 @@ async function runBatchWatch(
     );
   };
   try {
-    await cycle('initial recording');
-    if (stopped) return;
     watcher = watchBatchFiles({
       configPath,
       loadProjects: () => loadBatchConfig(configPath).items.map((item) => item.projectPath),
       debounceMs: 300,
+      initialRun: () => cycle('initial recording'),
       onChange: async (change) => {
         if (stopped) return;
         const reason = change.configChanged ? 'config changed' : 'project changed';

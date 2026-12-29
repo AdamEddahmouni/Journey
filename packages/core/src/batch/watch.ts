@@ -35,6 +35,12 @@ export interface BatchWatchOptions {
   loadProjects: () => string[];
   /** Called (never concurrently) for each debounced change. May be async. */
   onChange: (change: BatchWatchChange) => void | Promise<void>;
+  /**
+   * Optional first run, started after watchers are installed and serialized
+   * before any change handler. Changes that arrive during this run are queued
+   * and run once it settles, so an initial recording cannot miss edits.
+   */
+  initialRun?: () => void | Promise<void>;
   /** Debounce window in milliseconds; defaults to 300. */
   debounceMs?: number;
   /** Directory watcher factory; tests inject a fake. */
@@ -168,6 +174,23 @@ export function watchBatchFiles(options: BatchWatchOptions): BatchWatcher {
     }
   };
 
+  const runExclusive = (handler: () => void | Promise<void>): void => {
+    running = Promise.resolve()
+      .then(() => {
+        if (!closed) return handler();
+        return undefined;
+      })
+      .catch((error: unknown) => {
+        onError(error);
+      })
+      .finally(() => {
+        running = undefined;
+        if (!closed && (pendingConfig || pendingProjects.size > 0 || pendingPaths.size > 0)) {
+          schedule();
+        }
+      });
+  };
+
   const start = (): void => {
     if (closed || running !== undefined) return;
     if (!pendingConfig && pendingProjects.size === 0 && pendingPaths.size === 0) return;
@@ -181,21 +204,12 @@ export function watchBatchFiles(options: BatchWatchOptions): BatchWatcher {
     pendingPaths.clear();
     if (change.configChanged) refreshProjects();
     if (change.configChanged) refreshWatchers();
-    running = Promise.resolve()
-      .then(() => options.onChange(change))
-      .catch((error: unknown) => {
-        onError(error);
-      })
-      .finally(() => {
-        running = undefined;
-        if (!closed && (pendingConfig || pendingProjects.size > 0 || pendingPaths.size > 0)) {
-          schedule();
-        }
-      });
+    runExclusive(() => options.onChange(change));
   };
 
   refreshProjects();
   refreshWatchers();
+  if (options.initialRun !== undefined) runExclusive(options.initialRun);
 
   return {
     close(): void {

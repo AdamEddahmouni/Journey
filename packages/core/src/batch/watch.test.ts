@@ -192,6 +192,56 @@ describe('watchBatchFiles', () => {
     watcher.close();
   });
 
+  it('serializes the initial run and queues changes that arrive during it', async () => {
+    const root = tempDir();
+    const projectDir = join(root, 'projects');
+    mkdirSync(projectDir, { recursive: true });
+    const configPath = join(root, 'batch.json');
+    const projectPath = join(projectDir, 'demo.journey.json');
+    const fake = fakeWatch();
+    const changes: BatchWatchChange[] = [];
+    let active = 0;
+    let maxActive = 0;
+    let releaseInitial: (() => void) | undefined;
+    const watcher = watchBatchFiles({
+      configPath,
+      loadProjects: () => [projectPath],
+      initialRun: () => {
+        active += 1;
+        maxActive = Math.max(maxActive, active);
+        return new Promise<void>((resolve) => {
+          releaseInitial = () => {
+            active -= 1;
+            resolve();
+          };
+        });
+      },
+      onChange: (change) => {
+        changes.push(change);
+        active += 1;
+        maxActive = Math.max(maxActive, active);
+        active -= 1;
+      },
+      debounceMs: 10,
+      watchFactory: fake.factory,
+    });
+    await vi.waitFor(() => expect(active).toBe(1));
+
+    // Watchers exist while the initial run is still in flight.
+    fake.emit(projectDir, 'demo.journey.json');
+    fake.emit(root, 'batch.json');
+    await delay(30);
+    expect(changes).toEqual([]);
+    expect(active).toBe(1);
+
+    releaseInitial?.();
+    await vi.waitFor(() => expect(changes).toHaveLength(1));
+    expect(changes[0]?.configChanged).toBe(true);
+    expect(changes[0]?.projectPaths).toEqual([projectPath]);
+    expect(maxActive).toBe(1);
+    watcher.close();
+  });
+
   it('cancels a pending debounce and ignores events after close', async () => {
     const root = tempDir();
     const projectDir = join(root, 'projects');
