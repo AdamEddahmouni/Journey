@@ -241,6 +241,13 @@ export interface DiscoveredPage {
   viewport: { width: number; height: number };
 }
 
+/** The bounds that limited one discovery run. */
+export interface DiscoveryLimits {
+  maxPages: number;
+  maxDepth: number;
+  timeoutMs: number;
+}
+
 /** What bounded discovery did, why it stopped and what it could not model. */
 export interface DiscoveryDiagnostics {
   elapsedMs: number;
@@ -252,6 +259,8 @@ export interface DiscoveryDiagnostics {
   /** Unsafe, off-origin or duplicate links that were not followed. */
   linksFiltered: number;
   stopReason: 'queue-empty' | 'page-limit' | 'timeout' | 'cancelled';
+  /** The configured bounds of this run, so a stop can name its exact limit. */
+  limits: DiscoveryLimits;
   /** Present when state probing was enabled. */
   probes?: {
     attempted: number;
@@ -274,6 +283,50 @@ export interface DiscoveryResult {
   pages: DiscoveredPage[];
   /** Bounded-run accounting; optional so older callers keep working. */
   diagnostics?: DiscoveryDiagnostics;
+}
+
+/** Why a bounded discovery run stopped before it ran out of pages. */
+export interface DiscoveryTruncation {
+  kind: 'page-limit' | 'timeout';
+  /** The limit that stopped the scan: pages for `page-limit`, milliseconds for `timeout`. */
+  limit: number;
+  /** A concrete retry value for the matching CLI option. */
+  retry: string;
+  /** One sentence that names the limit and the retry. */
+  message: string;
+}
+
+/**
+ * Describe scan truncation for a human. Returns null when discovery finished
+ * on its own or was cancelled, so callers print a retry hint only when the map
+ * is incomplete because a budget ran out.
+ */
+export function discoveryTruncation(
+  diagnostics: DiscoveryDiagnostics | undefined,
+): DiscoveryTruncation | null {
+  if (!diagnostics) return null;
+  if (diagnostics.stopReason === 'page-limit') {
+    const limit = diagnostics.limits.maxPages;
+    const retry = `--max-pages ${limit * 2}`;
+    return {
+      kind: 'page-limit',
+      limit,
+      retry,
+      message: `Discovery stopped at the page limit (${limit} page${limit === 1 ? '' : 's'}); retry with ${retry} to scan more.`,
+    };
+  }
+  if (diagnostics.stopReason === 'timeout') {
+    const limit = diagnostics.limits.timeoutMs;
+    const seconds = Math.max(1, Math.round(limit / 1_000));
+    const retry = `--discovery-timeout ${seconds * 2}`;
+    return {
+      kind: 'timeout',
+      limit,
+      retry,
+      message: `Discovery stopped at the discovery timeout (${seconds} s); retry with ${retry} to scan more.`,
+    };
+  }
+  return null;
 }
 
 /** Probe attribute used only while discovery maps one page, then removed. */
@@ -569,6 +622,11 @@ export async function discover(
         linksQueued,
         linksFiltered,
         stopReason,
+        limits: {
+          maxPages: options.maxPages,
+          maxDepth: options.maxDepth,
+          timeoutMs: options.timeoutMs,
+        },
         ...(probes ? { probes } : {}),
         inaccessible: {
           viewsWithoutControl: inaccessibleViews,

@@ -22,6 +22,7 @@ import {
 export { estimateStepDurationMs };
 import {
   discover,
+  discoveryTruncation,
   DEFAULT_EXPLORER_OPTIONS,
   type DiscoveredElement,
   type DiscoveredPage,
@@ -448,7 +449,14 @@ export async function plan(request: PlanRequest): Promise<PlanResult> {
         };
   const intent = interpretGoal(request.goal, discovery);
   const goalNotes = request.goal ? [`Goal: ${intent.explanation}`] : [];
-  const fallbackNotes = [...goalNotes, ...narrative.notes, ...checkedDeterministic.notes];
+  const truncation = discoveryTruncation(discovery.diagnostics);
+  const discoveryNotes = truncation ? [truncation.message] : [];
+  const fallbackNotes = [
+    ...goalNotes,
+    ...discoveryNotes,
+    ...narrative.notes,
+    ...checkedDeterministic.notes,
+  ];
 
   if (request.mode === 'automatic') {
     return {
@@ -508,7 +516,7 @@ export async function plan(request: PlanRequest): Promise<PlanResult> {
     return {
       steps: accepted.steps,
       planner: 'ai',
-      notes: [...outcome.notes, ...accepted.notes],
+      notes: [...discoveryNotes, ...outcome.notes, ...accepted.notes],
     };
   } catch (error) {
     // A cancelled plan must not be disguised as a successful deterministic one.
