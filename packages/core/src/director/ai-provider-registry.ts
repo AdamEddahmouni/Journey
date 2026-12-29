@@ -9,6 +9,7 @@ import { mistralProvider } from './ai-providers/mistral.js';
 import { openAiProvider } from './ai-providers/openai.js';
 import { openRouterProvider } from './ai-providers/openrouter.js';
 import { openAiCompatibleProvider } from './ai-providers/openai-compatible.js';
+import { togetherProvider } from './ai-providers/together.js';
 import { xaiProvider } from './ai-providers/xai.js';
 
 /**
@@ -28,6 +29,7 @@ export const AI_PROVIDER_SPECS: readonly AiProviderSpec[] = [
   mistralProvider,
   deepSeekProvider,
   xaiProvider,
+  togetherProvider,
 ];
 
 export function findAiProviderSpec(id: string | undefined): AiProviderSpec | undefined {
