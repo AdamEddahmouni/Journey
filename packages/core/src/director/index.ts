@@ -9,8 +9,8 @@
  */
 
 import {
+  effectiveHoldMs,
   estimateStepDurationMs,
-  interactionHoldMs,
   stepSchema,
   targetSchema,
   type ElementTarget,
@@ -907,7 +907,7 @@ function extendReadingHolds(context: PlanContext, targetMs: number): void {
     if (share < 50) continue;
     // The hold the Actor will apply, not the whole step span: adding to the
     // span would double-count the action time.
-    const currentHold = step.motion?.durationMs ?? interactionHoldMs(step.action);
+    const currentHold = step.motion?.durationMs ?? effectiveHoldMs(step);
     step.motion = {
       ...step.motion,
       durationMs: Math.min(5_000, currentHold + share),

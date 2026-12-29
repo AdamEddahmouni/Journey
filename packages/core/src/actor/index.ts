@@ -8,7 +8,7 @@
 
 import {
   describeTarget,
-  interactionHoldMs,
+  effectiveHoldMs,
   type ElementTarget,
   type JourneyStep,
 } from '@journey/protocol';
@@ -166,8 +166,9 @@ export class Actor {
         // each action type gets its own viewing time.
         const hold =
           step.motion?.durationMs ??
-          this.options.postInteractionHoldMs ??
-          holdForAction(step.action, this.options.pace);
+          (this.options.postInteractionHoldMs !== undefined
+            ? Math.max(this.options.postInteractionHoldMs, effectiveHoldMs(step, 0))
+            : holdForAction(step, this.options.pace));
         await this.hold(hold);
       }
     }
@@ -900,9 +901,9 @@ export class Actor {
  * A click that changed state deserves more viewing time than a hover; typing
  * already consumed time while the text appeared.
  */
-function holdForAction(action: JourneyStep['action'], pace?: Pace): number {
+function holdForAction(step: JourneyStep, pace?: Pace): number {
   // One definition of the hold, shared with the planner's duration estimate.
-  return interactionHoldMs(action, motionProfileForPace(pace ?? 'normal').postInteractionHoldMs);
+  return effectiveHoldMs(step, motionProfileForPace(pace ?? 'normal').postInteractionHoldMs);
 }
 
 /** Human-readable form of a target, used in errors and recovery reports. */

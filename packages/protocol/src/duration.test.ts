@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { clampKeyframesToSpan, estimateStepDurationMs, stepTimeline } from './duration.js';
+import {
+  clampKeyframesToSpan,
+  effectiveHoldMs,
+  estimateStepDurationMs,
+  minimumReadingHoldMs,
+  stepTimeline,
+} from './duration.js';
 import { stepSchema } from './schema.js';
 
 const step = (raw: Record<string, unknown>) => stepSchema.parse({ id: 'step-001', ...raw });
@@ -22,7 +28,45 @@ describe('shared step duration', () => {
           text: 'hello',
         }),
       ),
-    ).toBe(700 + 5 * 45);
+    ).toBe(700 + 5 * 45 + (750 - 450));
+  });
+
+  it('keeps a minimum reading hold for target and typed text', () => {
+    const save = step({
+      action: 'click',
+      target: { strategy: 'role', role: 'button', name: 'Save' },
+    });
+    expect(minimumReadingHoldMs(save)).toBe(500);
+    expect(effectiveHoldMs(save)).toBe(862);
+    const long = step({
+      action: 'click',
+      target: { strategy: 'role', role: 'button', name: 'Publish the quarterly revenue report' },
+    });
+    // 250 ms base + 5 words * 250 ms beats the 862 ms click hold.
+    expect(minimumReadingHoldMs(long)).toBe(1_500);
+    expect(effectiveHoldMs(long)).toBe(1_500);
+    expect(estimateStepDurationMs(long)).toBe(238 + 1_500);
+    // The floor survives a fast or reduced-motion pace base.
+    expect(effectiveHoldMs(long, 0)).toBe(1_500);
+    const huge = step({
+      action: 'click',
+      target: { strategy: 'role', role: 'button', name: Array(40).fill('word').join(' ') },
+    });
+    expect(minimumReadingHoldMs(huge)).toBe(6_000);
+    expect(minimumReadingHoldMs(step({ action: 'navigate', url: 'http://localhost:3000' }))).toBe(
+      0,
+    );
+  });
+
+  it('lets an explicit motion duration replace the reading floor', () => {
+    const long = step({
+      action: 'type',
+      target: { strategy: 'label', name: 'Workspace name' },
+      text: 'Acme',
+      motion: { durationMs: 100 },
+    });
+    // Explicit motion.durationMs is an intentional override, not a reading floor.
+    expect(estimateStepDurationMs(long)).toBe(250 + 4 * 45 + 100);
   });
 
   it('uses an explicit wait, and a zero wait stays zero', () => {
