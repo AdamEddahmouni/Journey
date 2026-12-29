@@ -73,6 +73,7 @@ Rules that apply to every provider:
 - `nvidia` - NVIDIA NIM; key `NVIDIA_API_KEY`; `https://integrate.api.nvidia.com/v1`
 - `cerebras` - Cerebras; key `CEREBRAS_API_KEY`; `https://api.cerebras.ai/v1`
 - `sambanova` - SambaNova Cloud; key `SAMBANOVA_API_KEY`; `https://api.sambanova.ai/v1`
+- `moonshot` - Moonshot AI (Kimi); key `MOONSHOT_API_KEY`; `https://api.moonshot.ai/v1`
 
 Provider-specific sections below give the exact endpoint, key variable, model example and request
 shape. Some compatible clouds omit `response_format` and rely on the JSON prompt plus validation
@@ -418,6 +419,23 @@ export JOURNEY_AI_MODEL=MiniMax-M3.1-Flash
 - **Model examples:** use the exact SambaNova model id, such as `MiniMax-M3.1-Flash`,
   `gpt-oss-120b` or `GLM-5.3`.
 - **Aliases:** `sambanova-ai`, `samba-nova`.
+
+## Moonshot AI
+
+```sh
+export JOURNEY_AI_PROVIDER=moonshot
+export MOONSHOT_API_KEY=...
+export JOURNEY_AI_MODEL=kimi-k3.2-flash
+```
+
+- **Endpoint:** `https://api.moonshot.ai/v1/chat/completions`; override with `JOURNEY_AI_BASE_URL`
+  for the mainland-China endpoint (`https://api.moonshot.cn/v1`) or a proxy.
+- **Auth:** `Authorization: Bearer $MOONSHOT_API_KEY` (or `JOURNEY_AI_API_KEY`).
+- **Request:** OpenAI-compatible Chat Completions with `response_format: { "type": "json_object" }`.
+  Choose a Kimi model that supports JSON-object output.
+- **Model examples:** use the exact Moonshot model id, such as `kimi-k3.2-flash`, or
+  another current Kimi model available to your account.
+- **Aliases:** `kimi`, `moonshot-ai`.
 
 ## Status and verification
 
