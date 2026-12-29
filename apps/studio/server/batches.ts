@@ -19,7 +19,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { isAbsolute, join, relative, resolve } from 'node:path';
 import {
   MAX_BATCH_CONCURRENCY,
   exportRun,
@@ -376,14 +376,19 @@ export class StudioBatchManager {
     if (!RUN_ID_PATTERN.test(runId)) {
       throw new StudioBatchValidationError('Each batch job must name an existing run id.');
     }
-    const candidate = resolve(paths.runsReal, runId);
-    const rel = relative(paths.runsReal, candidate);
-    if (rel !== runId || rel.startsWith('..') || isAbsolute(rel)) {
-      throw new StudioBatchValidationError(
-        'Batch run ids must stay inside the Studio runs folder.',
-      );
+    // Pick the run folder from a real directory listing. The request string is
+    // only compared with listed names, never used to build a path.
+    const entry = isRealDirectory(this.runsDir)
+      ? readdirSync(this.runsDir, { withFileTypes: true }).find(
+          (candidate) =>
+            candidate.name === runId && candidate.isDirectory() && !candidate.isSymbolicLink(),
+        )
+      : undefined;
+    if (!entry) {
+      throw new StudioBatchValidationError(`Run not found: ${runId}.`);
     }
-    if (!existsSync(candidate) || !isRealDirectory(candidate)) {
+    const candidate = join(this.runsDir, entry.name);
+    if (!isRealDirectory(candidate)) {
       throw new StudioBatchValidationError(`Run not found: ${runId}.`);
     }
     let runReal: string;
@@ -781,8 +786,17 @@ export class StudioBatchManager {
       throw new StudioBatchNotFoundError('Output not found.');
     }
     const paths = this.rootPaths();
-    if (!paths) throw new StudioBatchNotFoundError('Output not found.');
-    const batchDir = join(this.batchRoot, id);
+    if (!paths || !isRealDirectory(this.batchRoot)) {
+      throw new StudioBatchNotFoundError('Output not found.');
+    }
+    // Map every validated name onto a real directory entry. Request and
+    // manifest strings are only compared with listed names; filesystem paths
+    // are built from the listing, so no untrusted text reaches a path sink.
+    const batchName = readdirSync(this.batchRoot).find((entry) => entry === id);
+    if (!batchName || !BATCH_ID_PATTERN.test(batchName)) {
+      throw new StudioBatchNotFoundError('Output not found.');
+    }
+    const batchDir = join(this.batchRoot, batchName);
     if (!isRealDirectory(batchDir)) throw new StudioBatchNotFoundError('Output not found.');
     let batchDirReal: string;
     try {
@@ -790,28 +804,41 @@ export class StudioBatchManager {
     } catch {
       throw new StudioBatchNotFoundError('Output not found.');
     }
-    if (relative(paths.batchRootReal, batchDirReal) !== id) {
+    if (relative(paths.batchRootReal, batchDirReal) !== batchName) {
       throw new StudioBatchNotFoundError('Output not found.');
     }
-    const segments = relativePath.split('/');
-    let cursor = batchDirReal;
-    for (let index = 0; index < segments.length - 1; index += 1) {
-      const segment = segments[index]!;
-      cursor = join(cursor, segment);
-      if (!isRealDirectory(cursor)) throw new StudioBatchNotFoundError('Output not found.');
-      let realCursor: string;
-      try {
-        realCursor = realpathSync(cursor);
-      } catch {
-        throw new StudioBatchNotFoundError('Output not found.');
-      }
-      // A symlink or junction anywhere along the path is rejected, even when
-      // it points back inside: only real folders may hold exported media.
-      if (relative(batchDirReal, realCursor) !== segments.slice(0, index + 1).join(sep)) {
-        throw new StudioBatchNotFoundError('Output not found.');
-      }
+    const outputsName = readdirSync(batchDirReal).find((entry) => entry === 'outputs');
+    if (!outputsName) throw new StudioBatchNotFoundError('Output not found.');
+    const outputsDir = join(batchDirReal, outputsName);
+    if (!isRealDirectory(outputsDir)) throw new StudioBatchNotFoundError('Output not found.');
+    let outputsDirReal: string;
+    try {
+      outputsDirReal = realpathSync(outputsDir);
+    } catch {
+      throw new StudioBatchNotFoundError('Output not found.');
     }
-    const candidate = join(batchDirReal, ...segments);
+    if (relative(batchDirReal, outputsDirReal) !== 'outputs') {
+      throw new StudioBatchNotFoundError('Output not found.');
+    }
+    const jobName = readdirSync(outputsDirReal).find((entry) => entry === jobId);
+    if (!jobName || !RUN_ID_PATTERN.test(jobName)) {
+      throw new StudioBatchNotFoundError('Output not found.');
+    }
+    const jobDir = join(outputsDirReal, jobName);
+    if (!isRealDirectory(jobDir)) throw new StudioBatchNotFoundError('Output not found.');
+    let jobDirReal: string;
+    try {
+      jobDirReal = realpathSync(jobDir);
+    } catch {
+      throw new StudioBatchNotFoundError('Output not found.');
+    }
+    if (relative(outputsDirReal, jobDirReal) !== jobName) {
+      throw new StudioBatchNotFoundError('Output not found.');
+    }
+    const expectedName = `${outputName}.${output.format}`;
+    const fileName = readdirSync(jobDirReal).find((entry) => entry === expectedName);
+    if (!fileName) throw new StudioBatchNotFoundError('Output not found.');
+    const candidate = join(jobDirReal, fileName);
     if (!isRealFile(candidate)) throw new StudioBatchNotFoundError('Output not found.');
     let realCandidate: string;
     try {
@@ -819,7 +846,7 @@ export class StudioBatchManager {
     } catch {
       throw new StudioBatchNotFoundError('Output not found.');
     }
-    if (relative(batchDirReal, realCandidate) !== segments.join(sep)) {
+    if (relative(jobDirReal, realCandidate) !== fileName) {
       throw new StudioBatchNotFoundError('Output not found.');
     }
     return realCandidate;
