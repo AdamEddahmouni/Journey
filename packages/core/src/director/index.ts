@@ -22,7 +22,7 @@ import {
 export { estimateStepDurationMs };
 import {
   discover,
-  discoveryTruncation,
+  discoveryTruncationMessage,
   DEFAULT_EXPLORER_OPTIONS,
   type DiscoveredElement,
   type DiscoveredPage,
@@ -449,8 +449,8 @@ export async function plan(request: PlanRequest): Promise<PlanResult> {
         };
   const intent = interpretGoal(request.goal, discovery);
   const goalNotes = request.goal ? [`Goal: ${intent.explanation}`] : [];
-  const truncation = discoveryTruncation(discovery.diagnostics);
-  const discoveryNotes = truncation ? [truncation.message] : [];
+  const truncation = discoveryTruncationMessage(discovery.diagnostics);
+  const discoveryNotes = truncation ? [truncation] : [];
   const fallbackNotes = [
     ...goalNotes,
     ...discoveryNotes,

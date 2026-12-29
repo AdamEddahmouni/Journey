@@ -1,4 +1,4 @@
-import { discover, discoveryTruncation, planDeterministic } from '@journey/core';
+import { discover, discoveryTruncationMessage, planDeterministic } from '@journey/core';
 import { describe, expect, it } from 'vitest';
 import { closeServer, startFixtureServer } from '../helpers/fixture-server.js';
 
@@ -41,9 +41,31 @@ describe('discovery and planning in a real browser', () => {
         maxDepth: 2,
         timeoutMs: 45_000,
       });
-      const truncation = discoveryTruncation(discovery.diagnostics);
-      expect(truncation?.message).toBe(
+      expect(discoveryTruncationMessage(discovery.diagnostics)).toBe(
         'Discovery stopped at the page limit (1 page); retry with --max-pages 2 to scan more.',
+      );
+    } finally {
+      await closeServer(server);
+    }
+  }, 120_000);
+
+  it('names the exact depth limit when discovery is truncated by depth', async () => {
+    const { server, origin } = await startFixtureServer();
+    try {
+      const discovery = await discover(`${origin}/landing/`, {
+        maxPages: 10,
+        maxDepth: 0,
+        timeoutMs: 45_000,
+        headless: true,
+      });
+      expect(discovery.diagnostics?.stopReason).toBe('depth-limit');
+      expect(discovery.diagnostics?.limits).toEqual({
+        maxPages: 10,
+        maxDepth: 0,
+        timeoutMs: 45_000,
+      });
+      expect(discoveryTruncationMessage(discovery.diagnostics)).toBe(
+        'Discovery stopped at the depth limit (0 levels); retry with --max-depth 1 to scan more.',
       );
     } finally {
       await closeServer(server);

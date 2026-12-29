@@ -181,9 +181,10 @@ to restore its default state afterwards.
 
 Each discovered page reports its `depth` and `parentUrl`: the page that linked it (null for the
 start page). That hierarchy is what the planner uses to choose a related page. When a budget stops
-discovery early, the summary names the exact limit and prints a retry hint with a larger value
-(for example `--max-pages 20`); `diagnostics.limits` in `--json` output records the bounds used by
-the run.
+discovery early (the page limit, the discovery timeout or the depth limit), the summary names the
+exact limit and prints a retry hint with a larger value (for example `--max-pages 20`);
+`diagnostics.limits` and `diagnostics.stopReason` in `--json` output record the bounds and the
+reason.
 
 ## `plan <url>`
 
@@ -228,9 +229,9 @@ Planning modes:
 
 `--max-steps` only applies to generated plans. `--steps` accepts a full project (only its steps are
 used) or a bare JSON array; an invalid step is reported by position. When discovery stops at the
-page limit or the discovery timeout, the plan notes name the limit and suggest a larger
-`--max-pages` or `--discovery-timeout` value. With `--json` the file is still written; the JSON
-document goes to stdout and the file note to stderr.
+page limit, the discovery timeout or the depth limit, the plan notes name the limit and suggest a
+larger `--max-pages`, `--discovery-timeout` or `--max-depth` value. With `--json` the file is
+still written; the JSON document goes to stdout and the file note to stderr.
 
 ## `validate <file>`
 
