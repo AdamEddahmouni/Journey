@@ -10,6 +10,7 @@ import {
 } from 'node:fs';
 import { basename, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import rateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
 import {
   CORE_VERSION,
@@ -69,6 +70,8 @@ export interface StudioServerOptions {
   openBrowser?: boolean | undefined;
   /** Override local capability checks (for tests and embedding). */
   healthCapabilities?: HealthCapabilities | undefined;
+  /** Per-client request budget; defaults bound a runaway local script or UI loop. */
+  rateLimit?: { max?: number | undefined; timeWindow?: number | undefined } | undefined;
 }
 
 export interface StudioServerHandle {
@@ -186,6 +189,16 @@ export async function createStudioServer(
         ? error.statusCode
         : 500;
     return reply.code(statusCode).send({ error: error.message });
+  });
+
+  // Bound the request rate per client. Studio is a single-user loopback
+  // service, but a runaway script or reconnecting UI must not monopolise the
+  // event loop or spawn unbounded file, browser and encoder work. The Host and
+  // session checks above run first, so refused requests do not consume budget.
+  await app.register(rateLimit, {
+    global: true,
+    max: options.rateLimit?.max ?? 600,
+    timeWindow: options.rateLimit?.timeWindow ?? 60_000,
   });
 
   app.get('/api/health', async () => {
