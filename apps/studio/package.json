@@ -1,6 +1,6 @@
 {
   "name": "@journey/studio",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "description": "Journey Studio Lite: the lightweight local graphical interface.",
   "license": "Apache-2.0",

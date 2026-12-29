@@ -40,7 +40,15 @@ function qualify() {
       process.platform === 'win32' ? 'journey.cmd' : 'journey',
     );
     if (!existsSync(bin)) throw new Error('npm did not create the journey binary');
-    run('npm', ['exec', '--offline', '--', 'journey', '--version']);
+    const installedVersion = spawnSync('npm', ['exec', '--offline', '--', 'journey', '--version'], {
+      cwd: temp,
+      encoding: 'utf8',
+      shell: process.platform === 'win32',
+    });
+    if (installedVersion.status !== 0 || installedVersion.stdout.trim() !== manifest.version) {
+      throw new Error('Installed CLI version does not match the packaged manifest');
+    }
+    console.log('Installed CLI version: ' + installedVersion.stdout.trim());
     run('npm', ['exec', '--offline', '--', 'journey', '--help']);
     run('npm', ['exec', '--offline', '--', 'journey', 'init']);
     run('npm', ['exec', '--offline', '--', 'journey', 'validate', 'demo.journey.json']);
