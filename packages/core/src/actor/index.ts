@@ -63,7 +63,7 @@ export const AMBIGUOUS_TARGET_CODE = 'AMBIGUOUS_TARGET' as const;
  */
 export class AmbiguousTargetError extends Error {
   override name = 'AmbiguousTargetError';
-  /** Stable code for machine consumers: CLI JSON, run manifests and editors. */
+  /** Stable code for machine consumers, exposed as `error.code` in CLI CI JSON. */
   readonly code = AMBIGUOUS_TARGET_CODE;
   readonly candidates: readonly string[];
 

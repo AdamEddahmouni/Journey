@@ -149,9 +149,16 @@ describe('replay recovery', () => {
     // Neither button is a substring match for "Save changes!", so the only
     // possible path is equivalent-identity recovery - and it must refuse.
     const project = projectFor('/conflict', 'Save changes!');
-    await expect(
-      previewProject(project, { headed: false, recoveryBudgetMs: 1_500 }),
-    ).rejects.toThrow(/refusing to guess/);
+    const error = await previewProject(project, { headed: false, recoveryBudgetMs: 1_500 }).catch(
+      (cause: unknown) => cause,
+    );
+    expect(error).toBeInstanceOf(AmbiguousTargetError);
+    expect((error as AmbiguousTargetError).code).toBe('AMBIGUOUS_TARGET');
+    expect((error as Error).message).toMatch(
+      /^Run stopped: ambiguous target for button "Save changes!"; it is missing and 2 controls are equivalent/,
+    );
+    expect((error as Error).message).toContain('refusing to guess');
+    expect((error as Error).message).not.toMatch(/Paused/);
   }, 120_000);
 
   it('fails explicitly when no equivalent identity exists', async () => {

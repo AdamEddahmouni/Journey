@@ -337,7 +337,7 @@ describe('CI mode never reads stdin', () => {
         command: 'present',
         ok: false,
         exitCode: EXIT_CODES.runtime,
-        error: { kind: 'runtime' },
+        error: { kind: 'runtime', code: 'AMBIGUOUS_TARGET' },
       });
       expect((document.error as { message: string }).message).toMatch(
         /^Run stopped: ambiguous target button "Save" resolved to 2 elements/,
