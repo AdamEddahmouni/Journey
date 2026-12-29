@@ -70,6 +70,7 @@ Rules that apply to every provider:
 - `perplexity` - Perplexity; key `PERPLEXITY_API_KEY`; `https://api.perplexity.ai/orchestrator/v1`
 - `fireworks` - Fireworks AI; key `FIREWORKS_API_KEY`; `https://api.fireworks.ai/inference/v1`
 - `huggingface` - Hugging Face router; key `HF_TOKEN`; `https://router.huggingface.co/v1`
+- `nvidia` - NVIDIA NIM; key `NVIDIA_API_KEY`; `https://integrate.api.nvidia.com/v1`
 
 Provider-specific sections below give the exact endpoint, key variable, model example and request
 shape. Some compatible clouds omit `response_format` and rely on the JSON prompt plus validation
@@ -364,6 +365,23 @@ export JOURNEY_AI_MODEL=reflection/Beam-1.0-501B-A23B:baseten
   `deepseek-ai/DeepSeek-V4.1-Flash-1017:baseten`, or a provider-pinned model id from your Hugging
   Face router settings.
 - **Aliases:** `hf`.
+
+## NVIDIA NIM
+
+```sh
+export JOURNEY_AI_PROVIDER=nvidia
+export NVIDIA_API_KEY=nvapi-...
+export JOURNEY_AI_MODEL=nvidia/nemotron-3-ultra-550b-a55b
+```
+
+- **Endpoint:** `https://integrate.api.nvidia.com/v1/chat/completions`; override with
+  `JOURNEY_AI_BASE_URL` for a proxy or self-hosted NIM.
+- **Auth:** `Authorization: Bearer $NVIDIA_API_KEY` (or `JOURNEY_AI_API_KEY`).
+- **Request:** OpenAI-compatible Chat Completions without `response_format`; Journey requests JSON
+  in the prompt and checks it with validation. For a self-hosted NIM, set `JOURNEY_AI_BASE_URL`.
+- **Model examples:** `nvidia/nemotron-3-ultra-550b-a55b`, `moonshotai/kimi-k3.1-pro` or another
+  model from the hosted `/v1/models` catalog.
+- **Aliases:** `nvidia-nim`, `nim`.
 
 ## Status and verification
 
