@@ -236,7 +236,7 @@ function escapeVttText(text: string): string {
 
 function vttIdentifier(cue: CaptionCue, index: number): string {
   if (cue.id === undefined) return String(index + 1);
-  const identifier = cue.id.replace(/\r?\n/g, ' ').replace(/-->/g, '--').trim();
+  const identifier = cue.id.replace(/\r?\n/g, ' ').split('-->').join('--').trim();
   return identifier.length > 0 ? identifier : String(index + 1);
 }
 
