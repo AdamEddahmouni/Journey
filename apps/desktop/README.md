@@ -47,7 +47,9 @@ on one Windows 11 desktop; model grounding is not qualified. Read the
 
 ## Configuration
 
-The shell's model planner needs an OpenAI-compatible endpoint. Set all three:
+The shell's model planner needs a configured AI provider. Use `JOURNEY_AI_PROVIDER`, its standard
+key variable (or `JOURNEY_AI_API_KEY`) and `JOURNEY_AI_MODEL`, or the legacy OpenAI-compatible
+variables:
 
 ```sh
 JOURNEY_AI_BASE_URL=https://api.example.com/v1
@@ -55,10 +57,11 @@ JOURNEY_AI_API_KEY=...
 JOURNEY_AI_MODEL=...
 ```
 
-Optional: `JOURNEY_AI_TIMEOUT_MS`, `JOURNEY_AI_MAX_TOKENS`, and
+See [AI providers and API keys](../../docs/usage/ai-providers.md) for cloud provider presets and
+environment variables. Optional: `JOURNEY_AI_TIMEOUT_MS`, `JOURNEY_AI_MAX_TOKENS`, and
 `JOURNEY_AI_ALLOW_INSECURE_HTTP=1` for non-loopback plaintext HTTP. HTTPS (or a loopback endpoint)
-is required for anything else. Without the three required values, Start reports an error status
-instead of running.
+is required for anything else. Without a valid provider configuration, Start reports an error
+status instead of running.
 
 The shell creates a provider with vision enabled and passes the surface capture to the planner.
 Each proposal sends a desktop screenshot to the configured endpoint. The desktop shell has no

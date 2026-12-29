@@ -1,7 +1,18 @@
 import { createServer, type Server } from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DiscoveredElement, DiscoveryResult } from '../explorer/index.js';
-import { aiEndpointIssue, aiProviderFromEnv, plan } from './index.js';
+import {
+  aiEndpointConfigIssue,
+  aiEndpointIssue,
+  aiProviderConfigProblem,
+  aiProviderFromEnv,
+  aiProviderName,
+  completeAiRequest,
+  plan,
+  planWithAi,
+} from './index.js';
+import { openAiCompatibleProviderSpec } from './ai-provider-core.js';
+import { AI_PROVIDER_SPECS } from './ai-provider-registry.js';
 
 /**
  * AI planning is tested against a controlled local OpenAI-compatible endpoint.
@@ -299,6 +310,29 @@ describe('AI endpoint transport security', () => {
     ).toBeNull();
   });
 
+  it('keeps the allow-insecure setting from the resolving environment', () => {
+    const blocked = aiProviderFromEnv({
+      JOURNEY_AI_PROVIDER: 'openai-compatible',
+      JOURNEY_AI_BASE_URL: 'http://api.example.com/v1',
+      JOURNEY_AI_API_KEY: 'secret',
+      JOURNEY_AI_MODEL: 'model-name',
+    })!;
+    expect(blocked.allowInsecureHttp).toBe(false);
+    expect(aiEndpointConfigIssue(blocked, { JOURNEY_AI_ALLOW_INSECURE_HTTP: '1' })).toMatch(
+      /plaintext HTTP/,
+    );
+
+    const allowed = aiProviderFromEnv({
+      JOURNEY_AI_PROVIDER: 'openai-compatible',
+      JOURNEY_AI_BASE_URL: 'http://api.example.com/v1',
+      JOURNEY_AI_API_KEY: 'secret',
+      JOURNEY_AI_MODEL: 'model-name',
+      JOURNEY_AI_ALLOW_INSECURE_HTTP: '1',
+    })!;
+    expect(allowed.allowInsecureHttp).toBe(true);
+    expect(aiEndpointConfigIssue(allowed, {})).toBeNull();
+  });
+
   it('rejects non-HTTP protocols and malformed URLs', () => {
     expect(aiEndpointIssue('ftp://example.com/v1', {})).toMatch(/http or https/);
     expect(aiEndpointIssue('not a url', {})).toMatch(/not a valid URL/);
@@ -313,6 +347,19 @@ describe('AI endpoint transport security', () => {
         ai: { baseUrl: 'http://api.example.com/v1', apiKey: 'test', model: 'stub' },
       }),
     ).rejects.toThrow(/plaintext HTTP/);
+  });
+
+  it('enforces the endpoint rule in completeAiRequest and direct planWithAi calls', async () => {
+    const ai = {
+      provider: 'openai-compatible',
+      baseUrl: 'http://api.example.com/v1',
+      apiKey: 'secret',
+      model: 'model-name',
+    };
+    await expect(completeAiRequest(ai, [{ role: 'user', content: 'hello' }])).rejects.toThrow(
+      /plaintext HTTP/,
+    );
+    await expect(planWithAi(discovery, undefined, ai, 16)).rejects.toThrow(/plaintext HTTP/);
   });
 });
 
@@ -504,6 +551,7 @@ describe('AI provider configuration', () => {
       baseUrl: base.JOURNEY_AI_BASE_URL,
       apiKey: 'local',
       model: 'local',
+      allowInsecureHttp: false,
     });
     expect(aiProviderFromEnv({})).toBeUndefined();
   });
@@ -524,5 +572,454 @@ describe('AI provider configuration', () => {
     });
     expect(invalid).not.toHaveProperty('timeoutMs');
     expect(invalid).not.toHaveProperty('maxTokens');
+  });
+
+  it('requires explicit provider selection before using cloud key variables', () => {
+    // Ambient cloud keys alone must never enable a remote provider.
+    expect(
+      aiProviderFromEnv({
+        OPENAI_API_KEY: 'sk-ambient',
+        ANTHROPIC_API_KEY: 'sk-ant-ambient',
+        GEMINI_API_KEY: 'gemini-ambient',
+        JOURNEY_AI_MODEL: 'model',
+      }),
+    ).toBeUndefined();
+    expect(aiProviderConfigProblem({ OPENAI_API_KEY: 'sk-ambient' })).toBeNull();
+  });
+
+  it('reports unknown and incomplete explicit provider configuration', () => {
+    expect(
+      aiProviderFromEnv({
+        JOURNEY_AI_PROVIDER: 'nope',
+        JOURNEY_AI_API_KEY: 'key',
+        JOURNEY_AI_MODEL: 'model',
+      }),
+    ).toBeUndefined();
+    expect(aiProviderConfigProblem({ JOURNEY_AI_PROVIDER: 'nope' })).toMatch(
+      /Unknown JOURNEY_AI_PROVIDER "nope".*openai-compatible/,
+    );
+    expect(aiProviderConfigProblem({ JOURNEY_AI_PROVIDER: 'openai-compatible' })).toMatch(
+      /needs an endpoint in JOURNEY_AI_BASE_URL/,
+    );
+    expect(
+      aiProviderConfigProblem({
+        JOURNEY_AI_PROVIDER: 'openai-compatible',
+        JOURNEY_AI_BASE_URL: 'https://api.example.com/v1',
+        JOURNEY_AI_MODEL: 'model',
+      }),
+    ).toMatch(/needs an API key in JOURNEY_AI_API_KEY/);
+    expect(
+      aiProviderConfigProblem({
+        JOURNEY_AI_PROVIDER: 'openai-compatible',
+        JOURNEY_AI_BASE_URL: 'https://api.example.com/v1',
+        JOURNEY_AI_API_KEY: 'key',
+      }),
+    ).toMatch(/needs JOURNEY_AI_MODEL/);
+  });
+
+  it('names the selected provider without exposing its key', () => {
+    const config = aiProviderFromEnv({
+      JOURNEY_AI_PROVIDER: 'openai-compatible',
+      JOURNEY_AI_BASE_URL: 'https://api.example.com/v1',
+      JOURNEY_AI_API_KEY: 'super-secret',
+      JOURNEY_AI_MODEL: 'model',
+    });
+    expect(config).toMatchObject({ provider: 'openai-compatible', model: 'model' });
+    expect(aiProviderName(config!)).toBe('OpenAI-compatible endpoint');
+    expect(aiProviderName(config!)).not.toContain('super-secret');
+  });
+});
+
+describe('Anthropic provider protocol', () => {
+  it('sends the system prompt separately, uses Bearer auth and reads text blocks', async () => {
+    const requests: Array<{
+      url?: string;
+      headers: Record<string, string | string[] | undefined>;
+      body: Record<string, unknown>;
+    }> = [];
+    const server = createServer((request, response) => {
+      let raw = '';
+      request.on('data', (chunk: Buffer) => {
+        raw += chunk.toString();
+      });
+      request.on('end', () => {
+        requests.push({
+          url: request.url,
+          headers: request.headers,
+          body: JSON.parse(raw) as Record<string, unknown>,
+        });
+        response.writeHead(200, { 'content-type': 'application/json' }).end(
+          JSON.stringify({
+            content: [{ type: 'text', text: JSON.stringify({ steps: [navigate, clickStart] }) }],
+            usage: { input_tokens: 11, output_tokens: 7 },
+          }),
+        );
+      });
+    });
+    servers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    if (address === null || typeof address === 'string') throw new Error('No server address.');
+    const result = await plan({
+      url: discovery.startUrl,
+      mode: 'ai',
+      discovery,
+      ai: {
+        provider: 'anthropic',
+        baseUrl: `http://127.0.0.1:${address.port}/v1`,
+        apiKey: 'anthropic-secret-key',
+        model: 'claude-test',
+      },
+    });
+    expect(result.planner).toBe('ai');
+    expect(result.steps.map((step) => step.action)).toEqual(['navigate', 'click']);
+    expect(requests).toHaveLength(1);
+    const request = requests[0]!;
+    expect(request.url).toBe('/v1/messages');
+    expect(request.headers.authorization).toBe('Bearer anthropic-secret-key');
+    expect(request.headers['x-api-key']).toBeUndefined();
+    expect(request.headers['anthropic-version']).toBe('2026-10-21');
+    expect(request.body.model).toBe('claude-test');
+    expect(request.body.max_tokens).toBe(2_000);
+    expect(request.body.response_format).toBeUndefined();
+    expect(String(request.body.system)).toMatch(/You are the Journey Director/);
+    const messages = request.body.messages as Array<{ role: string; content: unknown }>;
+    expect(messages.map((message) => message.role)).toEqual(['user']);
+    expect(JSON.stringify(messages)).not.toContain('You are the Journey Director');
+  });
+});
+
+describe('Google Gemini provider protocol', () => {
+  it('uses generateContent, x-goog-api-key and Gemini content parts', async () => {
+    const requests: Array<{
+      url?: string;
+      headers: Record<string, string | string[] | undefined>;
+      body: Record<string, unknown>;
+    }> = [];
+    const server = createServer((request, response) => {
+      let raw = '';
+      request.on('data', (chunk: Buffer) => {
+        raw += chunk.toString();
+      });
+      request.on('end', () => {
+        requests.push({
+          url: request.url,
+          headers: request.headers,
+          body: JSON.parse(raw) as Record<string, unknown>,
+        });
+        response.writeHead(200, { 'content-type': 'application/json' }).end(
+          JSON.stringify({
+            candidates: [
+              { content: { parts: [{ text: JSON.stringify({ steps: [navigate, clickStart] }) }] } },
+            ],
+            usageMetadata: { promptTokenCount: 9, candidatesTokenCount: 4 },
+          }),
+        );
+      });
+    });
+    servers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    if (address === null || typeof address === 'string') throw new Error('No server address.');
+    const result = await plan({
+      url: discovery.startUrl,
+      mode: 'ai',
+      discovery,
+      ai: {
+        provider: 'google',
+        baseUrl: `http://127.0.0.1:${address.port}/v1beta`,
+        apiKey: 'gemini-secret-key',
+        model: 'models/gemini-test',
+      },
+    });
+    expect(result.planner).toBe('ai');
+    expect(result.steps.map((step) => step.action)).toEqual(['navigate', 'click']);
+    expect(requests).toHaveLength(1);
+    const request = requests[0]!;
+    expect(request.url).toBe('/v1beta/models/gemini-test:generateContent');
+    expect(request.headers['x-goog-api-key']).toBe('gemini-secret-key');
+    expect(request.headers.authorization).toBeUndefined();
+    expect(JSON.stringify(request.body.systemInstruction)).toMatch(/You are the Journey Director/);
+    const contents = request.body.contents as Array<{ role: string; parts: unknown[] }>;
+    expect(contents.map((entry) => entry.role)).toEqual(['user']);
+    expect(request.body.generationConfig).toMatchObject({
+      maxOutputTokens: 2_000,
+      responseMimeType: 'application/json',
+    });
+    expect(
+      aiProviderFromEnv({
+        JOURNEY_AI_PROVIDER: 'google',
+        GOOGLE_API_KEY: 'google-key',
+        JOURNEY_AI_MODEL: 'gemini-test',
+      }),
+    ).toMatchObject({ provider: 'google', apiKey: 'google-key' });
+  });
+});
+
+describe('Azure OpenAI provider protocol', () => {
+  it('uses deployment URLs, api-key auth and api-version from the environment', async () => {
+    const requests: Array<{
+      url?: string;
+      headers: Record<string, string | string[] | undefined>;
+      body: Record<string, unknown>;
+    }> = [];
+    const server = createServer((request, response) => {
+      let raw = '';
+      request.on('data', (chunk: Buffer) => {
+        raw += chunk.toString();
+      });
+      request.on('end', () => {
+        requests.push({
+          url: request.url,
+          headers: request.headers,
+          body: JSON.parse(raw) as Record<string, unknown>,
+        });
+        response.writeHead(200, { 'content-type': 'application/json' }).end(
+          JSON.stringify({
+            choices: [{ message: { content: JSON.stringify({ steps: [navigate] }) } }],
+          }),
+        );
+      });
+    });
+    servers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    if (address === null || typeof address === 'string') throw new Error('No server address.');
+    const baseUrl = `http://127.0.0.1:${address.port}`;
+    const config = aiProviderFromEnv({
+      JOURNEY_AI_PROVIDER: 'azure',
+      AZURE_OPENAI_ENDPOINT: baseUrl,
+      AZURE_OPENAI_API_KEY: 'azure-secret-key',
+      AZURE_OPENAI_API_VERSION: '2024-12-01-preview',
+      JOURNEY_AI_MODEL: 'my-deployment',
+    });
+    expect(config).toMatchObject({
+      provider: 'azure',
+      baseUrl,
+      apiKey: 'azure-secret-key',
+      model: 'my-deployment',
+      apiVersion: '2024-12-01-preview',
+    });
+    const result = await plan({
+      url: discovery.startUrl,
+      mode: 'ai',
+      discovery,
+      ai: config!,
+    });
+    expect(result.planner).toBe('ai');
+    expect(requests).toHaveLength(1);
+    const request = requests[0]!;
+    expect(request.url).toBe(
+      '/openai/deployments/my-deployment/chat/completions?api-version=2024-12-01-preview',
+    );
+    expect(request.headers['api-key']).toBe('azure-secret-key');
+    expect(request.headers.authorization).toBeUndefined();
+    expect(request.body.model).toBeUndefined();
+    expect(request.body.response_format).toEqual({ type: 'json_object' });
+  });
+});
+
+describe('Cohere provider protocol', () => {
+  it('uses v2 chat, Bearer auth and content-block responses', async () => {
+    const requests: Array<{
+      url?: string;
+      headers: Record<string, string | string[] | undefined>;
+      body: Record<string, unknown>;
+    }> = [];
+    const server = createServer((request, response) => {
+      let raw = '';
+      request.on('data', (chunk: Buffer) => {
+        raw += chunk.toString();
+      });
+      request.on('end', () => {
+        requests.push({
+          url: request.url,
+          headers: request.headers,
+          body: JSON.parse(raw) as Record<string, unknown>,
+        });
+        response.writeHead(200, { 'content-type': 'application/json' }).end(
+          JSON.stringify({
+            message: {
+              role: 'assistant',
+              content: [{ type: 'text', text: JSON.stringify({ steps: [navigate, clickStart] }) }],
+            },
+            usage: { tokens: { input_tokens: 8, output_tokens: 5 } },
+          }),
+        );
+      });
+    });
+    servers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    if (address === null || typeof address === 'string') throw new Error('No server address.');
+    const result = await plan({
+      url: discovery.startUrl,
+      mode: 'ai',
+      discovery,
+      ai: {
+        provider: 'cohere',
+        baseUrl: `http://127.0.0.1:${address.port}/v2`,
+        apiKey: 'cohere-secret-key',
+        model: 'command-test',
+      },
+    });
+    expect(result.planner).toBe('ai');
+    expect(result.steps.map((step) => step.action)).toEqual(['navigate', 'click']);
+    expect(requests).toHaveLength(1);
+    const request = requests[0]!;
+    expect(request.url).toBe('/v2/chat');
+    expect(request.headers.authorization).toBe('Bearer cohere-secret-key');
+    expect(request.body.model).toBe('command-test');
+    expect(request.body.max_tokens).toBe(2_000);
+    expect(request.body.response_format).toBeUndefined();
+    const messages = request.body.messages as Array<{ role: string; content: unknown }>;
+    expect(messages.map((message) => message.role)).toEqual(['system', 'user']);
+  });
+});
+
+describe('AI provider registry', () => {
+  it('keeps provider ids, aliases and defaults consistent', () => {
+    const ids = AI_PROVIDER_SPECS.map((spec) => spec.id);
+    const names = [...ids, ...AI_PROVIDER_SPECS.flatMap((spec) => spec.aliases ?? [])];
+    expect(new Set(names).size).toBe(names.length);
+    expect(ids).toContain('openai-compatible');
+    for (const spec of AI_PROVIDER_SPECS) {
+      expect(spec.id).toMatch(/^[a-z0-9][a-z0-9-]*$/);
+      expect(spec.label.trim().length).toBeGreaterThan(0);
+      expect(spec.keyEnv.length).toBeGreaterThan(0);
+      expect(spec.buildRequest).toBeTypeOf('function');
+      if (spec.defaultBaseUrl !== undefined) {
+        expect(spec.defaultBaseUrl).toMatch(/^https:\/\//);
+      }
+    }
+  });
+
+  it('resolves every default-endpoint provider from its standard key variable', () => {
+    for (const spec of AI_PROVIDER_SPECS) {
+      if (spec.defaultBaseUrl === undefined) continue;
+      const keyVariable = spec.keyEnv[0];
+      expect(keyVariable, `${spec.id} must document a key variable`).toBeDefined();
+      const config = aiProviderFromEnv({
+        JOURNEY_AI_PROVIDER: spec.id,
+        [keyVariable!]: 'provider-key',
+        JOURNEY_AI_MODEL: 'model-name',
+      });
+      expect(config, `${spec.id} should resolve from ${keyVariable}`).toMatchObject({
+        provider: spec.id,
+        baseUrl: spec.defaultBaseUrl,
+        apiKey: 'provider-key',
+        model: 'model-name',
+      });
+      expect(aiProviderConfigProblem({ JOURNEY_AI_PROVIDER: spec.id })).toMatch(
+        new RegExp(`needs an API key in JOURNEY_AI_API_KEY or ${keyVariable}`),
+      );
+      if (spec.protocol === 'openai-chat') {
+        const request = spec.buildRequest(config!, [{ role: 'user', content: 'hello' }], {
+          json: true,
+        });
+        expect(request.url).toBe(`${spec.defaultBaseUrl}/chat/completions`);
+        expect(request.headers.authorization).toBe('Bearer provider-key');
+      }
+    }
+  });
+
+  it('builds the Cloudflare Workers AI endpoint from the account id', () => {
+    const spec = AI_PROVIDER_SPECS.find((candidate) => candidate.id === 'cloudflare');
+    expect(spec).toBeDefined();
+    const config = aiProviderFromEnv({
+      JOURNEY_AI_PROVIDER: 'cloudflare',
+      CLOUDFLARE_API_TOKEN: 'cf-token',
+      CLOUDFLARE_ACCOUNT_ID: 'acc-123',
+      JOURNEY_AI_MODEL: '@cf/meta/llama-3.1-8b-instruct',
+    });
+    expect(config).toMatchObject({
+      provider: 'cloudflare',
+      baseUrl: 'https://api.cloudflare.com/client/v4/accounts/acc-123/ai/v1',
+      apiKey: 'cf-token',
+    });
+    const request = spec!.buildRequest(config!, [{ role: 'user', content: 'hello' }], {
+      json: true,
+    });
+    expect(request.url).toBe(
+      'https://api.cloudflare.com/client/v4/accounts/acc-123/ai/v1/chat/completions',
+    );
+    expect(request.headers.authorization).toBe('Bearer cf-token');
+    expect(aiProviderConfigProblem({ JOURNEY_AI_PROVIDER: 'cloudflare' })).toBe(
+      'JOURNEY_AI_PROVIDER=cloudflare needs an endpoint in JOURNEY_AI_BASE_URL or CLOUDFLARE_ACCOUNT_ID.',
+    );
+    expect(
+      aiProviderConfigProblem({
+        JOURNEY_AI_PROVIDER: 'cloudflare',
+        CLOUDFLARE_ACCOUNT_ID: 'acc-123',
+      }),
+    ).toBe(
+      'JOURNEY_AI_PROVIDER=cloudflare needs an API key in JOURNEY_AI_API_KEY or CLOUDFLARE_API_TOKEN.',
+    );
+  });
+});
+
+describe('AI compatible-provider JSON mode', () => {
+  const config = {
+    provider: 'example',
+    baseUrl: 'https://api.example.com/v1',
+    apiKey: 'key',
+    model: 'model-name',
+  };
+
+  it('sends response_format by default', () => {
+    const spec = openAiCompatibleProviderSpec({
+      id: 'example-default',
+      label: 'Example',
+      baseUrl: 'https://api.example.com/v1',
+      keyEnv: ['EXAMPLE_API_KEY'],
+    });
+    const request = spec.buildRequest(config, [{ role: 'user', content: 'hello' }], { json: true });
+    expect((request.body as Record<string, unknown>).response_format).toEqual({
+      type: 'json_object',
+    });
+  });
+
+  it('omits response_format when jsonMode is false, even when JSON mode is requested', () => {
+    const spec = openAiCompatibleProviderSpec({
+      id: 'example-prompt-only',
+      label: 'Example prompt-only',
+      baseUrl: 'https://api.example.com/v1',
+      keyEnv: ['EXAMPLE_API_KEY'],
+      jsonMode: false,
+    });
+    const request = spec.buildRequest(config, [{ role: 'user', content: 'hello' }], { json: true });
+    expect((request.body as Record<string, unknown>).response_format).toBeUndefined();
+  });
+});
+
+describe('AI compatible-provider JSON-mode opt-outs', () => {
+  it('omits response_format for every provider configured as prompt-only', () => {
+    const promptOnly = [
+      'together',
+      'perplexity',
+      'fireworks',
+      'huggingface',
+      'nvidia',
+      'cerebras',
+      'sambanova',
+      'minimax',
+      'ollama-cloud',
+      'cloudflare',
+    ];
+    for (const id of promptOnly) {
+      const spec = AI_PROVIDER_SPECS.find((candidate) => candidate.id === id);
+      expect(spec, id).toBeDefined();
+      const request = spec!.buildRequest(
+        {
+          provider: id,
+          baseUrl: spec!.defaultBaseUrl ?? 'https://api.example.com/v1',
+          apiKey: 'key',
+          model: 'model-name',
+        },
+        [{ role: 'user', content: 'hello' }],
+        { json: true },
+      );
+      expect((request.body as Record<string, unknown>).response_format, id).toBeUndefined();
+    }
   });
 });
