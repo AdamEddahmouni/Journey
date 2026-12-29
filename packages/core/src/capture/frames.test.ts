@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { CapturedFrame } from './index.js';
 import {
   applicationFrames,
+  assertSafeFrameFileName,
   framePresentationMs,
   orderFramesForComposition,
   sourceFrameAt,
@@ -13,6 +14,34 @@ const frame = (file: string, tMs: number, presentedAtMs?: number): CapturedFrame
   ...(presentedAtMs === undefined ? {} : { presentedAtMs }),
   width: 1_920,
   height: 1_080,
+});
+
+describe('frame file containment', () => {
+  it.each(['0001.png', 'frame-001.jpg', 'frame.1.webp', 'A_b-2.png'])(
+    'accepts plain name %j',
+    (file) => {
+      expect(assertSafeFrameFileName(file)).toBe(file);
+    },
+  );
+
+  it.each([
+    '',
+    '.',
+    '..',
+    '../secret.png',
+    '..\\secret.png',
+    'nested/frame.png',
+    'nested\\frame.png',
+    'frame..png',
+    '/etc/passwd',
+    'C:secret.png',
+    '\\\\server\\share\\frame.png',
+    '.hidden.png',
+    'frame\u0000.png',
+    `${'a'.repeat(256)}.png`,
+  ])('rejects unsafe frame name %j', (file) => {
+    expect(() => assertSafeFrameFileName(file)).toThrow('Unsafe frame file name');
+  });
 });
 
 describe('frame presentation time', () => {

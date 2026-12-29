@@ -12,8 +12,16 @@
 
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import {
+  existsSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { join, resolve, sep } from 'node:path';
 import {
   createCanvas,
   loadImage,
@@ -23,6 +31,7 @@ import {
 } from '@napi-rs/canvas';
 import { z } from 'zod';
 import { drawStage, encoderSettings, THEMES, type ThemeName } from '../capture/compositor.js';
+import { assertSafeFrameFileName } from '../capture/frames.js';
 import { stageLayout } from '../capture/layout.js';
 import {
   applyKeyframeMotion,
@@ -484,7 +493,17 @@ export async function exportComposition(
     if (!frame) return null;
     const current = decoded.get(clip.clip.id);
     if (current && current.file === frame.file) return current.image;
-    const image = await loadImage(readFileSync(join(clip.runDir, 'frames', frame.file)));
+    const framesDir = resolve(clip.runDir, 'frames');
+    const framePath = resolve(framesDir, assertSafeFrameFileName(frame.file));
+    if (framePath === framesDir || !framePath.startsWith(framesDir + sep)) {
+      throw new Error(`Unsafe frame file name: ${JSON.stringify(frame.file)}`);
+    }
+    const realFramesDir = realpathSync(framesDir);
+    const realFramePath = realpathSync(framePath);
+    if (realFramePath === realFramesDir || !realFramePath.startsWith(realFramesDir + sep)) {
+      throw new Error(`Frame file escapes the frames directory: ${JSON.stringify(frame.file)}`);
+    }
+    const image = await loadImage(readFileSync(framePath));
     decoded.set(clip.clip.id, { file: frame.file, image });
     return image;
   };
@@ -598,7 +617,10 @@ export async function exportComposition(
     ffmpeg.stdin.end();
     await finished;
   } catch (error) {
-    ffmpeg.kill();
+    // A failed source read must reject promptly: close stdin and force-kill an
+    // FFmpeg process that can otherwise wait on the open pipe after SIGTERM.
+    ffmpeg.stdin.destroy();
+    ffmpeg.kill('SIGKILL');
     await finished.catch(() => {});
     try {
       if (existsSync(partialPath)) unlinkSync(partialPath);

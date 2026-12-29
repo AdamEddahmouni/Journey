@@ -2,7 +2,8 @@ import type { DiscoveryResult } from '@journey/core';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { ApplicationMapView } from './ApplicationMap.js';
+import { snapshotFromDiscovery } from '@/lib/app-map';
+import { ApplicationMap, ApplicationMapView } from './ApplicationMap.js';
 
 const discovery: DiscoveryResult = {
   startUrl: 'http://localhost:3000/',
@@ -100,11 +101,13 @@ const discovery: DiscoveryResult = {
   ],
 };
 
+const snapshot = snapshotFromDiscovery(discovery);
+
 describe('ApplicationMapView', () => {
   it('shows pages, views, safety classification and planned routes', () => {
     const markup = renderToStaticMarkup(
       createElement(ApplicationMapView, {
-        discovery,
+        discovery: snapshot,
         planned: new Set(['/']),
         excluded: new Set<string>(),
         onToggleExcluded: () => {},
@@ -124,13 +127,63 @@ describe('ApplicationMapView', () => {
     expect(markup).toContain('Add a focus step for Email');
   });
 
+  it('shows the map before a plan without add-step actions', () => {
+    const markup = renderToStaticMarkup(
+      createElement(ApplicationMapView, {
+        discovery: snapshot,
+        planned: new Set<string>(),
+        excluded: new Set([JSON.stringify({ strategy: 'role', role: 'textbox', name: 'Email' })]),
+        onToggleExcluded: () => {},
+        onAddStep: () => {},
+        canAddSteps: false,
+      }),
+    );
+    expect(markup).toContain('2 pages');
+    expect(markup).toMatch(/aria-label="Exclude Email"[^>]*checked=""/);
+    expect(markup).not.toContain('Add a focus step for Email');
+  });
+
+  it('shows restored pre-plan discovery and explains the missing URL state', () => {
+    const restored = renderToStaticMarkup(
+      createElement(ApplicationMap, {
+        url: 'http://localhost:3000/',
+        discovery: snapshot,
+        onDiscovery: () => {},
+        steps: [],
+        excluded: new Set<string>(),
+        onToggleExcluded: () => {},
+        onAddStep: () => {},
+        notes: [],
+        canAddSteps: false,
+      }),
+    );
+    expect(restored).toContain('2 pages');
+    expect(restored).toContain('open or plan a project to append grounded steps');
+    expect(restored).toContain('Map again');
+
+    const empty = renderToStaticMarkup(
+      createElement(ApplicationMap, {
+        url: '  ',
+        discovery: null,
+        onDiscovery: () => {},
+        steps: [],
+        excluded: new Set<string>(),
+        onToggleExcluded: () => {},
+        onAddStep: () => {},
+        notes: [],
+      }),
+    );
+    expect(empty).toContain('Enter a source URL above');
+    expect(empty).toMatch(/disabled=""/);
+  });
+
   it('marks excluded controls and hides their include action', () => {
     const excluded = new Set([
       JSON.stringify({ strategy: 'role', role: 'textbox', name: 'Email' }),
     ]);
     const markup = renderToStaticMarkup(
       createElement(ApplicationMapView, {
-        discovery,
+        discovery: snapshot,
         planned: new Set<string>(),
         excluded,
         onToggleExcluded: () => {},

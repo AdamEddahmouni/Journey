@@ -1,5 +1,17 @@
 /** API contract shared by the Studio server and the Studio UI. */
+import type { PlanTimings } from '@journey/core';
 import type { AnyJourneyProject, JourneyProject } from '@journey/protocol';
+
+export interface CapabilityStatus {
+  ready: boolean;
+  detail: string;
+  hint: string;
+}
+
+export interface HealthCapabilities {
+  recording: CapabilityStatus;
+  export: CapabilityStatus;
+}
 
 export interface HealthResponse {
   ok: boolean;
@@ -7,6 +19,12 @@ export interface HealthResponse {
   version: string;
   /** AI planner configuration, origin only - never the key or full URL. */
   ai?: { configured: boolean; endpoint: string | null; local: boolean } | undefined;
+  /** Local environment checks shown as warnings on the start screen. */
+  capabilities?: HealthCapabilities | undefined;
+}
+
+export interface SignalDemoResponse {
+  project: JourneyProject;
 }
 
 export interface SessionResponse {
@@ -60,6 +78,8 @@ export interface RunSummary {
   frames: number;
   /** `desktop` for a projected agent session (ADR 0009). */
   source?: 'browser' | 'desktop' | undefined;
+  /** Capture finished but a video still needs an export to complete the run. */
+  recoverable?: boolean | undefined;
 }
 
 export interface SessionSummary {
@@ -103,6 +123,8 @@ export interface PlanResponse {
   project: JourneyProject;
   planner: string;
   notes: string[];
+  /** Local planning phase timings; absent only from older payloads. */
+  timings?: PlanTimings | undefined;
 }
 
 export type StudioProject = AnyJourneyProject;

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import {
   createReadStream,
   existsSync,
@@ -10,11 +10,13 @@ import {
 } from 'node:fs';
 import { basename, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import rateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
 import {
   CORE_VERSION,
   aiProviderFromEnv,
   applyDesktopProjectToRun,
+  checkChromium,
   DEFAULT_EXPLORER_OPTIONS,
   describeAiEndpoint,
   discover,
@@ -43,12 +45,14 @@ import type {
   CreateRunResponse,
   ExportRequest,
   ExportResponse,
+  HealthCapabilities,
   JobEvent,
   OpenSessionResponse,
   PlanJobResponse,
   PlanRequest,
   RunSummary,
   SessionSummary,
+  SignalDemoResponse,
 } from '../shared/types.js';
 import { JobManager, type Job } from './jobs.js';
 import { ProjectStore } from './projects.js';
@@ -64,6 +68,10 @@ export interface StudioServerOptions {
   uiDir?: string | undefined;
   logger?: boolean | undefined;
   openBrowser?: boolean | undefined;
+  /** Override local capability checks (for tests and embedding). */
+  healthCapabilities?: HealthCapabilities | undefined;
+  /** Per-client request budget; defaults bound a runaway local script or UI loop. */
+  rateLimit?: { max?: number | undefined; timeWindow?: number | undefined } | undefined;
 }
 
 export interface StudioServerHandle {
@@ -148,6 +156,10 @@ export async function createStudioServer(
   });
   const projects = new ProjectStore(projectsDir);
   const sessionToken = randomUUID();
+  // Capability checks spawn tools; run them once for the server lifetime.
+  const healthCapabilities = options.healthCapabilities ?? defaultHealthCapabilities();
+  // The bundled sample is static: load it once instead of reading files per request.
+  const signalSample = loadSignalSample();
   // An ephemeral port (0) is only known after listen, so it is not pinned.
   const expectedPort = options.port === 0 ? null : (options.port ?? 4317);
 
@@ -179,6 +191,16 @@ export async function createStudioServer(
     return reply.code(statusCode).send({ error: error.message });
   });
 
+  // Bound the request rate per client. Studio is a single-user loopback
+  // service, but a runaway script or reconnecting UI must not monopolise the
+  // event loop or spawn unbounded file, browser and encoder work. The Host and
+  // session checks above run first, so refused requests do not consume budget.
+  await app.register(rateLimit, {
+    global: true,
+    max: options.rateLimit?.max ?? 600,
+    timeWindow: options.rateLimit?.timeWindow ?? 60_000,
+  });
+
   app.get('/api/health', async () => {
     const ai = aiProviderFromEnv();
     const endpoint = ai ? describeAiEndpoint(ai.baseUrl) : null;
@@ -191,8 +213,64 @@ export async function createStudioServer(
         endpoint: endpoint?.origin ?? null,
         local: endpoint?.local ?? false,
       },
+      capabilities: healthCapabilities,
     };
   });
+
+  // The bundled Signal sample: the Studio server serves the same compact
+  // fixture as `journey demo`, with navigate steps pointed at this server.
+  app.get<Record<string, never>, SignalDemoResponse | { error: string }>(
+    '/api/demo/signal',
+    async (request, reply) => {
+      if (!signalSample) {
+        return reply
+          .code(404)
+          .send({ error: 'The bundled Signal sample is not available in this checkout.' });
+      }
+      try {
+        const template = signalSample.template;
+        const root = new URL('/signal/', `http://${request.headers.host ?? '127.0.0.1'}`).href;
+        const steps = template.steps.map((step) => {
+          if (step.action !== 'navigate') return step;
+          let pathname = '/signal/';
+          try {
+            pathname = new URL(step.url).pathname;
+          } catch {
+            // A malformed template URL falls back to the mounted sample root.
+          }
+          const relative = pathname.startsWith('/signal/')
+            ? pathname.slice('/signal/'.length)
+            : pathname === '/signal'
+              ? ''
+              : 'signal/';
+          return { ...step, url: `${root}${relative}` };
+        });
+        const project = projectSchema.parse({
+          ...template,
+          target: { ...template.target, url: root },
+          steps,
+        });
+        return { project };
+      } catch (error) {
+        return reply
+          .code(500)
+          .send({ error: error instanceof Error ? error.message : String(error) });
+      }
+    },
+  );
+
+  app.get('/signal', async (_request, reply) => reply.redirect('/signal/'));
+  const serveSignal = async (_request: unknown, reply: FastifyReply) => {
+    if (!signalSample) {
+      return reply.code(404).type('text/plain; charset=utf-8').send('Signal sample not found.');
+    }
+    return reply
+      .header('cache-control', 'no-store')
+      .type('text/html; charset=utf-8')
+      .send(signalSample.html);
+  };
+  app.get('/signal/', serveSignal);
+  app.get('/signal/index.html', serveSignal);
 
   app.get('/api/session', async () => ({ token: sessionToken }));
 
@@ -227,7 +305,14 @@ export async function createStudioServer(
             presentation: DEFAULT_PRESENTATION,
             steps: result.steps,
           });
-          jobs.complete(job, { plan: { project, planner: result.planner, notes: result.notes } });
+          jobs.complete(job, {
+            plan: {
+              project,
+              planner: result.planner,
+              notes: result.notes,
+              timings: result.timings,
+            },
+          });
         } catch (error) {
           jobs.fail(job, error);
         }
@@ -257,6 +342,7 @@ export async function createStudioServer(
       durationMs: manifest.durationMs,
       frames: manifest.frames,
       ...(manifest.source === undefined ? {} : { source: manifest.source }),
+      recoverable: manifest.status === 'captured' || manifest.failureStage === 'export',
     })),
   }));
 
@@ -565,6 +651,79 @@ export async function createStudioServer(
   }
 
   return app;
+}
+
+/** Build start-screen capabilities from raw probe results. Pure for tests. */
+export function healthCapabilitiesFromProbe(probe: {
+  chromium: ReturnType<typeof checkChromium>;
+  ffmpeg: boolean;
+  ffprobe: boolean;
+}): HealthCapabilities {
+  const missing = [!probe.ffmpeg ? 'ffmpeg' : null, !probe.ffprobe ? 'ffprobe' : null].filter(
+    (name): name is string => name !== null,
+  );
+  return {
+    recording: {
+      ready: probe.chromium.ok,
+      detail: probe.chromium.ok
+        ? 'Playwright Chromium is installed.'
+        : 'Playwright Chromium is missing or incomplete.',
+      hint: probe.chromium.hint,
+    },
+    export: {
+      ready: missing.length === 0,
+      detail:
+        missing.length === 0
+          ? 'FFmpeg and ffprobe are available.'
+          : `Missing on PATH: ${missing.join(' and ')}.`,
+      hint: 'Install FFmpeg and ffprobe from the same installation and add its bin directory to PATH, or run journey doctor for a full environment check: https://ffmpeg.org/download.html',
+    },
+  };
+}
+
+/** Probe the tools Studio needs. The environment is injectable so missing tools are testable. */
+export function probeHealthCapabilities(env: NodeJS.ProcessEnv = process.env): HealthCapabilities {
+  const available = (tool: 'ffmpeg' | 'ffprobe'): boolean =>
+    spawnSync(tool, ['-version'], { stdio: 'ignore', env }).status === 0;
+  return healthCapabilitiesFromProbe({
+    chromium: checkChromium(),
+    ffmpeg: available('ffmpeg'),
+    ffprobe: available('ffprobe'),
+  });
+}
+
+/** Local capabilities shown as non-blocking warnings on the start screen. */
+function defaultHealthCapabilities(): HealthCapabilities {
+  return probeHealthCapabilities();
+}
+
+/** Locate the Signal fixture packaged with Studio (assets/signal). */
+function signalFixtureDir(): string | null {
+  const candidates = [
+    // Source server path (server/app.ts) and built path (dist-server/server/app.js).
+    fileURLToPath(new URL('../assets/signal/', import.meta.url)),
+    fileURLToPath(new URL('../../assets/signal/', import.meta.url)),
+  ];
+  return (
+    candidates.find(
+      (dir) => existsSync(join(dir, 'index.html')) && existsSync(join(dir, 'demo.journey.json')),
+    ) ?? null
+  );
+}
+
+function loadSignalSample() {
+  const fixtureDir = signalFixtureDir();
+  if (!fixtureDir) return null;
+  try {
+    return {
+      template: projectSchema.parse(
+        JSON.parse(readFileSync(join(fixtureDir, 'demo.journey.json'), 'utf8')),
+      ),
+      html: readFileSync(join(fixtureDir, 'index.html')),
+    };
+  } catch {
+    return null;
+  }
 }
 
 /** Create and start the Studio server, optionally opening a browser. */
