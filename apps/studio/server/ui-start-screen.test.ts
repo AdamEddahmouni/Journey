@@ -250,4 +250,45 @@ describe.skipIf(!hasUi)('Studio start screen', () => {
       rmSync(warningDirectory, { recursive: true, force: true });
     }
   }, 60_000);
+
+  it('explains a missing video encoder and keeps project editing available', async () => {
+    const warningDirectory = mkdtempSync(join(tmpdir(), 'journey-studio-export-warning-'));
+    const warningApp = await createStudioServer({
+      port: 0,
+      runsDir: join(warningDirectory, 'runs'),
+      projectsDir: join(warningDirectory, 'projects'),
+      uiDir,
+      healthCapabilities: {
+        recording: {
+          ready: true,
+          detail: 'Playwright Chromium is installed.',
+          hint: 'No action needed.',
+        },
+        export: {
+          ready: false,
+          detail: 'Missing on PATH: ffmpeg and ffprobe.',
+          hint: 'Install FFmpeg and ffprobe, then restart Studio.',
+        },
+      },
+    });
+    const warningUrl = await warningApp.listen({ port: 0, host: '127.0.0.1' });
+    const warningPage = await browser.newPage();
+    try {
+      await warningPage.goto(warningUrl);
+      await poll(() => warningPage.getByText(/Missing on PATH: ffmpeg and ffprobe\./).count()).toBe(
+        1,
+      );
+      expect(
+        await warningPage.getByText(/Install FFmpeg and ffprobe, then restart Studio\./).count(),
+      ).toBe(1);
+      expect(await warningPage.getByRole('button', { name: 'Record URL' }).isDisabled()).toBe(true);
+      expect(await warningPage.getByRole('button', { name: 'Try Signal' }).isDisabled()).toBe(
+        false,
+      );
+    } finally {
+      await warningPage.close();
+      await warningApp.close();
+      rmSync(warningDirectory, { recursive: true, force: true });
+    }
+  }, 60_000);
 });
