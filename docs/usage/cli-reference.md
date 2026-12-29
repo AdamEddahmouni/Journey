@@ -217,8 +217,10 @@ Planning modes:
 - **automatic** - deterministic, no model. The goal narrows which page sections are toured; the
   planner demonstrates tabs, forms, selects, checkboxes and radios with synthetic values, switches
   one view, walks a coherent narrative through up to three discovered pages, and paces late
-  content. It has no minimum length. The narrative is exposed as structured scenes and scoring
-  decisions (`planNarrativeDeterministic`, or `journey plan --json`).
+  content. It has no minimum length. Candidate controls are scored on visibility, novelty, content
+  value and risk, with stable tie breaks by objective clause, document position and accessible
+  name. The narrative is exposed as structured scenes and scoring decisions
+  (`planNarrativeDeterministic`, or `journey plan --json`).
 - **ai** (experimental) - one bounded request to an OpenAI-compatible provider, validated through
   the same plan boundary, with at most one repair request and a deterministic fallback. The CLI
   prints what leaves the machine before planning. Requires `JOURNEY_AI_*` (see below). The
