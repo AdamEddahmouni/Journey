@@ -9,6 +9,7 @@ import { mistralProvider } from './ai-providers/mistral.js';
 import { openAiProvider } from './ai-providers/openai.js';
 import { openRouterProvider } from './ai-providers/openrouter.js';
 import { openAiCompatibleProvider } from './ai-providers/openai-compatible.js';
+import { xaiProvider } from './ai-providers/xai.js';
 
 /**
  * Every supported provider. One provider module is added per pull request;
@@ -26,6 +27,7 @@ export const AI_PROVIDER_SPECS: readonly AiProviderSpec[] = [
   groqProvider,
   mistralProvider,
   deepSeekProvider,
+  xaiProvider,
 ];
 
 export function findAiProviderSpec(id: string | undefined): AiProviderSpec | undefined {
