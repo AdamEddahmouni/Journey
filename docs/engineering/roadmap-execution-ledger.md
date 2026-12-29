@@ -834,6 +834,97 @@ Follow-up docs checks: `pnpm docs:sync`, `pnpm check:docs` (91 documents checked
 files classified), Prettier check and local Gitleaks passed. Full local `pnpm test` and
 `pnpm record:e2e` were not run.
 
+## Wave 13 - 29 December 2026
+
+Cloud AI provider compatibility was implemented as a stacked branch series on top of F6
+(`feat/held-out-planner-comparison`, PR #216, head `42b2ceb`). Explicit
+`JOURNEY_AI_PROVIDER` selects a provider; ambient cloud keys never select or enable a remote
+provider. `JOURNEY_AI_API_KEY` overrides the provider's standard key variable,
+`JOURNEY_AI_BASE_URL` overrides its endpoint and `JOURNEY_AI_MODEL` is required. The legacy three
+`JOURNEY_AI_*` variables still select the generic `openai-compatible` endpoint without a provider
+variable. Provider choice and credential handling are recorded in accepted ADR 0012
+(`docs/decisions/0012-cloud-ai-providers.md`); setup and limitations are in
+`docs/usage/ai-providers.md`.
+
+The provider framework adds one bounded request layer shared by the browser planner, Studio,
+benchmarks and the desktop agent, with native adapters (OpenAI, Anthropic, Google Gemini, Azure
+OpenAI, Cohere) and OpenAI-compatible cloud presets (19 providers below) registered in
+`packages/core/src/director/ai-provider-registry.ts`. API keys stay in auth headers only; remote
+endpoints require HTTPS or loopback HTTP (unless `JOURNEY_AI_ALLOW_INSECURE_HTTP=1`); there are no
+provider SDKs, streaming or provider-side tool loops.
+
+| PR   | Branch                           | Head      | Provider / purpose                     |
+| ---- | -------------------------------- | --------- | -------------------------------------- |
+| #217 | `feat/ai-provider-framework`     | `b1f886b` | Shared provider framework and ADR      |
+| #218 | `feat/ai-provider-openai`        | `bd7239d` | OpenAI (native Chat Completions)       |
+| #219 | `feat/ai-provider-anthropic`     | `bbfa383` | Anthropic (native Messages API)        |
+| #220 | `feat/ai-provider-google`        | `392ad06` | Google Gemini (native generateContent) |
+| #221 | `feat/ai-provider-azure`         | `557a737` | Azure OpenAI (deployment endpoint)     |
+| #222 | `feat/ai-provider-cohere`        | `d5a58df` | Cohere Chat v2 (native)                |
+| #223 | `feat/ai-provider-openrouter`    | `2252e7f` | OpenRouter                             |
+| #224 | `feat/ai-provider-groq`          | `ee3790d` | Groq                                   |
+| #225 | `feat/ai-provider-mistral`       | `80d71ed` | Mistral AI                             |
+| #226 | `feat/ai-provider-deepseek`      | `4f595e1` | DeepSeek                               |
+| #227 | `feat/ai-provider-xai`           | `a9ef47c` | xAI                                    |
+| #228 | `feat/ai-provider-together`      | `387df92` | Together AI                            |
+| #229 | `feat/ai-provider-perplexity`    | `34e68be` | Perplexity                             |
+| #230 | `feat/ai-provider-fireworks`     | `f99ce71` | Fireworks AI                           |
+| #231 | `feat/ai-provider-github-models` | `94c59c0` | GitHub Models                          |
+| #232 | `feat/ai-provider-huggingface`   | `5df2eef` | Hugging Face router                    |
+| #233 | `feat/ai-provider-nvidia`        | `3dc4483` | NVIDIA NIM                             |
+| #234 | `feat/ai-provider-cerebras`      | `89d0dd2` | Cerebras                               |
+| #235 | `feat/ai-provider-sambanova`     | `34c089c` | SambaNova Cloud                        |
+| #236 | `feat/ai-provider-moonshot`      | `2201a8c` | Moonshot AI (Kimi)                     |
+| #237 | `feat/ai-provider-dashscope`     | `6dd4ab1` | Alibaba DashScope (Qwen)               |
+| #238 | `feat/ai-provider-minimax`       | `42685fb` | MiniMax                                |
+| #239 | `feat/ai-provider-deepinfra`     | `9457688` | DeepInfra                              |
+| #240 | `feat/ai-provider-ollama-cloud`  | `d26ad41` | Ollama Cloud                           |
+| #241 | `feat/ai-provider-cloudflare`    | `f17f22e` | Cloudflare Workers AI                  |
+| #242 | `fix/ai-provider-hardening`      | `b197528` | Transport guard and JSON-mode opt-out  |
+
+All provider PRs are open and stacked in order: each base is the previous branch (#242 is based
+on `feat/ai-provider-cloudflare`). No PR was merged (no GitHub merge credential here). Cloud
+provider support was protocol-tested against local stubs only; no live cloud API call was made
+because no provider keys exist in this workspace, so real cloud qualification remains open.
+
+Wave 13 deliverables:
+
+- Shared provider layer: `packages/core/src/director/ai-provider-core.ts`,
+  `ai-provider.ts`, `ai-provider-registry.ts` and `ai-providers/`; CLI disclosures and doctor,
+  Studio and desktop messages, benchmark reports and tests now name the selected provider and
+  report incomplete or unknown provider configuration without printing keys. Each cloud provider
+  has its own module and PR; OpenAI-compatible clouds use `openAiCompatibleProviderSpec`.
+- Docs: new `docs/usage/ai-providers.md` and `docs/decisions/0012-cloud-ai-providers.md`; updated
+  quick-start, CLI reference, privacy, SECURITY, troubleshooting, agent docs, desktop README,
+  held-out runbook, manifest and generated docs indexes.
+- Hardening PR #242 (found by the single audit): moved `aiEndpointIssue`,
+  `describeAiEndpoint` and the loopback helper into the shared provider layer and enforced the
+  HTTPS/loopback rule inside `completeAiRequest`, closing remote plaintext HTTP in direct
+  `completeAiRequest` and `planWithAi` calls; added a `jsonMode` opt-out so 10 compatible clouds
+  with variable JSON-object support (Together, Perplexity, Fireworks, Hugging Face, NVIDIA NIM,
+  Cerebras, SambaNova, MiniMax, Ollama Cloud, Cloudflare) omit `response_format` and rely on the
+  JSON prompt plus validation repair; fixed the named-provider example in quick-start; documented
+  the desktop agent's vision requirement; made the AI planning benchmark throw on invalid
+  provider configuration when `JOURNEY_AI_BENCH=1`.
+- Focused tests: `packages/core/src/director/ai.test.ts` grew from 25 to 32 tests, adding native
+  protocol tests for Anthropic, Gemini, Azure and Cohere, registry resolution checks for every
+  default-endpoint provider, prompt-only `response_format` checks, Cloudflare account endpoint
+  checks and direct `completeAiRequest`/`planWithAi` plaintext-HTTP refusal checks.
+
+Wave 13 local checks: framework branch ran `pnpm build`, `pnpm typecheck`, changed-file ESLint,
+Prettier, `pnpm check:docs` (93 documents / 117 Markdown), local Gitleaks, focused unit tests
+(`ai.test.ts` 25, `gateway.test.ts` 5, `computer-use.test.ts`, `commands.test.ts` 19) and Studio
+`apps/studio/server/app.test.ts` 45 tests with the extracted Chromium libraries; each provider PR
+ran Prettier, `pnpm --filter @journey/core typecheck`, `ai.test.ts` (29 tests through Cloudflare,
+30 after Cloudflare) and `pnpm check:docs`; Cloudflare PR also passed `ai.test.ts` 30 tests.
+Top branch combined checks before hardening: `pnpm build`, `pnpm typecheck`, focused unit tests
+(4 files, 72 tests passed: `ai.test.ts` 30, `gateway.test.ts` 5, `computer-use.test.ts` 18,
+`commands.test.ts` 19) and `pnpm check:docs`. Hardening branch checks after #242: `pnpm typecheck`
+(all workspace projects plus test tsconfig), focused unit tests (4 files, 74 tests passed:
+`ai.test.ts` 32, `gateway.test.ts` 5, `computer-use.test.ts` 18, `commands.test.ts` 19),
+`pnpm check:docs` (93 documents / 117 Markdown), Prettier and local Gitleaks. Full local
+`pnpm test` and live cloud qualification were not run on the provider stack.
+
 ## Validation summary (this pass)
 
 - `pnpm build`: pass (all five workspace packages, including Studio and the CLI).
@@ -864,5 +955,5 @@ files classified), Prettier check and local Gitleaks passed. Full local `pnpm te
 1. Read this ledger and the latest commits on the working branch.
 2. Run `pnpm install --frozen-lockfile`, `pnpm build` and `pnpm verify` (use a machine with Chromium system libraries and FFmpeg).
 3. Pick the next `open`/`partial` item in the `Now` or `Next` window. Keep one branch per purpose and record the command output in the evidence column.
-4. Monitor CI on open PR heads; #193, #194, #195, #196, #197, #198, #200, #205, #206, #208, #210, #211, #212, #213, #214, #215 and #216 need independent review and merge (#208 passed hosted CI on `45ca1c8`; #210 on `497c065`; #211 on `70049cb` passed 21 checks with 17 success and 4 skipped; #212 on `f3862cc` passed 21 checks with 16 success and 5 skipped; #213 on `18b5495` passed 21 checks with 16 success and 5 skipped, and final head `8874c53` has CI in progress at update; #214 on final head `c0998e0` has CI in progress at update; #215 on initial head `4aa0a74` completed 21 check runs, `d72e680` hit a high-severity CodeQL rate-limit finding fixed in final head `32ca706`, and on `32ca706` CodeQL succeeded with CI in progress at update: 12 success, 2 skipped, 4 in progress, none failed; #216 on `94ba161` completed 21 check runs with 16 success and 5 skipped; #216 on final head `42b2ceb` had CI in progress at update: 11 check runs reported, 1 skipped, 4 in progress, 4 queued, 2 pending, none failed) (#199, #201, #202, #203 and #204 are already merged into `main`, and #209 is merged as `f630109`; for stacked #198, merge #197 first or update its base; #207 is superseded by #208). Merging needs a GitHub credential with merge permission; no token exists here. F6 is done on PR #216: the held-out comparison, local model runbook and a real Qwen2.5 0.5B run (negative result) are recorded in `docs/engineering/held-out-planner-comparison.md`; a stronger local model is still needed for a positive model-quality comparison. G1 is done on PR #212, G2 is done on PR #214, F5 is done on PR #213 and J1 is done on PR #215. Next open items in the Now/Next window follow the ledger.
+4. Monitor CI on open PR heads; #193, #194, #195, #196, #197, #198, #200, #205, #206, #208, #210, #211, #212, #213, #214, #215 and #216 need independent review and merge (#208 passed hosted CI on `45ca1c8`; #210 on `497c065`; #211 on `70049cb` passed 21 checks with 17 success and 4 skipped; #212 on `f3862cc` passed 21 checks with 16 success and 5 skipped; #213 on `18b5495` passed 21 checks with 16 success and 5 skipped, and final head `8874c53` has CI in progress at update; #214 on final head `c0998e0` has CI in progress at update; #215 on initial head `4aa0a74` completed 21 check runs, `d72e680` hit a high-severity CodeQL rate-limit finding fixed in final head `32ca706`, and on `32ca706` CodeQL succeeded with CI in progress at update: 12 success, 2 skipped, 4 in progress, none failed; #216 on `94ba161` completed 21 check runs with 16 success and 5 skipped; #216 on final head `42b2ceb` had CI in progress at update: 11 check runs reported, 1 skipped, 4 in progress, 4 queued, 2 pending, none failed) (#199, #201, #202, #203 and #204 are already merged into `main`, and #209 is merged as `f630109`; for stacked #198, merge #197 first or update its base; #207 is superseded by #208). Merging needs a GitHub credential with merge permission; no token exists here. F6 is done on PR #216: the held-out comparison, local model runbook and a real Qwen2.5 0.5B run (negative result) are recorded in `docs/engineering/held-out-planner-comparison.md`; a stronger local model is still needed for a positive model-quality comparison. G1 is done on PR #212, G2 is done on PR #214, F5 is done on PR #213 and J1 is done on PR #215. Next open items in the Now/Next window follow the ledger. Cloud provider PRs #217-#242 are stacked in order on top of #216; merge them in sequence (the top hardening PR #242 includes the shared transport guard and JSON-mode opt-out).
 5. Blocked items need explicit authority, hardware or private-repository access. Do not mark them done without that evidence.
