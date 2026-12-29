@@ -417,6 +417,44 @@ describe.skipIf(!hasUi)('Studio UI interactions', () => {
     await poll(async () => await rows().count()).toBeGreaterThan(0);
   }, 180_000);
 
+  it('maps and persists exclusions before planning', async () => {
+    const target = `${fixture.origin}/forms/`;
+    await page.goto(baseUrl);
+    await page.evaluate(() => window.localStorage.clear());
+    await page.getByLabel('URL', { exact: true }).fill(target);
+    await page.getByRole('button', { name: 'Map application' }).click();
+    await poll(() => page.getByText(/pages ·/).count()).toBe(1);
+
+    // Before a project exists the map cannot insert steps, but it can exclude.
+    expect(await page.getByRole('button', { name: /^Add a .* step for / }).count()).toBe(0);
+    await page.getByLabel('Exclude Email').check();
+    await poll(() => page.getByLabel('Exclude Email').isChecked()).toBe(true);
+
+    // A reload restores the saved map and exclusion for the same URL.
+    await page.reload();
+    await page.getByLabel('URL', { exact: true }).fill(target);
+    await poll(() => page.getByText(/pages ·/).count()).toBe(1);
+    await poll(() => page.getByLabel('Exclude Email').isChecked()).toBe(true);
+
+    // Removing an exclusion also persists, then restore it for the plan.
+    await page.getByLabel('Exclude Email').uncheck();
+    await page.reload();
+    await page.getByLabel('URL', { exact: true }).fill(target);
+    await poll(() => page.getByText(/pages ·/).count()).toBe(1);
+    await poll(async () => await page.getByLabel('Exclude Email').isChecked()).toBe(false);
+    await page.getByLabel('Exclude Email').check();
+    await poll(() => page.getByLabel('Exclude Email').isChecked()).toBe(true);
+
+    // The pre-plan exclusion reaches the planner for the project.
+    await page.getByRole('button', { name: 'Discover & plan' }).click();
+    await poll(() => page.getByLabel('Project name').inputValue(), 60_000).toBe(
+      '127.0.0.1 demonstration',
+    );
+    const stepTexts = (await page.locator('ol li[data-step]').allInnerTexts()).join('\n');
+    expect(stepTexts).not.toContain('Email');
+    await page.evaluate(() => window.localStorage.clear());
+  }, 180_000);
+
   it('has named, labelled controls, a sane tab order and visible focus', async () => {
     await importProject();
 

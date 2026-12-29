@@ -103,8 +103,9 @@ The timeline above the step list is a working editing surface, not a mockup:
 
 ## Application map
 
-After a project is open, **Map application** runs the same bounded, read-only discovery as the
-CLI against the project's URL (or the source URL) and shows:
+**Map application** runs the same bounded, read-only discovery as the CLI against the source URL.
+It works before a project exists, so you can inspect an application and choose exclusions first,
+and it stays available after a plan opens the project. It shows:
 
 - every discovered page with its path, title, depth, parent link, headings and views;
 - each control's category - reachable, needs a prerequisite, blocked by safety, or not
@@ -112,10 +113,15 @@ CLI against the project's URL (or the source URL) and shows:
 - which pages the current project already plans;
 - the planning explanations the director produced, when the project came from a plan.
 
-Ticking **Exclude** removes a control from the next plan (exclusions are sent only for the URL
-they were chosen on, and are dropped when the project target changes). **+ step** appends a
-validated, grounded step for that control to the project, where it appears in both the step list
-and the timeline.
+Ticking **Exclude** removes a control from the next plan for that URL; the exclusions are sent
+with the next **Discover & plan** request for the same URL. **+ step** appends a validated,
+grounded step for that control when a project is open, where it appears in both the step list and
+the timeline; before planning there is no project to append to.
+
+Studio saves the mapped pages and exclusions in browser local storage for each application URL
+(up to the eight most recent URLs). They are restored after a reload, when you switch projects or
+reopen Studio. Saved data is validated before use, malformed entries are ignored, and clearance
+of browser data removes them.
 
 ## Accessibility and layout
 
