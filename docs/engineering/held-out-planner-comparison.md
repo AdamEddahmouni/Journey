@@ -1,7 +1,7 @@
 # Held-out planner comparison
 
-How to evaluate Journey's model-free planner and an optional local OpenAI-compatible model on the
-same held-out Atlas tasks, and where to record the real results. The measurement code lives in
+How to evaluate Journey's model-free planner and an optional local or cloud model on the same
+held-out Atlas tasks, and where to record the real results. The measurement code lives in
 `tests/integration/hard-benchmark.test.ts`; the metric aggregation is in
 `tests/helpers/planner-comparison.ts`.
 
@@ -85,9 +85,18 @@ curl -sS http://127.0.0.1:8080/v1/models
 
 ### 2. Configure Journey
 
-All three AI variables must be set. `JOURNEY_AI_API_KEY` must be a non-empty string; a local server
-that ignores authentication still needs a placeholder such as `local`. Set `JOURNEY_AI_MODEL` to
-the exact id returned by `/v1/models`.
+For a local OpenAI-compatible server, all three legacy AI variables must be set.
+`JOURNEY_AI_API_KEY` must be a non-empty string; a local server that ignores authentication still
+needs a placeholder such as `local`. Set `JOURNEY_AI_MODEL` to the exact id returned by
+`/v1/models`.
+
+For a named cloud provider, use `JOURNEY_AI_PROVIDER`, its standard API-key variable and
+`JOURNEY_AI_MODEL`; `JOURNEY_AI_API_KEY` and `JOURNEY_AI_BASE_URL` override the provider key and
+endpoint. The available provider ids, endpoints, key variables and request shapes are listed in
+[AI providers and API keys](../usage/ai-providers.md). The benchmark sends the same application
+map, objective and JSON request to that provider and records it in the report's `provider.id`.
+Use a provider and model that accepts the full request contract; a rejected request is recorded
+as a plan failure, not hidden.
 
 ```sh
 export JOURNEY_AI_BASE_URL=http://127.0.0.1:8080/v1

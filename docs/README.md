@@ -97,6 +97,7 @@ the usage guides.
 | Document                                            | Status  |
 | --------------------------------------------------- | ------- |
 | [Desktop agent (`journey agent`)](usage/agent.md)   | current |
+| [AI providers and API keys](usage/ai-providers.md)  | current |
 | [Public API and package entry points](usage/api.md) | current |
 | [CLI reference](usage/cli-reference.md)             | current |
 | [MCP adapter](usage/mcp.md)                         | current |
@@ -137,6 +138,7 @@ the usage guides.
 | [0008 - Second capture method for desktop perception](decisions/0008-desktop-capture-method.md)           | current  |
 | [0009 - Desktop project schema version 2](decisions/0009-desktop-project-schema.md)                       | current  |
 | [0010 - Electron desktop shell](decisions/0010-electron-desktop-shell.md)                                 | current  |
+| [0012 - Cloud AI provider adapters and credential handling](decisions/0012-cloud-ai-providers.md)         | current  |
 | [Decision records](decisions/README.md)                                                                   | current  |
 | [NNNN - Short decision title](decisions/template.md)                                                      | template |
 
@@ -253,5 +255,5 @@ the usage guides.
 | [Example demonstration videos](../examples/videos/README.md)                       | current    |
 | [Tests](../tests/README.md)                                                        | current    |
 
-_109 documents listed, generated from [manifest.json](manifest.json). See that file for the 5 explicit exemptions._
+_111 documents listed, generated from [manifest.json](manifest.json). See that file for the 5 explicit exemptions._
 <!-- docs-catalog:end -->

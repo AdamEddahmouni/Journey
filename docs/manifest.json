@@ -53,6 +53,7 @@
     { "path": "CHANGELOG.md", "section": "entry-points", "status": "current" },
 
     { "path": "docs/usage/agent.md", "section": "usage", "status": "current" },
+    { "path": "docs/usage/ai-providers.md", "section": "usage", "status": "current" },
     { "path": "docs/usage/api.md", "section": "usage", "status": "current" },
     { "path": "docs/usage/cli-reference.md", "section": "usage", "status": "current" },
     { "path": "docs/usage/mcp.md", "section": "usage", "status": "current" },
@@ -113,6 +114,11 @@
     },
     {
       "path": "docs/decisions/0010-electron-desktop-shell.md",
+      "section": "decisions",
+      "status": "current"
+    },
+    {
+      "path": "docs/decisions/0012-cloud-ai-providers.md",
       "section": "decisions",
       "status": "current"
     },

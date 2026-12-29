@@ -1,7 +1,18 @@
 import { createServer, type Server } from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DiscoveredElement, DiscoveryResult } from '../explorer/index.js';
-import { aiEndpointIssue, aiProviderFromEnv, plan } from './index.js';
+import {
+  aiEndpointConfigIssue,
+  aiEndpointIssue,
+  aiProviderConfigProblem,
+  aiProviderFromEnv,
+  aiProviderName,
+  completeAiRequest,
+  plan,
+  planWithAi,
+} from './index.js';
+import { openAiCompatibleProviderSpec } from './ai-provider-core.js';
+import { AI_PROVIDER_SPECS } from './ai-provider-registry.js';
 
 /**
  * AI planning is tested against a controlled local OpenAI-compatible endpoint.
@@ -299,6 +310,29 @@ describe('AI endpoint transport security', () => {
     ).toBeNull();
   });
 
+  it('keeps the allow-insecure setting from the resolving environment', () => {
+    const blocked = aiProviderFromEnv({
+      JOURNEY_AI_PROVIDER: 'openai-compatible',
+      JOURNEY_AI_BASE_URL: 'http://api.example.com/v1',
+      JOURNEY_AI_API_KEY: 'secret',
+      JOURNEY_AI_MODEL: 'model-name',
+    })!;
+    expect(blocked.allowInsecureHttp).toBe(false);
+    expect(aiEndpointConfigIssue(blocked, { JOURNEY_AI_ALLOW_INSECURE_HTTP: '1' })).toMatch(
+      /plaintext HTTP/,
+    );
+
+    const allowed = aiProviderFromEnv({
+      JOURNEY_AI_PROVIDER: 'openai-compatible',
+      JOURNEY_AI_BASE_URL: 'http://api.example.com/v1',
+      JOURNEY_AI_API_KEY: 'secret',
+      JOURNEY_AI_MODEL: 'model-name',
+      JOURNEY_AI_ALLOW_INSECURE_HTTP: '1',
+    })!;
+    expect(allowed.allowInsecureHttp).toBe(true);
+    expect(aiEndpointConfigIssue(allowed, {})).toBeNull();
+  });
+
   it('rejects non-HTTP protocols and malformed URLs', () => {
     expect(aiEndpointIssue('ftp://example.com/v1', {})).toMatch(/http or https/);
     expect(aiEndpointIssue('not a url', {})).toMatch(/not a valid URL/);
@@ -313,6 +347,19 @@ describe('AI endpoint transport security', () => {
         ai: { baseUrl: 'http://api.example.com/v1', apiKey: 'test', model: 'stub' },
       }),
     ).rejects.toThrow(/plaintext HTTP/);
+  });
+
+  it('enforces the endpoint rule in completeAiRequest and direct planWithAi calls', async () => {
+    const ai = {
+      provider: 'openai-compatible',
+      baseUrl: 'http://api.example.com/v1',
+      apiKey: 'secret',
+      model: 'model-name',
+    };
+    await expect(completeAiRequest(ai, [{ role: 'user', content: 'hello' }])).rejects.toThrow(
+      /plaintext HTTP/,
+    );
+    await expect(planWithAi(discovery, undefined, ai, 16)).rejects.toThrow(/plaintext HTTP/);
   });
 });
 
@@ -504,6 +551,7 @@ describe('AI provider configuration', () => {
       baseUrl: base.JOURNEY_AI_BASE_URL,
       apiKey: 'local',
       model: 'local',
+      allowInsecureHttp: false,
     });
     expect(aiProviderFromEnv({})).toBeUndefined();
   });
@@ -524,5 +572,141 @@ describe('AI provider configuration', () => {
     });
     expect(invalid).not.toHaveProperty('timeoutMs');
     expect(invalid).not.toHaveProperty('maxTokens');
+  });
+
+  it('requires explicit provider selection before using cloud key variables', () => {
+    // Ambient cloud keys alone must never enable a remote provider.
+    expect(
+      aiProviderFromEnv({
+        OPENAI_API_KEY: 'sk-ambient',
+        ANTHROPIC_API_KEY: 'sk-ant-ambient',
+        GEMINI_API_KEY: 'gemini-ambient',
+        JOURNEY_AI_MODEL: 'model',
+      }),
+    ).toBeUndefined();
+    expect(aiProviderConfigProblem({ OPENAI_API_KEY: 'sk-ambient' })).toBeNull();
+  });
+
+  it('reports unknown and incomplete explicit provider configuration', () => {
+    expect(
+      aiProviderFromEnv({
+        JOURNEY_AI_PROVIDER: 'nope',
+        JOURNEY_AI_API_KEY: 'key',
+        JOURNEY_AI_MODEL: 'model',
+      }),
+    ).toBeUndefined();
+    expect(aiProviderConfigProblem({ JOURNEY_AI_PROVIDER: 'nope' })).toMatch(
+      /Unknown JOURNEY_AI_PROVIDER "nope".*openai-compatible/,
+    );
+    expect(aiProviderConfigProblem({ JOURNEY_AI_PROVIDER: 'openai-compatible' })).toMatch(
+      /needs an endpoint in JOURNEY_AI_BASE_URL/,
+    );
+    expect(
+      aiProviderConfigProblem({
+        JOURNEY_AI_PROVIDER: 'openai-compatible',
+        JOURNEY_AI_BASE_URL: 'https://api.example.com/v1',
+        JOURNEY_AI_MODEL: 'model',
+      }),
+    ).toMatch(/needs an API key in JOURNEY_AI_API_KEY/);
+    expect(
+      aiProviderConfigProblem({
+        JOURNEY_AI_PROVIDER: 'openai-compatible',
+        JOURNEY_AI_BASE_URL: 'https://api.example.com/v1',
+        JOURNEY_AI_API_KEY: 'key',
+      }),
+    ).toMatch(/needs JOURNEY_AI_MODEL/);
+  });
+
+  it('names the selected provider without exposing its key', () => {
+    const config = aiProviderFromEnv({
+      JOURNEY_AI_PROVIDER: 'openai-compatible',
+      JOURNEY_AI_BASE_URL: 'https://api.example.com/v1',
+      JOURNEY_AI_API_KEY: 'super-secret',
+      JOURNEY_AI_MODEL: 'model',
+    });
+    expect(config).toMatchObject({ provider: 'openai-compatible', model: 'model' });
+    expect(aiProviderName(config!)).toBe('OpenAI-compatible endpoint');
+    expect(aiProviderName(config!)).not.toContain('super-secret');
+  });
+});
+
+describe('AI provider registry', () => {
+  it('keeps provider ids, aliases and defaults consistent', () => {
+    const ids = AI_PROVIDER_SPECS.map((spec) => spec.id);
+    const names = [...ids, ...AI_PROVIDER_SPECS.flatMap((spec) => spec.aliases ?? [])];
+    expect(new Set(names).size).toBe(names.length);
+    expect(ids).toContain('openai-compatible');
+    for (const spec of AI_PROVIDER_SPECS) {
+      expect(spec.id).toMatch(/^[a-z0-9][a-z0-9-]*$/);
+      expect(spec.label.trim().length).toBeGreaterThan(0);
+      expect(spec.keyEnv.length).toBeGreaterThan(0);
+      expect(spec.buildRequest).toBeTypeOf('function');
+      if (spec.defaultBaseUrl !== undefined) {
+        expect(spec.defaultBaseUrl).toMatch(/^https:\/\//);
+      }
+    }
+  });
+
+  it('resolves every default-endpoint provider from its standard key variable', () => {
+    for (const spec of AI_PROVIDER_SPECS) {
+      if (spec.defaultBaseUrl === undefined) continue;
+      const keyVariable = spec.keyEnv[0];
+      expect(keyVariable, `${spec.id} must document a key variable`).toBeDefined();
+      const config = aiProviderFromEnv({
+        JOURNEY_AI_PROVIDER: spec.id,
+        [keyVariable!]: 'provider-key',
+        JOURNEY_AI_MODEL: 'model-name',
+      });
+      expect(config, `${spec.id} should resolve from ${keyVariable}`).toMatchObject({
+        provider: spec.id,
+        baseUrl: spec.defaultBaseUrl,
+        apiKey: 'provider-key',
+        model: 'model-name',
+      });
+      expect(aiProviderConfigProblem({ JOURNEY_AI_PROVIDER: spec.id })).toMatch(
+        new RegExp(`needs an API key in JOURNEY_AI_API_KEY or ${keyVariable}`),
+      );
+      if (spec.protocol === 'openai-chat') {
+        const request = spec.buildRequest(config!, [{ role: 'user', content: 'hello' }], {
+          json: true,
+        });
+        expect(request.url).toBe(`${spec.defaultBaseUrl}/chat/completions`);
+        expect(request.headers.authorization).toBe('Bearer provider-key');
+      }
+    }
+  });
+});
+
+describe('AI compatible-provider JSON mode', () => {
+  const config = {
+    provider: 'example',
+    baseUrl: 'https://api.example.com/v1',
+    apiKey: 'key',
+    model: 'model-name',
+  };
+
+  it('sends response_format by default', () => {
+    const spec = openAiCompatibleProviderSpec({
+      id: 'example-default',
+      label: 'Example',
+      baseUrl: 'https://api.example.com/v1',
+      keyEnv: ['EXAMPLE_API_KEY'],
+    });
+    const request = spec.buildRequest(config, [{ role: 'user', content: 'hello' }], { json: true });
+    expect((request.body as Record<string, unknown>).response_format).toEqual({
+      type: 'json_object',
+    });
+  });
+
+  it('omits response_format when jsonMode is false, even when JSON mode is requested', () => {
+    const spec = openAiCompatibleProviderSpec({
+      id: 'example-prompt-only',
+      label: 'Example prompt-only',
+      baseUrl: 'https://api.example.com/v1',
+      keyEnv: ['EXAMPLE_API_KEY'],
+      jsonMode: false,
+    });
+    const request = spec.buildRequest(config, [{ role: 'user', content: 'hello' }], { json: true });
+    expect((request.body as Record<string, unknown>).response_format).toBeUndefined();
   });
 });

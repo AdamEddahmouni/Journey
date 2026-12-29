@@ -59,10 +59,10 @@ journey agent <instruction> [options]
 actions can ever run. The bound ends the session; when its last allowed action runs, the outcome
 is `stopped`.
 
-Without `--script`, the command needs the same OpenAI-compatible endpoint as AI planning:
+Without `--script`, the command needs the same configured provider as AI planning:
+`JOURNEY_AI_PROVIDER` with its API key variable and `JOURNEY_AI_MODEL`, or the legacy
 `JOURNEY_AI_BASE_URL`, `JOURNEY_AI_API_KEY` and `JOURNEY_AI_MODEL` (see
-[CLI reference - environment variables](cli-reference.md#environment-variables)). The endpoint is
-reported before the session starts. `--script` needs no model; `--no-frames` is accepted and
+[AI providers and API keys](ai-providers.md)). The endpoint is reported before the session starts. `--script` needs no model; `--no-frames` is accepted and
 ignored with `--script`. With a model, `--no-frames` disables every screenshot: the one sent with
 each proposal and the one used by the pixel fallback.
 

@@ -1,5 +1,6 @@
 import {
   aiEndpointIssue,
+  aiProviderConfigProblem,
   aiProviderFromEnv,
   discover,
   planNarrativeDeterministic,
@@ -43,7 +44,8 @@ import {
  * scripts/compare-benchmark.mjs.
  *
  * The model-free planner always runs. Set JOURNEY_AI_BENCH=1 with a configured
- * OpenAI-compatible provider to run the optional model planner on the same
+ * provider (JOURNEY_AI_PROVIDER and its API key, or the legacy JOURNEY_AI_*
+ * OpenAI-compatible variables) to run the optional model planner on the same
  * discovery, objective and step limit for every case. Without a provider the
  * model columns stay unmeasured; failures are recorded, never hidden.
  *
@@ -507,7 +509,8 @@ describe.skipIf(!enabled)('hard planning benchmark', () => {
     const modelProvider = modelRequested ? aiProviderFromEnv() : undefined;
     if (modelRequested && !modelProvider) {
       throw new Error(
-        'JOURNEY_AI_BENCH=1 requires JOURNEY_AI_BASE_URL, JOURNEY_AI_API_KEY and JOURNEY_AI_MODEL.',
+        aiProviderConfigProblem() ??
+          'JOURNEY_AI_BENCH=1 requires a configured provider: JOURNEY_AI_PROVIDER with its API key, or JOURNEY_AI_BASE_URL, JOURNEY_AI_API_KEY and JOURNEY_AI_MODEL.',
       );
     }
     if (modelProvider) {
@@ -643,11 +646,12 @@ describe.skipIf(!enabled)('hard planning benchmark', () => {
       durationEstimateAccuracy: deterministicMetrics.durationEstimateAccuracy,
     };
     const modelReason =
-      'Set JOURNEY_AI_BENCH=1 with JOURNEY_AI_BASE_URL, JOURNEY_AI_API_KEY and JOURNEY_AI_MODEL to evaluate a model on the same tasks.';
+      'Set JOURNEY_AI_BENCH=1 with a configured provider (JOURNEY_AI_PROVIDER and its API key, or JOURNEY_AI_BASE_URL, JOURNEY_AI_API_KEY and JOURNEY_AI_MODEL) to evaluate a model on the same tasks.';
     const modelEntry = modelProvider
       ? {
           status: 'completed',
           provider: {
+            id: modelProvider.provider ?? 'openai-compatible',
             model: modelProvider.model,
             endpointOrigin: new URL(modelProvider.baseUrl).origin,
           },

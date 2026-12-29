@@ -1,0 +1,20 @@
+import type { AiProviderSpec } from './ai-provider-core.js';
+import { openAiCompatibleProvider } from './ai-providers/openai-compatible.js';
+
+/**
+ * Every supported provider. One provider module is added per pull request;
+ * the generic OpenAI-compatible endpoint stays first as the compatibility
+ * default.
+ */
+export const AI_PROVIDER_SPECS: readonly AiProviderSpec[] = [openAiCompatibleProvider];
+
+export function findAiProviderSpec(id: string | undefined): AiProviderSpec | undefined {
+  const normalized = (id ?? 'openai-compatible').trim().toLowerCase();
+  return AI_PROVIDER_SPECS.find(
+    (spec) => spec.id === normalized || (spec.aliases ?? []).some((alias) => alias === normalized),
+  );
+}
+
+export function supportedAiProviderIds(): string[] {
+  return AI_PROVIDER_SPECS.map((spec) => spec.id);
+}

@@ -1,0 +1,110 @@
+# AI providers and API keys
+
+Journey's optional AI planner and experimental desktop agent can use a local model server or a
+cloud model provider. AI is opt-in: without a configured provider, planning is deterministic and
+needs no model or key. A model only proposes steps or actions; Journey validates them and the
+Actor executes them.
+
+This page lists supported providers, the environment variables each one reads and the data each
+request sends. The decision record is [ADR 0012](../decisions/0012-cloud-ai-providers.md).
+
+## Configure a provider
+
+Set a provider only when you want Journey to contact it:
+
+```sh
+# OpenAI-compatible local server (legacy variables, unchanged)
+export JOURNEY_AI_BASE_URL=http://127.0.0.1:8080/v1
+export JOURNEY_AI_API_KEY=local
+export JOURNEY_AI_MODEL=local-model
+
+# Named cloud provider: standard key variable plus model
+export JOURNEY_AI_PROVIDER=openai
+export OPENAI_API_KEY=...
+export JOURNEY_AI_MODEL=gpt-6.3-astra
+```
+
+PowerShell:
+
+```powershell
+$env:JOURNEY_AI_PROVIDER = 'openai'
+$env:OPENAI_API_KEY = '...'
+$env:JOURNEY_AI_MODEL = 'gpt-6.3-astra'
+```
+
+Rules that apply to every provider:
+
+- **Explicit selection:** `JOURNEY_AI_PROVIDER` selects a named provider. A cloud key in your
+  environment never selects or enables a remote provider by itself.
+- **Existing behavior:** without `JOURNEY_AI_PROVIDER`, all three of `JOURNEY_AI_BASE_URL`,
+  `JOURNEY_AI_API_KEY` and `JOURNEY_AI_MODEL` keep the generic OpenAI-compatible behavior.
+- **Key precedence:** `JOURNEY_AI_API_KEY` overrides a provider's standard key variable when both
+  are set. The provider's own variable is used otherwise.
+- **Endpoint precedence:** `JOURNEY_AI_BASE_URL` overrides a provider default or provider-specific
+  endpoint variable. Use this for proxies, regional endpoints or a local gateway.
+- **Model:** `JOURNEY_AI_MODEL` is required for every provider. Use the exact model id (or Azure
+  deployment name) supported by your account.
+- **Limits:** `JOURNEY_AI_TIMEOUT_MS` sets the request timeout in milliseconds (default `30000`).
+  `JOURNEY_AI_MAX_TOKENS` sets the maximum generated tokens (default `2000`).
+- **Transport:** remote endpoints must use HTTPS. Plaintext HTTP is accepted only for loopback
+  (`localhost`, `127.0.0.0/8`, `::1`), or when `JOURNEY_AI_ALLOW_INSECURE_HTTP=1` is set
+  explicitly; that override sends the payload and key unencrypted.
+- **Diagnostics:** run `journey doctor` after setting variables. It reports the provider label and
+  endpoint origin, reports an unknown or incomplete provider with a fix hint, and never prints a
+  key.
+
+## Supported providers
+
+| Provider id         | Service                | Standard API key variable | Default endpoint          |
+| ------------------- | ---------------------- | ------------------------- | ------------------------- |
+| `openai-compatible` | Generic compatible API | `JOURNEY_AI_API_KEY`      | set `JOURNEY_AI_BASE_URL` |
+
+Provider-specific sections below give the exact endpoint, key variable, model example and request
+shape. Some compatible clouds omit `response_format` and rely on the JSON prompt plus validation
+repair, because their model coverage for JSON-object mode varies; the section states which shape
+applies. All keys are read from the process environment; Journey does not load `.env` files itself
+and does not store keys in projects, logs, run artifacts or Studio health output.
+
+## Generic OpenAI-compatible endpoint
+
+Use this for a local model server or any cloud service that implements
+`POST {baseUrl}/chat/completions` with a Bearer key:
+
+```sh
+export JOURNEY_AI_BASE_URL=https://api.example.com/v1
+export JOURNEY_AI_API_KEY=...
+export JOURNEY_AI_MODEL=model-name
+```
+
+Journey sends `content-type: application/json`, `authorization: Bearer $JOURNEY_AI_API_KEY`, and a
+body with `model`, `temperature: 0.2`, `max_tokens`, `messages`, and
+`response_format: { "type": "json_object" }`. The server must return JSON with
+`choices[0].message.content`. A server that rejects `response_format` returns HTTP 400, which
+Journey records as `AI provider responded 400` for that plan. A connection error is recorded as a
+`connection` failure.
+
+## Credentials and privacy
+
+- Keys are sent only in the selected provider's authentication header on each request. Journey
+  sends `authorization: Bearer ...` for OpenAI-compatible providers, OpenAI and Anthropic Messages,
+  `x-goog-api-key` for Gemini, `api-key` for Azure OpenAI, and the provider's documented header for
+  other adapters.
+- Keys are not written to logs, error messages, projects, run artifacts, session files, benchmark
+  reports or Studio health output. The CLI and Studio health output show only the endpoint origin.
+- The browser AI planner sends the objective and the discovered application map; the desktop agent
+  sends its instruction, window names and screenshots (unless `--no-frames`). Treat a cloud
+  provider with the same care as a recording. See [Privacy and data handling](../product/privacy.md)
+  for the exact fields and redaction rules.
+- There is no Journey-hosted model service. Each provider processes the request under its own
+  terms, retention policy and billing. Revoke or rotate a key at that provider if it is exposed.
+- Each request is one bounded call with at most one validation repair. Journey does not use
+  provider-side tools, file search, stored conversations or streaming.
+
+## Status and verification
+
+Provider adapters are tested with local protocol stubs. Native providers (Anthropic, Google,
+Azure OpenAI, Cohere) and the shared transport have stub tests that assert the request URL,
+headers, body and response parsing; OpenAI-compatible clouds are covered by registry tests for
+endpoint and Bearer auth, plus tests for their JSON-mode behavior. They are not live-qualified
+against paid services, and plan quality with a real model is separate from connectivity. See
+[AI qualification](../engineering/ai-qualification.md).

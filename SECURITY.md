@@ -64,7 +64,7 @@ frames, WebSockets) is outside the guard.
   could still be visited.
 - Browser AI planning sends the demonstration objective and the discovered application map - page
   URLs, titles, headings, landmarks, and control labels with roles, states and select options - to
-  the configured OpenAI-compatible endpoint. URL userinfo and fragments are removed and sensitive
+  the configured local or cloud AI provider (see [AI providers](docs/usage/ai-providers.md)). URL userinfo and fragments are removed and sensitive
   query values, options and states are redacted first, but that metadata is page content and may
   still contain sensitive information. Typed field values, cookies and screenshots are not sent by
   browser planning. Deterministic planning sends nothing.
