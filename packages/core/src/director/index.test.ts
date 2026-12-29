@@ -376,6 +376,58 @@ describe('plan cancellation', () => {
   });
 });
 
+describe('plan truncation notes', () => {
+  it('names the discovery limit and retry in plan notes', async () => {
+    const truncated: DiscoveryResult = {
+      ...discovery,
+      diagnostics: {
+        elapsedMs: 1_500,
+        pagesVisited: 1,
+        pagesSkipped: 0,
+        linksDiscovered: 4,
+        linksQueued: 3,
+        linksFiltered: 0,
+        stopReason: 'page-limit',
+        limits: { maxPages: 1, maxDepth: 2, timeoutMs: 60_000 },
+        inaccessible: { viewsWithoutControl: 0, hiddenElementsWithoutPrerequisite: 0 },
+        unsupportedInteractions: [],
+      },
+    };
+    const result = await plan({
+      url: discovery.startUrl,
+      mode: 'automatic',
+      discovery: truncated,
+    });
+    expect(result.notes).toContain(
+      'Discovery stopped at the page limit (1 page); retry with --max-pages 2 to scan more.',
+    );
+  });
+
+  it('adds no truncation note when discovery stopped on its own', async () => {
+    const complete: DiscoveryResult = {
+      ...discovery,
+      diagnostics: {
+        elapsedMs: 1_500,
+        pagesVisited: 2,
+        pagesSkipped: 0,
+        linksDiscovered: 1,
+        linksQueued: 1,
+        linksFiltered: 0,
+        stopReason: 'queue-empty',
+        limits: { maxPages: 10, maxDepth: 2, timeoutMs: 60_000 },
+        inaccessible: { viewsWithoutControl: 0, hiddenElementsWithoutPrerequisite: 0 },
+        unsupportedInteractions: [],
+      },
+    };
+    const result = await plan({
+      url: discovery.startUrl,
+      mode: 'automatic',
+      discovery: complete,
+    });
+    expect(result.notes.some((note) => note.startsWith('Discovery stopped'))).toBe(false);
+  });
+});
+
 describe('demonstration value scoring', () => {
   it('prefers a control that changes state over a plain link', () => {
     const checkbox = element({ role: 'checkbox', name: 'Accept terms', state: { checked: false } });

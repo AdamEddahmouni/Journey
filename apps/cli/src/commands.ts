@@ -14,6 +14,7 @@ import {
   DesktopRecorder,
   describeAiEndpoint,
   discover,
+  discoveryTruncation,
   experimentalCompose,
   exportRun,
   FakeDesktop,
@@ -184,6 +185,8 @@ export function registerCommands(program: Command): void {
             runtime.info(
               `\nDiscovery: ${diagnostics.pagesVisited} page(s), ${diagnostics.pagesSkipped} skipped, ${(diagnostics.elapsedMs / 1_000).toFixed(1)}s, stopped: ${diagnostics.stopReason}`,
             );
+            const truncation = discoveryTruncation(diagnostics);
+            if (truncation) runtime.info(`  ${truncation.message}`);
             if (diagnostics.probes) {
               const probes = diagnostics.probes;
               runtime.info(
