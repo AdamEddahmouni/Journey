@@ -76,6 +76,7 @@ Rules that apply to every provider:
 - `moonshot` - Moonshot AI (Kimi); key `MOONSHOT_API_KEY`; `https://api.moonshot.ai/v1`
 - `dashscope` - Alibaba DashScope (Qwen); key `DASHSCOPE_API_KEY`; `https://dashscope-intl.aliyuncs.com/compatible-mode/v1`
 - `minimax` - MiniMax; key `MINIMAX_API_KEY`; `https://api.minimax.io/v1`
+- `deepinfra` - DeepInfra; key `DEEPINFRA_API_KEY`; `https://api.deepinfra.com/v1/openai`
 
 Provider-specific sections below give the exact endpoint, key variable, model example and request
 shape. Some compatible clouds omit `response_format` and rely on the JSON prompt plus validation
@@ -477,6 +478,23 @@ export JOURNEY_AI_MODEL=MiniMax-M4
 - **Model examples:** use the exact MiniMax model id, such as `MiniMax-M4` or
   `MiniMax-M3.1-Flash` when available to your account.
 - **Aliases:** `minimax-ai`.
+
+## DeepInfra
+
+```sh
+export JOURNEY_AI_PROVIDER=deepinfra
+export DEEPINFRA_API_KEY=...
+export JOURNEY_AI_MODEL=deepseek-ai/DeepSeek-V4-Flash-0731
+```
+
+- **Endpoint:** `https://api.deepinfra.com/v1/openai/chat/completions`; override with
+  `JOURNEY_AI_BASE_URL` for a proxy.
+- **Auth:** `Authorization: Bearer $DEEPINFRA_API_KEY` (or `JOURNEY_AI_API_KEY`).
+- **Request:** OpenAI-compatible Chat Completions with `response_format: { "type": "json_object" }`.
+  Choose a served model that supports JSON-object output.
+- **Model examples:** use the exact DeepInfra model id, such as
+  `deepseek-ai/DeepSeek-V4-Flash-0731`, or another model from the DeepInfra catalog.
+- **Aliases:** `deep-infra`.
 
 ## Status and verification
 
