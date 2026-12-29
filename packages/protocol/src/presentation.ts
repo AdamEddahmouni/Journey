@@ -54,6 +54,18 @@ export interface PresentationTemplate {
 }
 
 /**
+ * Start of the first of two 2 s blocks that follow a 2 s title card and end
+ * before an end card of 3 s. The preferred position is a fraction of the
+ * composition, clamped so short compositions keep every block clear of the
+ * title and the end card.
+ */
+function blockPairStart(compositionMs: number, fraction: number): number {
+  const preferred = Math.round(compositionMs * fraction);
+  const latest = Math.max(0, compositionMs - 9_000);
+  return Math.max(2_000, Math.min(preferred, latest));
+}
+
+/**
  * Templates are data, not hidden behavior: applying one adds ordinary
  * elements the user can then edit or remove. Ids are stable per template; the
  * editor de-duplicates them when a template is applied twice.
@@ -123,114 +135,123 @@ export const PRESENTATION_TEMPLATES: PresentationTemplate[] = [
     id: 'release-note',
     label: 'Release note',
     description: 'A title card, chapters for what is new and what changed, and an end card.',
-    build: (title, compositionMs) => [
-      {
-        id: 'tpl-release-title',
-        kind: 'title',
-        text: title,
-        subtitle: 'Release notes',
-        fromMs: 0,
-        durationMs: 2_500,
-      },
-      {
-        id: 'tpl-release-whats-new',
-        kind: 'chapter',
-        text: "What's new",
-        fromMs: Math.round(compositionMs * 0.25),
-        durationMs: 2_000,
-      },
-      {
-        id: 'tpl-release-fixes',
-        kind: 'chapter',
-        text: 'Fixes and improvements',
-        fromMs: Math.round(compositionMs * 0.55),
-        durationMs: 2_000,
-      },
-      {
-        id: 'tpl-release-end',
-        kind: 'end',
-        text: 'Try it now',
-        subtitle: title,
-        anchor: 'end',
-        durationMs: 3_000,
-      },
-    ],
+    build: (title, compositionMs) => {
+      const blocksStart = blockPairStart(compositionMs, 0.25);
+      return [
+        {
+          id: 'tpl-release-title',
+          kind: 'title',
+          text: title,
+          subtitle: 'Release notes',
+          fromMs: 0,
+          durationMs: 2_000,
+        },
+        {
+          id: 'tpl-release-whats-new',
+          kind: 'chapter',
+          text: "What's new",
+          fromMs: blocksStart,
+          durationMs: 2_000,
+        },
+        {
+          id: 'tpl-release-fixes',
+          kind: 'chapter',
+          text: 'Fixes and improvements',
+          fromMs: blocksStart + 2_000,
+          durationMs: 2_000,
+        },
+        {
+          id: 'tpl-release-end',
+          kind: 'end',
+          text: 'Try it now',
+          subtitle: title,
+          anchor: 'end',
+          durationMs: 3_000,
+        },
+      ];
+    },
   },
   {
     id: 'feature-tour',
     label: 'Feature tour',
     description: 'A title card, two numbered stops and an end card for a guided feature tour.',
-    build: (title, compositionMs) => [
-      {
-        id: 'tpl-tour-title',
-        kind: 'title',
-        text: title,
-        subtitle: 'Feature tour',
-        fromMs: 0,
-        durationMs: 2_500,
-      },
-      {
-        id: 'tpl-tour-step-1',
-        kind: 'step',
-        index: 1,
-        text: 'The feature in action',
-        fromMs: Math.round(compositionMs * 0.3),
-        durationMs: 2_500,
-      },
-      {
-        id: 'tpl-tour-step-2',
-        kind: 'step',
-        index: 2,
-        text: 'Why it matters',
-        fromMs: Math.round(compositionMs * 0.6),
-        durationMs: 2_500,
-      },
-      {
-        id: 'tpl-tour-end',
-        kind: 'end',
-        text: 'See it for yourself',
-        subtitle: title,
-        anchor: 'end',
-        durationMs: 3_000,
-      },
-    ],
+    build: (title, compositionMs) => {
+      const blocksStart = blockPairStart(compositionMs, 0.3);
+      return [
+        {
+          id: 'tpl-tour-title',
+          kind: 'title',
+          text: title,
+          subtitle: 'Feature tour',
+          fromMs: 0,
+          durationMs: 2_000,
+        },
+        {
+          id: 'tpl-tour-step-1',
+          kind: 'step',
+          index: 1,
+          text: 'The feature in action',
+          fromMs: blocksStart,
+          durationMs: 2_000,
+        },
+        {
+          id: 'tpl-tour-step-2',
+          kind: 'step',
+          index: 2,
+          text: 'Why it matters',
+          fromMs: blocksStart + 2_000,
+          durationMs: 2_000,
+        },
+        {
+          id: 'tpl-tour-end',
+          kind: 'end',
+          text: 'See it for yourself',
+          subtitle: title,
+          anchor: 'end',
+          durationMs: 3_000,
+        },
+      ];
+    },
   },
   {
     id: 'onboarding',
     label: 'Onboarding',
     description: 'A welcome title, a check-in caption, a tip and a next-steps end card.',
-    build: (title, compositionMs) => [
-      {
-        id: 'tpl-onboarding-title',
-        kind: 'title',
-        text: title,
-        subtitle: 'Getting started',
-        fromMs: 0,
-        durationMs: 2_500,
-      },
-      {
-        id: 'tpl-onboarding-caption-1',
-        kind: 'caption',
-        text: 'Follow along with each step.',
-        fromMs: Math.round(compositionMs * 0.4),
-        durationMs: 2_500,
-      },
-      {
-        id: 'tpl-onboarding-tip',
-        kind: 'lower-third',
-        text: 'Tip',
-        subtitle: 'Pause or replay any section.',
-        fromMs: Math.round(compositionMs * 0.65),
-        durationMs: 2_500,
-      },
-      {
-        id: 'tpl-onboarding-end',
-        kind: 'end',
-        text: "You're ready to start",
-        subtitle: title,
-        anchor: 'end',
-        durationMs: 3_000,
-      },
-    ],
+    build: (title, compositionMs) => {
+      const blocksStart = blockPairStart(compositionMs, 0.4);
+      return [
+        {
+          id: 'tpl-onboarding-title',
+          kind: 'title',
+          text: title,
+          subtitle: 'Getting started',
+          fromMs: 0,
+          durationMs: 2_000,
+        },
+        {
+          id: 'tpl-onboarding-caption-1',
+          kind: 'caption',
+          text: 'Follow along with each step.',
+          fromMs: blocksStart,
+          durationMs: 2_000,
+        },
+        {
+          id: 'tpl-onboarding-tip',
+          kind: 'lower-third',
+          text: 'Tip',
+          subtitle: 'Pause or replay any section.',
+          fromMs: blocksStart + 2_000,
+          durationMs: 2_000,
+        },
+        {
+          id: 'tpl-onboarding-end',
+          kind: 'end',
+          text: "You're ready to start",
+          subtitle: title,
+          anchor: 'end',
+          durationMs: 3_000,
+        },
+      ];
+    },
   },
 ];
