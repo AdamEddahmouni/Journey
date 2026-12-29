@@ -114,6 +114,10 @@ export class Actor {
   private readonly options: ActorOptions;
   private readonly events: TimelineEvent[] = [];
   private readonly recoveryLog: RecoveryDecision[] = [];
+  /** The step currently executing (or last attempted), for failure reporting. */
+  private activeStep: { index: number; step: JourneyStep } | null = null;
+  /** True once input may have reached the page for the active step. */
+  private dispatchUncertain = false;
   /**
    * The last completed step that may have changed the page (click, select,
    * type). A later target that no longer resolves is reported against it
@@ -137,8 +141,24 @@ export class Actor {
     return this.recoveryLog;
   }
 
+  /** The step executing when the run failed, with its zero-based index. */
+  get failureStep(): { index: number; step: JourneyStep } | null {
+    return this.activeStep;
+  }
+
+  /**
+   * True when the failed step may already have dispatched input (navigation,
+   * click, typing or selection) to the page. Repeating such a step could repeat
+   * an action whose outcome is unknown, so recovery must not retry it.
+   */
+  get hasUncertainDispatch(): boolean {
+    return this.dispatchUncertain;
+  }
+
   async run(steps: JourneyStep[]): Promise<void> {
-    for (const step of steps) {
+    for (const [index, step] of steps.entries()) {
+      this.activeStep = { index, step };
+      this.dispatchUncertain = false;
       this.throwIfAborted();
       const maxDurationMs = this.options.maxDurationMs ?? 180_000;
       if (this.now() > maxDurationMs) {
@@ -209,6 +229,9 @@ export class Actor {
     assertApprovedNavigation(url, this.options.policy);
     this.record({ type: 'navigate', tMs: this.now(), url });
     this.targetContext = null;
+    // The navigation may start even if goto later throws (for example on a
+    // load timeout), so repeating it without checking is not safe.
+    this.dispatchUncertain = true;
     await this.page.goto(url, { waitUntil: 'load', timeout: this.timeout });
   }
 
@@ -223,6 +246,9 @@ export class Actor {
       await clickTarget.scrollIntoViewIfNeeded({ timeout: this.timeout });
       const event = await this.recordPointer('click', clickTarget, label, motion);
       await this.armDispatchProbe();
+      // Everything before this point only resolved and measured the target;
+      // from here on the input may reach the page even if the call throws.
+      this.dispatchUncertain = true;
       await clickTarget.click({ timeout: this.timeout });
       await this.readDispatchProbe(event);
     } finally {
@@ -345,6 +371,7 @@ export class Actor {
     }
     assertActionAllowed(label, this.options.policy);
     await this.recordPointer('type', locator, label, motion);
+    this.dispatchUncertain = true;
     await locator.click({ timeout: this.timeout });
     await locator.pressSequentially(text, { delay: 45, timeout: this.timeout });
     await this.settle();
@@ -363,6 +390,7 @@ export class Actor {
     // change), so the chosen value is part of the safety decision.
     assertActionAllowed(`${label} ${value}`, this.options.policy);
     await this.recordPointer('select', locator, label, motion);
+    this.dispatchUncertain = true;
     await locator.selectOption(value, { timeout: this.timeout });
     await this.settle();
     this.recordNavigation(beforeUrl);

@@ -251,8 +251,8 @@ export default function App() {
     setJobId(jobIdFromServer);
   };
 
-  const planProject = async () => {
-    if (!confirmReplace()) return;
+  const planProject = async (override?: { url: string }) => {
+    if (!override && !confirmReplace()) return;
     setBusy('plan');
     setError(null);
     setNotes([]);
@@ -265,11 +265,11 @@ export default function App() {
       const maxDepth = budget(source.maxDepth);
       const timeoutSeconds = budget(source.timeoutSeconds);
       const response = await postJson<PlanJobResponse>('/api/plan', {
-        url: source.url,
+        url: override?.url ?? source.url,
         goal: source.goal.trim() || undefined,
         mode: source.mode,
         // Only exclusions chosen for this very application apply.
-        ...(planningUrl && excluded.size > 0 ? { exclude: [...excluded] } : {}),
+        ...(!override && planningUrl && excluded.size > 0 ? { exclude: [...excluded] } : {}),
         ...(maxPages === undefined ? {} : { maxPages }),
         ...(maxDepth === undefined ? {} : { maxDepth }),
         ...(timeoutSeconds === undefined ? {} : { timeoutSeconds }),
@@ -370,6 +370,48 @@ export default function App() {
     setJob(null);
     setJobId(null);
     setVideoUrl(null);
+  };
+
+  const openRunProject = async (runId: string, stepIndex?: number) => {
+    if (!confirmReplace()) return;
+    setError(null);
+    try {
+      const payload = await api<{ project: JourneyProject }>(
+        `/api/runs/${encodeURIComponent(runId)}/project`,
+      );
+      loadProject(payload.project, null);
+      if (stepIndex !== undefined) setSelectedStep(stepIndex);
+    } catch (cause) {
+      setError(errorMessage(cause));
+    }
+  };
+
+  const retryRun = async (runId: string) => {
+    setError(null);
+    setViewedRunId(null);
+    try {
+      const response = await postJson<CreateRunResponse>(
+        `/api/runs/${encodeURIComponent(runId)}/retry`,
+        {},
+      );
+      startJob('record', response.jobId);
+    } catch (cause) {
+      setError(errorMessage(cause));
+    }
+  };
+
+  const replanRun = async (runId: string) => {
+    if (!confirmReplace()) return;
+    setError(null);
+    try {
+      const payload = await api<{ project: JourneyProject }>(
+        `/api/runs/${encodeURIComponent(runId)}/project`,
+      );
+      loadProject(payload.project, null);
+      await planProject({ url: payload.project.target.url });
+    } catch (cause) {
+      setError(errorMessage(cause));
+    }
   };
 
   const trySignal = async () => {
@@ -873,6 +915,9 @@ export default function App() {
               setVideoFormat(formatFromPath(run.video) ?? 'mp4');
             }}
             onExport={(runId) => void startExport(runId)}
+            onRetry={(runId) => void retryRun(runId)}
+            onOpenProject={(runId, stepIndex) => void openRunProject(runId, stepIndex)}
+            onReplan={(runId) => void replanRun(runId)}
           />
 
           {activeProject && (
