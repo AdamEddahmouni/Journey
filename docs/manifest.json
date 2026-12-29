@@ -171,6 +171,21 @@
       "section": "engineering-policy",
       "status": "current"
     },
+    {
+      "path": "docs/engineering/contributor-progression.md",
+      "section": "engineering-policy",
+      "status": "current"
+    },
+    {
+      "path": "docs/engineering/osps-baseline-assessment.md",
+      "section": "engineering-policy",
+      "status": "current"
+    },
+    {
+      "path": "docs/engineering/rfc-and-adr-process.md",
+      "section": "engineering-policy",
+      "status": "current"
+    },
 
     {
       "path": "docs/engineering/agent-implementation-roadmap.md",
