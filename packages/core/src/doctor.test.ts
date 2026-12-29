@@ -1,5 +1,13 @@
+import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { MINIMUM_NODE_VERSION, SUPPORTED_NODE_RANGE, supportsNodeVersion } from './doctor.js';
+import {
+  checkChromium,
+  chromiumInstallCommand,
+  MINIMUM_NODE_VERSION,
+  playwrightCliPath,
+  SUPPORTED_NODE_RANGE,
+  supportsNodeVersion,
+} from './doctor.js';
 
 describe('Node.js support floor', () => {
   it('declares 22.13 as the minimum and the qualified lines', () => {
@@ -27,5 +35,29 @@ describe('Node.js support floor', () => {
     expect(supportsNodeVersion('22.23.5')).toBe(true);
     expect(supportsNodeVersion('v24.0.0')).toBe(true);
     expect(supportsNodeVersion('26.15.0')).toBe(true);
+  });
+});
+
+describe('Chromium diagnostics', () => {
+  it('reports a concrete path and an actionable repair hint', () => {
+    const check = checkChromium();
+    expect(typeof check.ok).toBe('boolean');
+    expect(check.detail.length).toBeGreaterThan(0);
+    expect(check.hint).toContain('playwright install chromium');
+    expect(check.hint).toContain('journey doctor --fix --apply');
+    if (!check.ok) {
+      expect(check.hint).not.toMatch(/sudo/i);
+    }
+  });
+
+  it('resolves the bundled Playwright CLI for a non-elevated install command', () => {
+    const cli = playwrightCliPath();
+    expect(cli).not.toBeNull();
+    expect(existsSync(cli!)).toBe(true);
+    const command = chromiumInstallCommand();
+    expect(command).not.toBeNull();
+    expect(command?.command).toBe(process.execPath);
+    expect(command?.args).toEqual([cli, 'install', 'chromium']);
+    expect(command?.display).not.toMatch(/sudo/i);
   });
 });

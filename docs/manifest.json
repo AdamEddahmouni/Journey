@@ -35,6 +35,14 @@
     {
       "path": ".github/PULL_REQUEST_TEMPLATE.md",
       "reason": "Repository pull-request template, not project documentation."
+    },
+    {
+      "path": "tests/fixtures/release-please-17.13.1-patch-history.md",
+      "reason": "Recorded Release Please output for adapter tests, not user-facing documentation."
+    },
+    {
+      "path": "tests/fixtures/release-please-17.13.1-minor-history.md",
+      "reason": "Recorded Release Please output for adapter tests, not user-facing documentation."
     }
   ],
   "documents": [
@@ -55,13 +63,22 @@
     { "path": "docs/usage/agent.md", "section": "usage", "status": "current" },
     { "path": "docs/usage/api.md", "section": "usage", "status": "current" },
     { "path": "docs/usage/cli-reference.md", "section": "usage", "status": "current" },
+    { "path": "docs/usage/cookbook.md", "section": "usage", "status": "current" },
+    { "path": "docs/usage/docker.md", "section": "usage", "status": "current" },
+    { "path": "docs/usage/github-action.md", "section": "usage", "status": "current" },
     { "path": "docs/usage/mcp.md", "section": "usage", "status": "current" },
     { "path": "docs/usage/project-format.md", "section": "usage", "status": "current" },
     { "path": "docs/usage/quick-start.md", "section": "usage", "status": "current" },
+    { "path": "docs/usage/sdk.md", "section": "usage", "status": "current" },
     { "path": "docs/usage/studio.md", "section": "usage", "status": "current" },
     { "path": "docs/usage/troubleshooting.md", "section": "usage", "status": "current" },
 
     { "path": "docs/product/compatibility.md", "section": "product", "status": "current" },
+    {
+      "path": "docs/product/compatibility-promise.md",
+      "section": "product",
+      "status": "current"
+    },
     { "path": "docs/product/positioning.md", "section": "product", "status": "current" },
     { "path": "docs/product/privacy.md", "section": "product", "status": "current" },
     { "path": "docs/product/roadmap.md", "section": "product", "status": "current" },
@@ -113,6 +130,11 @@
     },
     {
       "path": "docs/decisions/0010-electron-desktop-shell.md",
+      "section": "decisions",
+      "status": "current"
+    },
+    {
+      "path": "docs/decisions/0011-mcp-tool-scope.md",
       "section": "decisions",
       "status": "current"
     },
@@ -179,6 +201,16 @@
     },
     {
       "path": "docs/engineering/agent-master-plan.md",
+      "section": "engineering-active",
+      "status": "current"
+    },
+    {
+      "path": "docs/engineering/contributor-onboarding.md",
+      "section": "engineering-active",
+      "status": "current"
+    },
+    {
+      "path": "docs/engineering/roadmap-execution-ledger.md",
       "section": "engineering-active",
       "status": "current"
     },
@@ -355,9 +387,16 @@
       "status": "template"
     },
 
+    { "path": "docs/release/conventional-history.md", "section": "releases", "status": "current" },
+    { "path": "docs/release/release-runbook.md", "section": "releases", "status": "current" },
     { "path": "docs/release/v0.3.0.md", "section": "releases", "status": "snapshot" },
 
     { "path": "docs/release/v0.1.0.md", "section": "release-history", "status": "snapshot" },
+    {
+      "path": "docs/release/0.3.0-integrity.md",
+      "section": "release-history",
+      "status": "historical"
+    },
     { "path": "docs/release/v0.2.0.md", "section": "release-history", "status": "snapshot" },
     {
       "path": "docs/release/github-polish-report.md",
@@ -414,6 +453,26 @@
     { "path": "examples/README.md", "section": "specialized", "status": "current" },
     {
       "path": "examples/showcases/grafana/README.md",
+      "section": "specialized",
+      "status": "current"
+    },
+    {
+      "path": "examples/showcases/signal/README.md",
+      "section": "specialized",
+      "status": "current"
+    },
+    {
+      "path": "examples/github-action/README.md",
+      "section": "specialized",
+      "status": "current"
+    },
+    {
+      "path": "examples/sdk-consumer/README.md",
+      "section": "specialized",
+      "status": "current"
+    },
+    {
+      "path": "docker/README.md",
       "section": "specialized",
       "status": "current"
     },

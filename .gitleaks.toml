@@ -1,0 +1,22 @@
+# Gitleaks configuration for Journey.
+#
+# The default rules stay active. The single allowlist entry covers the
+# synthetic JWT fixture returned by seedFakeSecrets() in
+# packages/core/src/secret-scan.ts, which was added so the leakage scanner can
+# test JWT detection. It is not a credential: the signature is the ASCII text
+# "seed-not-real-signature". The pattern matches only that fixture shape and
+# does not allowlist the file or any other secret-like value.
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Synthetic JWT fixture used to test the artifact leakage scanner"
+condition = "AND"
+regexTarget = "match"
+regexes = [
+  # Assembled pattern: the second segment is the synthetic demo payload and
+  # the third segment is any base64url-like run used by that fixture.
+  "eyJhbGciOiJIUzI1NiJ9\\.eyJzdWIiOiJqb3VybmV5Iiwic2NvcGUiOiJkZW1vIn0\\.[A-Za-z0-9_-]{20,}",
+]
+paths = ["""^packages/core/src/secret-scan\\.ts$"""]

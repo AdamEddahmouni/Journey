@@ -10,10 +10,12 @@ import {
 } from '../motion/index.js';
 import type { TimelineEvent } from '../timeline.js';
 import {
+  BUNDLED_SANS_FAMILY,
   drawStage,
   encoderSettings,
   gifPaletteStrategy,
   GIF_TWO_PASS_THRESHOLD_BYTES,
+  registerBundledFonts,
   stagePoint,
   stageTransform,
   THEMES,
@@ -327,6 +329,14 @@ describe('compositor rendering', () => {
     expect(cameraAt(keyedCamera, 1_400).zoom).toBeCloseTo(1.5, 5);
     // The zoom magnifies the page, so a large part of it moves.
     expect(changed).toBeGreaterThan(10_000);
+  });
+
+  it('registers the bundled sans font so text renders without system fonts', () => {
+    expect(registerBundledFonts()).toBe(true);
+    const canvas = createCanvas(320, 80);
+    const context = canvas.getContext('2d');
+    context.font = `600 30px "${BUNDLED_SANS_FAMILY}"`;
+    expect(context.measureText('Journey').width).toBeGreaterThan(50);
   });
 
   it('rasterizes every presentation element kind and the brand mark', () => {

@@ -30,12 +30,14 @@ show whether a flag is active by default.
 | Command                     | Purpose                                                    |
 | --------------------------- | ---------------------------------------------------------- |
 | `init`                      | Write a minimal draft project                              |
+| `demo`                      | Record the bundled Signal sample in one command            |
 | `discover <url>`            | Inspect an application and print its map                   |
 | `plan <url>`                | Generate a demonstration sequence into a project file      |
 | `validate <file>`           | Validate a project against the protocol and semantic rules |
 | `preview <file>`            | Execute a project in a visible browser without recording   |
 | `record <file>`             | Execute, capture and export a demonstration                |
 | `export <run>`              | Re-compose an existing run into MP4, WebM or GIF           |
+| `drift <subcommand>`        | Baseline, compare, accept or roll back demo drift          |
 | `compose <file>`            | Render a multi-clip composition document (experimental)    |
 | `generate <url>`            | Plan, confirm, then record in one step                     |
 | `present <file>`            | Present a project step by step in a real browser           |
@@ -116,26 +118,35 @@ it under `result`:
 
 Result payloads:
 
-| Command           | `result`                                                                                          |
-| ----------------- | ------------------------------------------------------------------------------------------------- |
-| `init`            | `out`, `name`, `steps`                                                                            |
-| `discover`        | The discovery result (`startUrl`, `pages`)                                                        |
-| `plan`            | `out`, `planner`, `steps`, `notes`                                                                |
-| `validate`        | `valid`, `issues`, `project` summary                                                              |
-| `preview`         | `events` (count), `recoveries`, `guard` (when enabled)                                            |
-| `record`          | `runDir`, `videoPath`, `durationMs`, `frameCount`, `output`, `recoveries`, `guard` (when enabled) |
-| `export`          | `output`                                                                                          |
-| `compose`         | `outputPath`, `frames`, `durationMs`                                                              |
-| `generate`        | `plan`, `run` (`null` when nothing was recorded)                                                  |
-| `present`         | `completed`, `executed`, `total`, `stopped`, `failure`                                            |
-| `agent`           | `session` (the `agent.session` document), `out`                                                   |
-| `doctor`          | `ok`, `checks`                                                                                    |
-| `session clear`   | `removed`                                                                                         |
-| `session project` | `runDir`, `project`, `steps`, `frames`, `redaction`, `warnings`                                   |
+| Command           | `result`                                                                                                   |
+| ----------------- | ---------------------------------------------------------------------------------------------------------- |
+| `init`            | `out`, `name`, `steps`                                                                                     |
+| `demo`            | `runDir`, `videoPath`, `durationMs`, `frameCount`, `output`, `recoveries`, `demo` (URL, port)              |
+| `discover`        | The discovery result (`startUrl`, `pages`)                                                                 |
+| `plan`            | `out`, `planner`, `steps`, `notes`                                                                         |
+| `validate`        | `valid`, `issues`, `project` summary                                                                       |
+| `preview`         | `events` (count), `recoveries`, `guard` (when enabled)                                                     |
+| `record`          | `runDir`, `videoPath`, `durationMs`, `frameCount`, `output`, `recoveries`, `guard` (when enabled)          |
+| `export`          | `output`                                                                                                   |
+| `compose`         | `outputPath`, `frames`, `durationMs`                                                                       |
+| `generate`        | `plan`, `run` (`null` when nothing was recorded)                                                           |
+| `present`         | `completed`, `executed`, `total`, `stopped`, `failure`                                                     |
+| `agent`           | `session` (the `agent.session` document), `out`                                                            |
+| `doctor`          | `ok`, `checks` (with `capability` and `status`), `capabilities`, `fixes` (when requested)                  |
+| `drift baseline`  | `baselineDir`, `digest`, `steps`, `frames`, `masks`                                                        |
+| `drift compare`   | `comparison`, `reportPath` (`null` when no `--report`)                                                     |
+| `drift accept`    | `baselineDir`, `digest`, `previousDigest`, `classification`, `code`, `reviewer`, `backupDir`, `reportPath` |
+| `drift rollback`  | `baselineDir`, `digest`, `replacedDigest`                                                                  |
+| `session clear`   | `removed`                                                                                                  |
+| `session project` | `runDir`, `project`, `steps`, `frames`, `redaction`, `warnings`                                            |
+
+For capture and export, `--out` (and the Studio output path) must resolve inside the current
+working directory, the user's home directory or the OS temp directory. Preflight rejects other
+locations with a clear message before any run directory is created.
 
 Artifact paths (`out`, `runDir`, `videoPath`, `output`, the agent's `out` and `removed`) are
 absolute paths on the machine that ran the command, so an upload step can consume them without
-globbing. The roots are stable too: `record`/`generate` write under `--out` (default
+globbing. The roots are stable too: `record`/`generate`/`demo` write under `--out` (default
 `artifacts/runs`) and saved sessions under `artifacts/sessions`.
 
 ## `init`
@@ -151,6 +162,33 @@ Writes a schema-valid draft containing one `navigate` step and one 1 s `wait`.
 | `-o, --out <file>` | `demo.journey.json`     | Output file        |
 | `--url <url>`      | `http://localhost:3000` | Target application |
 | `--name <name>`    | `Product demonstration` | Project name       |
+
+## `demo`
+
+```text
+journey demo [options]
+```
+
+Records the bundled Signal sample in one command: it starts a temporary loopback server for the
+compact synthetic dashboard, points the eight saved steps at it, records in headless Chromium,
+exports an MP4, stops the server and prints the run and video paths. It needs no existing app
+server and works from the npm package or a source checkout. The fixture is bundled with the CLI
+(`cli/demo/signal` in the package) and stays within a 20 KiB budget.
+
+| Option            | Default          | Meaning                                 |
+| ----------------- | ---------------- | --------------------------------------- |
+| `-o, --out <dir>` | `artifacts/runs` | Runs directory                          |
+| `--pace <pace>`   | `fast`           | `fast`, `normal` or `slow`              |
+| `--theme <theme>` | project theme    | `light` or `dark`                       |
+| `--headed`        | off              | Show the browser while recording        |
+| `--no-export`     | off              | Capture only; do not compose a video    |
+| `--port <port>`   | a free port      | Local port for the sample app (1-65535) |
+
+The server binds `127.0.0.1` on an ephemeral port unless `--port` is given, so it does not
+collide with a running app. It always stops when the recording finishes, fails or is cancelled
+with Ctrl+C. Under `--ci` the command runs unattended and reports `runDir`, `videoPath` and
+`demo` (the temporary URL and port) in the JSON result. The first run needs Chromium and FFmpeg;
+`journey doctor` checks both.
 
 ## `discover <url>`
 
@@ -529,16 +567,124 @@ desktop. See [agent session documents](../product/compatibility.md).
 journey doctor [project]
 ```
 
-Checks the environment and prints `PASS` or `FAIL` for each item, with a fix hint on failure:
+Checks the environment and prints `PASS`, `FAIL` or `SKIP` for each item, grouped by capability,
+with a fix hint on failure:
 
-- Node.js LTS lines only: 22.13+, 24, or 26 (26 recommended).
-- FFmpeg on `PATH`.
-- `ffprobe` on `PATH`.
-- Chromium for Playwright.
-- The configured AI endpoint, when `JOURNEY_AI_*` is set (a malformed URL fails).
-- When a project path is given, the project's schema and semantic validation.
+- **Runtime** - Node.js LTS lines only: 22.13+, 24, or 26 (26 recommended).
+- **Recording (Chromium)** - the Chromium build this Playwright version expects. A different
+  cached build is reported as a version mismatch.
+- **Video export (FFmpeg)** - FFmpeg and `ffprobe` on `PATH`.
+- **Optional AI planner** - the configured endpoint when `JOURNEY_AI_*` is set (a malformed URL
+  fails). When unset it is shown as `SKIP` and does not affect the local recorder.
+- **Project** - when a project path is given, the project's schema and semantic validation.
 
-The command exits with code 1 if any check fails.
+A `Capabilities:` line summarizes each group as ready, needs attention or not configured, so an
+absent optional provider never obscures a usable local recorder. The command exits with code 1
+if any required check fails.
+
+| Option    | Default | Meaning                                                               |
+| --------- | ------- | --------------------------------------------------------------------- |
+| `--fix`   | off     | Preview repairs for supported dependencies; changes nothing by itself |
+| `--apply` | off     | With `--fix`: run the supported repairs; never elevates privileges    |
+
+`journey doctor --fix` is a preview: it lists the automatic repair and manual recovery steps and
+changes nothing. `journey doctor --fix --apply` runs only supported repairs - currently installing
+the missing Playwright Chromium build with the bundled Playwright CLI as the current user (never
+with `sudo`). Unsupported items (FFmpeg, Node.js, a malformed AI endpoint) are listed as manual
+steps. Under `--ci`, `--fix` stays a preview unless `--apply` is also passed. `--apply` without
+`--fix` is refused with exit code 2.
+
+Before recording or exporting, Journey runs the same readiness checks (Chromium, FFmpeg/ffprobe
+versions, writable output and at least 512 MB free disk) and fails with a clear message before
+creating a run directory or starting an encoder.
+
+## `drift`
+
+Compares a candidate run with a reviewed baseline by semantic step and settled state,
+classifies every difference with a stable code (`drift.pass`, `drift.cosmetic-difference`,
+`drift.target-loss`, `drift.wrong-outcome`, `drift.environmental-mismatch`) and records who
+accepted or rolled back a baseline. Exit code is `0` when the comparison passes, `1` when drift
+is detected or a run/baseline file is unusable, and `2` for invalid options or mask syntax. See
+[the drift section of the roadmap](../product/roadmap.md) for the workflow.
+
+### `drift baseline <run>`
+
+```text
+journey drift baseline <run> [options]
+```
+
+Creates a baseline directory from a completed run (`run.json`, `demo.journey.json`,
+`timeline.json`, `frames.json`, `frames/`). It refuses to overwrite an existing baseline;
+replacements go through `drift accept`.
+
+| Option                   | Default          | Meaning                                                      |
+| ------------------------ | ---------------- | ------------------------------------------------------------ |
+| `--out <dir>`            | `drift-baseline` | Baseline directory to create                                 |
+| `--app-revision <value>` | none             | Application revision the run demonstrated                    |
+| `--fonts <list>`         | none             | Comma-separated fonts used for the run                       |
+| `--engine <name>`        | none             | Browser or engine identity, for example `chromium 161`       |
+| `--seed <value>`         | none             | Synthetic fixture seed the run used                          |
+| `--mask <spec>`          | none             | Reviewed mask `id:reason:x,y,width,height[:ratio]` (repeats) |
+| `--json`                 | off              | Print the baseline result as JSON                            |
+
+### `drift compare <run>`
+
+```text
+journey drift compare <run> [options]
+```
+
+Compares a candidate run with the baseline, masks reviewed regions before comparing pixels and
+reports missing or added steps separately. `--mask` accepts `id:reason:x,y,width,height[:ratio]`
+and is repeatable; the total masked area is capped at 20% of the frame.
+
+| Option                    | Default          | Meaning                                                         |
+| ------------------------- | ---------------- | --------------------------------------------------------------- |
+| `--baseline <dir>`        | `drift-baseline` | Baseline directory                                              |
+| `--report <dir>`          | none             | Write a local self-contained HTML report into this directory    |
+| `--outcomes <file>`       | none             | Optional per-step outcome sidecar (JSON array or `{ steps }`)   |
+| `--mask <spec>`           | none             | Extra reviewed mask (repeatable; see `drift baseline`)          |
+| `--cosmetic <ratio>`      | `0.001`          | Changed-pixel ratio above which a step is a cosmetic difference |
+| `--wrong-outcome <ratio>` | `0.2`            | Changed-pixel ratio above which a step is a wrong outcome       |
+| `--json`                  | off              | Print the comparison and report path as JSON                    |
+
+### `drift accept <run>`
+
+```text
+journey drift accept <run> [options]
+```
+
+Accepts the candidate run as the new baseline. Requires a named reviewer; the comparison against
+the previous baseline is recorded in `review.json`, the previous baseline is kept under
+`backup/previous` for rollback, and the HTML report (when requested) is written before the
+replacement so it shows the real diff.
+
+| Option                   | Default          | Meaning                                                  |
+| ------------------------ | ---------------- | -------------------------------------------------------- |
+| `--baseline <dir>`       | `drift-baseline` | Baseline directory                                       |
+| `--reviewer <name>`      | required         | Reviewer accepting the baseline                          |
+| `--note <text>`          | none             | Review note recorded with the acceptance                 |
+| `--report <dir>`         | none             | Write the pre-acceptance diff report into this directory |
+| `--app-revision <value>` | none             | Application revision the run demonstrated                |
+| `--fonts <list>`         | none             | Comma-separated fonts used for the run                   |
+| `--engine <name>`        | none             | Browser or engine identity                               |
+| `--seed <value>`         | none             | Synthetic fixture seed the run used                      |
+| `--mask <spec>`          | none             | Extra reviewed mask (repeatable; see `drift baseline`)   |
+| `--json`                 | off              | Print the acceptance result as JSON                      |
+
+### `drift rollback`
+
+```text
+journey drift rollback [options]
+```
+
+Restores the baseline preserved by the last acceptance and records the rollback in `review.json`.
+
+| Option              | Default          | Meaning                                |
+| ------------------- | ---------------- | -------------------------------------- |
+| `--baseline <dir>`  | `drift-baseline` | Baseline directory                     |
+| `--reviewer <name>` | none             | Reviewer recording the rollback        |
+| `--note <text>`     | none             | Review note recorded with the rollback |
+| `--json`            | off              | Print the rollback result as JSON      |
 
 ## `session save <url>` / `session clear <file>`
 

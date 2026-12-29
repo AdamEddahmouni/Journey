@@ -59,3 +59,7 @@ Notes:
 The adapter exposes exactly these four operations. It cannot click in a browser, run shell
 commands, or handle authentication credentials. Its file access is limited to reading the project
 file it is given and the run directory being exported.
+
+[ADR 0011](../decisions/0011-mcp-tool-scope.md) keeps these four tools as the baseline and gates
+any future `record` tool behind explicit scope, action review, limits and cancellation tests. A
+record tool is not part of the adapter today.

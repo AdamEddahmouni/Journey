@@ -207,13 +207,38 @@ function interpretClause(goal: string | undefined, discovery: DiscoveryResult): 
 /** Split an objective into clauses: "manage members and billing" names two. */
 function goalClauses(goal: string | undefined): string[] {
   if (!goal) return [];
-  return goal
-    .split(/\s*(?:[,;]|\band\b|\bthen\b|&)\s*/i)
-    .map((clause) => clause.trim())
-    .filter(
-      (clause) =>
-        clause.length > 0 && [...words(clause)].some((word) => !GENERIC_GOAL_WORDS.has(word)),
-    );
+  // Tokenize linearly. A regex with optional whitespace around alternatives
+  // can backtrack on long inputs; whole-token matching keeps this O(n).
+  const tokens = goal
+    .replace(/[,;&]/g, ' ')
+    .split(/\s+/)
+    .filter((token) => token.length > 0);
+  const clauses: string[] = [];
+  let current: string[] = [];
+  const flush = (): void => {
+    if (current.length > 0) clauses.push(current.join(' '));
+    current = [];
+  };
+  for (const token of tokens) {
+    const lowered = token.toLowerCase();
+    if (lowered === 'and' || lowered === 'then') {
+      flush();
+    } else {
+      current.push(token);
+    }
+  }
+  flush();
+  return clauses.filter(
+    (clause) =>
+      clause.length > 0 && [...words(clause)].some((word) => !GENERIC_GOAL_WORDS.has(word)),
+  );
+}
+
+/** Remove trailing slashes without a regex that can backtrack on long runs. */
+function trimTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 47) end -= 1;
+  return value.slice(0, end);
 }
 
 /**
@@ -2035,7 +2060,7 @@ async function requestAiCompletion(
   signal?: AbortSignal,
 ): Promise<string> {
   const timeout = AbortSignal.timeout(ai.timeoutMs ?? 30_000);
-  const response = await fetch(`${ai.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
+  const response = await fetch(`${trimTrailingSlashes(ai.baseUrl)}/chat/completions`, {
     method: 'POST',
     headers: {
       'content-type': 'application/json',

@@ -47,6 +47,7 @@ import {
 } from '../safety/index.js';
 import { newJourneyContext, requestGuardFor } from '../browser.js';
 import { APPLICATION_VIEWPORT, type Timeline, type TimelineEvent } from '../timeline.js';
+import { assertPreflight } from '../preflight.js';
 import { assertValidProject } from '../validation/index.js';
 import { ExportCache, exportCacheKey, type ExportCacheOptions } from './cache.js';
 
@@ -165,6 +166,13 @@ export async function recordProject(
   parseRequestAllowlist(options.allowRequests ?? []);
   // Fail before a browser starts if the requested output cannot be produced.
   assertSupportedStage({ width: project.presentation.width, height: project.presentation.height });
+  // Check the environment (browser, encoder tools, output write access and
+  // disk space) before a run directory or browser is created.
+  assertPreflight({
+    mode: 'record',
+    outputPath: options.outputDir,
+    needsExport: !options.skipExport,
+  });
 
   // One run directory per run, never shared: a same-millisecond pair of runs
   // gets a numeric suffix instead of overwriting frames and manifests.
@@ -655,6 +663,13 @@ export async function exportRun(runDirInput: string, options: ExportOptions = {}
       })
     : null;
   const cached = cache && cacheKey ? cache.get(cacheKey, format, outputPath) : null;
+  // A cache hit only copies a verified file; a fresh encode needs a working
+  // FFmpeg/ffprobe pair. Both need a writable output and enough disk space.
+  assertPreflight({
+    mode: 'export',
+    outputPath,
+    needsExport: !cached?.media,
+  });
 
   let composed: ComposeResult;
   if (cached?.media) {

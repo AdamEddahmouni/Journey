@@ -1,4 +1,3 @@
-import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
@@ -6,7 +5,6 @@ import {
   agentPlatform,
   aiEndpointIssue,
   aiProviderFromEnv,
-  checkChromium,
   createDesktopRuntime,
   createModelPlanner,
   createOpenAiCompatibleProvider,
@@ -18,7 +16,6 @@ import {
   experimentalCompose,
   exportRun,
   FakeDesktop,
-  MINIMUM_NODE_VERSION,
   parseRequestAllowlist,
   plan,
   PlanValidationError,
@@ -27,7 +24,6 @@ import {
   recordProject,
   runAgentSession,
   saveAuthorizedSession,
-  supportsNodeVersion,
   validateProject,
   type AgentPlanner,
   type AiProviderConfig,
@@ -57,6 +53,21 @@ import {
 } from '@journey/protocol';
 import type { Command } from 'commander';
 import { askConfirmation, CliUsageError, createRuntime, type CliRuntime } from './ci.js';
+import { buildDemoProject, loadDemoTemplate, startDemoServer } from './demo.js';
+import {
+  applyDoctorFixes,
+  collectDoctorChecks,
+  defaultDoctorDeps,
+  planDoctorFixes,
+  printDoctorReport,
+  printFixPreview,
+  printManualFixes,
+  summarizeCapabilities,
+  toPublicFixPlan,
+  type DoctorCheck,
+  type DoctorDeps,
+} from './doctor.js';
+import { registerDriftCommands } from './drift.js';
 import { runMcpServer } from './mcp.js';
 
 /**
@@ -91,6 +102,58 @@ export function registerCommands(program: Command): void {
         result: { out: resolve(options.out), name: project.name, steps: project.steps.length },
       });
     });
+
+  program
+    .command('demo')
+    .description('Record the bundled Signal sample demonstration in one command')
+    .option('-o, --out <dir>', 'runs directory', 'artifacts/runs')
+    .option('--pace <pace>', 'fast | normal | slow', 'fast')
+    .option('--theme <theme>', 'light | dark')
+    .option('--headed', 'show the browser while recording')
+    .option('--no-export', 'capture only; do not compose a video')
+    .option('--port <port>', 'local port for the sample app (default: a free port)')
+    .action(
+      async (options: {
+        out: string;
+        pace?: string;
+        theme?: string;
+        headed?: boolean;
+        export?: boolean;
+        port?: string;
+      }) => {
+        // Parse every option before starting the server so a bad value fails fast.
+        const pace = parsePace(options.pace);
+        const theme = parseTheme(options.theme);
+        const port = options.port === undefined ? undefined : parsePort(options.port);
+        let template: JourneyProject;
+        try {
+          template = loadDemoTemplate();
+        } catch (error) {
+          return fail(error instanceof Error ? error.message : String(error));
+        }
+        const server = await startDemoServer(port === undefined ? {} : { port });
+        try {
+          const project = buildDemoProject(template, server.url);
+          runtime.info(`Serving the bundled Signal sample at ${server.url}`);
+          const run = await recordFromOptions(
+            runtime,
+            project,
+            { out: options.out, pace, theme, headed: options.headed },
+            options.export === false,
+          );
+          runtime.info('The bundled Signal sample is complete. The temporary server is stopped.');
+          runtime.report('demo', {
+            ok: true,
+            result: {
+              ...run,
+              demo: { fixture: 'signal', url: server.url, port: server.port },
+            },
+          });
+        } finally {
+          await server.close();
+        }
+      },
+    );
 
   program
     .command('discover <url>')
@@ -653,7 +716,11 @@ export function registerCommands(program: Command): void {
   program
     .command('doctor [project]')
     .description('Diagnose installation and dependency problems, and validate a project file')
-    .action((project?: string) => runDoctor(runtime, project));
+    .option('--fix', 'preview repairs for supported dependencies (with --apply: run them)')
+    .option('--apply', 'with --fix: run the supported repairs; never elevates privileges')
+    .action(async (project: string | undefined, options: { fix?: boolean; apply?: boolean }) => {
+      await runDoctor(runtime, project, options);
+    });
 
   const session = program
     .command('session')
@@ -779,6 +846,8 @@ export function registerCommands(program: Command): void {
       runtime.info('Sign out of the application to revoke the session it issued.');
       runtime.report('session clear', { ok: true, result: { removed: path } });
     });
+
+  registerDriftCommands(program, runtime);
 }
 
 interface SideEffectOptions {
@@ -1185,88 +1254,119 @@ function discloseAi(
   }
 }
 
-function runDoctor(runtime: CliRuntime, projectFile?: string): void {
-  const checks: Array<{ name: string; ok: boolean; hint?: string }> = [
-    {
-      name: `Node.js >= ${MINIMUM_NODE_VERSION} (found ${process.versions.node})`,
-      ok: supportsNodeVersion(process.versions.node),
-      hint: `Install Node.js ${MINIMUM_NODE_VERSION}+, 24 or 26 LTS (26 recommended) from https://nodejs.org.`,
-    },
-    {
-      name: 'FFmpeg available on PATH',
-      ok: hasCommand('ffmpeg'),
-      hint: 'Install FFmpeg and add it to PATH: https://ffmpeg.org/download.html',
-    },
-    {
-      name: 'ffprobe available on PATH',
-      ok: hasCommand('ffprobe'),
-      hint: 'ffprobe ships with FFmpeg; add the same bin directory to PATH.',
-    },
-  ];
+interface DoctorCommandOptions {
+  fix?: boolean | undefined;
+  apply?: boolean | undefined;
+}
 
-  const chromium = checkChromium();
-  checks.push({
-    name: `Chromium for Playwright (${chromium.detail})`,
-    ok: chromium.ok,
-    hint: chromium.hint,
-  });
+/**
+ * Diagnose the environment in capability groups, optionally preview or apply
+ * supported repairs. Exported so tests can inject probes without a browser.
+ */
+export async function runDoctor(
+  runtime: CliRuntime,
+  projectFile?: string,
+  options: DoctorCommandOptions = {},
+  overrides: Partial<DoctorDeps> = {},
+): Promise<void> {
+  if (options.apply && !options.fix) {
+    fail('--apply requires --fix. Run "journey doctor --fix" to preview repairs.');
+  }
+  const deps: DoctorDeps = { ...defaultDoctorDeps(), ...overrides };
+  const checksWithProject = (announceProject: boolean): DoctorCheck[] => {
+    const checks = collectDoctorChecks(deps);
+    if (projectFile) checks.push(projectCheck(runtime, projectFile, announceProject));
+    return checks;
+  };
 
-  // Optional AI configuration: unset is fine, a malformed or insecure endpoint is not.
-  const ai = aiProviderFromEnv();
-  if (ai) {
-    const { origin } = describeAiEndpoint(ai.baseUrl);
-    const issue = aiEndpointIssue(ai.baseUrl);
-    checks.push({
-      name: `AI planner endpoint ${origin ?? `(invalid URL: ${ai.baseUrl})`}`,
-      ok: origin !== null && issue === null,
-      hint:
-        issue ?? 'Set JOURNEY_AI_BASE_URL to a valid http(s) endpoint, or unset the AI variables.',
-    });
+  let checks = checksWithProject(true);
+  let capabilities = summarizeCapabilities(checks);
+  printDoctorReport(runtime, checks, capabilities);
+
+  let fixReport:
+    | {
+        applied: boolean;
+        planned: ReturnType<typeof toPublicFixPlan>[];
+        appliedResults?: Awaited<ReturnType<typeof applyDoctorFixes>>;
+      }
+    | undefined;
+
+  if (options.fix) {
+    const planned = planDoctorFixes(checks, deps);
+    if (options.apply) {
+      const applied = await applyDoctorFixes(runtime, planned, deps);
+      checks = checksWithProject(false);
+      capabilities = summarizeCapabilities(checks);
+      if (applied.length > 0) {
+        runtime.info('\nAfter repair:');
+        printDoctorReport(runtime, checks, capabilities);
+      }
+      printManualFixes(runtime, planned);
+      fixReport = {
+        applied: true,
+        planned: planned.map(toPublicFixPlan),
+        appliedResults: applied,
+      };
+    } else {
+      printFixPreview(runtime, planned);
+      fixReport = { applied: false, planned: planned.map(toPublicFixPlan) };
+    }
   }
 
-  if (projectFile) {
-    try {
-      const project = readProject(projectFile);
-      const issues = validateProject(project);
+  const failing = checks.filter((check) => !check.ok).length;
+  const result = {
+    ok: failing === 0,
+    checks,
+    capabilities,
+    ...(fixReport === undefined ? {} : { fixes: fixReport }),
+  };
+  if (failing > 0) {
+    runtime.report('doctor', {
+      ok: false,
+      error: new Error(`${failing} check(s) failed.`),
+      result,
+    });
+  } else {
+    runtime.report('doctor', { ok: true, result });
+  }
+}
+
+function projectCheck(runtime: CliRuntime, projectFile: string, announce: boolean): DoctorCheck {
+  try {
+    const project = readProject(projectFile);
+    const issues = validateProject(project);
+    if (announce) {
       for (const issue of issues) {
         runtime.info(
           `${issue.severity === 'error' ? 'FAIL' : 'WARN'}  ${issue.stepId ? `[${issue.stepId}] ` : ''}${issue.message}`,
         );
       }
-      checks.push({
-        name: `Project ${projectFile} (${project.steps.length} steps)`,
-        ok: issues.every((issue) => issue.severity !== 'error'),
-        hint: 'Fix the reported project errors, then run: journey validate <file>',
-      });
-    } catch (error) {
-      checks.push({
-        name: `Project ${projectFile}`,
-        ok: false,
-        hint: formatError(error),
-      });
     }
-  }
-
-  for (const check of checks) {
-    runtime.info(`${check.ok ? 'PASS' : 'FAIL'}  ${check.name}`);
-    if (!check.ok && check.hint) runtime.info(`      fix: ${check.hint}`);
-  }
-
-  const failing = checks.filter((check) => !check.ok).length;
-  if (failing > 0) {
-    runtime.report('doctor', {
+    const ok = issues.every((issue) => issue.severity !== 'error');
+    return {
+      id: 'project',
+      name: `Project ${projectFile} (${project.steps.length} steps)`,
+      ok,
+      capability: 'project',
+      status: ok ? 'pass' : 'fail',
+      hint: 'Fix the reported project errors, then run: journey validate <file>',
+    };
+  } catch (error) {
+    return {
+      id: 'project',
+      name: `Project ${projectFile}`,
       ok: false,
-      error: new Error(`${failing} check(s) failed.`),
-      result: { ok: false, checks },
-    });
-  } else {
-    runtime.report('doctor', { ok: true, result: { ok: true, checks } });
+      capability: 'project',
+      status: 'fail',
+      hint: formatError(error),
+    };
   }
 }
 
-function hasCommand(name: string): boolean {
-  const result = spawnSync(name, ['-version'], { stdio: 'ignore' });
-  return result.status === 0;
+function parsePort(value: string): number {
+  const port = parseInteger(value, 'port', 1);
+  if (port > 65535) return fail(`--port must be an integer between 1 and 65535, got "${value}".`);
+  return port;
 }
 
 function formatError(error: unknown): string {

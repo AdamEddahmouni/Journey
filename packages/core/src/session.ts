@@ -10,6 +10,7 @@
  * credentials the file contains.
  */
 import { chromium } from 'playwright';
+import { registerSessionMetadata } from './session-store.js';
 import { writeStorageState } from './storage-state.js';
 
 export interface SaveSessionOptions {
@@ -43,6 +44,14 @@ export async function saveAuthorizedSession(
     // Atomic replacement and owner-only creation live in one place; see
     // storage-state.ts for the platform-specific permission behaviour.
     writeStorageState(path, await context.storageState());
+    // Keep non-secret metadata in a sidecar outside any project: origin,
+    // creation/expiry time and counts only. Cookie values never enter it.
+    try {
+      registerSessionMetadata(path, { origin: new URL(url).origin });
+    } catch {
+      // Metadata is a convenience; a failed sidecar must not invalidate a
+      // session the user just saved.
+    }
     return path;
   } finally {
     await browser.close();

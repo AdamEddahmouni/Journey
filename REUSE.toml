@@ -1,0 +1,17 @@
+# REUSE 3.x — https://reuse.software/spec-3.3/
+version = 1
+SPDX-PackageName = "Journey"
+SPDX-PackageSupplier = "Person: Adam Eddahmouni"
+SPDX-PackageDownloadLocation = "https://github.com/AdamEddahmouni/Journey"
+
+[[annotations]]
+path = "**"
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 Adam Eddahmouni"
+SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = "packages/core/assets/fonts/*.ttf"
+precedence = "override"
+SPDX-FileCopyrightText = "2010 Google Corporation, 2012 Red Hat, Inc."
+SPDX-License-Identifier = "OFL-1.1"

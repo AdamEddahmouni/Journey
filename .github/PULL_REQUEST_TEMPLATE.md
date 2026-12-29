@@ -1,5 +1,8 @@
 # Pull request
 
+<!-- Use a Conventional Commit title, e.g. fix(cli): validate the output path. The title becomes the squash commit subject.
+     Keep co-author trailers (Co-authored-by: Name <email>) in the squash commit body when work had multiple authors. -->
+
 ## Summary
 
 <!-- What changed, in one or two sentences. Link the issue: Fixes #12 -->

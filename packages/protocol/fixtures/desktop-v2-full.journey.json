@@ -1,0 +1,138 @@
+{
+  "schemaVersion": 2,
+  "kind": "desktop",
+  "name": "Full desktop session",
+  "target": {
+    "platform": "windows",
+    "app": "notepad.exe",
+    "viewport": {
+      "width": 1280,
+      "height": 720
+    }
+  },
+  "presentation": {
+    "width": 1280,
+    "height": 720,
+    "fps": 30,
+    "theme": "dark",
+    "motion": "smooth",
+    "elements": [
+      {
+        "id": "caption",
+        "kind": "caption",
+        "text": "Recorded desktop session"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "id": "a1",
+      "action": "desktop",
+      "desktop": {
+        "kind": "window",
+        "id": "a1",
+        "operation": "launch",
+        "app": "notepad.exe"
+      },
+      "atMs": 0,
+      "holdMs": 800,
+      "scene": "Notepad",
+      "app": "notepad.exe",
+      "description": "launch notepad.exe"
+    },
+    {
+      "id": "a2",
+      "action": "desktop",
+      "desktop": {
+        "kind": "pointer",
+        "id": "a2",
+        "gesture": {
+          "type": "click",
+          "point": {
+            "x": 20,
+            "y": 30
+          },
+          "button": "left"
+        }
+      },
+      "atMs": 800,
+      "holdMs": 500,
+      "focus": {
+        "x": 0.1,
+        "y": 0.2,
+        "width": 0.3,
+        "height": 0.4
+      },
+      "app": "notepad.exe",
+      "description": "click 20,30"
+    },
+    {
+      "id": "a3",
+      "action": "desktop",
+      "desktop": {
+        "kind": "keys",
+        "id": "a3",
+        "input": {
+          "type": "chord",
+          "chord": "Ctrl+A"
+        }
+      },
+      "atMs": 1300,
+      "holdMs": 200,
+      "app": "notepad.exe",
+      "description": "press Ctrl+A"
+    },
+    {
+      "id": "a4",
+      "action": "desktop",
+      "desktop": {
+        "kind": "waitFor",
+        "id": "a4",
+        "condition": {
+          "type": "window",
+          "app": "notepad.exe",
+          "titleMatch": "Untitled"
+        },
+        "timeoutMs": 5000
+      },
+      "atMs": 1500,
+      "holdMs": 300,
+      "app": "notepad.exe",
+      "description": "wait for window notepad.exe"
+    }
+  ],
+  "source": {
+    "sessionId": "session-01",
+    "createdAt": "2026-12-28T12:00:00Z",
+    "instruction": "Open Notepad and focus it",
+    "model": {
+      "provider": "local",
+      "name": "scripted"
+    },
+    "outcome": "completed",
+    "recording": {
+      "frames": 120,
+      "framesBytes": 4096,
+      "durationMs": 2000,
+      "geometry": {
+        "bounds": {
+          "x": 0,
+          "y": 0,
+          "width": 1280,
+          "height": 720
+        },
+        "frame": {
+          "width": 1280,
+          "height": 720
+        },
+        "scale": 1
+      }
+    },
+    "redaction": {
+      "totalEntries": 4,
+      "executedEntries": 4,
+      "redactedEntries": 0,
+      "redactedActionIds": []
+    }
+  }
+}

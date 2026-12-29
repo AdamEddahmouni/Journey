@@ -8,6 +8,34 @@ Desktop agent program work from main; not part of the v0.3.0 release candidate.
 
 ### Added
 
+- Bundled Liberation Sans (Regular and Bold, SIL OFL 1.1) with `@journey/core` so captions, titles,
+  chapters and brand text render the same on every machine, including fontless Linux containers. The
+  npm package ships the font files and license; system fonts remain as glyph fallback.
+- Programmatic SDK facade `createJourneyClient()` (`validateProject`, `plan`, `record`), a
+  composite GitHub Action `journey-record`, a manual `Record fixture demo` workflow, a container
+  recipe under `docker/` (not built in this workspace; no Docker daemon) and a typed example
+  consumer.
+- Session metadata sidecars and an artifact leakage scanner (`scanArtifacts`,
+  `verifyRedaction`, `previewRedaction`) that reports redacted findings and fails closed for an
+  unverifiable required surface such as screenshot text. ADR 0011 records the MCP tool scope and
+  gates any record tool.
+- `journey demo` records the bundled Signal sample in one command: it serves the compact fixture on a
+  free loopback port, records the saved steps and prints the run and video paths. The fixture is
+  budgeted at 20 KiB and ships in the npm package. `journey doctor` now groups checks by capability
+  (an unset optional AI provider is shown as skipped, never as a blocker), offers a previewable
+  `doctor --fix` with opt-in `--apply`, and capture/export run readiness checks (Chromium build,
+  FFmpeg/ffprobe versions, writable output, 512 MB free disk) before starting.
+- `journey drift baseline|compare|accept|rollback` detects demo drift against a reviewed baseline:
+  semantic step alignment, reviewed masks capped at 20% of the frame, stable JSON codes, a local
+  HTML before/after/overlay report, reviewer-required acceptance with a review log and rollback.
+- Release integrity tooling: a stale-generated-docs check in `pnpm check:docs`, distribution
+  manifest/tree verification, `scripts/npm-candidate.mjs` digest verification for the single npm
+  candidate, and `scripts/validate-release.mjs` for a read-only tag/publish validation.
+- Project document classification before migration (`inspectProjectDocument`,
+  `migrateProjectDocument`) with committed project/format fixtures, a 51-case deterministic edge
+  corpus and the pre-1.0 compatibility promise.
+- The Conventional Commits PR title check and guarded Release Please workflow from PR #188, with
+  parity tests for scopes, breaking changes, reverts, bots, squash subjects and co-author trailers.
 - Desktop session-to-demo pipeline (M3, ADR 0009): `journey agent --record <dir>` saves opt-in
   frames and a timeline; `journey session project` projects a validated `agent.session` into a
   schemaVersion 2 desktop project and run directory (executed actions only, trimmed idle gaps,

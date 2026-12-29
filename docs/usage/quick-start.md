@@ -33,8 +33,21 @@ pnpm --filter @journey/core exec playwright install chromium
 pnpm journey doctor
 ```
 
-`journey doctor` checks Node.js, FFmpeg, `ffprobe`, Chromium and the optional AI endpoint. Pass a
-project file (`journey doctor demo.journey.json`) to validate it too.
+`journey doctor` checks Node.js, FFmpeg, `ffprobe`, Chromium and the optional AI endpoint, grouped
+by capability. `journey doctor --fix` previews repairs for supported dependencies and
+`journey doctor --fix --apply` installs a missing Playwright Chromium build without elevation. Pass
+a project file (`journey doctor demo.journey.json`) to validate it too.
+
+## Try it in one command
+
+```sh
+journey demo
+```
+
+`journey demo` starts a temporary local server for the bundled Signal dashboard, records its
+eight saved steps in headless Chromium, exports an MP4 and stops the server. It needs no app of
+your own and prints the run and video paths when it finishes. Use `pnpm journey demo` in a source
+checkout. It requires Chromium and FFmpeg; `journey doctor` checks both.
 
 ## Use the CLI
 

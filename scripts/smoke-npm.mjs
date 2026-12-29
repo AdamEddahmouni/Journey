@@ -44,6 +44,7 @@ function qualify() {
     run('npm', ['exec', '--offline', '--', 'journey', '--help']);
     run('npm', ['exec', '--offline', '--', 'journey', 'init']);
     run('npm', ['exec', '--offline', '--', 'journey', 'validate', 'demo.journey.json']);
+    run('npm', ['exec', '--offline', '--', 'journey', 'demo', '--help']);
     // Native libraries remain locked until the child process exits on Windows.
     const child = spawnSync(
       process.execPath,
@@ -62,9 +63,31 @@ function qualify() {
 }
 
 async function runtimeCheck(installed) {
+  // The bundled Signal fixture ships with the CLI and must stay small.
+  const fixtureDir = join(installed, 'cli/demo/signal');
+  let fixtureBytes = 0;
+  for (const file of ['index.html', 'demo.journey.json']) {
+    const path = join(fixtureDir, file);
+    if (!existsSync(path)) throw new Error('Bundled Signal fixture is missing: ' + file);
+    fixtureBytes += readFileSync(path).length;
+  }
+  if (fixtureBytes > 20 * 1024) {
+    throw new Error('Bundled Signal fixture exceeds its 20 KiB budget: ' + fixtureBytes + ' bytes');
+  }
+  // The bundled sans font and its license must ship with the package.
+  const fontsDir = join(installed, 'core/assets/fonts');
+  for (const file of ['LiberationSans-Regular.ttf', 'LiberationSans-Bold.ttf', 'LICENSE.txt']) {
+    if (!existsSync(join(fontsDir, file)))
+      throw new Error('Bundled font asset is missing: ' + file);
+  }
   const require = createRequire(join(installed, 'package.json'));
-  const { createCanvas } = require('@napi-rs/canvas');
+  const { GlobalFonts, createCanvas } = require('@napi-rs/canvas');
   if (!createCanvas(2, 2).toBuffer('image/png').length) throw new Error('Native canvas failed');
+  const sans = GlobalFonts.registerFromPath(
+    join(fontsDir, 'LiberationSans-Regular.ttf'),
+    'SmokeLiberationSans',
+  );
+  if (!sans) throw new Error('Bundled font failed to register in @napi-rs/canvas');
   const { startStudioServer } = await import(
     pathToFileURL(join(installed, 'studio/dist-server/server/app.js')).href
   );

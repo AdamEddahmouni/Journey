@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readFileSync, readdirSync, statSync, lstatSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync, lstatSync, realpathSync } from 'node:fs';
 import { join, resolve, relative, sep } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
@@ -24,6 +24,129 @@ export const WORKSPACE_TARBALL_NAMES = [
 
 export function requiredWorkspaceTarballPaths(version) {
   return WORKSPACE_TARBALL_NAMES.map((name) => `tarballs/${name}-${version}.tgz`);
+}
+
+/** Private workspace packages that must never appear as public install dependencies. */
+export const PRIVATE_WORKSPACE_PACKAGE_NAMES = [
+  '@journey/protocol',
+  '@journey/core',
+  '@journey/studio',
+  '@journey/cli',
+  '@journey/desktop',
+];
+
+const RUNTIME_DEPENDENCY_FIELDS = ['dependencies', 'optionalDependencies', 'peerDependencies'];
+const LOCAL_RANGE = /^(?:workspace|file|link):/;
+const EXACT_VERSION = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/;
+
+/**
+ * Problems with a staged public distribution manifest. The published package
+ * must not be private, must not rely on private workspace packages, and must
+ * not ship local workspace/file/link ranges that only resolve in this checkout.
+ */
+export function distributionManifestProblems(manifest, options = {}) {
+  const problems = [];
+  const workspaceNames = new Set(options.workspaceNames ?? PRIVATE_WORKSPACE_PACKAGE_NAMES);
+  if (!manifest || typeof manifest !== 'object') return ['manifest is not an object'];
+  if (manifest.private === true) problems.push('manifest must not be private');
+  for (const field of RUNTIME_DEPENDENCY_FIELDS) {
+    for (const [name, range] of Object.entries(manifest[field] ?? {})) {
+      if (workspaceNames.has(name) || name.startsWith('@journey/')) {
+        problems.push(`${field}.${name} depends on a private workspace package`);
+      }
+      if (typeof range !== 'string' || LOCAL_RANGE.test(range)) {
+        problems.push(`${field}.${name} uses a non-portable range ${String(range)}`);
+      } else if (field === 'dependencies' && !EXACT_VERSION.test(range)) {
+        problems.push(`${field}.${name} must be pinned to an exact version, got ${range}`);
+      }
+    }
+  }
+  for (const [name, range] of Object.entries(manifest.devDependencies ?? {})) {
+    if (typeof range === 'string' && LOCAL_RANGE.test(range)) {
+      problems.push(`devDependencies.${name} uses a non-portable range ${range}`);
+    }
+  }
+  if (manifest.devDependencies && Object.keys(manifest.devDependencies).length > 0) {
+    problems.push('published package must not include devDependencies');
+  }
+  return problems;
+}
+
+/**
+ * Problems with a bundled deployment manifest (for example the `journey-cli`
+ * deployment tree): every runtime dependency must be a resolved registry
+ * version, never a workspace/file/link range.
+ */
+export function deploymentManifestProblems(manifest, options = {}) {
+  const problems = [];
+  if (!manifest || typeof manifest !== 'object') return ['manifest is not an object'];
+  const prefix = options.label ? `${options.label}: ` : '';
+  for (const field of RUNTIME_DEPENDENCY_FIELDS) {
+    for (const [name, range] of Object.entries(manifest[field] ?? {})) {
+      if (typeof range !== 'string' || LOCAL_RANGE.test(range)) {
+        problems.push(`${prefix}${field}.${name} uses a non-portable range ${String(range)}`);
+      }
+    }
+  }
+  return problems;
+}
+
+const REQUIRED_DISTRIBUTION_FILES = [
+  'package.json',
+  'LICENSE',
+  'NOTICE',
+  'cli/dist/bin.js',
+  'core/dist/index.js',
+  'protocol/dist/index.js',
+  'studio/dist/index.html',
+  'studio/dist-server/server/app.js',
+];
+
+/**
+ * Validate a staged npm distribution tree before it is packed: manifest
+ * rules, required runtime files, and no unrewritten imports of private
+ * workspace packages.
+ */
+export function distributionTreeProblems(directory) {
+  const problems = [];
+  let manifest;
+  try {
+    manifest = JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8'));
+  } catch (error) {
+    return [`package.json: ${error.message}`];
+  }
+  for (const problem of distributionManifestProblems(manifest)) {
+    problems.push(`package.json: ${problem}`);
+  }
+  for (const file of REQUIRED_DISTRIBUTION_FILES) {
+    if (!existsSync(join(directory, file))) problems.push(`missing required file ${file}`);
+  }
+  const workspaceImport = /(?:from\s*|import\s*\(\s*|require\s*\(\s*)['"]@journey\//g;
+  const walk = (current) => {
+    let entries;
+    try {
+      entries = readdirSync(current, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const path = join(current, entry.name);
+      if (entry.isDirectory()) {
+        walk(path);
+        continue;
+      }
+      if (!/\.(?:js|mjs|cjs|d\.ts)$/.test(entry.name)) continue;
+      const text = readFileSync(path, 'utf8');
+      if (workspaceImport.test(text)) {
+        workspaceImport.lastIndex = 0;
+        const rel = relative(directory, path).split('\\').join('/');
+        problems.push(`${rel}: unrewritten private workspace import`);
+      }
+      workspaceImport.lastIndex = 0;
+    }
+  };
+  walk(directory);
+  return problems;
 }
 
 export function sha256Buffer(buffer) {

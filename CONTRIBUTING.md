@@ -11,6 +11,10 @@ curiosity are enough.
 Be decent. See [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). For security reports, use [SECURITY.md](SECURITY.md),
 never a public issue.
 
+Start with [contributor onboarding](docs/engineering/contributor-onboarding.md) for the one-screen
+roadmap, starter tasks, claim rules, both first-PR paths with measured setup times and the
+two-minute pull request walkthrough.
+
 ## Ways to contribute
 
 - Report a bug with the issue template (include version, environment, steps, logs).
@@ -110,7 +114,7 @@ fix(protocol)!: rename the step timeout field
 ## Pull request expectations
 
 - CI must be green; a red PR is not ready for review.
-- The PR title follows the commit convention - it becomes the squash commit message.
+- The PR title follows the commit convention - it becomes the squash commit message. The Conventional Commits GitHub Actions check uses commitlint on the title, including title edits. Keep breaking-change footers in the squash commit body.
 - Explain how you tested it - real command output, not a description of intent.
 - New protocol actions or fields start in `packages/protocol` with validation and tests.
 - Update docs when behavior or commands change.
@@ -134,7 +138,9 @@ You never have to reveal private agent conversations or use a particular agent t
 ## Licensing
 
 Journey is licensed under the [Apache License 2.0](LICENSE), with attribution notices in
-[NOTICE](NOTICE). No CLA or DCO is required: by submitting a contribution you agree it is provided
+[NOTICE](NOTICE). Machine-readable licensing is in [REUSE.toml](REUSE.toml) and
+[LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt). Run `reuse lint` after changing licenses or annotations.
+No CLA or DCO is required: by submitting a contribution you agree it is provided
 under the license (Apache-2.0 section 5), the same terms as the project itself.
 
 ## Getting stuck

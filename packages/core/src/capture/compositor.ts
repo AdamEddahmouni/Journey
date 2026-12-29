@@ -11,7 +11,8 @@
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, renameSync, statSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
-import { createCanvas, loadImage, type SKRSContext2D } from '@napi-rs/canvas';
+import { fileURLToPath } from 'node:url';
+import { createCanvas, GlobalFonts, loadImage, type SKRSContext2D } from '@napi-rs/canvas';
 import {
   elementOpacity,
   resolvePresentationElements,
@@ -51,6 +52,41 @@ import {
   type StageLayout,
   type StageSize,
 } from './layout.js';
+
+/**
+ * Sans-serif family bundled with Journey (Liberation Sans, SIL OFL 1.1).
+ * Registering the font file makes caption, title, chapter and brand text
+ * render the same on every machine, including headless Linux containers that
+ * have no system fonts installed. System fonts stay as fallback for glyphs the
+ * bundled face does not cover.
+ */
+export const BUNDLED_SANS_FAMILY = 'Liberation Sans';
+const BUNDLED_FONT_FILES = ['LiberationSans-Regular.ttf', 'LiberationSans-Bold.ttf'] as const;
+let bundledFontsAttempted = false;
+let bundledFontsLoaded = false;
+
+/** Register the bundled font files once; returns true when at least one loaded. */
+export function registerBundledFonts(): boolean {
+  if (bundledFontsAttempted) return bundledFontsLoaded;
+  bundledFontsAttempted = true;
+  let loaded = 0;
+  for (const file of BUNDLED_FONT_FILES) {
+    try {
+      const path = fileURLToPath(new URL(`../../assets/fonts/${file}`, import.meta.url));
+      if (!existsSync(path)) continue;
+      GlobalFonts.registerFromPath(path, BUNDLED_SANS_FAMILY);
+      loaded += 1;
+    } catch {
+      // A missing or unreadable font file keeps the system fallback stack.
+    }
+  }
+  bundledFontsLoaded = loaded > 0;
+  return bundledFontsLoaded;
+}
+
+registerBundledFonts();
+
+const SANS_FONT_STACK = `"${BUNDLED_SANS_FAMILY}", "Segoe UI", system-ui, sans-serif`;
 
 export type ThemeName = 'light' | 'dark';
 
@@ -678,7 +714,7 @@ export function drawStage(ctx: SKRSContext2D, state: DrawState): void {
   drawBrandMark(ctx, state);
 
   ctx.fillStyle = theme.caption;
-  ctx.font = `500 ${layout.captionFontPx}px "Segoe UI", system-ui, sans-serif`;
+  ctx.font = `500 ${layout.captionFontPx}px ${SANS_FONT_STACK}`;
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
   ctx.fillText(state.caption, page.x, layout.captionY);
@@ -884,7 +920,7 @@ function elementFont(state: DrawState, sizePx: number, weight = 600): string {
       ? 'Georgia, "Times New Roman", serif'
       : state.brand?.font === 'mono'
         ? 'Consolas, "Courier New", monospace'
-        : '"Segoe UI", system-ui, sans-serif';
+        : SANS_FONT_STACK;
   return `${weight} ${Math.max(8, Math.round(sizePx * state.layout.scale))}px ${family}`;
 }
 

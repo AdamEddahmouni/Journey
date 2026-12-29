@@ -1,16 +1,25 @@
 # Troubleshooting
 
 Start with `journey doctor` (add a project path to validate it too). It checks Node.js, FFmpeg,
-`ffprobe`, Chromium and the configured AI endpoint, and prints a fix hint for each failure.
+`ffprobe`, Chromium and the configured AI endpoint, grouped by capability, and prints a fix hint
+for each failure. An unset optional AI provider is shown as `SKIP` and does not hide a usable
+local recorder. `journey doctor --fix` previews repairs and `journey doctor --fix --apply` runs the
+supported ones without elevation (currently the missing Playwright Chromium build).
 
 ## Installation and environment
 
 | Symptom                                 | Fix                                                                                                                                                |
 | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `journey: command not found`            | Run from the repo with `pnpm journey ...`, or build first (`pnpm build`).                                                                          |
-| `Executable doesn't exist ... chromium` | `pnpm --filter @journey/core exec playwright install chromium`                                                                                     |
+| `Executable doesn't exist ... chromium` | `journey doctor --fix --apply` (or `pnpm --filter @journey/core exec playwright install chromium`).                                                |
+| Chromium version mismatch reported      | Another Chromium build is cached for a different Playwright version. Run `journey doctor --fix --apply` to install the matching build.             |
 | `FFmpeg available on PATH` fails        | Install FFmpeg, add its `bin` directory to `PATH`, then reopen the terminal.                                                                       |
 | `ffprobe available on PATH` fails       | `ffprobe` ships with FFmpeg; add the same directory to `PATH`.                                                                                     |
+| FFmpeg and ffprobe versions differ      | Put matching `ffmpeg` and `ffprobe` binaries from the same installation on `PATH`.                                                                 |
+| Preflight reports output not writable   | Choose another `--out` path or fix the folder permissions. Recording checks this before creating a run directory.                                  |
+| Preflight reports low disk space        | Free space on the output volume; capture and export need at least 512 MB free.                                                                     |
+| `journey demo` says the port is in use  | Another process uses `--port`. Omit `--port` to let Journey pick a free local port automatically.                                                  |
+| An install download was interrupted     | Re-run `journey doctor --fix --apply` (or the Playwright install command); an incomplete browser download is replaced on the next run.             |
 | Node version check fails                | Install Node.js LTS lines only: 22.13+, 24, or 26 (26 recommended).                                                                                |
 | Studio shows no UI                      | The UI assets are not built: run `pnpm build`, then restart `journey studio`. If the server build is missing, the CLI fails on the import instead. |
 | Port 4317 is in use                     | `journey studio --port 4318`                                                                                                                       |

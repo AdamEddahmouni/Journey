@@ -37,19 +37,31 @@ jobs:
           test "$GITHUB_REF_NAME" = "v$version"
           git merge-base --is-ancestor HEAD origin/main
           node scripts/release.mjs check
+          node scripts/validate-release.mjs --publish --tag "$GITHUB_REF_NAME" --commit "$(git rev-parse HEAD)" --main-ref origin/main
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: node scripts/stage-npm.mjs
+      - run: node scripts/verify-distribution.mjs artifacts/npm-release/package
       - name: Pack npm tarball
         shell: bash
         run: |
           cd artifacts/npm-release
           npm pack ./package --ignore-scripts
           mv journey-demo-*.tgz journey-demo.tgz
+      - name: Record candidate digest and source revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./package.json').version")"
+          node scripts/npm-candidate.mjs record artifacts/npm-release/journey-demo.tgz \
+            artifacts/npm-release/journey-demo.candidate.json \
+            --version "$version" --commit "$(git rev-parse HEAD)"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: journey-npm-candidate
-          path: artifacts/npm-release/journey-demo.tgz
+          path: |
+            artifacts/npm-release/journey-demo.tgz
+            artifacts/npm-release/journey-demo.candidate.json
           if-no-files-found: error
           retention-days: 7
 
@@ -72,6 +84,11 @@ jobs:
         with:
           name: journey-npm-candidate
           path: artifacts/npm-release
+      - name: Verify candidate digest and revision
+        shell: bash
+        run: >-
+          node scripts/npm-candidate.mjs verify artifacts/npm-release/journey-demo.tgz
+          artifacts/npm-release/journey-demo.candidate.json
       - run: node scripts/smoke-npm.mjs artifacts/npm-release/journey-demo.tgz
 
   publish:
@@ -83,12 +100,22 @@ jobs:
       contents: read
       id-token: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: journey-npm-candidate
+      - name: Verify tested candidate bytes before publishing
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          node scripts/npm-candidate.mjs verify ./journey-demo.tgz ./journey-demo.candidate.json \
+            --version "$version" --commit "$GITHUB_SHA"
       - name: Publish tested artifact
         shell: bash
         run: |
@@ -110,4 +137,11 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: journey-npm-candidate
+      - name: Verify tested candidate bytes
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          node scripts/npm-candidate.mjs verify ./journey-demo.tgz ./journey-demo.candidate.json \
+            --version "$version" --commit "$GITHUB_SHA"
       - run: node scripts/verify-npm-registry.mjs ./journey-demo.tgz

@@ -1,0 +1,46 @@
+{
+  "generator": "release-please@17.13.1 (Manifest.buildPullRequests, node strategy, local git clone)",
+  "recordedAt": "2026-12-28",
+  "baseline": {
+    "manifestVersion": "0.3.0",
+    "registryCurrentVersion": "0.3.0"
+  },
+  "scenarios": [
+    {
+      "id": "patch",
+      "version": "0.3.1",
+      "title": "chore(main): release 0.3.1",
+      "branch": "release-please--branches--main--components--journey",
+      "changedPaths": [
+        ".release-please-manifest.json",
+        "apps/cli/package.json",
+        "apps/desktop/package.json",
+        "apps/studio/package.json",
+        "docs/release/conventional-history.md",
+        "package.json",
+        "packages/core/package.json",
+        "packages/core/src/index.ts",
+        "packages/protocol/package.json"
+      ],
+      "historyFile": "tests/fixtures/release-please-17.13.1-patch-history.md"
+    },
+    {
+      "id": "minor",
+      "version": "0.4.0",
+      "title": "chore(main): release 0.4.0",
+      "branch": "release-please--branches--main--components--journey",
+      "changedPaths": [
+        ".release-please-manifest.json",
+        "apps/cli/package.json",
+        "apps/desktop/package.json",
+        "apps/studio/package.json",
+        "docs/release/conventional-history.md",
+        "package.json",
+        "packages/core/package.json",
+        "packages/core/src/index.ts",
+        "packages/protocol/package.json"
+      ],
+      "historyFile": "tests/fixtures/release-please-17.13.1-minor-history.md"
+    }
+  ]
+}

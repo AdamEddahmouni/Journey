@@ -6,8 +6,9 @@ under which license family, and what must be audited before any redistribution.
 ## Distribution policy
 
 - Journey's own code is licensed under Apache-2.0 (see `LICENSE` and `NOTICE`).
-  The repository is public. No package, binary or GitHub Release is published
-  yet.
+  The repository is public. The qualified npm package `journey-demo@0.3.0` is
+  published on the public registry (see [`docs/releases.json`](docs/releases.json));
+  GitHub Releases and redistributable binaries remain gated by maintainer publication policy.
 - FFmpeg and Chromium are **external executables the user installs**. Journey does
   not bundle them. FFmpeg builds can be LGPL or GPL depending on configuration and
   codecs, and Playwright's Chromium has its own notices; both must be audited
@@ -38,18 +39,19 @@ binary) and Electron; these are not part of the CLI production deployment graph.
 
 ## Primary dependencies
 
-| Dependency            | Role                                                                                   | License family (verify the exact package at release) |
-| --------------------- | -------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| Playwright / Chromium | Browser automation                                                                     | Apache-2.0 (Chromium external, own notices)          |
-| Zod                   | Schema validation                                                                      | MIT                                                  |
-| Fastify               | Local Studio API                                                                       | MIT                                                  |
-| React / Vite          | Studio interface and build                                                             | MIT                                                  |
-| Tailwind CSS          | Studio styling (development tooling)                                                   | MIT                                                  |
-| Commander.js          | CLI                                                                                    | MIT                                                  |
-| @napi-rs/canvas       | Frame composition                                                                      | MIT                                                  |
-| Pino                  | Logging (Fastify dependency)                                                           | MIT                                                  |
-| Electron 45.8.2       | Experimental desktop shell runtime (`apps/desktop` devDependency; not in the CLI SBOM) | MIT                                                  |
-| FFmpeg (external)     | Video encoding                                                                         | LGPL/GPL depending on the build                      |
+| Dependency            | Role                                                                                             | License family (verify the exact package at release)                                                                |
+| --------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| Playwright / Chromium | Browser automation                                                                               | Apache-2.0 (Chromium external, own notices)                                                                         |
+| Zod                   | Schema validation                                                                                | MIT                                                                                                                 |
+| Fastify               | Local Studio API                                                                                 | MIT                                                                                                                 |
+| React / Vite          | Studio interface and build                                                                       | MIT                                                                                                                 |
+| Tailwind CSS          | Studio styling (development tooling)                                                             | MIT                                                                                                                 |
+| Commander.js          | CLI                                                                                              | MIT                                                                                                                 |
+| @napi-rs/canvas       | Frame composition                                                                                | MIT                                                                                                                 |
+| Liberation Sans fonts | Bundled text face for deterministic captions, titles and chapters (`packages/core/assets/fonts`) | SIL OFL 1.1; full license and copyright text in `packages/core/assets/fonts/LICENSE.txt` and `LICENSES/OFL-1.1.txt` |
+| Pino                  | Logging (Fastify dependency)                                                                     | MIT                                                                                                                 |
+| Electron 45.8.2       | Experimental desktop shell runtime (`apps/desktop` devDependency; not in the CLI SBOM)           | MIT                                                                                                                 |
+| FFmpeg (external)     | Video encoding                                                                                   | LGPL/GPL depending on the build                                                                                     |
 
 ## Before publishing binary or package releases
 

@@ -11,11 +11,13 @@
  * by `-`, capped at 40 characters, with a fallback when nothing usable is left.
  */
 export function slug(value: string, fallback: string): string {
-  return (
-    value
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '')
-      .slice(0, 40) || fallback
-  );
+  const lowered = value.toLowerCase();
+  const joined = lowered.replace(/[^a-z0-9]+/g, '-');
+  // Strip leading and trailing dashes with a linear scan instead of a
+  // backtracking regex, so long runs of punctuation stay linear.
+  let start = 0;
+  let end = joined.length;
+  while (start < end && joined.charCodeAt(start) === 45) start += 1;
+  while (end > start && joined.charCodeAt(end - 1) === 45) end -= 1;
+  return joined.slice(start, end).slice(0, 40) || fallback;
 }

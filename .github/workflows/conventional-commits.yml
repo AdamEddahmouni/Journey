@@ -1,0 +1,34 @@
+name: Conventional Commits
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+
+permissions:
+  contents: read
+
+jobs:
+  conventional-title:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - name: Validate squash commit title
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          lint_dir=$(mktemp -d)
+          cp commitlint.config.mjs commitlint-pr.config.mjs "$lint_dir/"
+          npm install --prefix "$lint_dir" --ignore-scripts --no-save \
+            @commitlint/cli@21.3.0 @commitlint/config-conventional@21.3.0
+          printf '%s\n' "$PR_TITLE" | "$lint_dir/node_modules/.bin/commitlint" \
+            --config "$lint_dir/commitlint-pr.config.mjs" --cwd "$lint_dir" --verbose

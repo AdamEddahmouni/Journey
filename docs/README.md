@@ -94,21 +94,26 @@ the usage guides.
 
 #### Using Journey
 
-| Document                                            | Status  |
-| --------------------------------------------------- | ------- |
-| [Desktop agent (`journey agent`)](usage/agent.md)   | current |
-| [Public API and package entry points](usage/api.md) | current |
-| [CLI reference](usage/cli-reference.md)             | current |
-| [MCP adapter](usage/mcp.md)                         | current |
-| [Project format](usage/project-format.md)           | current |
-| [Quick start](usage/quick-start.md)                 | current |
-| [Studio guide](usage/studio.md)                     | current |
-| [Troubleshooting](usage/troubleshooting.md)         | current |
+| Document                                                  | Status  |
+| --------------------------------------------------------- | ------- |
+| [Desktop agent (`journey agent`)](usage/agent.md)         | current |
+| [Public API and package entry points](usage/api.md)       | current |
+| [CLI reference](usage/cli-reference.md)                   | current |
+| [Cookbook](usage/cookbook.md)                             | current |
+| [Run Journey in a container](usage/docker.md)             | current |
+| [Record a demo in GitHub Actions](usage/github-action.md) | current |
+| [MCP adapter](usage/mcp.md)                               | current |
+| [Project format](usage/project-format.md)                 | current |
+| [Quick start](usage/quick-start.md)                       | current |
+| [Programmatic SDK](usage/sdk.md)                          | current |
+| [Studio guide](usage/studio.md)                           | current |
+| [Troubleshooting](usage/troubleshooting.md)               | current |
 
 #### Product and support
 
 | Document                                                      | Status     |
 | ------------------------------------------------------------- | ---------- |
+| [Compatibility promise](product/compatibility-promise.md)     | current    |
 | [Compatibility and migration](product/compatibility.md)       | current    |
 | [Journey — Definitive MVP specification](product/mvp-spec.md) | historical |
 | [Positioning](product/positioning.md)                         | current    |
@@ -137,6 +142,7 @@ the usage guides.
 | [0008 - Second capture method for desktop perception](decisions/0008-desktop-capture-method.md)           | current  |
 | [0009 - Desktop project schema version 2](decisions/0009-desktop-project-schema.md)                       | current  |
 | [0010 - Electron desktop shell](decisions/0010-electron-desktop-shell.md)                                 | current  |
+| [0011 - MCP tool scope and the record-tool gate](decisions/0011-mcp-tool-scope.md)                        | current  |
 | [Decision records](decisions/README.md)                                                                   | current  |
 | [NNNN - Short decision title](decisions/template.md)                                                      | template |
 
@@ -166,6 +172,8 @@ the usage guides.
 | [Journey agent implementation roadmap](engineering/agent-implementation-roadmap.md) | current |
 | [Agent M1 progress](engineering/agent-m1-progress.md)                               | current |
 | [Journey desktop agent master plan](engineering/agent-master-plan.md)               | current |
+| [Contributor onboarding and project board](engineering/contributor-onboarding.md)   | current |
+| [Roadmap execution ledger](engineering/roadmap-execution-ledger.md)                 | current |
 
 #### Engineering records
 
@@ -215,14 +223,17 @@ the usage guides.
 
 #### Release records
 
-| Document                                                          | Status   |
-| ----------------------------------------------------------------- | -------- |
-| [Journey v0.3.0 - Instrumented demonstrations](release/v0.3.0.md) | snapshot |
+| Document                                                               | Status   |
+| ---------------------------------------------------------------------- | -------- |
+| [Conventional commit release history](release/conventional-history.md) | current  |
+| [Release runbook](release/release-runbook.md)                          | current  |
+| [Journey v0.3.0 - Instrumented demonstrations](release/v0.3.0.md)      | snapshot |
 
 #### Release history
 
 | Document                                                                                   | Status     |
 | ------------------------------------------------------------------------------------------ | ---------- |
+| [Journey 0.3.0 release integrity reconciliation](release/0.3.0-integrity.md)               | historical |
 | [GitHub presentation campaign - final report](release/github-polish-report.md)             | historical |
 | [GitHub presentation manifest (v0.2.0)](release/github-presentation-manifest.md)           | historical |
 | [Launch materials (drafts)](release/launch-materials.md)                                   | historical |
@@ -247,10 +258,14 @@ the usage guides.
 | [Journey brand](../brand/brand.md)                                                 | current    |
 | [Journey motion identity](../brand/motion-identity.md)                             | current    |
 | [Brand review package (v0.2.0)](../brand/review.md)                                | historical |
+| [Docker image](../docker/README.md)                                                | current    |
+| [GitHub Action example](../examples/github-action/README.md)                       | current    |
 | [Journey examples](../examples/README.md)                                          | current    |
+| [SDK consumer example](../examples/sdk-consumer/README.md)                         | current    |
 | [Independent showcase: Grafana Analytics](../examples/showcases/grafana/README.md) | current    |
+| [Signal showcase recipe](../examples/showcases/signal/README.md)                   | current    |
 | [Example demonstration videos](../examples/videos/README.md)                       | current    |
 | [Tests](../tests/README.md)                                                        | current    |
 
-_108 documents listed, generated from [manifest.json](manifest.json). See that file for the 5 explicit exemptions._
+_123 documents listed, generated from [manifest.json](manifest.json). See that file for the 7 explicit exemptions._
 <!-- docs-catalog:end -->

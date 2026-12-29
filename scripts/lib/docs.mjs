@@ -180,6 +180,26 @@ export function checkLinks(root, files) {
 const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** Validate that every Markdown file is classified once and that status banners match. */
+/**
+ * Report generated documents whose on-disk content no longer matches what
+ * `docs:sync` would generate. `entry.expected === null` means the generated
+ * markers are missing from the file.
+ */
+export function staleGeneratedProblems(root, entries) {
+  const problems = [];
+  for (const entry of entries) {
+    if (entry.expected === null || entry.expected === undefined) {
+      problems.push(`${entry.file}: missing generated markers`);
+      continue;
+    }
+    const path = join(root, entry.file);
+    if (!existsSync(path) || readFileSync(path, 'utf8') !== entry.expected) {
+      problems.push(`${entry.file}: ${entry.label} is stale - run "pnpm docs:sync"`);
+    }
+  }
+  return problems;
+}
+
 export function validateManifest(root, manifest, files) {
   const problems = [];
   if (manifest?.schemaVersion !== 1) problems.push('docs/manifest.json: schemaVersion must be 1');

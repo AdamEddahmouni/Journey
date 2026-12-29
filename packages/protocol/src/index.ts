@@ -3,6 +3,8 @@ import { desktopProjectSchema } from './desktop-project.js';
 import { projectSchema } from './schema.js';
 
 export * from './schema.js';
+export * from './documents.js';
+export * from './migrations.js';
 export * from './naming.js';
 export * from './desktop-project.js';
 export * from './agent/index.js';

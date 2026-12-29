@@ -1,0 +1,68 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`Release Please release preparation > snapshots every generated manifest, registry, changelog and notes edit (B4) 1`] = `
+{
+  "changelog": "# Changelog
+
+## [Unreleased]
+
+Experimental work.
+
+## [0.4.0] - 2026-12-28
+
+### Changed
+
+- Drafted from accepted Conventional Commits by Release Please. See the
+  [candidate release notes](docs/release/v0.4.0.md) and
+  [commit history](docs/release/conventional-history.md) for review.
+
+## [0.3.0] - 2026-12-18
+",
+  "manifest": {
+    "documents": [
+      {
+        "path": "docs/release/v0.4.0.md",
+        "section": "releases",
+        "status": "snapshot",
+      },
+    ],
+  },
+  "notes": "# Journey v0.4.0 - release candidate
+
+<!-- docs-status:snapshot -->
+
+> **Release preparation snapshot.** Review the release scope, compatibility, migration notes,
+> and qualification evidence before marking this candidate ready. See
+> [repository status](../engineering/status.md) for the verified publication state.
+
+## Changes
+
+[Release Please commit history](conventional-history.md) contains the generated commit-based
+summary for this candidate. Curate the user-visible changes and known limitations here before
+release approval; automated notes are not proof of supported behavior.
+
+## Qualification
+
+The [release procedure](../engineering/release-and-maintenance.md) must be completed on the
+exact candidate commit. Nothing in this generated draft authorizes tagging or npm publication.
+",
+  "notesPath": "docs/release/v0.4.0.md",
+  "registry": {
+    "currentVersion": "0.4.0",
+    "releases": [
+      {
+        "date": "2026-12-28",
+        "evidence": null,
+        "githubRelease": false,
+        "notes": "docs/release/v0.4.0.md",
+        "qualification": "release candidate",
+        "tag": null,
+        "version": "0.4.0",
+      },
+      {
+        "version": "0.3.0",
+      },
+    ],
+  },
+}
+`;

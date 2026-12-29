@@ -1,0 +1,77 @@
+name: Journey record demo
+description: >-
+  Record a Journey project with the published CLI and upload the resulting run
+  directory as a workflow artifact. Review the project before using this action
+  on untrusted input.
+
+inputs:
+  project:
+    description: Path to the Journey project file to record.
+    required: true
+  out:
+    description: Runs directory that receives the recorded run and video.
+    required: false
+    default: artifacts/journey
+  theme:
+    description: Optional theme override (light or dark).
+    required: false
+    default: ''
+  version:
+    description: npm version or dist-tag of journey-demo to run.
+    required: false
+    default: latest
+  artifact-name:
+    description: Name of the uploaded artifact when upload is enabled.
+    required: false
+    default: journey-demo-run
+  upload:
+    description: Upload the run directory as an artifact (true or false).
+    required: false
+    default: 'true'
+
+outputs:
+  out:
+    description: The runs directory containing the recorded run.
+    value: ${{ steps.record.outputs.out }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Node.js
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: 22
+
+    - name: Install Journey CLI and Chromium
+      shell: bash
+      env:
+        JOURNEY_VERSION: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+        npx --yes "journey-demo@${JOURNEY_VERSION}" doctor --fix --apply
+
+    - name: Record the demo
+      id: record
+      shell: bash
+      env:
+        JOURNEY_PROJECT: ${{ inputs.project }}
+        JOURNEY_OUT: ${{ inputs.out }}
+        JOURNEY_THEME: ${{ inputs.theme }}
+        JOURNEY_VERSION: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+        args=(--yes "journey-demo@${JOURNEY_VERSION}" --ci record "$JOURNEY_PROJECT" --out "$JOURNEY_OUT")
+        if [ -n "$JOURNEY_THEME" ]; then
+          args+=(--theme "$JOURNEY_THEME")
+        fi
+        npx "${args[@]}"
+        echo "out=$JOURNEY_OUT" >> "$GITHUB_OUTPUT"
+
+    - name: Upload the run directory
+      if: inputs.upload == 'true'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: ${{ inputs.out }}
+        if-no-files-found: error
+        retention-days: 7
