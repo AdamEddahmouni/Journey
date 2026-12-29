@@ -62,12 +62,27 @@ describe('presentation templates', () => {
   });
 
   it('place their elements inside the composition', () => {
-    const elements = PRESENTATION_TEMPLATES[0]!.build('Atlas', 20_000);
-    const resolved = resolvePresentationElements(elements, 20_000);
-    for (const element of resolved) {
-      expect(element.startMs).toBeGreaterThanOrEqual(0);
-      expect(element.endMs).toBeLessThanOrEqual(20_000 + element.endMs - element.startMs);
+    for (const template of PRESENTATION_TEMPLATES) {
+      const elements = template.build('Atlas', 20_000);
+      const resolved = resolvePresentationElements(elements, 20_000);
+      for (const element of resolved) {
+        expect(element.startMs).toBeGreaterThanOrEqual(0);
+        expect(element.endMs).toBeLessThanOrEqual(20_000);
+      }
+      expect(resolved.some((element) => element.kind === 'end')).toBe(true);
     }
-    expect(resolved.some((element) => element.kind === 'end')).toBe(true);
+  });
+
+  it('offers release note, feature tour and onboarding templates with unique ids', () => {
+    const ids = PRESENTATION_TEMPLATES.map((template) => template.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids).toEqual(expect.arrayContaining(['release-note', 'feature-tour', 'onboarding']));
+    const onboarding = PRESENTATION_TEMPLATES.find((template) => template.id === 'onboarding');
+    expect(onboarding?.build('Atlas', 20_000).map((element) => element.kind)).toEqual([
+      'title',
+      'caption',
+      'lower-third',
+      'end',
+    ]);
   });
 });
