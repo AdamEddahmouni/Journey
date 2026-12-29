@@ -36,6 +36,7 @@ show whether a flag is active by default.
 | `preview <file>`            | Execute a project in a visible browser without recording   |
 | `record <file>`             | Execute, capture and export a demonstration                |
 | `export <run>`              | Re-compose an existing run into MP4, WebM or GIF           |
+| `completions <shell>`       | Print or write a bash, zsh or fish completion script       |
 | `compose <file>`            | Render a multi-clip composition document (experimental)    |
 | `generate <url>`            | Plan, confirm, then record in one step                     |
 | `present <file>`            | Present a project step by step in a real browser           |
@@ -125,6 +126,7 @@ Result payloads:
 | `preview`         | `events` (count), `recoveries`, `guard` (when enabled)                                            |
 | `record`          | `runDir`, `videoPath`, `durationMs`, `frameCount`, `output`, `recoveries`, `guard` (when enabled) |
 | `export`          | `output`                                                                                          |
+| `completions`     | `output` (with `--out`), `shell`, `bytes`                                                         |
 | `compose`         | `outputPath`, `frames`, `durationMs`                                                              |
 | `generate`        | `plan`, `run` (`null` when nothing was recorded)                                                  |
 | `present`         | `completed`, `executed`, `total`, `stopped`, `failure`                                            |
@@ -381,6 +383,27 @@ encoding again, and `--no-cache` forces a fresh encode. A corrupt or missing cac
 miss, never wrong output. GIF's `--gif-palette auto` uses the one-pass filter graph for short clips
 and a bounded two-pass palette when the raw frames would exceed 512 MiB; both produce identical
 bytes (measured), the two-pass path just uses far less memory.
+
+## `completions <shell>`
+
+```text
+journey completions [options] <shell>
+```
+
+Prints a completion script for `bash`, `zsh` or `fish`, generated from the current command tree so
+it stays in step with available commands, subcommands and options. Scripts only contain command
+names and option flags; they do not read project data or contact the network. Without `--out` the
+script is written to stdout, so `--ci` requires `--out`.
+
+| Option             | Default | Meaning                                      |
+| ------------------ | ------- | -------------------------------------------- |
+| `-o, --out <file>` | stdout  | Write the script to a file (parents created) |
+
+```bash
+journey completions bash --out ~/.local/share/bash-completion/completions/journey
+journey completions zsh --out ~/.zsh/completions/_journey
+journey completions fish --out ~/.config/fish/completions/journey.fish
+```
 
 ## `compose <file>`
 

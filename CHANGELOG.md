@@ -8,6 +8,8 @@ Desktop agent program work from main; not part of the v0.3.0 release candidate.
 
 ### Added
 
+- `journey completions <shell>` prints or writes bash, zsh and fish completion scripts generated
+  from the live command tree. `--out` creates parent directories; `--ci` requires `--out`.
 - Desktop session-to-demo pipeline (M3, ADR 0009): `journey agent --record <dir>` saves opt-in
   frames and a timeline; `journey session project` projects a validated `agent.session` into a
   schemaVersion 2 desktop project and run directory (executed actions only, trimmed idle gaps,
