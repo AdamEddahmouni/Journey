@@ -68,6 +68,12 @@ import {
 } from '@journey/protocol';
 import type { Command } from 'commander';
 import { askConfirmation, CliUsageError, createRuntime, type CliRuntime } from './ci.js';
+import {
+  buildCompletionModel,
+  generateCompletion,
+  parseCompletionShell,
+  type CompletionShell,
+} from './completions.js';
 import { runMcpServer } from './mcp.js';
 import { registerVerifyCommands } from './verify.js';
 
@@ -587,6 +593,40 @@ export function registerCommands(program: Command): void {
         `\nComposed ${result.frames} frames (${(result.durationMs / 1_000).toFixed(1)} s) into ${result.outputPath}`,
       );
       runtime.report('compose', { ok: true, result });
+    });
+
+  program
+    .command('completions <shell>')
+    .description('Print or write a shell completion script (bash, zsh or fish)')
+    .option('-o, --out <file>', 'write the script to a file instead of stdout')
+    .action((shell: string, options: { out?: string }) => {
+      const completionShell: CompletionShell = (() => {
+        try {
+          return parseCompletionShell(shell);
+        } catch (error) {
+          return fail(error instanceof Error ? error.message : String(error));
+        }
+      })();
+      const script = generateCompletion(completionShell, buildCompletionModel(program));
+      if (options.out !== undefined) {
+        const output = resolve(options.out);
+        mkdirSync(dirname(output), { recursive: true });
+        writeFileSync(output, script);
+        runtime.info(`Wrote ${completionShell} completion script to ${output}`);
+        runtime.report('completions', {
+          ok: true,
+          result: { output, shell: completionShell, bytes: Buffer.byteLength(script) },
+        });
+        return;
+      }
+      if (runtime.ci) {
+        fail('Use --out <file> to write a shell completion script in --ci mode.');
+      }
+      process.stdout.write(script);
+      runtime.report('completions', {
+        ok: true,
+        result: { shell: completionShell, bytes: Buffer.byteLength(script) },
+      });
     });
 
   addSessionOption(

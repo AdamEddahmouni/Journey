@@ -40,6 +40,7 @@ show whether a flag is active by default.
 | `verify <file>`             | Decode a finished video and verify its shape and timing    |
 | `schema`                    | Print the JSON Schema for a project format                 |
 | `captions <input>`          | Export SRT or WebVTT captions from a run or composition    |
+| `completions <shell>`       | Print or write a bash, zsh or fish completion script       |
 | `compose <file>`            | Render a multi-clip composition document (experimental)    |
 | `generate <url>`            | Plan, confirm, then record in one step                     |
 | `present <file>`            | Present a project step by step in a real browser           |
@@ -134,6 +135,7 @@ Result payloads:
 | `verify`          | The verification report (see `verify <file>`)                                                     |
 | `schema`          | `output` (with `--out`), `version`, `bytes`                                                       |
 | `captions`        | `output`, `format`, `cues` (count)                                                                |
+| `completions`     | `output` (with `--out`), `shell`, `bytes`                                                         |
 | `compose`         | `outputPath`, `frames`, `durationMs`                                                              |
 | `generate`        | `plan`, `run` (`null` when nothing was recorded)                                                  |
 | `present`         | `completed`, `executed`, `total`, `stopped`, `failure`                                            |
@@ -539,6 +541,27 @@ written to stdout, so `--ci` requires `--out`.
 | ---------------------------- | ------- | -------------------------------------------- |
 | `--schema-version <version>` | `1`     | Project schema version: `1` or `2`           |
 | `-o, --out <file>`           | stdout  | Write the schema to a file (parents created) |
+
+## `completions <shell>`
+
+```text
+journey completions [options] <shell>
+```
+
+Prints a completion script for `bash`, `zsh` or `fish`, generated from the current command tree so
+it stays in step with available commands, subcommands and options. Scripts only contain command
+names and option flags; they do not read project data or contact the network. Without `--out` the
+script is written to stdout, so `--ci` requires `--out`.
+
+| Option             | Default | Meaning                                      |
+| ------------------ | ------- | -------------------------------------------- |
+| `-o, --out <file>` | stdout  | Write the script to a file (parents created) |
+
+```bash
+journey completions bash --out ~/.local/share/bash-completion/completions/journey
+journey completions zsh --out ~/.zsh/completions/_journey
+journey completions fish --out ~/.config/fish/completions/journey.fish
+```
 
 ## `compose <file>`
 
