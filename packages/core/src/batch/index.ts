@@ -11,6 +11,8 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { z } from 'zod';
 
+export * from './watch.js';
+
 /** Upper bound for parallel recordings to protect local memory and browsers. */
 export const MAX_BATCH_CONCURRENCY = 16;
 

@@ -357,6 +357,12 @@ rest; each item gets its own run directory, and the final summary counts complet
 skipped projects. Ctrl+C aborts running recordings and skips items not yet started. Relative paths
 in the config resolve against the config file's directory.
 
+With `--watch`, the command records once, then watches the config and every referenced project file.
+Unrelated files are ignored. Bursts of changes are debounced by 300 ms, and changes that arrive
+while a recording cycle is running accumulate into one pending rerun after that cycle finishes.
+`--report` is rewritten after each cycle. Press Ctrl+C to stop. `--watch` cannot be combined with
+`--plan` or `--ci` (CI mode expects one JSON document per invocation).
+
 ```json
 {
   "schemaVersion": 1,
@@ -373,12 +379,13 @@ Projects are browser v1 projects. `id` is optional (defaults to `project-1`, `pr
 must be unique, and uses letters, digits, `-` and `_`. `out` may be set at config and item level;
 item values win. The config accepts at most 100 projects.
 
-| Option              | Default             | Meaning                                             |
-| ------------------- | ------------------- | --------------------------------------------------- |
-| `--concurrency <n>` | config value or `1` | Maximum parallel recordings (integer from 1 to 16)  |
-| `--report <file>`   | none                | Write the JSON batch report (parents created)       |
-| `--no-export`       | off                 | Capture only; do not compose videos                 |
-| `--plan`            | off                 | Print the resolved plan and paths without recording |
+| Option              | Default             | Meaning                                                           |
+| ------------------- | ------------------- | ----------------------------------------------------------------- |
+| `--concurrency <n>` | config value or `1` | Maximum parallel recordings (integer from 1 to 16)                |
+| `--report <file>`   | none                | Write the JSON batch report (parents created)                     |
+| `--no-export`       | off                 | Capture only; do not compose videos                               |
+| `--plan`            | off                 | Print the resolved plan and paths without recording               |
+| `--watch`           | off                 | Watch config and project files; re-record after a 300 ms debounce |
 
 The report is deterministic input order, not completion order: `schemaVersion`, `createdAt`,
 `finishedAt`, `elapsedMs`, `concurrency`, `total`, `completed`, `failed`, `skipped`, and
