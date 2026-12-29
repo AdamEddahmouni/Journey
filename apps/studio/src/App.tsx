@@ -100,16 +100,20 @@ export default function App() {
   const [excluded, setExcluded] = useState<Set<string>>(new Set());
   /** Last mapped application for the current source URL, restored from storage. */
   const [discovery, setDiscovery] = useState<DiscoveryResult | null>(null);
-  const excludedRef = useRef(excluded);
-  excludedRef.current = excluded;
+  /** Latest exclusions for async discovery completion, before its render lands. */
+  const excludedRef = useRef<Set<string>>(new Set());
   const planningUrl = source.url.trim();
 
   // The map and exclusions belong to one application URL and are restored
-  // after a reload, a project switch or reopening Studio.
+  // after a reload, a project switch or reopening Studio. Explanations from a
+  // previous URL's plan must not stay above the new application's map.
   useEffect(() => {
     const saved = loadSavedPlanning(browserStorage(), planningUrl);
+    const restored = new Set(saved?.excluded ?? []);
+    excludedRef.current = restored;
     setDiscovery(saved?.discovery ?? null);
-    setExcluded(new Set(saved?.excluded ?? []));
+    setExcluded(restored);
+    setNotes([]);
   }, [planningUrl]);
   const importInput = useRef<HTMLInputElement | null>(null);
   const sequenceHeading = useRef<HTMLHeadingElement | null>(null);
@@ -437,9 +441,10 @@ export default function App() {
     const next = new Set(excluded);
     if (next.has(identity)) next.delete(identity);
     else next.add(identity);
+    excludedRef.current = next;
     setExcluded(next);
     if (discovery) {
-      saveSavedPlanning(browserStorage(), planningUrl, discovery, [...excludedRef.current]);
+      saveSavedPlanning(browserStorage(), planningUrl, discovery, [...next]);
     }
   };
 
@@ -592,14 +597,30 @@ export default function App() {
         ) : (
           <>
             <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[1.1fr_1fr]">
-              <SourcePanel
-                options={source}
-                onChange={(patch) => setSource((current) => ({ ...current, ...patch }))}
-                aiInfo={aiInfo}
-                busy={busy === 'plan' || jobRunning}
-                notes={notes}
-                onPlan={() => void planProject()}
-              />
+              <div className="grid min-w-0 gap-6">
+                <SourcePanel
+                  options={source}
+                  onChange={(patch) => setSource((current) => ({ ...current, ...patch }))}
+                  aiInfo={aiInfo}
+                  busy={busy === 'plan' || jobRunning}
+                  notes={notes}
+                  onPlan={() => void planProject()}
+                />
+                <section className={cardClass}>
+                  <ApplicationMap
+                    key={planningUrlKey(planningUrl)}
+                    url={planningUrl}
+                    discovery={discovery}
+                    onDiscovery={(result) => handleDiscovered(planningUrl, result)}
+                    canAddSteps={Boolean(project)}
+                    steps={project?.steps ?? []}
+                    excluded={excluded}
+                    onToggleExcluded={toggleExcluded}
+                    onAddStep={addStep}
+                    notes={notes}
+                  />
+                </section>
+              </div>
 
               <section aria-labelledby="sequence-heading" className={cardClass}>
                 <div className="flex items-center justify-between gap-3">
@@ -739,21 +760,6 @@ export default function App() {
                 )}
               </section>
             </div>
-
-            <section className={cardClass}>
-              <ApplicationMap
-                key={planningUrlKey(planningUrl)}
-                url={planningUrl}
-                discovery={discovery}
-                onDiscovery={(result) => handleDiscovered(planningUrl, result)}
-                canAddSteps={Boolean(project)}
-                steps={project?.steps ?? []}
-                excluded={excluded}
-                onToggleExcluded={toggleExcluded}
-                onAddStep={addStep}
-                notes={notes}
-              />
-            </section>
           </>
         )}
 

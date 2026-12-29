@@ -165,6 +165,21 @@ describe('planning store', () => {
     expect(loadSavedPlanning(storage, 'http://localhost:3000')).toBeNull();
   });
 
+  it('keeps the newest URL when more than eight saves share a timestamp', () => {
+    const storage = new MemoryStorage();
+    const originalNow = Date.now;
+    Date.now = () => 1_000;
+    try {
+      for (let index = 0; index < 9; index += 1) {
+        saveSavedPlanning(storage, `http://localhost:${3000 + index}/`, discovery, []);
+      }
+    } finally {
+      Date.now = originalNow;
+    }
+    expect(loadSavedPlanning(storage, 'http://localhost:3008/')).not.toBeNull();
+    expect(loadSavedPlanning(storage, 'http://localhost:3000/')).toBeNull();
+  });
+
   it('does not throw when storage writes fail', () => {
     const storage = new MemoryStorage();
     storage.failWrites = true;

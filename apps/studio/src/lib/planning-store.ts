@@ -101,9 +101,13 @@ export function saveSavedPlanning(
       excluded: [...excluded],
       savedAt: Date.now(),
     };
-    const kept = Object.entries(entries)
-      .sort((left, right) => right[1].savedAt - left[1].savedAt)
-      .slice(0, MAX_SAVED_URLS);
+    // The just-saved URL comes first, so same-millisecond saves cannot evict it.
+    const kept = [
+      [key, entries[key]!] as const,
+      ...Object.entries(entries)
+        .filter(([entryKey]) => entryKey !== key)
+        .sort((left, right) => right[1].savedAt - left[1].savedAt),
+    ].slice(0, MAX_SAVED_URLS);
     const next: StoredFile = { version: STORE_VERSION, entries: Object.fromEntries(kept) };
     storage.setItem(PLANNING_STORAGE_KEY, JSON.stringify(next));
   } catch {

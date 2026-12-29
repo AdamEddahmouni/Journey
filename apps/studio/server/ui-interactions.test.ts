@@ -436,6 +436,15 @@ describe.skipIf(!hasUi)('Studio UI interactions', () => {
     await poll(() => page.getByText(/pages ·/).count()).toBe(1);
     await poll(() => page.getByLabel('Exclude Email').isChecked()).toBe(true);
 
+    // Removing an exclusion also persists, then restore it for the plan.
+    await page.getByLabel('Exclude Email').uncheck();
+    await page.reload();
+    await page.getByLabel('URL', { exact: true }).fill(target);
+    await poll(() => page.getByText(/pages ·/).count()).toBe(1);
+    await poll(async () => await page.getByLabel('Exclude Email').isChecked()).toBe(false);
+    await page.getByLabel('Exclude Email').check();
+    await poll(() => page.getByLabel('Exclude Email').isChecked()).toBe(true);
+
     // The pre-plan exclusion reaches the planner for the project.
     await page.getByRole('button', { name: 'Discover & plan' }).click();
     await poll(() => page.getByLabel('Project name').inputValue(), 60_000).toBe(
