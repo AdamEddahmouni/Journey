@@ -172,11 +172,18 @@ describe('run directories', () => {
             requested: 'button "Continue"',
             recovered: 'button "Continue"',
           },
+          {
+            action: 'click',
+            reason: 'region-context',
+            requested: 'button "Save"',
+            recovered: 'button "Save" in form: Billing / Billing',
+          },
         ],
       }),
     );
     // The durable evidence the release notes point at must survive a read.
-    expect(listRuns(runsDir)[0]?.recoveries).toHaveLength(1);
+    expect(listRuns(runsDir)[0]?.recoveries).toHaveLength(2);
+    expect(listRuns(runsDir)[0]?.recoveries?.[1]?.reason).toBe('region-context');
   });
 
   it('returns an empty list for a missing output directory', () => {

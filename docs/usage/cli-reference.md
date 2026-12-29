@@ -307,12 +307,20 @@ Target resolution is conservative and bounded (5 seconds by default):
 
 1. It prefers an exact accessible name, so a substring sibling cannot steal the action.
 2. If the target is missing, it waits for a delayed application to render it.
-3. Only then does it accept one uniquely equivalent control: same role, near-identical accessible
-   name. An ambiguous match fails explicitly instead of guessing.
+3. If several controls match, it re-resolves by region and heading context: it accepts the
+   candidate only when exactly one is in the same labeled landmark (`dialog`, `form`, `main`,
+   `nav` and similar) or has the same nearest heading as the previous resolved target. This
+   handles re-rendered nodes with duplicate names and records `region-context`. If no unique
+   candidate remains, the step stops with `AmbiguousTargetError` and lists the candidates;
+   live presentation pauses at that step instead of guessing.
+4. Only then does it accept one uniquely equivalent control: same role or label, near-identical
+   accessible name, using region and heading context when several controls are equivalent. An
+   ambiguous match fails explicitly instead of guessing.
 
-Every recovery is printed and stored in `run.json` under `recoveries` (`delayed` or
-`equivalent-identity`, with the requested and recovered target). Recovery never changes the
-intended identity of a step; if the application changed too much, update the step target.
+Every recovery is printed and stored in `run.json` under `recoveries` (`delayed`,
+`equivalent-identity` or `region-context`, with the requested and recovered target). Recovery
+never changes the intended identity of a step; if the application changed too much or the
+candidates remain ambiguous, update the step target.
 
 ### No-side-effects mode
 
