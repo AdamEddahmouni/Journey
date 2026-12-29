@@ -672,7 +672,7 @@ relevant, any target recoveries, the redacted `guard` report when `--no-side-eff
 enabled, and local `timings` when measured: `launchMs`, `captureMs`, `rebuildMs`, `renderMs`,
 `encodeMs`, `cacheMs`, `cacheHit` and `exportMs`. After an export, `rebuildMs` is compositor
 setup; after Studio saves edits to a projected desktop run, `rebuildMs` is that step-edit run
-rebuild. Recording fills `launchMs`, `captureMs` and the export phases; a
+rebuild before artifacts are written. Recording fills `launchMs`, `captureMs` and the export phases; a
 later `journey export` updates only the export phases and keeps the capture values, and only
 when the output stays inside the run directory. Timings are local wall-clock measurements in
 whole milliseconds; they are not a performance score and are never sent anywhere. A run recorded with `--no-export` ends as `captured`;

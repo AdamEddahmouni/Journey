@@ -373,12 +373,15 @@ describe.skipIf(!hasFfmpeg)('media export', () => {
     });
     const single = join(runDir, 'single.gif');
     const two = join(runDir, 'two.gif');
+    const singleTimings: ExportTimings[] = [];
+    const twoPassTimings: ExportTimings[] = [];
     await exportRun(runDir, {
       outputPath: single,
       format: 'gif',
       fps: 10,
       gifPalette: 'single-pass',
       cache: false,
+      onTimings: (value) => singleTimings.push(value),
     });
     await exportRun(runDir, {
       outputPath: two,
@@ -386,7 +389,17 @@ describe.skipIf(!hasFfmpeg)('media export', () => {
       fps: 10,
       gifPalette: 'two-pass',
       cache: false,
+      onTimings: (value) => twoPassTimings.push(value),
     });
+    // Both passes report canvas render work and FFmpeg write work separately.
+    for (const timings of [singleTimings[0], twoPassTimings[0]]) {
+      expect(timings).toBeDefined();
+      expect(timings?.rebuildMs).toBeGreaterThanOrEqual(0);
+      expect(timings?.renderMs).toBeGreaterThan(0);
+      expect(timings?.encodeMs).toBeGreaterThan(0);
+      expect(timings?.exportMs).toBeGreaterThanOrEqual(timings?.renderMs ?? 0);
+      expect(timings?.exportMs).toBeGreaterThanOrEqual(timings?.encodeMs ?? 0);
+    }
     // The two-pass path is a memory optimization: same palette, same bytes.
     expect(readFileSync(two)).toEqual(readFileSync(single));
     expect(existsSync(`${two}.palette.png`)).toBe(false);
@@ -467,7 +480,7 @@ describe.skipIf(!hasFfmpeg)('export cache integration', () => {
     expect(timings[0]).toMatchObject({ cacheHit: false });
     expect(timings[0]?.rebuildMs).toBeGreaterThanOrEqual(0);
     expect(timings[0]?.renderMs).toBeGreaterThan(0);
-    expect(timings[0]?.encodeMs).toBeGreaterThanOrEqual(0);
+    expect(timings[0]?.encodeMs).toBeGreaterThan(0);
     expect(timings[0]?.exportMs).toBeGreaterThanOrEqual(timings[0]?.cacheMs ?? 0);
     // A cache hit does no rebuild, render or encode work.
     expect(timings[1]).toMatchObject({ cacheHit: true, rebuildMs: 0, renderMs: 0, encodeMs: 0 });

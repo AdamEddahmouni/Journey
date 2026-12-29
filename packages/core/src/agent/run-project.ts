@@ -32,7 +32,10 @@ export interface UpdatedDesktopRun {
   timeline: Timeline;
   frames: CapturedFrame[];
   projectPath: string;
-  /** Local wall-clock time for this validate and rebuild call, in whole milliseconds. */
+  /**
+   * Local wall-clock time to validate and rebuild the project, timeline and
+   * frames before artifacts are written, in whole milliseconds.
+   */
   rebuildMs: number;
 }
 
