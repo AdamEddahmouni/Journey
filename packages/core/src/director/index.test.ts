@@ -403,6 +403,25 @@ describe('plan truncation notes', () => {
     );
   });
 
+  it('reports separate planning timings in automatic and manual modes', async () => {
+    const automatic = await plan({
+      url: discovery.startUrl,
+      mode: 'automatic',
+      discovery,
+    });
+    expect(automatic.timings.discoveryMs).toBe(0);
+    expect(automatic.timings.planningMs).toBeGreaterThanOrEqual(0);
+    expect(automatic.timings.planTotalMs).toBeGreaterThanOrEqual(automatic.timings.planningMs);
+
+    const manual = await plan({
+      url: discovery.startUrl,
+      mode: 'manual',
+      manualSteps: [{ id: 'step-001', action: 'wait', durationMs: 100 }],
+    });
+    expect(manual.timings.discoveryMs).toBe(0);
+    expect(manual.timings.planTotalMs).toBeGreaterThanOrEqual(manual.timings.planningMs);
+  });
+
   it('adds no truncation note when discovery stopped on its own', async () => {
     const complete: DiscoveryResult = {
       ...discovery,

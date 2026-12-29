@@ -38,6 +38,7 @@ import {
   type ModelProvider,
   type PlannerMode,
   type Pace,
+  type PhaseTimings,
   type PlanResult,
   type RecordResult,
   type ThemeName,
@@ -234,6 +235,7 @@ export function registerCommands(program: Command): void {
               steps: result.steps,
               notes: result.notes,
               narrative: result.narrative ?? null,
+              timings: result.timings,
             },
             null,
             2,
@@ -243,6 +245,8 @@ export function registerCommands(program: Command): void {
         return;
       }
       printPlan(runtime, result.steps, result.notes);
+      const timingLine = formatTimings(result.timings);
+      if (timingLine) runtime.info(`\nTimings: ${timingLine}`);
       runtime.info(`\nWrote ${options.out}`);
       runtime.report('plan', {
         ok: true,
@@ -251,6 +255,7 @@ export function registerCommands(program: Command): void {
           planner: result.planner,
           steps: result.steps,
           notes: result.notes,
+          timings: result.timings,
         },
       });
     },
@@ -385,6 +390,7 @@ export function registerCommands(program: Command): void {
         const runDir = resolve(run);
         if (!existsSync(runDir)) fail(`Run directory not found: ${runDir}.`);
         runtime.progress('Composing video', 0);
+        let timings: PhaseTimings | undefined;
         const output = await withInterruptCancellation((signal) =>
           exportRun(runDir, {
             theme,
@@ -400,11 +406,19 @@ export function registerCommands(program: Command): void {
             onCache: (hit) => {
               if (hit) runtime.info('Reused a cached export for identical inputs.');
             },
+            onTimings: (value) => {
+              timings = value;
+            },
             onProgress: (fraction) => runtime.progress('Composing video', fraction),
           }),
         );
+        const timingLine = formatTimings(timings);
+        if (timingLine) runtime.info(`\nTimings: ${timingLine}`);
         runtime.info(`\nExported ${output}`);
-        runtime.report('export', { ok: true, result: { output } });
+        runtime.report('export', {
+          ok: true,
+          result: { output, ...(timings === undefined ? {} : { timings }) },
+        });
       },
     );
 
@@ -447,7 +461,12 @@ export function registerCommands(program: Command): void {
       runtime.progress(`Planning demonstration for ${url}`);
       const result = await planFromOptions(runtime, url, options);
       printPlan(runtime, result.steps, result.notes);
-      const planned = { planner: result.planner, steps: result.steps, notes: result.notes };
+      const planned = {
+        planner: result.planner,
+        steps: result.steps,
+        notes: result.notes,
+        timings: result.timings,
+      };
 
       // CI never prompts: it proceeds like --yes. Without either, a "no" keeps
       // the planned project unwritten and the command successful.
@@ -992,6 +1011,8 @@ async function recordFromOptions(
   );
   runtime.info(`\nRun:   ${run.runDir}`);
   if (run.videoPath) runtime.info(`Video: ${run.videoPath}`);
+  const timingLine = formatTimings(run.timings);
+  if (timingLine) runtime.info(`Timings: ${timingLine}`);
   for (const recovery of run.recoveries) {
     runtime.info(`Recovered: ${recovery.requested} -> ${recovery.recovered} (${recovery.reason})`);
   }
@@ -1034,6 +1055,25 @@ function readProject(file: string): JourneyProject {
   } catch (error) {
     fail(`Invalid project ${path}: ${formatError(error)}`);
   }
+}
+
+function formatTimings(timings: PhaseTimings | undefined): string {
+  if (!timings) return '';
+  const parts: string[] = [];
+  const add = (label: string, value: number | undefined): void => {
+    if (value !== undefined) parts.push(`${label} ${value}ms`);
+  };
+  add('launch', timings.launchMs);
+  add('discovery', timings.discoveryMs);
+  add('planning', timings.planningMs);
+  add('capture', timings.captureMs);
+  if (timings.cacheHit !== undefined) parts.push(`cache ${timings.cacheHit ? 'hit' : 'miss'}`);
+  add('cache', timings.cacheMs);
+  add('rebuild', timings.rebuildMs);
+  add('render', timings.renderMs);
+  add('encode', timings.encodeMs);
+  add('export', timings.exportMs);
+  return parts.join(', ');
 }
 
 function printPlan(runtime: CliRuntime, steps: JourneyStep[], notes: string[]): void {

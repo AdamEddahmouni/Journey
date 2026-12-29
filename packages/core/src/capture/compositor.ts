@@ -36,6 +36,7 @@ import {
   type Point,
 } from '../motion/index.js';
 import type { Box, Timeline, ViewportSize } from '../timeline.js';
+import { elapsedMs } from '../timings.js';
 import type { CapturedFrame } from './index.js';
 import {
   applicationFrames,
@@ -215,6 +216,15 @@ export interface ComposeOptions {
   signal?: AbortSignal | undefined;
 }
 
+export interface ComposeTimings {
+  /** Compositor setup before frame rendering: validation, frame order, layout and motion plans. */
+  rebuildMs: number;
+  /** Canvas rendering and streaming into the encoder, including encoder backpressure. */
+  renderMs: number;
+  /** Final encoder flush and close after the last frame write. */
+  encodeMs: number;
+}
+
 export interface ComposeResult {
   /** Encoded media duration: rendered frames at the output rate. */
   durationMs: number;
@@ -222,6 +232,8 @@ export interface ComposeResult {
   width: number;
   height: number;
   fps: number;
+  /** Local phase timings; present on a fresh compose, absent on cached media. */
+  timings?: ComposeTimings | undefined;
 }
 
 export interface Theme {
@@ -266,6 +278,7 @@ const TAIL_MS = 1_200;
 
 export async function composeVideo(options: ComposeOptions): Promise<ComposeResult> {
   if (options.signal?.aborted) throw new Error('Export cancelled.');
+  const rebuildStartedAt = performance.now();
   const { runDir, frames, timeline, outputPath } = options;
   const fps = options.fps ?? 30;
   // The protocol caps presentation fps at 120; an export override must not be
@@ -435,6 +448,9 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
     '-',
   ];
 
+  const rebuildMs = elapsedMs(rebuildStartedAt);
+  let renderMs = 0;
+  let encodeMs = 0;
   let encoder: Encoder | null = null;
   try {
     if (gifTwoPass) {
@@ -456,13 +472,17 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
         palettePath,
       ]);
       encoder = palette;
+      const paletteRenderStartedAt = performance.now();
       for (let frameIndex = 0; frameIndex < totalFrames; frameIndex += 1) {
         if (options.signal?.aborted) throw new Error('Export cancelled.');
         await writeToStream(palette.stdin, await renderFrame(frameIndex * frameMs));
         if (frameIndex % 15 === 0) options.onProgress?.((frameIndex / totalFrames) * 0.5);
       }
+      renderMs += performance.now() - paletteRenderStartedAt;
+      const paletteFlushStartedAt = performance.now();
       palette.stdin.end();
       await palette.done;
+      encodeMs += performance.now() - paletteFlushStartedAt;
       // Pass 2: encode with the prepared palette.
       encoder = startEncoder([
         '-y',
@@ -478,13 +498,17 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
         '0',
         partialPath,
       ]);
+      const palettePassStartedAt = performance.now();
       for (let frameIndex = 0; frameIndex < totalFrames; frameIndex += 1) {
         if (options.signal?.aborted) throw new Error('Export cancelled.');
         await writeToStream(encoder.stdin, await renderFrame(frameIndex * frameMs));
         if (frameIndex % 15 === 0) options.onProgress?.(0.5 + (frameIndex / totalFrames) * 0.5);
       }
+      renderMs += performance.now() - palettePassStartedAt;
+      const palettePassFlushStartedAt = performance.now();
       encoder.stdin.end();
       await encoder.done;
+      encodeMs += performance.now() - palettePassFlushStartedAt;
     } else {
       encoder = startEncoder([
         '-y',
@@ -495,13 +519,17 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
         ...encoderArgs(format, options.quality),
         partialPath,
       ]);
+      const renderStartedAt = performance.now();
       for (let frameIndex = 0; frameIndex < totalFrames; frameIndex += 1) {
         if (options.signal?.aborted) throw new Error('Export cancelled.');
         await writeToStream(encoder.stdin, await renderFrame(frameIndex * frameMs));
         if (frameIndex % 15 === 0) options.onProgress?.(frameIndex / totalFrames);
       }
+      renderMs += performance.now() - renderStartedAt;
+      const flushStartedAt = performance.now();
       encoder.stdin.end();
       await encoder.done;
+      encodeMs += performance.now() - flushStartedAt;
     }
   } catch (error) {
     encoder?.process.kill();
@@ -572,6 +600,11 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
     width: stage.width,
     height: stage.height,
     fps,
+    timings: {
+      rebuildMs,
+      renderMs: Math.max(0, Math.round(renderMs)),
+      encodeMs: Math.max(0, Math.round(encodeMs)),
+    },
   };
 }
 
