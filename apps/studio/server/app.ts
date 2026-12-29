@@ -155,6 +155,8 @@ export async function createStudioServer(
   const sessionToken = randomUUID();
   // Capability checks spawn tools; run them once for the server lifetime.
   const healthCapabilities = options.healthCapabilities ?? defaultHealthCapabilities();
+  // The bundled sample is static: load it once instead of reading files per request.
+  const signalSample = loadSignalSample();
   // An ephemeral port (0) is only known after listen, so it is not pinned.
   const expectedPort = options.port === 0 ? null : (options.port ?? 4317);
 
@@ -207,16 +209,13 @@ export async function createStudioServer(
   app.get<Record<string, never>, SignalDemoResponse | { error: string }>(
     '/api/demo/signal',
     async (request, reply) => {
-      const fixtureDir = signalFixtureDir();
-      if (!fixtureDir) {
+      if (!signalSample) {
         return reply
           .code(404)
           .send({ error: 'The bundled Signal sample is not available in this checkout.' });
       }
       try {
-        const template = projectSchema.parse(
-          JSON.parse(readFileSync(join(fixtureDir, 'demo.journey.json'), 'utf8')),
-        );
+        const template = signalSample.template;
         const root = new URL('/signal/', `http://${request.headers.host ?? '127.0.0.1'}`).href;
         const steps = template.steps.map((step) => {
           if (step.action !== 'navigate') return step;
@@ -249,11 +248,13 @@ export async function createStudioServer(
 
   app.get('/signal', async (_request, reply) => reply.redirect('/signal/'));
   const serveSignal = async (_request: unknown, reply: FastifyReply) => {
-    const html = signalHtml();
-    if (html === null) {
+    if (!signalSample) {
       return reply.code(404).type('text/plain; charset=utf-8').send('Signal sample not found.');
     }
-    return reply.header('cache-control', 'no-store').type('text/html; charset=utf-8').send(html);
+    return reply
+      .header('cache-control', 'no-store')
+      .type('text/html; charset=utf-8')
+      .send(signalSample.html);
   };
   app.get('/signal/', serveSignal);
   app.get('/signal/index.html', serveSignal);
@@ -673,11 +674,16 @@ function signalFixtureDir(): string | null {
   );
 }
 
-function signalHtml(): Buffer | null {
+function loadSignalSample() {
   const fixtureDir = signalFixtureDir();
   if (!fixtureDir) return null;
   try {
-    return readFileSync(join(fixtureDir, 'index.html'));
+    return {
+      template: projectSchema.parse(
+        JSON.parse(readFileSync(join(fixtureDir, 'demo.journey.json'), 'utf8')),
+      ),
+      html: readFileSync(join(fixtureDir, 'index.html')),
+    };
   } catch {
     return null;
   }
