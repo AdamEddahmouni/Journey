@@ -137,8 +137,11 @@ describe('replay recovery', () => {
 
   it('refuses to choose between ambiguous targets', async () => {
     const project = projectFor('/ambiguous', 'View');
-    await expect(previewProject(project, { headed: false })).rejects.toThrow(
-      /strict mode|resolved to 2 elements/i,
+    const error = await previewProject(project, { headed: false }).catch((cause: unknown) => cause);
+    expect(error).toBeInstanceOf(AmbiguousTargetError);
+    expect((error as AmbiguousTargetError).code).toBe('AMBIGUOUS_TARGET');
+    expect((error as Error).message).toMatch(
+      /^Run stopped: ambiguous target button "View" resolved to 2 elements/,
     );
   }, 120_000);
 
@@ -216,21 +219,26 @@ describe('replay recovery', () => {
     expect(recoveries[0]?.recovered).toContain('Save change in form: Billing');
   }, 120_000);
 
-  it('pauses on an ambiguous target and lists candidates from each region', async () => {
+  it('stops on an ambiguous target and lists candidates from each region', async () => {
     const project = projectFor('/regional', 'Save');
     const error = await previewProject(project, {
       headed: false,
       recoveryBudgetMs: 1_500,
     }).catch((cause: unknown) => cause);
     expect(error).toBeInstanceOf(AmbiguousTargetError);
-    const message = error instanceof Error ? error.message : String(error);
-    expect(message).toMatch(/Paused on ambiguous target: button "Save" resolved to 2 elements/);
-    expect(message).toContain('form: Billing');
-    expect(message).toContain('form: Profile');
-    expect(message).toContain('refusing to guess');
+    const ambiguous = error as AmbiguousTargetError;
+    expect(ambiguous.code).toBe('AMBIGUOUS_TARGET');
+    expect(ambiguous.candidates).toHaveLength(2);
+    expect(ambiguous.message).toMatch(
+      /^Run stopped: ambiguous target button "Save" resolved to 2 elements/,
+    );
+    expect(ambiguous.message).not.toMatch(/Paused/);
+    expect(ambiguous.candidates.join(' | ')).toContain('form: Billing');
+    expect(ambiguous.candidates.join(' | ')).toContain('form: Profile');
+    expect(ambiguous.message).toContain('refusing to guess');
   }, 120_000);
 
-  it('clears region context after opening a dialog and pauses instead of picking the old region', async () => {
+  it('clears region context after opening a dialog and stops instead of picking the old region', async () => {
     const project = projectWithSteps('/view-dialog', [
       { id: 'step-001', action: 'navigate', url: `${origin}/view-dialog` },
       {
@@ -249,9 +257,12 @@ describe('replay recovery', () => {
       recoveryBudgetMs: 1_500,
     }).catch((cause: unknown) => cause);
     expect(error).toBeInstanceOf(AmbiguousTargetError);
-    const message = error instanceof Error ? error.message : String(error);
-    expect(message).toContain('resolved to 2 elements');
-    expect(message).toContain('main: Recovery fixture');
-    expect(message).toContain('dialog: Invite');
+    const ambiguous = error as AmbiguousTargetError;
+    expect(ambiguous.code).toBe('AMBIGUOUS_TARGET');
+    expect(ambiguous.message).toMatch(
+      /^Run stopped: ambiguous target button "Save" resolved to 2 elements/,
+    );
+    expect(ambiguous.message).toContain('main: Recovery fixture');
+    expect(ambiguous.message).toContain('dialog: Invite');
   }, 120_000);
 });

@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { PassThrough } from 'node:stream';
-import { PlanValidationError, SafetyError } from '@journey/core';
+import { AmbiguousTargetError, PlanValidationError, SafetyError } from '@journey/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { askConfirmation, classifyError, CliUsageError, createRuntime, EXIT_CODES } from './ci.js';
 import { runCli } from './index.js';
@@ -137,6 +137,9 @@ describe('CI exit codes', () => {
       kind: 'runtime',
       exitCode: EXIT_CODES.runtime,
     });
+    expect(
+      classifyError(new AmbiguousTargetError('Run stopped: ambiguous target', ['Save'])),
+    ).toEqual({ kind: 'runtime', exitCode: EXIT_CODES.runtime });
   });
 
   it('returns 0 and a result document on success', async () => {
@@ -280,6 +283,69 @@ describe('CI mode never reads stdin', () => {
       expect(errors.join('\n')).toMatch(/\[1\/2\]/);
     } finally {
       stdin.restore();
+      server.close();
+    }
+  }, 60_000);
+
+  it('stops a presentation on an ambiguous target with exit code 1 and never clicks', async () => {
+    let clicks = 0;
+    const clickable =
+      "fetch('/clicked', { method: 'POST' }).then(() => { document.title = 'clicked'; })";
+    const server = createServer((request, response) => {
+      if (request.method === 'POST' && request.url === '/clicked') {
+        clicks += 1;
+        response.writeHead(200, { 'content-type': 'text/plain' }).end('ok');
+        return;
+      }
+      response.setHeader('content-type', 'text/html; charset=utf-8');
+      response.end(
+        `<html><body><button onclick="${clickable}">Save</button><button onclick="${clickable}">Save</button></body></html>`,
+      );
+    });
+    await new Promise<void>((listening) => server.listen(0, '127.0.0.1', listening));
+    const address = server.address();
+    const port = typeof address === 'object' && address !== null ? address.port : 0;
+    const target = `http://127.0.0.1:${port}`;
+    const dir = tempDir();
+    const file = join(dir, 'ambiguous.json');
+    writeFileSync(
+      file,
+      JSON.stringify({
+        schemaVersion: 1,
+        name: 'Ambiguous presentation',
+        target: { url: target },
+        presentation,
+        steps: [
+          { id: 'step-001', action: 'navigate', url: target },
+          {
+            id: 'step-002',
+            action: 'click',
+            target: { strategy: 'role', role: 'button', name: 'Save' },
+          },
+        ],
+      }),
+    );
+    const errors: string[] = [];
+    vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
+      errors.push(args.map(String).join(' '));
+    });
+    try {
+      const invocation = await runCi(['present', file, '--headless']);
+      expect(invocation.exitCode).toBe(EXIT_CODES.runtime);
+      const document = parsed(invocation);
+      expect(document).toMatchObject({
+        command: 'present',
+        ok: false,
+        exitCode: EXIT_CODES.runtime,
+        error: { kind: 'runtime' },
+      });
+      expect((document.error as { message: string }).message).toMatch(
+        /^Run stopped: ambiguous target button "Save" resolved to 2 elements/,
+      );
+      expect((document.error as { message: string }).message).not.toContain('Paused');
+      expect(errors.join('\n')).toMatch(/Step 2 failed: Run stopped: ambiguous target/);
+      expect(clicks).toBe(0);
+    } finally {
       server.close();
     }
   }, 60_000);

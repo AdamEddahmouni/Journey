@@ -84,7 +84,7 @@ describe('live presentation', () => {
     }
   }, 120_000);
 
-  it('pauses at an ambiguous target without executing it', async () => {
+  it('reports an ambiguous target as a failed step without executing it', async () => {
     const { server, origin } = await startRouteServer({
       '/duplicate': (_request, response) => {
         response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
@@ -122,7 +122,11 @@ describe('live presentation', () => {
       });
       expect(failures).toHaveLength(1);
       expect(failures[0]).toBeInstanceOf(AmbiguousTargetError);
-      expect(failures[0]?.message).toContain('Paused on ambiguous target');
+      expect((failures[0] as AmbiguousTargetError).code).toBe('AMBIGUOUS_TARGET');
+      expect(failures[0]?.message).toMatch(
+        /^Run stopped: ambiguous target button "Save" resolved to 2 elements/,
+      );
+      expect(failures[0]?.message).not.toContain('Paused');
       expect(outcome.failure?.message).toContain('resolved to 2 elements');
     } finally {
       await closeServer(server);

@@ -51,18 +51,25 @@ export class HiddenControlError extends Error {
   override name = 'HiddenControlError';
 }
 
+/** Stable machine-readable code for an ambiguous target failure. */
+export const AMBIGUOUS_TARGET_CODE = 'AMBIGUOUS_TARGET' as const;
+
 /**
  * A target still matches several controls after region and context recovery.
  * The run stops at this step instead of choosing one; the error lists the
- * candidates so the author or viewer can make the target unique.
+ * candidates so the author can make the target unique. The message begins
+ * with "Run stopped:" because this is a terminal resolution failure, not a
+ * resumable pause.
  */
 export class AmbiguousTargetError extends Error {
   override name = 'AmbiguousTargetError';
+  /** Stable code for machine consumers: CLI JSON, run manifests and editors. */
+  readonly code = AMBIGUOUS_TARGET_CODE;
   readonly candidates: readonly string[];
 
   constructor(message: string, candidates: readonly string[]) {
     super(message);
-    this.candidates = candidates;
+    this.candidates = [...candidates];
   }
 }
 
@@ -652,7 +659,7 @@ export class Actor {
       .map((candidate, index) => this.describeCandidate(candidate, index));
     const candidateText = described.length > 0 ? described.join('; ') : `${count} matched controls`;
     throw new AmbiguousTargetError(
-      `Paused on ambiguous target: ${describeTarget(target)} resolved to ${count} elements (${candidateText}); refusing to guess.${this.stateChangeHint()}`,
+      `Run stopped: ambiguous target ${describeTarget(target)} resolved to ${count} elements (${candidateText}); refusing to guess.${this.stateChangeHint()}`,
       described,
     );
   }
@@ -750,7 +757,7 @@ export class Actor {
         .slice(0, 5)
         .map(({ candidate, index }) => this.describeCandidate(candidate, index));
       throw new AmbiguousTargetError(
-        `Paused on ambiguous target: ${describeTarget(target)} is missing and ${equivalents.length} controls are equivalent (${described.join('; ')}); refusing to guess.${this.stateChangeHint()}`,
+        `Run stopped: ambiguous target for ${describeTarget(target)}; it is missing and ${equivalents.length} controls are equivalent (${described.join('; ')}); refusing to guess.${this.stateChangeHint()}`,
         described,
       );
     }

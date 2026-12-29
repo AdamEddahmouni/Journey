@@ -312,9 +312,12 @@ Target resolution is conservative and bounded (5 seconds by default):
    `nav` and similar) or has the same nearest heading as the previous resolved target. This
    handles re-rendered nodes with duplicate names and records `region-context`. The remembered
    context is cleared on navigation and when a click changes the visible view (for example opens
-   a dialog or switches a tab). If no unique candidate remains, the step stops with
-   `AmbiguousTargetError` and lists the candidates; live presentation pauses at that step instead
-   of guessing.
+   a dialog or switches a tab). If no unique candidate remains, the step fails with the typed
+   `AmbiguousTargetError` (`code: AMBIGUOUS_TARGET`) and lists the candidates. The message starts
+   with `Run stopped: ambiguous target ...`: the run is terminated and is not a resumable pause.
+   In CI mode the CLI exits with code 1 and `error.kind: "runtime"`; live presentation reports the
+   failed step instead of guessing. Earlier releases surfaced Playwright's `strict mode violation`
+   message for the same terminal failure.
 4. Only then does it accept one uniquely equivalent control: same role or label, near-identical
    accessible name, using region and heading context when several controls are equivalent. An
    ambiguous match fails explicitly instead of guessing.
