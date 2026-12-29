@@ -104,15 +104,16 @@ it under `result`:
 }
 ```
 
-| Field           | Meaning                                               |
-| --------------- | ----------------------------------------------------- |
-| `schemaVersion` | Document format version, currently `1`                |
-| `command`       | Command that ran (`session save` for nested commands) |
-| `ok`            | Whether the command succeeded                         |
-| `exitCode`      | The process exit code, repeated for consumers         |
-| `error.kind`    | `validation`, `safety` or `runtime`                   |
-| `error.message` | The same message written to stderr                    |
-| `result`        | Command payload (below); may be partial on failure    |
+| Field           | Meaning                                                                            |
+| --------------- | ---------------------------------------------------------------------------------- |
+| `schemaVersion` | Document format version, currently `1`                                             |
+| `command`       | Command that ran (`session save` for nested commands)                              |
+| `ok`            | Whether the command succeeded                                                      |
+| `exitCode`      | The process exit code, repeated for consumers                                      |
+| `error.kind`    | `validation`, `safety` or `runtime`                                                |
+| `error.message` | The same message written to stderr                                                 |
+| `error.code`    | Optional stable code when the failure carries one (for example `AMBIGUOUS_TARGET`) |
+| `result`        | Command payload (below); may be partial on failure                                 |
 
 Result payloads:
 
@@ -307,12 +308,25 @@ Target resolution is conservative and bounded (5 seconds by default):
 
 1. It prefers an exact accessible name, so a substring sibling cannot steal the action.
 2. If the target is missing, it waits for a delayed application to render it.
-3. Only then does it accept one uniquely equivalent control: same role, near-identical accessible
-   name. An ambiguous match fails explicitly instead of guessing.
+3. If several controls match, it re-resolves by region and heading context: it accepts the
+   candidate only when exactly one is in the same labeled landmark (`dialog`, `form`, `main`,
+   `nav` and similar) or has the same nearest heading as the previous resolved target. This
+   handles re-rendered nodes with duplicate names and records `region-context`. The remembered
+   context is cleared on navigation and when a click changes the visible view (for example opens
+   a dialog or switches a tab). If no unique candidate remains, the step fails with the typed
+   `AmbiguousTargetError` (`code: AMBIGUOUS_TARGET`) and lists the candidates. The message starts
+   with `Run stopped: ambiguous target ...`: the run is terminated and is not a resumable pause.
+   In CI mode the CLI exits with code 1 and `error.kind: "runtime"` with
+   `error.code: "AMBIGUOUS_TARGET"`; live presentation reports the failed step instead of guessing. Earlier releases surfaced Playwright's `strict mode violation`
+   message for the same terminal failure.
+4. Only then does it accept one uniquely equivalent control: same role or label, near-identical
+   accessible name, using region and heading context when several controls are equivalent. An
+   ambiguous match fails explicitly instead of guessing.
 
-Every recovery is printed and stored in `run.json` under `recoveries` (`delayed` or
-`equivalent-identity`, with the requested and recovered target). Recovery never changes the
-intended identity of a step; if the application changed too much, update the step target.
+Every recovery is printed and stored in `run.json` under `recoveries` (`delayed`,
+`equivalent-identity` or `region-context`, with the requested and recovered target). Recovery
+never changes the intended identity of a step; if the application changed too much or the
+candidates remain ambiguous, update the step target.
 
 ### No-side-effects mode
 

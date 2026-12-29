@@ -149,7 +149,7 @@ export interface RunManifest {
   recoveries?:
     | Array<{
         action: string;
-        reason: 'delayed' | 'equivalent-identity';
+        reason: 'delayed' | 'equivalent-identity' | 'region-context';
         requested: string;
         recovered: string;
       }>
@@ -850,7 +850,7 @@ const runManifestSchema = z.object({
     .array(
       z.object({
         action: z.string(),
-        reason: z.enum(['delayed', 'equivalent-identity']),
+        reason: z.enum(['delayed', 'equivalent-identity', 'region-context']),
         requested: z.string(),
         recovered: z.string(),
       }),
