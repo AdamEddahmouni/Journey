@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -94,6 +94,96 @@ describe('journey batch', () => {
     await expect(
       createProgram().parseAsync(['node', 'journey', 'batch', config, '--watch-path', root]),
     ).rejects.toThrow(/--watch-path requires --watch/);
+  });
+
+  it('validates drift and single-pass option combinations', async () => {
+    const root = tempDir();
+    const config = writeConfig(root, {
+      schemaVersion: 1,
+      projects: [{ project: 'missing.json' }],
+    });
+    await expect(
+      createProgram().parseAsync(['node', 'journey', 'batch', config, '--plan', '--drift-once']),
+    ).rejects.toThrow(/--plan cannot be combined with --watch or drift mode/);
+    await expect(
+      createProgram().parseAsync(['node', 'journey', 'batch', config, '--watch', '--drift-once']),
+    ).rejects.toThrow(/--drift-once cannot be combined with --watch/);
+    await expect(
+      createProgram().parseAsync(['node', 'journey', 'batch', config, '--drift']),
+    ).rejects.toThrow(/--drift requires --watch or --drift-once/);
+    await expect(
+      createProgram().parseAsync(['node', 'journey', 'batch', config, '--full-replay']),
+    ).rejects.toThrow(/--full-replay requires --drift or --drift-once/);
+    await expect(
+      createProgram().parseAsync([
+        'node',
+        'journey',
+        'batch',
+        config,
+        '--drift-once',
+        '--no-export',
+      ]),
+    ).rejects.toThrow(/--no-export cannot be combined with --drift or --drift-once/);
+  });
+
+  it('runs one deterministic drift cycle in --ci and writes a machine-readable report', async () => {
+    const root = tempDir();
+    const reportPath = join(root, 'reports', 'cycle.json');
+    const config = writeConfig(root, {
+      schemaVersion: 1,
+      projects: [{ id: 'missing', project: 'missing.journey.json' }],
+    });
+    let stdout = '';
+    const write = vi
+      .spyOn(process.stdout, 'write')
+      .mockImplementation((chunk: string | Uint8Array) => {
+        stdout += typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8');
+        return true;
+      });
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await createProgram().parseAsync([
+      'node',
+      'journey',
+      '--ci',
+      'batch',
+      config,
+      '--drift-once',
+      '--report',
+      reportPath,
+    ]);
+    write.mockRestore();
+    err.mockRestore();
+    expect(process.exitCode).not.toBe(0);
+    const document = JSON.parse(stdout) as {
+      ok: boolean;
+      command: string;
+      result: {
+        kind: string;
+        cycle: number;
+        mode: string;
+        ok: boolean;
+        failed: number;
+        items: Array<{ id: string; status: string; baselineAccepted: boolean }>;
+      };
+    };
+    expect(document.command).toBe('batch');
+    expect(document.ok).toBe(false);
+    expect(document.result.kind).toBe('journey.watch-drift.report');
+    expect(document.result.mode).toBe('once');
+    expect(document.result.cycle).toBe(1);
+    expect(document.result.failed).toBe(1);
+    expect(document.result.items[0]).toMatchObject({
+      id: 'missing',
+      status: 'failed',
+      baselineAccepted: false,
+    });
+    expect(existsSync(reportPath)).toBe(true);
+    const written = JSON.parse(readFileSync(reportPath, 'utf8')) as {
+      kind: string;
+      cycle: number;
+    };
+    expect(written.kind).toBe('journey.watch-drift.report');
+    expect(written.cycle).toBe(1);
   });
 
   it('reports invalid projects in watch mode, watches --watch-path and stops cleanly on SIGINT', async () => {

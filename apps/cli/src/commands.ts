@@ -11,10 +11,14 @@ import {
   loadBatchConfig,
   MAX_BATCH_CONCURRENCY,
   runBatch,
+  runWatchDriftOnce,
   watchBatchFiles,
+  watchDriftBatch,
   type BatchReport,
   type BatchWatcher,
   type LoadedBatchConfig,
+  type WatchDriftBatchHandle,
+  type WatchDriftCycleReport,
   checkChromium,
   createDesktopRuntime,
   createModelPlanner,
@@ -510,6 +514,15 @@ export function registerCommands(program: Command): void {
     .option('--plan', 'print the resolved batch plan without recording')
     .option('--watch', 'watch config and project files; re-record after debounced changes')
     .option(
+      '--drift',
+      'use drift-aware comparison and selective regeneration (with --watch or --drift-once)',
+    )
+    .option(
+      '--drift-once',
+      'run one deterministic drift-aware cycle and exit (CI-compatible single pass)',
+    )
+    .option('--full-replay', 'force a full recording instead of selective project regeneration')
+    .option(
       '--watch-path <path>',
       'extra application file or directory to watch (repeatable; requires --watch)',
       (value: string, previous: string[] = []) => [...previous, value],
@@ -523,6 +536,9 @@ export function registerCommands(program: Command): void {
           export?: boolean;
           plan?: boolean;
           watch?: boolean;
+          drift?: boolean;
+          driftOnce?: boolean;
+          fullReplay?: boolean;
           watchPath?: string[];
         },
       ) => {
@@ -535,14 +551,27 @@ export function registerCommands(program: Command): void {
           return fail(error instanceof Error ? error.message : String(error));
         }
         const concurrency = parseBatchConcurrency(options.concurrency, loaded.concurrency);
-        if (options.plan && options.watch) {
-          fail('--plan cannot be combined with --watch.');
+        const driftMode = options.drift === true || options.driftOnce === true;
+        if (options.plan && (options.watch || driftMode)) {
+          fail('--plan cannot be combined with --watch or drift mode.');
+        }
+        if (options.watch && options.driftOnce) {
+          fail('--drift-once cannot be combined with --watch.');
         }
         if (!options.watch && (options.watchPath?.length ?? 0) > 0) {
           fail('--watch-path requires --watch.');
         }
         if (options.watch && runtime.ci) {
           fail('--watch cannot be combined with --ci; run it in a terminal.');
+        }
+        if (options.fullReplay && !driftMode) {
+          fail('--full-replay requires --drift or --drift-once.');
+        }
+        if (driftMode && options.export === false) {
+          fail('--no-export cannot be combined with --drift or --drift-once.');
+        }
+        if (options.drift && !options.watch && !options.driftOnce) {
+          fail('--drift requires --watch or --drift-once.');
         }
         if (options.plan) {
           runtime.info(
@@ -557,7 +586,15 @@ export function registerCommands(program: Command): void {
           });
           return;
         }
+        if (options.driftOnce) {
+          await runBatchDriftOnce(runtime, loaded, options);
+          return;
+        }
         if (options.watch) {
+          if (options.drift) {
+            await runBatchDriftWatch(runtime, configPath, options);
+            return;
+          }
           await runBatchWatch(
             runtime,
             configPath,
@@ -1479,6 +1516,128 @@ async function executeBatch(options: ExecuteBatchOptions): Promise<BatchReport<R
  * the direct command. Ctrl+C aborts the active cycle and waits for its
  * browser/encoder cleanup before the command returns.
  */
+async function runBatchDriftOnce(
+  runtime: CliRuntime,
+  loaded: LoadedBatchConfig,
+  options: { report?: string; export?: boolean; fullReplay?: boolean },
+): Promise<void> {
+  const report = await withInterruptCancellation((signal) =>
+    runWatchDriftOnce({
+      items: loaded.items,
+      skipExport: options.export === false,
+      forceFullReplay: options.fullReplay === true,
+      signal,
+      ...(options.report === undefined ? {} : { reportPath: resolve(options.report) }),
+      onProgress: (message) => runtime.info(message),
+    }),
+  );
+  if (options.report !== undefined) {
+    runtime.info(`Wrote drift cycle report to ${resolve(options.report)}`);
+  }
+  runtime.info(
+    `Drift cycle: ${report.completed} completed, ${report.failed} failed, ${report.skipped} skipped, ${report.driftDetected} requiring review in ${(report.elapsedMs / 1_000).toFixed(1)} s.`,
+  );
+  for (const item of report.items) {
+    if (item.status === 'failed') {
+      runtime.info(`[${item.id}] failed: ${item.error ?? 'unknown error'}`);
+    } else if (item.status === 'completed') {
+      const detail =
+        item.outcome === 'drift-detected'
+          ? `drift requires review (${item.drift?.classification ?? 'changed'})`
+          : item.outcome;
+      runtime.info(`[${item.id}] ${item.action}: ${detail}`);
+    }
+  }
+  const ok =
+    report.failed === 0 && report.driftDetected === 0 && report.skipped === 0 && !report.cancelled;
+  if (!ok) {
+    runtime.report('batch', {
+      ok: false,
+      error: new Error(
+        report.cancelled
+          ? 'Drift cycle was cancelled.'
+          : `Drift cycle finished with ${report.failed} failed, ${report.skipped} skipped and ${report.driftDetected} item(s) requiring review.`,
+      ),
+      result: report,
+    });
+  } else {
+    runtime.report('batch', { ok: true, result: report });
+  }
+}
+
+/**
+ * Drift-aware watch: observe changes, debounce, compare against existing
+ * baselines and regenerate affected media. Baselines are never accepted here;
+ * use `journey drift accept` after review.
+ */
+async function runBatchDriftWatch(
+  runtime: CliRuntime,
+  configPath: string,
+  options: { report?: string; export?: boolean; fullReplay?: boolean; watchPath?: string[] },
+): Promise<void> {
+  const abort = new AbortController();
+  let stopped = false;
+  let resolveStop: (() => void) | undefined;
+  const stopPromise = new Promise<void>((resolve) => {
+    resolveStop = resolve;
+  });
+  let handle: WatchDriftBatchHandle | undefined;
+  const stop = (): void => {
+    if (stopped) return;
+    stopped = true;
+    abort.abort();
+    handle?.close();
+    resolveStop?.();
+  };
+  process.once('SIGINT', stop);
+  process.once('SIGTERM', stop);
+  try {
+    handle = watchDriftBatch({
+      configPath,
+      loadItems: () => loadBatchConfig(configPath).items,
+      loadWatchPaths: () => loadBatchConfig(configPath).watchPaths,
+      extraWatchPaths: (options.watchPath ?? []).map((watchPath) => resolve(watchPath)),
+      skipExport: options.export === false,
+      forceFullReplay: options.fullReplay === true,
+      signal: abort.signal,
+      ...(options.report === undefined ? {} : { reportPath: resolve(options.report) }),
+      debounceMs: 300,
+      onProgress: (message) => runtime.info(`[watch] ${message}`),
+      onCycle: (report: WatchDriftCycleReport) => {
+        const review = report.driftDetected > 0 ? `, ${report.driftDetected} requiring review` : '';
+        const failure = report.error === undefined ? '' : `: ${report.error}`;
+        runtime.info(
+          `[watch] drift cycle ${report.cycle}: ${report.completed} completed, ${report.failed} failed, ${report.skipped} skipped${review} in ${(report.elapsedMs / 1_000).toFixed(1)} s${failure}`,
+        );
+        for (const item of report.items) {
+          if (item.status === 'failed') {
+            runtime.info(`[watch] ${item.id}: failed: ${item.error ?? 'unknown error'}`);
+          } else if (item.status === 'completed' && item.action !== 'none') {
+            const drift =
+              item.outcome === 'drift-detected'
+                ? ` (${item.drift?.classification ?? 'changed'}; review needed)`
+                : '';
+            runtime.info(`[watch] ${item.id}: ${item.action} ${item.outcome}${drift}`);
+          }
+        }
+      },
+      onError: (error) =>
+        runtime.info(`[watch] ${error instanceof Error ? error.message : String(error)}`),
+    });
+    const watched = handle.watchedDirectories().length;
+    runtime.info(
+      `[watch] Watching ${watched} director${watched === 1 ? 'y' : 'ies'} with drift checks. Press Ctrl+C to stop.`,
+    );
+    await stopPromise;
+  } finally {
+    handle?.close();
+    process.off('SIGINT', stop);
+    process.off('SIGTERM', stop);
+    // Wait for browser, encoder and regeneration cleanup of an interrupted cycle.
+    await handle?.idle().catch(() => {});
+  }
+}
+
 async function runBatchWatch(
   runtime: CliRuntime,
   configPath: string,
