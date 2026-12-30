@@ -1,7 +1,7 @@
 import type { JobResult } from '@shared/types';
 
 const secondaryButton =
-  'rounded-md border border-neutral-700 px-3 py-1.5 text-sm font-medium text-neutral-200 hover:border-neutral-500 disabled:cursor-not-allowed disabled:opacity-40';
+  'rounded-md border border-line-strong px-3 py-1.5 text-sm font-medium text-strong hover:border-line-hover disabled:cursor-not-allowed disabled:opacity-40';
 
 /**
  * The produced demonstration. A GIF is an image, not a video stream, so it is
@@ -24,13 +24,10 @@ export function VideoPanel({
   return (
     <section
       aria-labelledby="video-heading"
-      className="grid gap-4 rounded-xl border border-neutral-800 bg-neutral-900/50 p-5"
+      className="grid gap-4 rounded-xl border border-line bg-surface p-5"
     >
       <div className="flex items-center justify-between gap-3">
-        <h2
-          id="video-heading"
-          className="text-sm font-semibold uppercase tracking-wide text-neutral-400"
-        >
+        <h2 id="video-heading" className="text-sm font-semibold uppercase tracking-wide text-muted">
           Demonstration video
         </h2>
         {reExportRunId && (
@@ -44,7 +41,7 @@ export function VideoPanel({
         )}
       </div>
       <div>
-        <div className="relative overflow-hidden rounded-lg border border-neutral-800">
+        <div className="relative overflow-hidden rounded-lg border border-line">
           {videoFormat === 'gif' ? (
             <img className="block w-full" src={videoUrl} alt="Demonstration GIF" />
           ) : (
@@ -66,12 +63,12 @@ export function VideoPanel({
             />
           </div>
         </div>
-        <p className="mt-1 text-xs text-neutral-400">
+        <p className="mt-1 text-xs text-muted">
           Dashed guides: 90% action safe (outer) and 80% title safe (inner).
         </p>
       </div>
       {meta?.durationMs != null && (
-        <p className="text-xs text-neutral-400">
+        <p className="text-xs text-muted">
           {(meta.durationMs / 1000).toFixed(1)}s
           {meta.output
             ? ` · ${meta.output.width}×${meta.output.height} · ${meta.output.fps} fps`

@@ -41,10 +41,10 @@ export function ProjectsPanel({
     }
   };
 
-  if (error) return <p className="text-sm text-red-400">{error}</p>;
+  if (error) return <p className="text-sm text-danger">{error}</p>;
   if (projects.length === 0)
     return (
-      <p className="text-sm text-neutral-400">
+      <p className="text-sm text-muted">
         No saved projects yet. Save a demonstration and it appears here.
       </p>
     );
@@ -54,25 +54,25 @@ export function ProjectsPanel({
       {projects.map((project) => (
         <li
           key={project.id}
-          className="flex flex-wrap items-center gap-2 rounded-md border border-neutral-800 px-3 py-2 text-sm"
+          className="flex flex-wrap items-center gap-2 rounded-md border border-line px-3 py-2 text-sm"
         >
           <span className="min-w-0 flex-1 truncate">{project.name}</span>
-          <span className="shrink-0 text-xs text-neutral-400">
+          <span className="shrink-0 text-xs text-muted">
             {new Date(project.savedAt).toLocaleString()}
           </span>
           {confirmingId === project.id ? (
             <>
-              <span className="shrink-0 text-xs text-red-300">Delete permanently?</span>
+              <span className="shrink-0 text-xs text-danger">Delete permanently?</span>
               <button
                 type="button"
-                className="rounded border border-red-700 px-2 py-0.5 text-xs text-red-300 hover:bg-red-950"
+                className="rounded border border-danger-border px-2 py-0.5 text-xs text-danger hover:bg-danger-strong"
                 onClick={() => void remove(project.id)}
               >
                 Yes, delete
               </button>
               <button
                 type="button"
-                className="rounded border border-neutral-700 px-2 py-0.5 text-xs text-neutral-300 hover:border-neutral-500"
+                className="rounded border border-line-strong px-2 py-0.5 text-xs text-secondary hover:border-line-hover"
                 onClick={() => setConfirmingId(null)}
               >
                 Keep
@@ -82,14 +82,14 @@ export function ProjectsPanel({
             <>
               <button
                 type="button"
-                className="rounded border border-neutral-700 px-2 py-0.5 text-xs hover:border-neutral-500"
+                className="rounded border border-line-strong px-2 py-0.5 text-xs hover:border-line-hover"
                 onClick={() => onOpen(project.id)}
               >
                 Open
               </button>
               <button
                 type="button"
-                className="rounded border border-neutral-800 px-2 py-0.5 text-xs text-neutral-400 hover:border-red-800 hover:text-red-300"
+                className="rounded border border-line px-2 py-0.5 text-xs text-muted hover:border-danger-border hover:text-danger"
                 onClick={() => setConfirmingId(project.id)}
               >
                 Delete

@@ -1,0 +1,345 @@
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { FastifyInstance } from 'fastify';
+import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createStudioServer } from './app.js';
+
+/**
+ * Browser-level qualification of the Studio appearance system: theme switch,
+ * local persistence, OS response, no wrong-theme flash, contrast and reflow.
+ * Skipped until the UI is built (`pnpm build`), like the other UI suites.
+ */
+const uiDir = fileURLToPath(new URL('../dist', import.meta.url));
+const hasUi = existsSync(join(uiDir, 'index.html'));
+
+type Rgb = [number, number, number];
+
+function parseColor(value: string): { rgb: Rgb; alpha: number } {
+  const hex = value.trim().match(/^#([0-9a-f]{3,8})$/i);
+  if (hex) {
+    const digits = hex[1]!;
+    const expanded =
+      digits.length <= 4 ? [...digits].map((digit) => digit + digit).join('') : digits;
+    const channel = (offset: number) => parseInt(expanded.slice(offset, offset + 2), 16);
+    return {
+      rgb: [channel(0), channel(2), channel(4)],
+      alpha: expanded.length === 8 ? channel(6) / 255 : 1,
+    };
+  }
+  const match = value.match(/rgba?\(([^)]+)\)/);
+  if (!match) throw new Error(`Unsupported color: ${value}`);
+  const parts = match[1]!
+    .split(/[, /]+/)
+    .filter(Boolean)
+    .map(Number);
+  return {
+    rgb: [parts[0] ?? 0, parts[1] ?? 0, parts[2] ?? 0],
+    alpha: parts[3] ?? 1,
+  };
+}
+
+function composite(foreground: ReturnType<typeof parseColor>, background: Rgb): Rgb {
+  return foreground.rgb.map((channel, index) =>
+    Math.round(channel * foreground.alpha + background[index]! * (1 - foreground.alpha)),
+  ) as Rgb;
+}
+
+function luminance(rgb: Rgb): number {
+  const [r, g, b] = rgb.map((channel) => {
+    const normalized = channel / 255;
+    return normalized <= 0.03928 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4;
+  }) as Rgb;
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function contrast(foreground: Rgb, background: Rgb): number {
+  const light = Math.max(luminance(foreground), luminance(background));
+  const dark = Math.min(luminance(foreground), luminance(background));
+  return (light + 0.05) / (dark + 0.05);
+}
+
+describe.skipIf(!hasUi)('Studio appearance', () => {
+  let app: FastifyInstance;
+  let browser: Browser;
+  let baseUrl: string;
+  let directory: string;
+
+  beforeAll(async () => {
+    directory = mkdtempSync(join(tmpdir(), 'journey-studio-appearance-'));
+    app = await createStudioServer({
+      port: 0,
+      runsDir: join(directory, 'runs'),
+      projectsDir: join(directory, 'projects'),
+      uiDir,
+    });
+    baseUrl = await app.listen({ port: 0, host: '127.0.0.1' });
+    browser = await chromium.launch({ headless: true });
+  }, 120_000);
+
+  afterAll(async () => {
+    await browser?.close();
+    await app?.close();
+    rmSync(directory, { recursive: true, force: true });
+  }, 120_000);
+
+  async function open(
+    options: { colorScheme?: 'light' | 'dark'; storage?: Record<string, string> } = {},
+  ): Promise<{ context: BrowserContext; page: Page }> {
+    const context = await browser.newContext({
+      viewport: { width: 1280, height: 900 },
+      colorScheme: options.colorScheme ?? 'dark',
+    });
+    if (options.storage) {
+      await context.addInitScript((entries) => {
+        try {
+          for (const [key, value] of Object.entries(entries)) localStorage.setItem(key, value);
+        } catch {
+          // A blocked storage test does not use this path.
+        }
+      }, options.storage);
+    }
+    const page = await context.newPage();
+    await page.goto(baseUrl);
+    await page.getByRole('group', { name: 'Appearance' }).waitFor();
+    return { context, page };
+  }
+
+  const themeOf = (page: Page) =>
+    page.evaluate(() => ({
+      attribute: document.documentElement.dataset.theme,
+      colorScheme: getComputedStyle(document.documentElement).colorScheme,
+      stored: localStorage.getItem('journey.studio.theme'),
+    }));
+
+  async function tokens(page: Page): Promise<Record<string, string>> {
+    return page.evaluate(() => {
+      const style = getComputedStyle(document.documentElement);
+      const names = [
+        '--canvas',
+        '--surface',
+        '--sunken',
+        '--input',
+        '--text',
+        '--text-strong',
+        '--text-secondary',
+        '--text-muted',
+        '--accent',
+        '--accent-ink',
+        '--danger',
+        '--danger-soft',
+        '--warning',
+        '--warning-soft',
+        '--success',
+        '--info',
+      ];
+      return Object.fromEntries(names.map((name) => [name, style.getPropertyValue(name).trim()]));
+    });
+  }
+
+  it('defaults to System and follows the operating system appearance live', async () => {
+    const { context, page } = await open({ colorScheme: 'light' });
+    try {
+      expect((await themeOf(page)).attribute).toBe('light');
+      await expect
+        .poll(() => page.getByRole('button', { name: 'System' }).getAttribute('aria-pressed'))
+        .toBe('true');
+
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await expect.poll(async () => (await themeOf(page)).attribute).toBe('dark');
+      expect((await themeOf(page)).colorScheme).toBe('dark');
+
+      await page.emulateMedia({ colorScheme: 'light' });
+      await expect.poll(async () => (await themeOf(page)).attribute).toBe('light');
+    } finally {
+      await context.close();
+    }
+  });
+
+  it('switches theme from the control and persists the choice across reload', async () => {
+    const { context, page } = await open({ colorScheme: 'light' });
+    try {
+      await page.getByRole('button', { name: 'Dark' }).click();
+      await expect.poll(async () => (await themeOf(page)).attribute).toBe('dark');
+      expect((await themeOf(page)).stored).toBe('dark');
+      expect(await page.getByRole('button', { name: 'Dark' }).getAttribute('aria-pressed')).toBe(
+        'true',
+      );
+
+      // An explicit choice does not move when the operating system changes.
+      await page.emulateMedia({ colorScheme: 'light' });
+      expect((await themeOf(page)).attribute).toBe('dark');
+
+      await page.reload();
+      await page.getByRole('group', { name: 'Appearance' }).waitFor();
+      expect((await themeOf(page)).attribute).toBe('dark');
+      expect(await page.getByRole('button', { name: 'Dark' }).getAttribute('aria-pressed')).toBe(
+        'true',
+      );
+
+      await page.getByRole('button', { name: 'Light' }).click();
+      await expect.poll(async () => (await themeOf(page)).attribute).toBe('light');
+      await page.reload();
+      await page.getByRole('group', { name: 'Appearance' }).waitFor();
+      expect((await themeOf(page)).attribute).toBe('light');
+      expect((await themeOf(page)).stored).toBe('light');
+
+      await page.getByRole('button', { name: 'System' }).click();
+      await expect.poll(async () => (await themeOf(page)).attribute).toBe('light');
+      expect((await themeOf(page)).stored).toBe('system');
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await expect.poll(async () => (await themeOf(page)).attribute).toBe('dark');
+    } finally {
+      await context.close();
+    }
+  });
+
+  it('applies the stored theme before the app script runs, so nothing flashes', async () => {
+    for (const [stored, expected, background] of [
+      ['light', 'light', 'rgb(246, 247, 249)'],
+      ['dark', 'dark', 'rgb(10, 10, 10)'],
+    ] as const) {
+      const context = await browser.newContext({
+        colorScheme: expected === 'dark' ? 'light' : 'dark',
+      });
+      await context.addInitScript((value) => {
+        try {
+          localStorage.setItem('journey.studio.theme', value);
+        } catch {
+          // Unreachable on the served origin.
+        }
+      }, stored);
+      const page = await context.newPage();
+      try {
+        // Block the React bundle: only the inline boot script and CSS can run.
+        await page.route('**/assets/*.js', (route) => route.abort());
+        await page.goto(baseUrl);
+        const state = await page.evaluate(() => ({
+          attribute: document.documentElement.dataset.theme,
+          colorScheme: document.documentElement.style.colorScheme,
+          bodyBackground: getComputedStyle(document.body).backgroundColor,
+          meta: document.querySelector('meta[name="theme-color"]')?.getAttribute('content'),
+        }));
+        expect(state.attribute).toBe(expected);
+        expect(state.colorScheme).toBe(expected);
+        expect(state.bodyBackground).toBe(background);
+        expect(state.meta).toBe(expected === 'dark' ? '#0a0a0a' : '#f6f7f9');
+      } finally {
+        await context.close();
+      }
+    }
+  });
+
+  it('meets WCAG AA contrast for text tokens in both themes', async () => {
+    const { context, page } = await open({ colorScheme: 'dark' });
+    try {
+      const failures: string[] = [];
+      for (const choice of ['Light', 'Dark'] as const) {
+        await page.getByRole('button', { name: choice }).click();
+        await expect.poll(async () => (await themeOf(page)).attribute).toBe(choice.toLowerCase());
+        const values = await tokens(page);
+        const color = (name: string) => parseColor(values[name] ?? '');
+        const solid = (name: string): Rgb => composite(color(name), [255, 255, 255]);
+        const surface = solid('--surface');
+        const canvas = solid('--canvas');
+        const soft = (name: string, base: Rgb): Rgb => composite(color(name), base);
+        const pairs: Array<[string, Rgb, Rgb]> = [
+          ['ink on canvas', solid('--text'), canvas],
+          ['ink on surface', solid('--text'), surface],
+          ['strong on surface', solid('--text-strong'), surface],
+          ['secondary on surface', solid('--text-secondary'), surface],
+          ['secondary on sunken', solid('--text-secondary'), solid('--sunken')],
+          ['muted on canvas', solid('--text-muted'), canvas],
+          ['muted on surface', solid('--text-muted'), surface],
+          ['muted on sunken', solid('--text-muted'), solid('--sunken')],
+          ['muted on input', solid('--text-muted'), solid('--input')],
+          ['accent ink on accent', solid('--accent-ink'), solid('--accent')],
+          ['danger on danger soft', solid('--danger'), soft('--danger-soft', surface)],
+          ['warning on warning soft', solid('--warning'), soft('--warning-soft', surface)],
+          ['success on surface', solid('--success'), surface],
+          ['info on surface', solid('--info'), surface],
+        ];
+        for (const [label, foreground, background] of pairs) {
+          const ratio = contrast(foreground, background);
+          if (ratio < 4.5) {
+            failures.push(`${choice}: ${label} is ${ratio.toFixed(2)}:1`);
+          }
+        }
+      }
+      expect(failures).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
+
+  it('reflows at 200% text size and at half-width without horizontal overflow or clipped controls', async () => {
+    const { context, page } = await open({ colorScheme: 'light' });
+    try {
+      const measure = () =>
+        page.evaluate(() => {
+          const buttons = [...document.querySelectorAll('[aria-label="Appearance"] button')];
+          const rects = buttons.map((button) => button.getBoundingClientRect());
+          const heading = document.querySelector('h1')?.getBoundingClientRect();
+          const viewport = window.innerWidth;
+          return {
+            scrollWidth: document.documentElement.scrollWidth,
+            viewport,
+            buttons: rects.map((rect) => ({
+              left: rect.left,
+              right: rect.right,
+              top: rect.top,
+              bottom: rect.bottom,
+              width: rect.width,
+              height: rect.height,
+            })),
+            heading: heading
+              ? { left: heading.left, right: heading.right, width: heading.width }
+              : null,
+          };
+        });
+
+      // 200% text size (browser text-only zoom).
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = '200%';
+      });
+      const zoomed = await measure();
+      expect(zoomed.scrollWidth).toBeLessThanOrEqual(zoomed.viewport + 1);
+      expect(zoomed.heading?.width).toBeGreaterThan(0);
+      expect(zoomed.heading!.right).toBeLessThanOrEqual(zoomed.viewport + 1);
+      expect(zoomed.buttons).toHaveLength(3);
+      for (const rect of zoomed.buttons) {
+        expect(rect.width).toBeGreaterThan(0);
+        expect(rect.left).toBeGreaterThanOrEqual(-1);
+        expect(rect.right).toBeLessThanOrEqual(zoomed.viewport + 1);
+        expect(rect.right - rect.left).toBeGreaterThanOrEqual(40);
+      }
+      // Segments stay adjacent in one row instead of overlapping.
+      for (let index = 1; index < zoomed.buttons.length; index += 1) {
+        expect(zoomed.buttons[index]!.left).toBeGreaterThanOrEqual(
+          zoomed.buttons[index - 1]!.right - 1,
+        );
+      }
+
+      // 200% page zoom is a 640 CSS px viewport at this window size.
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = '';
+      });
+      await page.setViewportSize({ width: 640, height: 900 });
+      for (const choice of ['Dark', 'Light'] as const) {
+        await page.getByRole('button', { name: choice }).click();
+        await expect.poll(async () => (await themeOf(page)).attribute).toBe(choice.toLowerCase());
+        const reflowed = await measure();
+        expect(reflowed.scrollWidth).toBeLessThanOrEqual(reflowed.viewport + 1);
+        expect(reflowed.buttons).toHaveLength(3);
+        for (const rect of reflowed.buttons) {
+          expect(rect.left).toBeGreaterThanOrEqual(-1);
+          expect(rect.right).toBeLessThanOrEqual(reflowed.viewport + 1);
+        }
+      }
+    } finally {
+      await context.close();
+    }
+  });
+});

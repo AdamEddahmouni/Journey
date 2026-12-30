@@ -1,9 +1,9 @@
 import type { HealthResponse } from '@shared/types';
 
 const fieldClass =
-  'min-h-9 w-full rounded-md border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 placeholder:text-neutral-400 focus:border-neutral-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-neutral-500';
+  'min-h-9 w-full rounded-md border border-line-strong bg-input px-3 py-2 text-sm text-ink placeholder:text-muted focus:border-line-focus focus:outline-none focus-visible:ring-2 focus-visible:ring-line-focus';
 const primaryButton =
-  'inline-flex min-h-9 w-full items-center justify-center rounded-md bg-neutral-100 px-4 py-2 text-sm font-medium text-neutral-950 hover:bg-white disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto';
+  'inline-flex min-h-9 w-full items-center justify-center rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-ink hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto';
 
 export interface SourceOptions {
   url: string;
@@ -39,12 +39,9 @@ export function SourcePanel({
   return (
     <section
       aria-labelledby="source-heading"
-      className="grid min-w-0 gap-4 rounded-xl border border-neutral-800 bg-neutral-900/50 p-4 sm:p-5"
+      className="grid min-w-0 gap-4 rounded-xl border border-line bg-surface p-4 sm:p-5"
     >
-      <h2
-        id="source-heading"
-        className="text-sm font-semibold uppercase tracking-wide text-neutral-400"
-      >
+      <h2 id="source-heading" className="text-sm font-semibold uppercase tracking-wide text-muted">
         Source application
       </h2>
       <label className="grid gap-2 text-sm font-medium">
@@ -58,7 +55,7 @@ export function SourcePanel({
         />
       </label>
       <label className="grid gap-2 text-sm font-medium">
-        Demonstration objective <span className="font-normal text-neutral-400">(optional)</span>
+        Demonstration objective <span className="font-normal text-muted">(optional)</span>
         <textarea
           rows={2}
           className={fieldClass}
@@ -68,7 +65,7 @@ export function SourcePanel({
         />
       </label>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <label className="grid min-w-0 gap-1 text-xs text-neutral-400">
+        <label className="grid min-w-0 gap-1 text-xs text-muted">
           Planner
           <select
             className={fieldClass}
@@ -79,7 +76,7 @@ export function SourcePanel({
             <option value="ai">AI-assisted (experimental)</option>
           </select>
         </label>
-        <label className="grid min-w-0 gap-1 text-xs text-neutral-400">
+        <label className="grid min-w-0 gap-1 text-xs text-muted">
           Theme
           <select
             className={fieldClass}
@@ -90,7 +87,7 @@ export function SourcePanel({
             <option value="light">Light</option>
           </select>
         </label>
-        <label className="grid min-w-0 gap-1 text-xs text-neutral-400">
+        <label className="grid min-w-0 gap-1 text-xs text-muted">
           Pace
           <select
             className={fieldClass}
@@ -105,10 +102,10 @@ export function SourcePanel({
           </select>
         </label>
       </div>
-      <details className="rounded-md border border-neutral-800 px-3 py-2">
-        <summary className="cursor-pointer text-xs text-neutral-400">Discovery limits</summary>
+      <details className="rounded-md border border-line px-3 py-2">
+        <summary className="cursor-pointer text-xs text-muted">Discovery limits</summary>
         <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <label className="grid min-w-0 gap-1 text-xs text-neutral-400">
+          <label className="grid min-w-0 gap-1 text-xs text-muted">
             Max pages
             <input
               type="number"
@@ -119,7 +116,7 @@ export function SourcePanel({
               onChange={(event) => onChange({ maxPages: event.target.value })}
             />
           </label>
-          <label className="grid min-w-0 gap-1 text-xs text-neutral-400">
+          <label className="grid min-w-0 gap-1 text-xs text-muted">
             Max depth
             <input
               type="number"
@@ -130,7 +127,7 @@ export function SourcePanel({
               onChange={(event) => onChange({ maxDepth: event.target.value })}
             />
           </label>
-          <label className="grid min-w-0 gap-1 text-xs text-neutral-400">
+          <label className="grid min-w-0 gap-1 text-xs text-muted">
             Timeout (s)
             <input
               type="number"
@@ -144,13 +141,13 @@ export function SourcePanel({
         </div>
       </details>
       {options.mode === 'ai' && (
-        <p className="text-xs leading-relaxed text-neutral-400">
+        <p className="text-xs leading-relaxed text-muted">
           AI-assisted planning is experimental: it sends the objective and the discovered
           application map (page URLs, titles, headings, landmarks, control labels with roles, states
           and select options - never typed values, cookies or screenshots) to{' '}
           {aiInfo?.endpoint ? (
             <>
-              <code className="text-neutral-300">{aiInfo.endpoint}</code> (
+              <code className="text-secondary">{aiInfo.endpoint}</code> (
               {aiInfo.local ? 'local model endpoint' : 'remote AI provider'})
             </>
           ) : (
@@ -173,7 +170,7 @@ export function SourcePanel({
         </button>
       </div>
       {notes.length > 0 && (
-        <ul aria-live="polite" className="grid gap-1 text-xs text-amber-300/80">
+        <ul aria-live="polite" className="grid gap-1 text-xs text-warning/80">
           {notes.map((note, index) => (
             <li key={index}>Note: {note}</li>
           ))}

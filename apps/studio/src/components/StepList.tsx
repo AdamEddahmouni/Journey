@@ -32,9 +32,9 @@ const TARGET_STRATEGIES = ['heading', 'role', 'label', 'testId', 'text', 'css'] 
 type TargetStrategyName = (typeof TARGET_STRATEGIES)[number];
 
 const fieldClass =
-  'min-h-9 rounded-md border border-neutral-700 bg-neutral-950 px-2.5 py-1.5 text-sm text-neutral-100 placeholder:text-neutral-400 focus:border-neutral-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-neutral-500';
+  'min-h-9 rounded-md border border-line-strong bg-input px-2.5 py-1.5 text-sm text-ink placeholder:text-muted focus:border-line-focus focus:outline-none focus-visible:ring-2 focus-visible:ring-line-focus';
 const smallButtonClass =
-  'inline-flex min-h-7 min-w-7 items-center justify-center rounded border border-neutral-700 px-1.5 py-0.5 text-xs text-neutral-300 hover:border-neutral-500 hover:text-neutral-100 disabled:opacity-40';
+  'inline-flex min-h-7 min-w-7 items-center justify-center rounded border border-line-strong px-1.5 py-0.5 text-xs text-secondary hover:border-line-hover hover:text-ink disabled:opacity-40';
 
 export function StepList({
   steps,
@@ -202,7 +202,7 @@ export function StepList({
   return (
     <div className="grid gap-4">
       {steps.length > 0 && (
-        <div className="flex items-center justify-between text-xs text-neutral-400">
+        <div className="flex items-center justify-between text-xs text-muted">
           <span>
             {sceneNames.length > 0
               ? `${sceneNames.length} scene${sceneNames.length === 1 ? '' : 's'}`
@@ -217,9 +217,9 @@ export function StepList({
         <div
           role="toolbar"
           aria-label="Selected steps"
-          className="flex min-w-0 flex-wrap items-center gap-2 rounded-md border border-neutral-700 bg-neutral-900/70 px-3 py-2 text-xs text-neutral-300"
+          className="flex min-w-0 flex-wrap items-center gap-2 rounded-md border border-line-strong bg-surface px-3 py-2 text-xs text-secondary"
         >
-          <span aria-live="polite" className="font-medium text-neutral-200">
+          <span aria-live="polite" className="font-medium text-strong">
             {selection.size} selected
           </span>
           <button
@@ -261,7 +261,7 @@ export function StepList({
           >
             ✕
           </button>
-          <span className="mx-1 h-4 w-px bg-neutral-700" />
+          <span className="mx-1 h-4 w-px bg-line-strong" />
           <label className="flex items-center gap-1">
             Scene
             <input
@@ -318,9 +318,9 @@ export function StepList({
             {step.scene && step.scene !== steps[index - 1]?.scene && (
               <li
                 role="presentation"
-                className="flex items-center gap-2 pt-2 text-xs font-medium uppercase tracking-wide text-neutral-400"
+                className="flex items-center gap-2 pt-2 text-xs font-medium uppercase tracking-wide text-muted"
               >
-                <span className="h-px flex-1 bg-neutral-800" />
+                <span className="h-px flex-1 bg-track" />
                 {renamingScene === step.scene ? (
                   <input
                     aria-label={`Rename scene ${step.scene}`}
@@ -339,7 +339,7 @@ export function StepList({
                 ) : (
                   <button
                     type="button"
-                    className="rounded px-1 hover:text-neutral-300"
+                    className="rounded px-1 hover:text-secondary"
                     title="Rename scene"
                     onClick={() => setRenamingScene(step.scene as string)}
                   >
@@ -349,7 +349,7 @@ export function StepList({
                 <button
                   type="button"
                   aria-label={`Select scene ${step.scene}`}
-                  className="rounded px-1 hover:text-neutral-300"
+                  className="rounded px-1 hover:text-secondary"
                   title="Select the scene's steps"
                   onClick={() =>
                     setSelection(
@@ -366,7 +366,7 @@ export function StepList({
                 <button
                   type="button"
                   aria-label={`Duplicate scene ${step.scene}`}
-                  className="rounded px-1 hover:text-neutral-300"
+                  className="rounded px-1 hover:text-secondary"
                   title="Copy the scene's steps"
                   onClick={() => duplicateScene(step.scene as string)}
                 >
@@ -375,13 +375,13 @@ export function StepList({
                 <button
                   type="button"
                   aria-label={`Clear scene ${step.scene}`}
-                  className="rounded px-1 hover:text-neutral-300"
+                  className="rounded px-1 hover:text-secondary"
                   title="Clear scene from its steps"
                   onClick={() => renameScene(step.scene as string, '')}
                 >
                   ✕
                 </button>
-                <span className="h-px flex-1 bg-neutral-800" />
+                <span className="h-px flex-1 bg-track" />
               </li>
             )}
             <li
@@ -398,18 +398,18 @@ export function StepList({
                 setDropIndex(null);
               }}
               onKeyDown={(event) => onRowKeyDown(event, index)}
-              className={`flex min-w-0 flex-wrap items-center gap-3 rounded-md border bg-neutral-950/60 px-3 py-2 text-sm ${
+              className={`flex min-w-0 flex-wrap items-center gap-3 rounded-md border bg-sunken px-3 py-2 text-sm ${
                 dropIndex === index && dragIndex !== null
-                  ? 'border-sky-500'
+                  ? 'border-selected'
                   : selection.has(index)
-                    ? 'border-neutral-500'
-                    : 'border-neutral-800'
+                    ? 'border-line-hover'
+                    : 'border-line'
               }`}
             >
               <input
                 type="checkbox"
                 aria-label={`Select step ${index + 1}`}
-                className="h-4 w-4 shrink-0 accent-neutral-300"
+                className="h-4 w-4 shrink-0 accent-accent"
                 checked={selection.has(index)}
                 onChange={(event) => {
                   // The change is synthesized from the click for a checkbox,
@@ -419,11 +419,11 @@ export function StepList({
                   select(index, (event.nativeEvent as MouseEvent).shiftKey);
                 }}
               />
-              <span className="w-5 shrink-0 text-right text-xs text-neutral-400">{index + 1}</span>
-              <span className="w-20 shrink-0 rounded bg-neutral-800 px-2 py-0.5 text-center text-[11px] font-medium uppercase tracking-wide text-neutral-300">
+              <span className="w-5 shrink-0 text-right text-xs text-muted">{index + 1}</span>
+              <span className="w-20 shrink-0 rounded bg-track px-2 py-0.5 text-center text-[11px] font-medium uppercase tracking-wide text-secondary">
                 {step.action}
               </span>
-              <span className="min-w-0 flex-1 truncate text-neutral-300">{describeStep(step)}</span>
+              <span className="min-w-0 flex-1 truncate text-secondary">{describeStep(step)}</span>
               <span className="flex shrink-0 flex-wrap justify-end gap-1">
                 <button
                   type="button"
@@ -475,7 +475,7 @@ export function StepList({
           </Fragment>
         ))}
         {steps.length === 0 && (
-          <li className="rounded-md border border-dashed border-neutral-800 px-3 py-4 text-sm text-neutral-400">
+          <li className="rounded-md border border-dashed border-line px-3 py-4 text-sm text-muted">
             No steps yet.
           </li>
         )}
@@ -686,16 +686,16 @@ function StepForm({
       ref={formRef}
       aria-label={initial ? `Edit step ${initial.id}` : 'Add a step'}
       onSubmit={submit}
-      className="grid gap-3 rounded-md border border-neutral-800 bg-neutral-900/40 p-3"
+      className="grid gap-3 rounded-md border border-line bg-surface p-3"
     >
       <div className="flex items-center justify-between">
-        <p className="text-xs font-medium uppercase tracking-wide text-neutral-400">
+        <p className="text-xs font-medium uppercase tracking-wide text-muted">
           {initial ? `Editing step ${initial.id}` : 'Add a step'}
         </p>
         {onCancel && (
           <button
             type="button"
-            className="text-xs text-neutral-400 hover:text-neutral-300"
+            className="text-xs text-muted hover:text-secondary"
             onClick={onCancel}
           >
             Cancel editing
@@ -850,13 +850,13 @@ function StepForm({
 
         <button
           type="submit"
-          className="rounded-md border border-neutral-600 px-3 py-1.5 text-sm font-medium text-neutral-200 hover:border-neutral-400"
+          className="rounded-md border border-line-strong px-3 py-1.5 text-sm font-medium text-strong hover:border-line-focus"
         >
           {initial ? 'Save step' : 'Add step'}
         </button>
       </div>
       {error && (
-        <p role="alert" className="text-xs text-red-400">
+        <p role="alert" className="text-xs text-danger">
           {error}
         </p>
       )}
@@ -890,11 +890,11 @@ export function KeyframeEditor({
 
   return (
     <details
-      className="w-full rounded-md border border-neutral-800 px-3 py-2"
+      className="w-full rounded-md border border-line px-3 py-2"
       open={expanded}
       onToggle={(event) => setExpanded(event.currentTarget.open)}
     >
-      <summary className="cursor-pointer text-xs font-medium uppercase tracking-wide text-neutral-400">
+      <summary className="cursor-pointer text-xs font-medium uppercase tracking-wide text-muted">
         Motion keyframes ({keyframes.length})
       </summary>
       <div className="mt-2 grid gap-2">
@@ -989,7 +989,7 @@ export function KeyframeEditor({
           >
             + Keyframe
           </button>
-          <span className="text-xs text-neutral-400">
+          <span className="text-xs text-muted">
             Times are relative to the step; a keyframe sets zoom, a cursor position, or both.
           </span>
         </div>
