@@ -5,7 +5,7 @@ import { stepDuration, stepDurations, stepStarts } from './timeline.js';
 export const MAX_STEP_HOLD_MS = 5_000;
 /** One safe scene trim step: it changes only the last step's trailing hold. */
 export const SCENE_TRIM_STEP_MS = 250;
-export const UNASSIGNED_SCENE_LABEL = 'No scene';
+export const UNASSIGNED_SCENE_LABEL = 'Unassigned';
 
 /** A contiguous run of steps that share a scene name (or have none). */
 export interface SceneGroup {
@@ -32,7 +32,7 @@ export function sceneLabel(scene: string | null): string {
 
 /**
  * Group consecutive steps by scene. Steps without a scene form an explicit
- * "No scene" group so the scene lane still covers the whole step track and
+ * "Unassigned" group so the scene lane still covers the whole step track and
  * the group can be moved or trimmed like any other contiguous block.
  */
 export function groupScenes(steps: JourneyStep[]): SceneGroup[] {

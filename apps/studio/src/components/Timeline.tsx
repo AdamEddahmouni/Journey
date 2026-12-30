@@ -386,7 +386,7 @@ export function Timeline({
             <div
               className="flex flex-wrap items-center gap-1"
               role="group"
-              aria-label={`Scene controls for ${activeScene.label}`}
+              aria-label={`Segment controls for ${activeScene.label}`}
             >
               <span className="mr-1 text-xs text-muted">
                 {activeScene.label} · {formatTime(activeScene.durationMs)}
@@ -394,7 +394,7 @@ export function Timeline({
               <button
                 type="button"
                 className={sceneControlButton}
-                aria-label={`Move scene ${activeScene.label} earlier`}
+                aria-label={`Move segment ${activeScene.label} earlier`}
                 title="Move this scene earlier"
                 disabled={selectedScene <= 0}
                 onClick={() => moveSelectedScene(-1)}
@@ -404,7 +404,7 @@ export function Timeline({
               <button
                 type="button"
                 className={sceneControlButton}
-                aria-label={`Move scene ${activeScene.label} later`}
+                aria-label={`Move segment ${activeScene.label} later`}
                 title="Move this scene later"
                 disabled={selectedScene >= scenes.length - 1}
                 onClick={() => moveSelectedScene(1)}
@@ -414,7 +414,7 @@ export function Timeline({
               <button
                 type="button"
                 className={sceneControlButton}
-                aria-label={`Shorten scene ${activeScene.label} hold by ${SCENE_TRIM_STEP_MS} ms`}
+                aria-label={`Shorten segment ${activeScene.label} hold by ${SCENE_TRIM_STEP_MS} ms`}
                 title="Shorten only this scene's trailing hold"
                 disabled={!canShortenScene}
                 onClick={() => trimSelectedScene(-SCENE_TRIM_STEP_MS)}
@@ -424,7 +424,7 @@ export function Timeline({
               <button
                 type="button"
                 className={sceneControlButton}
-                aria-label={`Extend scene ${activeScene.label} hold by ${SCENE_TRIM_STEP_MS} ms`}
+                aria-label={`Extend segment ${activeScene.label} hold by ${SCENE_TRIM_STEP_MS} ms`}
                 title="Extend only this scene's trailing hold"
                 disabled={!canExtendScene}
                 onClick={() => trimSelectedScene(SCENE_TRIM_STEP_MS)}
@@ -441,7 +441,7 @@ export function Timeline({
           {scenes.length > 0 && (
             <div
               role="group"
-              aria-label="Scenes and chapters lane"
+              aria-label="Story segments and chapters lane"
               className="relative flex h-10 min-w-full overflow-hidden rounded bg-surface"
             >
               {scenes.map((scene, sceneIndex) => {
@@ -450,7 +450,7 @@ export function Timeline({
                   <button
                     key={`${scene.label}-${scene.startIndex}-${sceneIndex}`}
                     type="button"
-                    aria-label={`Scene ${scene.label}: steps ${scene.startIndex + 1}-${scene.endIndex + 1}, ${formatTime(scene.durationMs)}`}
+                    aria-label={`Segment ${scene.label}: steps ${scene.startIndex + 1}-${scene.endIndex + 1}, ${formatTime(scene.durationMs)}`}
                     aria-pressed={isActive}
                     title={`${scene.label} · ${formatTime(scene.durationMs)}`}
                     onClick={(event) => {
