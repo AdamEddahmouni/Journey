@@ -447,6 +447,32 @@ export const captureViewportSchema = z
 
 export type CaptureViewport = z.infer<typeof captureViewportSchema>;
 
+/**
+ * Visual transition at recorded scene boundaries. `cut` is the default and
+ * draws no transition; the shorter path is simply omitting this object.
+ * `durationMs` is the blend length and defaults to 500 ms when omitted.
+ */
+export const sceneTransitionSchema = z.object({
+  kind: z.enum(['cut', 'fade', 'wipe', 'dip']),
+  durationMs: z.number().int().min(100).max(2_000).optional(),
+});
+
+export type SceneTransition = z.infer<typeof sceneTransitionSchema>;
+
+/**
+ * Subject-aware direction overrides. Both fields are optional so an absent or
+ * partial object keeps the documented defaults: adaptive framing and natural
+ * (Fitts-aware) cursor pacing.
+ */
+export const presentationPacingSchema = z.object({
+  /** `subject` frames interaction targets tighter; `wide` keeps more context. */
+  camera: z.enum(['adaptive', 'subject', 'wide']).optional(),
+  /** Cursor travel and settle profile layered on the demonstration pace. */
+  cursor: z.enum(['snappy', 'natural', 'deliberate']).optional(),
+});
+
+export type PresentationPacing = z.infer<typeof presentationPacingSchema>;
+
 export const presentationSchema = z.object({
   /**
    * Output stage size, in pixels. The application viewport is independent of
@@ -475,6 +501,10 @@ export const presentationSchema = z.object({
     .optional(),
   /** Cursor shape; `arrow` is the existing one. */
   cursor: z.enum(['arrow', 'dot']).optional(),
+  /** Optional visual transition at recorded scene boundaries. */
+  sceneTransition: sceneTransitionSchema.optional(),
+  /** Optional subject-aware camera framing and cursor pacing. */
+  pacing: presentationPacingSchema.optional(),
   /** Structured overlays: title and end cards, chapters, captions, callouts... */
   elements: z
     .array(presentationElementSchema)

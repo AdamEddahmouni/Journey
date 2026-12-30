@@ -95,10 +95,27 @@ describe('resolveExportPresentation', () => {
     });
   });
 
+  it('carries scene transition and pacing overrides', () => {
+    const override: Presentation = {
+      ...stored,
+      sceneTransition: { kind: 'wipe', durationMs: 650 },
+      pacing: { camera: 'subject', cursor: 'snappy' },
+    };
+    expect(resolveExportPresentation(stored, { presentation: override })).toMatchObject({
+      sceneTransition: { kind: 'wipe', durationMs: 650 },
+      pacing: { camera: 'subject', cursor: 'snappy' },
+    });
+  });
+
   it('rejects an invalid presentation override', () => {
     expect(() =>
       resolveExportPresentation(stored, {
         presentation: { ...stored, width: 'wide' } as never,
+      }),
+    ).toThrow(/Presentation override is invalid/);
+    expect(() =>
+      resolveExportPresentation(stored, {
+        presentation: { ...stored, sceneTransition: { kind: 'spin' } } as never,
       }),
     ).toThrow(/Presentation override is invalid/);
   });
@@ -185,6 +202,63 @@ describe.skipIf(!hasFfmpeg)('exportRun presentation override', () => {
     });
     expect(againHits).toEqual([true]);
     expect(digest(overrideAgainPath)).toBe(digest(overridePath));
+  }, 60_000);
+
+  it('renders scene transitions and keeps the transition in the cache key', async () => {
+    const runDir = join(workspace, 'transition-run');
+    makeRun(runDir, {
+      steps: [
+        { id: 'step-001', action: 'navigate', url: 'http://app.test/' },
+        { id: 'step-002', action: 'wait', durationMs: 500, scene: 'Details' },
+      ],
+      events: [
+        { type: 'wait', tMs: 100, durationMs: 500, scene: 'Intro' },
+        { type: 'wait', tMs: 700, durationMs: 500, scene: 'Details' },
+      ],
+      endedAtMs: 1_600,
+      frames: [
+        { file: '001.png', tMs: 100, presentedAtMs: 100, paint: [20, 40, 200] },
+        { file: '002.png', tMs: 700, presentedAtMs: 700, paint: [220, 40, 20] },
+      ],
+      presentation: TEST_PRESENTATION,
+    });
+    const cutPath = join(runDir, 'cut.mp4');
+    const fadePath = join(runDir, 'fade.mp4');
+    const fadeAgainPath = join(runDir, 'fade-again.mp4');
+    const fade: Presentation = {
+      ...TEST_PRESENTATION,
+      sceneTransition: { kind: 'fade', durationMs: 600 },
+      pacing: { camera: 'subject', cursor: 'snappy' },
+    };
+    await exportRun(runDir, {
+      outputPath: cutPath,
+      format: 'mp4',
+      quality: 'draft',
+      cache: false,
+    });
+    const firstFade: boolean[] = [];
+    await exportRun(runDir, {
+      outputPath: fadePath,
+      format: 'mp4',
+      quality: 'draft',
+      presentation: fade,
+      cache: true,
+      onCache: (hit) => firstFade.push(hit),
+    });
+    expect(firstFade).toEqual([false]);
+    expect(digest(fadePath)).not.toBe(digest(cutPath));
+
+    const secondFade: boolean[] = [];
+    await exportRun(runDir, {
+      outputPath: fadeAgainPath,
+      format: 'mp4',
+      quality: 'draft',
+      presentation: fade,
+      cache: true,
+      onCache: (hit) => secondFade.push(hit),
+    });
+    expect(secondFade).toEqual([true]);
+    expect(digest(fadeAgainPath)).toBe(digest(fadePath));
   }, 60_000);
 
   it('rejects an unsupported override stage before starting the encoder', async () => {

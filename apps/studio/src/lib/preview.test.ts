@@ -1,0 +1,97 @@
+import { describe, expect, it } from 'vitest';
+import {
+  linkRecordedScenes,
+  nearestFrameIndex,
+  nearestPreviewFrame,
+  previewFrameUrl,
+  previewTimeForPlayhead,
+  previewTimeForScene,
+  scenePreviewFrame,
+  type PreviewFrame,
+  type PreviewScene,
+} from './preview.js';
+
+const frames: PreviewFrame[] = [
+  { file: '001.jpg', tMs: 100 },
+  { file: '002.jpg', tMs: 900 },
+  { file: '003.jpg', tMs: 1_700 },
+];
+
+const scene = (startMs: number, durationMs: number): PreviewScene => ({
+  label: 'Scene',
+  scene: null,
+  startMs,
+  durationMs,
+  endMs: startMs + durationMs,
+});
+
+describe('scene preview helpers', () => {
+  it('maps the planning playhead fraction onto the recorded clock', () => {
+    expect(previewTimeForPlayhead(0, 4_000, 2_000)).toBe(0);
+    expect(previewTimeForPlayhead(1_000, 4_000, 2_000)).toBe(500);
+    expect(previewTimeForPlayhead(5_000, 4_000, 2_000)).toBe(2_000);
+    expect(previewTimeForPlayhead(1_000, 0, 2_000)).toBe(0);
+    expect(previewTimeForPlayhead(1_000, 4_000, 0)).toBe(0);
+  });
+
+  it('picks the nearest frame and prefers the earlier frame on a tie', () => {
+    expect(nearestFrameIndex(frames, 0)).toBe(0);
+    expect(nearestFrameIndex(frames, 480)).toBe(0);
+    expect(nearestFrameIndex(frames, 520)).toBe(1);
+    expect(nearestFrameIndex(frames, 1_600)).toBe(2);
+    expect(nearestFrameIndex([], 100)).toBe(-1);
+    expect(nearestPreviewFrame(frames, 900)?.file).toBe('002.jpg');
+    expect(nearestPreviewFrame([], 900)).toBeNull();
+  });
+
+  it('selects a representative frame at each scene midpoint', () => {
+    // Scene midpoint 1,000 on a 4,000ms timeline maps to 500ms on a 2,000ms run.
+    expect(scenePreviewFrame(frames, scene(0, 2_000), 4_000, 2_000)?.file).toBe('001.jpg');
+    // Scene midpoint 3,000 maps to 1,500ms -> nearest is 1,700ms.
+    expect(scenePreviewFrame(frames, scene(2_000, 2_000), 4_000, 2_000)?.file).toBe('003.jpg');
+    expect(scenePreviewFrame([], scene(0, 1_000), 1_000, 1_000)).toBeNull();
+  });
+
+  it('links Studio scenes to recorded scene spans by label and index', () => {
+    const studioScenes: PreviewScene[] = [
+      { label: 'Overview', scene: 'Overview', startMs: 0, durationMs: 2_000, endMs: 2_000 },
+      { label: 'Pricing', scene: 'Pricing', startMs: 2_000, durationMs: 1_000, endMs: 3_000 },
+      { label: 'FAQ', scene: 'FAQ', startMs: 3_000, durationMs: 1_000, endMs: 4_000 },
+    ];
+    const recorded = [
+      { scene: 'Overview', startMs: 0, endMs: 1_879 },
+      { scene: 'Pricing', startMs: 1_879, endMs: 2_694 },
+      { scene: 'FAQ', startMs: 2_694, endMs: 4_000 },
+    ];
+    const linked = linkRecordedScenes(studioScenes, recorded);
+    expect(linked.map((scene) => scene.recordedSpan)).toEqual(recorded);
+    // A scene without a matching recorded label keeps the overall-time fallback.
+    const mixed = linkRecordedScenes(
+      [{ label: 'Unassigned', scene: null, startMs: 0, durationMs: 1_000, endMs: 1_000 }],
+      recorded,
+    );
+    expect(mixed[0]?.recordedSpan).toBeUndefined();
+  });
+
+  it('maps playhead and thumbnail times inside the linked recorded span', () => {
+    const linked = linkRecordedScenes(
+      [{ label: 'Pricing', scene: 'Pricing', startMs: 2_000, durationMs: 1_000, endMs: 3_000 }],
+      [{ scene: 'Pricing', startMs: 1_879, endMs: 2_694 }],
+    )[0]!;
+    expect(previewTimeForScene(2_500, linked, 4_000, 8_000)).toBe(2_287);
+    expect(previewTimeForScene(0, linked, 4_000, 8_000)).toBe(1_879);
+    expect(previewTimeForScene(9_000, linked, 4_000, 8_000)).toBe(2_694);
+    // The recorded span midpoint is 2,286.5ms, nearest to the 2,300ms frame.
+    const tight: PreviewFrame[] = [
+      { file: 'a.jpg', tMs: 2_000 },
+      { file: 'b.jpg', tMs: 2_300 },
+      { file: 'c.jpg', tMs: 3_000 },
+    ];
+    expect(scenePreviewFrame(tight, linked, 4_000, 8_000)?.file).toBe('b.jpg');
+  });
+
+  it('builds contained API URLs for run frames', () => {
+    expect(previewFrameUrl('run-1', '00001.jpg')).toBe('/api/runs/run-1/frames/00001.jpg');
+    expect(previewFrameUrl('a/b', 'x y.png')).toBe('/api/runs/a%2Fb/frames/x%20y.png');
+  });
+});

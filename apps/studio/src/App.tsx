@@ -21,6 +21,7 @@ import type {
   StoredProjectSummary,
 } from '@shared/types';
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { CaptionListEditor } from '@/components/CaptionListEditor';
 import { JobPanel } from '@/components/JobPanel';
 import { ApplicationMap } from '@/components/ApplicationMap';
 import { DesktopProjectEditor } from '@/components/DesktopProjectEditor';
@@ -83,6 +84,8 @@ export default function App() {
   const [savedId, setSavedId] = useState<string | null>(null);
   /** Projected run whose stored project a desktop save also updates. */
   const [sourceRunId, setSourceRunId] = useState<string | null>(null);
+  /** Run whose recorded frames feed the timeline preview and scene thumbnails. */
+  const [previewRunId, setPreviewRunId] = useState<string | null>(null);
   const [notes, setNotes] = useState<string[]>([]);
   /** Edits since the last plan/open/import/save: replaced only on confirmation. */
   const [dirty, setDirty] = useState(false);
@@ -118,6 +121,8 @@ export default function App() {
   const [excluded, setExcluded] = useState<Set<string>>(new Set());
   /** Set when "Record URL" requests an automatic recording after planning. */
   const pendingRecord = useRef(false);
+  /** Kind of the job currently streamed, so only a new recording links preview frames. */
+  const activeJobKind = useRef<JobSummary['kind'] | null>(null);
   /** Latest startRun for callbacks created before startRun is declared. */
   const startRunRef = useRef<(kind: 'record', targetProject: JourneyProject) => Promise<void>>(
     async () => {},
@@ -220,6 +225,7 @@ export default function App() {
         setDesktopProject(null);
         setSavedId(null);
         setSourceRunId(null);
+        setPreviewRunId(null);
         setNotes(planResult.notes);
         setDirty(false);
         setUndoStack([]);
@@ -237,6 +243,7 @@ export default function App() {
       pendingRecord.current = false;
       setViewedRunId(null);
       if (event.result?.runId) {
+        if (activeJobKind.current === 'record') setPreviewRunId(event.result.runId);
         setVideoUrl(`/api/runs/${encodeURIComponent(event.result.runId)}/video?t=${Date.now()}`);
         setVideoFormat(formatFromPath(event.result.videoPath) ?? 'mp4');
       }
@@ -248,6 +255,7 @@ export default function App() {
   useJobStream(jobId, handleJobEvent);
 
   const startJob = (kind: JobSummary['kind'], jobIdFromServer: string) => {
+    activeJobKind.current = kind;
     setEvents([]);
     setVideoUrl(null);
     setJob({
@@ -332,6 +340,7 @@ export default function App() {
     setResumableJob(null);
     setEvents([]);
     setVideoUrl(null);
+    activeJobKind.current = summary.kind;
     setJob(summary);
     setJobId(summary.id);
   };
@@ -339,9 +348,20 @@ export default function App() {
   const startExport = async (runId: string) => {
     setError(null);
     try {
+      // When the edited project belongs to this run, re-export with its current
+      // presentation (transitions, pacing, captions, overlays). A different run
+      // shown from the Runs panel keeps its stored presentation.
+      const includePresentation =
+        project !== null &&
+        (runId === previewRunId || runId === sourceRunId || runId === job?.result?.runId);
       const response = await postJson<ExportResponse>(
         `/api/runs/${encodeURIComponent(runId)}/export`,
-        { theme: source.theme, pace: source.pace, format: exportFormat },
+        {
+          theme: source.theme,
+          pace: source.pace,
+          format: exportFormat,
+          ...(includePresentation ? { presentation: project.presentation } : {}),
+        },
       );
       startJob('export', response.jobId);
     } catch (cause) {
@@ -375,6 +395,7 @@ export default function App() {
     }
     setSavedId(id);
     setSourceRunId(runId);
+    setPreviewRunId(runId);
     setDirty(false);
     setNotes([]);
     setUndoStack([]);
@@ -392,7 +413,7 @@ export default function App() {
       const payload = await api<{ project: JourneyProject }>(
         `/api/runs/${encodeURIComponent(runId)}/project`,
       );
-      loadProject(payload.project, null);
+      loadProject(payload.project, null, runId);
       if (stepIndex !== undefined) setSelectedStep(stepIndex);
     } catch (cause) {
       setError(errorMessage(cause));
@@ -497,10 +518,12 @@ export default function App() {
       setDesktopProject(result.project);
       setProject(null);
       setSourceRunId(result.runId);
+      setPreviewRunId(result.runId);
     } else {
       setProject(result.project);
       setDesktopProject(null);
       setSourceRunId(null);
+      setPreviewRunId(null);
     }
     setSavedId(null);
     setDirty(false);
@@ -844,9 +867,20 @@ export default function App() {
                   compositionMs={stepTimeline(project.steps).totalMs}
                   onChange={updatePresentation}
                 />
+                <CaptionListEditor
+                  elements={project.presentation.elements ?? []}
+                  compositionMs={stepTimeline(project.steps).totalMs}
+                  onChange={(elements, coalesce) =>
+                    updatePresentation(
+                      { elements: elements.length === 0 ? undefined : elements.slice(0, 40) },
+                      coalesce,
+                    )
+                  }
+                />
                 <Timeline
                   steps={project.steps}
                   elements={project.presentation.elements}
+                  runId={previewRunId}
                   onChange={updateSteps}
                   selectedIndex={selectedStep}
                   onSelect={setSelectedStep}
