@@ -10,6 +10,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import {
+  captureViewportForPresentation,
   desktopProjectSchema,
   projectSchema,
   slug,
@@ -211,7 +212,9 @@ export async function recordProject(
   parseRequestAllowlist(options.allowRequests ?? []);
   // Fail before a browser starts if the requested output cannot be produced.
   assertSupportedStage({ width: project.presentation.width, height: project.presentation.height });
-  const parsedViewport = recordingViewportSchema.safeParse(options.viewport ?? CAPTURE_VIEWPORT);
+  const parsedViewport = recordingViewportSchema.safeParse(
+    options.viewport ?? captureViewportForPresentation(project.presentation),
+  );
   if (!parsedViewport.success) {
     throw new Error(
       `Capture viewport must be integers from ${MIN_RECORDING_VIEWPORT_WIDTH}×${MIN_RECORDING_VIEWPORT_HEIGHT} to ${MAX_RECORDING_VIEWPORT_WIDTH}×${MAX_RECORDING_VIEWPORT_HEIGHT}.`,
@@ -602,6 +605,7 @@ export async function previewProject(
   });
   parseRequestAllowlist(options.allowRequests ?? []);
   const clock = createRunClock();
+  const captureViewport = captureViewportForPresentation(project.presentation);
   const policy = createSafetyPolicy(project.target.url, {
     allowConsequentialActions: options.allowConsequentialActions,
   });
@@ -609,7 +613,7 @@ export async function previewProject(
 
   try {
     const context = await newJourneyContext(browser, {
-      viewport: CAPTURE_VIEWPORT,
+      viewport: captureViewport,
       storageState: options.storageState,
       guard: {
         approvedOrigins: policy.approvedOrigins,

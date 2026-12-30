@@ -232,6 +232,12 @@ describe('journey CLI', () => {
     );
   });
 
+  it('rejects an unknown presentation preset with the supported list', async () => {
+    await expect(run(['demo', '--serve', '--preset', 'wide'])).rejects.toThrow(
+      /Use landscape, portrait or square/,
+    );
+  });
+
   it('runs an agent session against the fake desktop from a script', async () => {
     const dir = tempDir();
     const script = join(dir, 'actions.json');

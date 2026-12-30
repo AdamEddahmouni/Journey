@@ -12,6 +12,13 @@ All notable changes to this project are documented here. The format is based on 
   explicit renewed grant and confirmation, and request allowlists or session-state files are never
   inherited; output paths always come from a fresh contained run directory. An unchecked renewed-
   permission checkbox is available for safe retries as well as confirmed fresh replays.
+- Native portrait and square browser capture: `presentation.captureViewport` and the `PRESENTATION_PRESETS`
+  (`landscape` 1920x1080, `portrait` 1080x1920, `square` 1080x1080) pair the output stage with a matching
+  browser viewport. `journey record`, `journey demo`, `journey preview` and `journey generate` accept
+  `--preset`, and Studio presets set the matching capture viewport for browser projects. Portrait and
+  square layouts use a readable vertical design scale, keep the project caption, watermark, captions
+  and overlay text inside the 80% title-safe area, and keep brand marks inside the 90% action-safe
+  area. Existing projects without a capture viewport keep the 1920x1080 scaled layout.
 
 ## [0.4.0] - 2026-12-30
 

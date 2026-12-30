@@ -18,14 +18,26 @@ export interface StageSize {
   height: number;
 }
 
+export type StageOrientation = 'landscape' | 'portrait' | 'square';
+
 export interface StageLayout {
   stage: StageSize;
-  /** The 16:9-style page area, in stage coordinates. */
+  /** The page area fitted to the captured viewport, in stage coordinates. */
   page: Box;
   /** Uniform design scale relative to the reference stage. */
   scale: number;
+  /** Shape of the output stage, used for safe-area-aware overlay placement. */
+  orientation: StageOrientation;
+  /** 90% action-safe rectangle: platform UI can cover the outer 5% per side. */
+  safeArea: Box;
+  /** 80% title-safe rectangle: keep text and captions inside this area. */
+  titleSafeArea: Box;
   cornerRadius: number;
+  /** Text baseline for project captions and the watermark; safe-area aware. */
   captionY: number;
+  /** Horizontal start/end bounds for project captions and the watermark. */
+  captionLeft: number;
+  captionRight: number;
   captionFontPx: number;
 }
 
@@ -72,10 +84,15 @@ export function stageLayout(
   viewport: ViewportSize,
   options: { radius?: number | undefined } = {},
 ): StageLayout {
-  const scale = Math.min(
-    stage.width / REFERENCE_STAGE.width,
-    stage.height / REFERENCE_STAGE.height,
-  );
+  const orientation: StageOrientation =
+    stage.width > stage.height ? 'landscape' : stage.width < stage.height ? 'portrait' : 'square';
+  // Landscape keeps the original 1920x1080 reference. Portrait and square
+  // reference their 1080px short side so overlay type stays readable instead
+  // of shrinking to 56% because the stage is tall.
+  const scale =
+    orientation === 'landscape'
+      ? Math.min(stage.width / REFERENCE_STAGE.width, stage.height / REFERENCE_STAGE.height)
+      : stage.width / REFERENCE_STAGE.height;
   const marginX = Math.round(REFERENCE_MARGIN.x * scale);
   const marginY = Math.round(REFERENCE_MARGIN.y * scale);
   const innerWidth = Math.max(1, stage.width - marginX * 2);
@@ -91,20 +108,49 @@ export function stageLayout(
     pageWidth = pageHeight * aspect;
   }
 
+  const safeInset = { x: Math.round(stage.width * 0.05), y: Math.round(stage.height * 0.05) };
+  const titleInset = { x: Math.round(stage.width * 0.1), y: Math.round(stage.height * 0.1) };
+  const safeArea: Box = {
+    x: safeInset.x,
+    y: safeInset.y,
+    width: stage.width - safeInset.x * 2,
+    height: stage.height - safeInset.y * 2,
+  };
+  const titleSafeArea: Box = {
+    x: titleInset.x,
+    y: titleInset.y,
+    width: stage.width - titleInset.x * 2,
+    height: stage.height - titleInset.y * 2,
+  };
+
+  const page: Box = {
+    x: Math.round((stage.width - pageWidth) / 2),
+    y: Math.round((stage.height - pageHeight) / 2),
+    width: Math.round(pageWidth),
+    height: Math.round(pageHeight),
+  };
+  // Landscape keeps its original footer position for backward compatibility.
+  // Vertical stages keep the project caption and watermark inside the 80%
+  // title-safe rectangle instead of the legacy bottom edge.
+  const captionY =
+    orientation === 'landscape'
+      ? Math.round(stage.height - 18 * scale)
+      : Math.round(titleSafeArea.y + titleSafeArea.height - 18 * scale);
   return {
     stage,
-    page: {
-      x: Math.round((stage.width - pageWidth) / 2),
-      y: Math.round((stage.height - pageHeight) / 2),
-      width: Math.round(pageWidth),
-      height: Math.round(pageHeight),
-    },
+    page,
     scale,
+    orientation,
+    safeArea,
+    titleSafeArea,
     cornerRadius:
       options.radius === undefined
         ? Math.max(2, Math.round(16 * scale))
         : Math.max(0, Math.round(options.radius * scale)),
-    captionY: Math.round(stage.height - 18 * scale),
-    captionFontPx: Math.max(8, Math.round(16 * scale)),
+    captionY,
+    captionLeft: orientation === 'landscape' ? page.x : titleSafeArea.x,
+    captionRight:
+      orientation === 'landscape' ? page.x + page.width : titleSafeArea.x + titleSafeArea.width,
+    captionFontPx: Math.max(8, Math.round((orientation === 'landscape' ? 16 : 18) * scale)),
   };
 }
