@@ -44,12 +44,17 @@ import {
   type PrerequisiteChain,
 } from './goal-progress.js';
 import {
+  decisionRuleFor,
   describeElement,
   isToggle,
   isViewSwitch,
   rankCandidates,
+  rejectionReasonFor,
   scoreCandidate,
   successConditionFor,
+  type ExcludedInteraction,
+  type ExcludedInteractionReason,
+  type InteractionDecisionRule,
   type InteractionExplanation,
   type InteractionOutcome,
 } from './scoring.js';
@@ -59,14 +64,19 @@ export type { GoalProgress, GoalStatus, PrerequisiteChain } from './goal-progres
 export {
   bestCandidate,
   compareCandidateOrder,
+  decisionRuleFor,
   describeElement,
   isToggle,
   isViewSwitch,
   rankCandidates,
+  rejectionReasonFor,
   scoreCandidate,
   successConditionFor,
   type CandidateDimensions,
   type CandidateScore,
+  type ExcludedInteraction,
+  type ExcludedInteractionReason,
+  type InteractionDecisionRule,
   type InteractionExplanation,
   type InteractionOutcome,
   type RankedCandidate,
@@ -604,13 +614,14 @@ interface ChoiceEvidence {
   pageUrl: string;
   element: DiscoveredElement;
   chosen: { score: number; reasons: string[] };
+  decisionRule: InteractionDecisionRule;
   alternatives: InteractionOutcome[];
 }
 
 type StepSource = {
   pageUrl: string;
   element: DiscoveredElement;
-} & Partial<Pick<ChoiceEvidence, 'chosen' | 'alternatives'>>;
+} & Partial<Pick<ChoiceEvidence, 'chosen' | 'decisionRule' | 'alternatives'>>;
 
 interface PlanContext {
   steps: JourneyStep[];
@@ -668,7 +679,12 @@ export interface NarrativePlan {
 export interface NarrativeDecision {
   fromPage: string;
   chosen: { pageUrl: string; score: number; reason: string } | null;
-  considered: Array<{ pageUrl: string; score: number; reason: string }>;
+  considered: Array<{
+    pageUrl: string;
+    score: number;
+    reason: string;
+    rejectionReason?: string;
+  }>;
 }
 
 export interface NarrativeDiagnostics {
@@ -680,6 +696,8 @@ export interface NarrativeDiagnostics {
   decisions: NarrativeDecision[];
   /** Ranked interaction choices in step order, with alternatives and success conditions. */
   interactions: InteractionExplanation[];
+  /** Controls deliberately not targeted, with stable reasons and redacted descriptions. */
+  excludedInteractions?: ExcludedInteraction[] | undefined;
   /** Objective controls split into already satisfied, executed, excluded or unplanned. */
   goals?: GoalProgress[] | undefined;
   /** Prerequisite chains unlocked by planned steps. */
@@ -775,12 +793,14 @@ export function planNarrativeDeterministic(
           score: source.chosen.score,
           reasons: [...source.chosen.reasons],
         },
+        decisionRule: source.decisionRule ?? 'only-candidate',
         alternatives: (source.alternatives ?? []).map((alternative) => ({
           ...alternative,
           target: alternative.target.startsWith('http')
             ? redactUrlForAi(alternative.target)
             : alternative.target,
           reasons: [...alternative.reasons],
+          ...(alternative.rejectionReason ? { rejectionReason: alternative.rejectionReason } : {}),
         })),
         successCondition: successConditionFor(source.element, parsed.data.action),
         successConditionStatus: 'predicted',
@@ -806,6 +826,7 @@ export function planNarrativeDeterministic(
         pagesVisited: [],
         decisions: [],
         interactions: [],
+        excludedInteractions: [],
         stoppedBecause: 'no-more-pages',
         confidence: {
           level: 'low',
@@ -942,10 +963,13 @@ export function planNarrativeDeterministic(
 
   return {
     steps: context.steps,
-    scenes,
+    scenes: scenes.map((scene) => ({ ...scene, pageUrl: redactUrlForAi(scene.pageUrl) })),
     notes,
     diagnostics: {
-      intent: context.intent,
+      intent: {
+        ...context.intent,
+        pages: context.intent.pages.map((url) => redactUrlForAi(url)),
+      },
       budget: {
         maxSteps: context.maxSteps,
         used: context.steps.length,
@@ -955,11 +979,21 @@ export function planNarrativeDeterministic(
         estimatedMs: context.steps.reduce((sum, step) => sum + estimateStepDurationMs(step), 0),
         targetMs: options.targetDurationMs ?? null,
       },
-      pagesVisited: [...context.visited],
+      pagesVisited: [...context.visited].map((url) => redactUrlForAi(url)),
       decisions: context.decisions,
       interactions: context.interactions,
-      ...(goals.length > 0 ? { goals } : {}),
-      ...(prerequisiteChains.length > 0 ? { prerequisiteChains } : {}),
+      excludedInteractions: describeExcludedInteractions(context),
+      ...(goals.length > 0
+        ? { goals: goals.map((goal) => ({ ...goal, pageUrl: redactUrlForAi(goal.pageUrl) })) }
+        : {}),
+      ...(prerequisiteChains.length > 0
+        ? {
+            prerequisiteChains: prerequisiteChains.map((chain) => ({
+              ...chain,
+              pageUrl: redactUrlForAi(chain.pageUrl),
+            })),
+          }
+        : {}),
       stoppedBecause,
       confidence: {
         level: confidenceLevel,
@@ -1150,21 +1184,31 @@ function tourPage(
       element: DiscoveredElement;
       score: number;
       reasons?: readonly string[];
+      rank?: number;
     }>,
-    chosen: { element: DiscoveredElement; score: number; reasons?: readonly string[] },
-  ): ChoiceEvidence => ({
-    pageUrl: page.url,
-    element: chosen.element,
-    chosen: { score: chosen.score, reasons: [...(chosen.reasons ?? [])] },
-    alternatives: ranked
-      .filter((entry) => elementKey(entry.element) !== elementKey(chosen.element))
-      .slice(0, 5)
-      .map((entry) => ({
+    chosen: {
+      element: DiscoveredElement;
+      score: number;
+      reasons?: readonly string[];
+      rank?: number;
+    },
+  ): ChoiceEvidence => {
+    const losers = ranked.filter(
+      (entry) => elementKey(entry.element) !== elementKey(chosen.element),
+    );
+    return {
+      pageUrl: page.url,
+      element: chosen.element,
+      chosen: { score: chosen.score, reasons: [...(chosen.reasons ?? [])] },
+      decisionRule: decisionRuleFor(chosen, losers[0]),
+      alternatives: losers.slice(0, 5).map((entry) => ({
         target: describeElement(entry.element),
         score: entry.score,
         reasons: [...(entry.reasons ?? [])],
+        rejectionReason: rejectionReasonFor(chosen, entry),
       })),
-  });
+    };
+  };
 
   /** Show a view's own best controls while it is the visible one. */
   const tourRevealed = (view: { elements: string[] }): void => {
@@ -1292,6 +1336,7 @@ function tourPage(
               score: 0,
               reasons: ['dismisses the open dialog so the tour can continue'],
             },
+            decisionRule: 'dialog-dismissal',
             alternatives: [],
           },
         )
@@ -1403,9 +1448,11 @@ function tourPage(
     if (!options.allowNavigation || remaining() <= 0) return;
     const next = chooseNextPage(context, page, activated, lastTop, isReachable);
     context.decisions.push({
-      fromPage: page.url,
-      chosen: next ? { pageUrl: next.page.url, score: next.score, reason: next.reason } : null,
-      considered: next?.considered ?? [],
+      fromPage: redactUrlForAi(page.url),
+      chosen: next
+        ? { pageUrl: redactUrlForAi(next.page.url), score: next.score, reason: next.reason }
+        : null,
+      considered: describePageConsidered(next),
     });
     if (!next) return;
     context.visited.add(next.page.url);
@@ -1474,6 +1521,7 @@ function tourPage(
                 score: 0,
                 reasons: [`required prerequisite for ${describeElement(unlocked)}`],
               },
+              decisionRule: 'prerequisite',
               alternatives: [],
             },
           )
@@ -1582,9 +1630,11 @@ function tourPage(
   if (options.allowNavigation && remaining() > 1 && !staysForGoal && !goalComplete) {
     const next = chooseNextPage(context, page, activated, lastTop, isReachable);
     context.decisions.push({
-      fromPage: page.url,
-      chosen: next ? { pageUrl: next.page.url, score: next.score, reason: next.reason } : null,
-      considered: next?.considered ?? [],
+      fromPage: redactUrlForAi(page.url),
+      chosen: next
+        ? { pageUrl: redactUrlForAi(next.page.url), score: next.score, reason: next.reason }
+        : null,
+      considered: describePageConsidered(next),
     });
     if (
       next &&
@@ -1614,6 +1664,7 @@ function tourPage(
           pageUrl: page.url,
           element: next.link,
           chosen: { score: next.score, reasons: [next.reason] },
+          decisionRule: 'page-transition',
           alternatives: next.considered
             .filter((entry) => entry.pageUrl !== next.page.url)
             .slice(0, 5)
@@ -1621,6 +1672,7 @@ function tourPage(
               target: entry.pageUrl,
               score: entry.score,
               reasons: [entry.reason],
+              rejectionReason: pageRejectionReason(next.score, entry),
             })),
         },
       );
@@ -1763,6 +1815,94 @@ function controlExcluded(context: PlanContext, key: string): boolean {
   return context.discovery.pages.some((page) =>
     page.elements.some((element) => elementKey(element) === key && isExcluded(context, element)),
   );
+}
+
+/** Why a losing page candidate came after the chosen transition. */
+function pageRejectionReason(
+  chosenScore: number,
+  candidate: { pageUrl: string; score: number },
+): string {
+  if (candidate.score !== chosenScore) return 'lower page score';
+  return 'alphabetical URL tie-break';
+}
+
+/** Page-decision alternatives with a stable rejection reason. */
+function describePageConsidered(
+  next: {
+    page: DiscoveredPage;
+    score: number;
+    considered: Array<{ pageUrl: string; score: number; reason: string }>;
+  } | null,
+): NarrativeDecision['considered'] {
+  if (!next) return [];
+  return next.considered.map((entry) => ({
+    pageUrl: redactUrlForAi(entry.pageUrl),
+    score: entry.score,
+    reason: entry.reason,
+    ...(entry.pageUrl !== next.page.url
+      ? { rejectionReason: pageRejectionReason(next.score, entry) }
+      : {}),
+  }));
+}
+
+/**
+ * Describe every discovered control the planner deliberately did not target.
+ * Group duplicate controls so an ambiguous pair reports one entry with count 2.
+ * Descriptions and URLs are redacted because diagnostics can be exported.
+ */
+function describeExcludedInteractions(context: PlanContext): ExcludedInteraction[] {
+  const entries = new Map<
+    string,
+    {
+      pageUrl: string;
+      target: string;
+      reasons: Set<ExcludedInteractionReason>;
+      count: number;
+    }
+  >();
+  for (const page of context.discovery.pages) {
+    const pageUrl = redactUrlForAi(page.url);
+    for (const element of page.elements) {
+      const reasons: ExcludedInteractionReason[] = [];
+      if (isExcluded(context, element)) reasons.push('viewer-excluded');
+      if (element.sensitive) reasons.push('sensitive');
+      if (element.disabled) reasons.push('disabled');
+      if (
+        element.hidden === true &&
+        element.requires === undefined &&
+        (element.requiresChain?.length ?? 0) === 0
+      ) {
+        reasons.push('hidden-without-prerequisite');
+      }
+      if (!element.unique) reasons.push('ambiguous-duplicate');
+      if (element.nameTruncated) reasons.push('truncated-name');
+      if (reasons.length === 0 && !element.targetable) reasons.push('not-targetable');
+      if (reasons.length === 0 && isSatisfiedBefore(element, page)) {
+        reasons.push('already-satisfied');
+      }
+      if (reasons.length === 0) continue;
+      const target = describeElement(element);
+      const key = `${pageUrl}\u0000${target}`;
+      const existing = entries.get(key);
+      if (existing) {
+        existing.count += 1;
+        for (const reason of reasons) existing.reasons.add(reason);
+      } else {
+        entries.set(key, {
+          pageUrl,
+          target,
+          reasons: new Set(reasons),
+          count: 1,
+        });
+      }
+    }
+  }
+  return [...entries.values()].slice(0, 100).map((entry) => ({
+    pageUrl: entry.pageUrl,
+    target: entry.target,
+    reasons: [...entry.reasons],
+    count: entry.count,
+  }));
 }
 
 /** Remove narrative references to steps that validation dropped from the plan. */

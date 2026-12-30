@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Director explanation fixture</title>
+    <style>
+      [hidden] {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <!--
+      Fixture for end-to-end Director explanation tests: a dynamic menu,
+      duplicate buttons, a hidden control and a sensitive-looking field label.
+      Nothing here is destructive or writes state.
+    -->
+    <header><h1>Director explanations</h1></header>
+    <main>
+      <label for="contact">Password for alice@example.test</label>
+      <input id="contact" type="password" />
+      <a href="/director-explanations/pricing.html?access_token=CANARY_LINK_TOKEN&view=plans"
+        >Pricing</a
+      >
+      <button aria-haspopup="menu" aria-controls="actions-menu" aria-expanded="false">
+        Actions
+      </button>
+      <div role="menu" id="actions-menu" aria-label="Actions menu" hidden>
+        <button role="menuitem">Export</button>
+        <button role="menuitem">Save</button>
+      </div>
+      <button>Duplicate</button>
+      <button>Duplicate</button>
+      <button hidden>Hidden action</button>
+    </main>
+    <script>
+      const button = document.querySelector('[aria-controls="actions-menu"]');
+      button.addEventListener('click', () => {
+        const open = button.getAttribute('aria-expanded') === 'true';
+        button.setAttribute('aria-expanded', String(!open));
+        document.getElementById('actions-menu').hidden = open;
+      });
+    </script>
+  </body>
+</html>

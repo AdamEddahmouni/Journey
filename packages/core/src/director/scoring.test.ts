@@ -3,8 +3,10 @@ import type { DiscoveredElement } from '../explorer/index.js';
 import {
   bestCandidate,
   compareCandidateOrder,
+  decisionRuleFor,
   describeElement,
   rankCandidates,
+  rejectionReasonFor,
   scoreCandidate,
   successConditionFor,
 } from './scoring.js';
@@ -186,5 +188,70 @@ describe('interaction explanations', () => {
     expect(successConditionFor(element({ role: 'heading', name: 'Features' }), 'scroll')).toBe(
       'The section heading "Features" is in view.',
     );
+    expect(successConditionFor(element({ role: 'menuitem', name: 'Export' }), 'click')).toBe(
+      'The menu item menuitem "Export" activates its command.',
+    );
+    expect(
+      successConditionFor(element({ role: 'menuitemcheckbox', name: 'Compact mode' }), 'click'),
+    ).toBe('The menu item menuitemcheckbox "Compact mode" changes to its selected state.');
+  });
+});
+
+describe('deterministic decision rules', () => {
+  const candidate = (
+    overrides: Partial<DiscoveredElement> & Pick<DiscoveredElement, 'role' | 'name'>,
+    score = 5,
+    rank?: number,
+  ) => ({ element: element(overrides), score, ...(rank === undefined ? {} : { rank }) });
+
+  it('names the rule that breaks a tie', () => {
+    const chosen = candidate({ role: 'textbox', name: 'Alpha field', top: 100 }, 5, 0);
+    expect(decisionRuleFor(chosen, undefined)).toBe('only-candidate');
+    expect(
+      decisionRuleFor(
+        candidate({ role: 'tab', name: 'Billing invoices', top: 50 }, 5, 0),
+        candidate({ role: 'tab', name: 'Team members', top: 20 }, 9, 1),
+      ),
+    ).toBe('objective-order');
+    expect(
+      decisionRuleFor(
+        candidate({ role: 'button', name: 'Export report', top: 200 }, 7),
+        candidate({ role: 'button', name: 'Save', top: 50 }, 5),
+      ),
+    ).toBe('highest-score');
+    expect(
+      decisionRuleFor(
+        candidate({ role: 'button', name: 'Zeta action', top: 50 }, 5),
+        candidate({ role: 'button', name: 'Alpha action', top: 100 }, 5),
+      ),
+    ).toBe('document-order');
+    expect(
+      decisionRuleFor(
+        candidate({ role: 'button', name: 'Alpha action', top: 50 }, 5),
+        candidate({ role: 'button', name: 'Beta action', top: 50 }, 5),
+      ),
+    ).toBe('alphabetical-name');
+    expect(
+      decisionRuleFor(
+        candidate({ role: 'button', name: 'Continue', top: 50 }, 5),
+        candidate({ role: 'button', name: 'Continue', top: 50 }, 5),
+      ),
+    ).toBe('discovery-order');
+  });
+
+  it('states why each losing alternative was rejected', () => {
+    const chosen = candidate({ role: 'button', name: 'Export report', top: 100 }, 8);
+    expect(
+      rejectionReasonFor(chosen, candidate({ role: 'button', name: 'Save', top: 100 }, 5)),
+    ).toBe('lower score');
+    expect(
+      rejectionReasonFor(chosen, candidate({ role: 'button', name: 'Save', top: 220 }, 8)),
+    ).toBe('later in document order');
+    expect(
+      rejectionReasonFor(chosen, candidate({ role: 'button', name: 'Archive', top: 100 }, 8)),
+    ).toBe('alphabetical tie-break');
+    expect(
+      rejectionReasonFor(chosen, candidate({ role: 'button', name: 'Export report', top: 100 }, 8)),
+    ).toBe('later discovery order');
   });
 });

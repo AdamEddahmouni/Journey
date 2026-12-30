@@ -173,12 +173,47 @@ export function describeElement(element: DiscoveredElement): string {
   return `${element.role} "${name}"`;
 }
 
+/** The deterministic rule that placed the chosen interaction first. */
+export type InteractionDecisionRule =
+  | 'objective-order'
+  | 'highest-score'
+  | 'document-order'
+  | 'alphabetical-name'
+  | 'discovery-order'
+  | 'only-candidate'
+  | 'prerequisite'
+  | 'dialog-dismissal'
+  | 'page-transition';
+
 /** One side of a ranked interaction choice: what it is, its score and why. */
 export interface InteractionOutcome {
   /** Control description, or a page URL when the choice was a page transition. */
   target: string;
   score: number;
   reasons: string[];
+  /** Why this outcome lost to the chosen one; present on alternatives only. */
+  rejectionReason?: string;
+}
+
+/** Why a control was left out of the planned interactions. */
+export type ExcludedInteractionReason =
+  | 'viewer-excluded'
+  | 'sensitive'
+  | 'disabled'
+  | 'hidden-without-prerequisite'
+  | 'ambiguous-duplicate'
+  | 'truncated-name'
+  | 'not-targetable'
+  | 'already-satisfied';
+
+/** One discovered control the planner deliberately did not target, and why. */
+export interface ExcludedInteraction {
+  pageUrl: string;
+  /** Redacted control description. */
+  target: string;
+  reasons: ExcludedInteractionReason[];
+  /** How many discovered controls share this page, target and exclusion reasons. */
+  count: number;
 }
 
 /** Why one ranked interaction won, what it beat and what counts as success. */
@@ -188,6 +223,8 @@ export interface InteractionExplanation {
   stepId: string;
   action: JourneyStep['action'];
   chosen: InteractionOutcome;
+  /** The deterministic tie-breaking rule that selected the winner. */
+  decisionRule: InteractionDecisionRule;
   /** Other ranked candidates, strongest first; page transitions record considered pages. */
   alternatives: InteractionOutcome[];
   successCondition: string;
@@ -196,6 +233,50 @@ export interface InteractionExplanation {
    * been verified on the application; runtime outcomes belong to a run.
    */
   successConditionStatus: 'predicted';
+}
+
+interface ComparisonCandidate {
+  element: Pick<DiscoveredElement, 'top' | 'name'>;
+  score: number;
+  rank?: number | undefined;
+}
+
+/** The deterministic ordering rule that placed `chosen` before `runnerUp`. */
+export function decisionRuleFor(
+  chosen: ComparisonCandidate,
+  runnerUp: ComparisonCandidate | undefined,
+): InteractionDecisionRule {
+  if (!runnerUp) return 'only-candidate';
+  if ((chosen.rank ?? 0) !== (runnerUp.rank ?? 0)) return 'objective-order';
+  if (chosen.score !== runnerUp.score) return 'highest-score';
+  if (chosen.element.top !== runnerUp.element.top) return 'document-order';
+  if (chosen.element.name.localeCompare(runnerUp.element.name) !== 0) {
+    return 'alphabetical-name';
+  }
+  return 'discovery-order';
+}
+
+/** Plain-language reason an alternative lost to the chosen candidate. */
+export function rejectionReasonFor(
+  chosen: ComparisonCandidate,
+  alternative: ComparisonCandidate,
+): string {
+  switch (decisionRuleFor(chosen, alternative)) {
+    case 'objective-order':
+      return 'later objective clause';
+    case 'highest-score':
+      return 'lower score';
+    case 'document-order':
+      return 'later in document order';
+    case 'alphabetical-name':
+      return 'alphabetical tie-break';
+    case 'discovery-order':
+      return 'later discovery order';
+    case 'only-candidate':
+      return 'not selected';
+    default:
+      return 'not selected';
+  }
 }
 
 /** Plain-language success condition for a planned step on one control. */
@@ -210,6 +291,12 @@ export function successConditionFor(
     case 'select':
       return `The control ${target} selects its planned option.`;
     case 'click':
+      if (element.role === 'menuitem') {
+        return `The menu item ${target} activates its command.`;
+      }
+      if (element.role === 'menuitemcheckbox' || element.role === 'menuitemradio') {
+        return `The menu item ${target} changes to its selected state.`;
+      }
       if (['checkbox', 'radio', 'switch'].includes(element.role)) {
         return `The control ${target} changes to its selected state.`;
       }

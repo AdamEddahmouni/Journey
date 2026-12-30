@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+### Added
+
+- Director explanations now name the deterministic `decisionRule` that selected each ranked
+  interaction, give a `rejectionReason` for every rejected alternative, cover dynamic menu and
+  prerequisite interactions, and list excluded, sensitive, disabled, hidden, duplicate and
+  already-satisfied controls under `diagnostics.excludedInteractions`. Scene, decision, goal and
+  prerequisite URLs are redacted like interaction explanations. Added real-browser end-to-end
+  fixtures that align every explanation with the planned step.
+
 ## [0.4.0] - 2026-12-30
 
 Release candidate for the integrated browser product; untagged and unpublished. Desktop agent work remains experimental and is not part of the qualified browser surface. See [docs/release/v0.4.0.md](docs/release/v0.4.0.md).
