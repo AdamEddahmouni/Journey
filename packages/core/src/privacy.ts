@@ -52,8 +52,9 @@ function findEmailLikeRange(token: string, from: number): { start: number; end: 
     if (start < at) {
       const nextAt = token.indexOf('@', at + 1);
       const domainEnd = nextAt === -1 ? token.length : nextAt;
-      const dot = token.indexOf('.', at + 1);
-      if (dot > at + 1 && dot < domainEnd - 1) {
+      // At least one domain character must precede the dot, so start at at + 2.
+      const dot = token.indexOf('.', at + 2);
+      if (dot !== -1 && dot < domainEnd - 1) {
         return { start, end: domainEnd };
       }
     }
