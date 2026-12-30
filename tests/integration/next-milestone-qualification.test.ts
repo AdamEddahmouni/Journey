@@ -1,6 +1,6 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   FreshReplayPermissionError,
@@ -501,7 +501,9 @@ describe('combined 0.5.0 qualification', () => {
     expect(isProtectedWatchPath(join(baselineDir, 'manifest.json'), protectedPaths)).toBe(true);
     expect(isProtectedWatchPath(`${reportPath}.tmp-123`, protectedPaths)).toBe(true);
     expect(isProtectedWatchPath(join(root, 'app', 'index.html'), protectedPaths)).toBe(false);
-    expect(resolve(root, '..', 'escape')).not.toBe(root);
+    expect(isProtectedWatchPath(join(outputDir, '..', 'staging', 'demo.mp4'), protectedPaths)).toBe(
+      false,
+    );
 
     const canary =
       'Bearer sk-canary-1234567890 mail alice@example.test url http://app.test/?access_token=CANARY_TOKEN';
@@ -509,6 +511,6 @@ describe('combined 0.5.0 qualification', () => {
     expect(redacted).not.toContain('sk-canary-1234567890');
     expect(redacted).not.toContain('alice@example.test');
     expect(redacted).not.toContain('CANARY_TOKEN');
-    expect(existsSync(root)).toBe(true);
+    expect(redacted).toContain('[redacted]');
   });
 });

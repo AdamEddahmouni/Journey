@@ -76,7 +76,11 @@ state-changing scene, missing source artifacts and cache invalidation.
   repetitions 1..N-1). Source recording and other scenarios have already exercised Chromium and
   FFmpeg, so cold/warm labels describe process ordering, not a cleared host cache.
 - Medians, minimum/maximum, mean and median absolute deviation (MAD) are reported. A single
-  repetition has no variability estimate.
+  repetition has no variability estimate. A performance claim is eligible only for a workload with
+  reused scenes that ran at least three paired repetitions and had a lower selective median;
+  single-repetition and two-repetition runs are emitted with `performanceClaimEligible: false` and
+  directional wording. `wallDifferencePercentOfFull` is the median paired wall delta divided by the
+  full-replay median, not the difference between two separately rounded medians.
 - Every output is verified:
   - `ffprobe` codec, dimensions, frame rate and frame count, plus a full `ffmpeg -f null` decode.
   - Every raw frame file exists and its count matches `frames.json` and the manifest; frame times
@@ -113,10 +117,10 @@ No provider calls, external uploads or paid services were used.
 Command: `pnpm benchmark:selective --label paired-2026-12-30 --reps 3 --scenarios small,multiple`.
 All outputs decoded and passed every verification check; there were zero failures.
 
-| Scenario   | Selective wall median (ms) | Full replay wall median (ms) | Median delta full−selective (ms) | Selective range (ms), MAD | Full range (ms), MAD | Cold selective/full (ms) | Warm selective/full median (ms) |
-| ---------- | -------------------------: | ---------------------------: | -------------------------------: | ------------------------- | -------------------- | -----------------------: | ------------------------------: |
-| `small`    |                      6,653 |                       10,032 |                   +3,404 (33.7%) | 6,628–7,081, 25           | 9,517–12,235, 515    |           6,653 / 12,235 |               6,854.5 / 9,774.5 |
-| `multiple` |                      8,010 |                        9,530 |                   +1,700 (15.9%) | 7,624–8,129, 119          | 9,390–9,829, 140     |            8,010 / 9,530 |               7,876.5 / 9,609.5 |
+| Scenario   | Selective wall median (ms) | Full replay wall median (ms) | Median delta full−selective (ms; % of full median) | Selective range (ms), MAD | Full range (ms), MAD | Cold selective/full (ms) | Warm selective/full median (ms) |
+| ---------- | -------------------------: | ---------------------------: | -------------------------------------------------: | ------------------------- | -------------------- | -----------------------: | ------------------------------: |
+| `small`    |                      6,653 |                       10,032 |                                     +3,404 (33.9%) | 6,628–7,081, 25           | 9,517–12,235, 515    |           6,653 / 12,235 |               6,854.5 / 9,774.5 |
+| `multiple` |                      8,010 |                        9,530 |                                     +1,700 (17.8%) | 7,624–8,129, 119          | 9,390–9,829, 140     |            8,010 / 9,530 |               7,876.5 / 9,609.5 |
 
 Individual repetition wall times (ms):
 
@@ -130,24 +134,28 @@ Individual repetition wall times (ms):
 
 Selective regeneration keeps source frames byte for byte for `overview`, `catalog` and `gallery`
 (or `overview` and `gallery` for `multiple`) and uses a fresh recapture for affected scenes. The
-wall-time reduction in these paired workloads comes from the capture phase (about 3.4 s less for
-`small` and 1.6 s less for `multiple`); export/render/encode are not reduced and were slightly
-higher for selective in these runs. The first `small` full-replay repetition was an outlier
-(12,235 ms vs 9,517–10,032 ms later); the warm medians still show lower selective wall time
-(6,854.5 ms vs 9,774.5 ms for `small`; 7,876.5 ms vs 9,609.5 ms for `multiple`).
+wall-time reduction in these paired workloads comes from the capture phase (median capture was
+about 3.4 s less for `small` and 1.6 s less for `multiple`; median wall delta was 3,404 ms and
+1,700 ms); export/render/encode are not reduced and were slightly higher for selective in these
+runs. The first `small` full-replay repetition was an outlier (12,235 ms vs 9,517–10,032 ms later);
+the warm medians still show lower selective wall time (6,854.5 ms vs 9,774.5 ms for `small`;
+7,876.5 ms vs 9,609.5 ms for `multiple`).
 
 **Qualified statements from this run:** for this four-scene fixture on this machine, selective
-regeneration had a lower median wall time than full replay for a one-scene rename (`small`, 33.7%
-lower) and for two non-adjacent changed scenes (`multiple`, 15.9% lower), with lower capture time
-and byte-identical reuse of unaffected frames. This is not a general speedup guarantee; see the
-limits below.
+regeneration had a lower paired median wall time than full replay for a one-scene rename (`small`,
+median paired delta 3,404 ms, 33.9% of the full-replay median) and for two non-adjacent changed
+scenes (`multiple`, median paired delta 1,700 ms, 17.8%), with lower capture time and
+byte-identical reuse of unaffected frames. This is not a general speedup guarantee; see the limits
+below.
 
 ## Scenario sweep results
 
 Command: `pnpm benchmark:selective --label sweep-2026-12-30 --reps 1 --scenarios
 large,navigation,scroll,presentation-fallback,viewport-fallback,session-fallback,reorder-fallback,cancellation,missing-artifacts,cache-invalidation`.
 All paired outputs passed verification and all utility checks passed. These rows have one
-repetition each and give directional evidence only (no variability estimate).
+repetition each and give directional evidence only: no variability estimate is available and the
+harness marks them `performanceClaimEligible: false` because fewer than three paired repetitions
+ran. The single-run percentages below are the wall delta divided by the full-replay wall time.
 
 | Scenario                | Mode                                          | Selective wall (ms) | Full replay wall (ms) | Delta (ms) | Capture selective/full (ms) | Export selective/full (ms) | Raw frames reused/recaptured | Output                              |
 | ----------------------- | --------------------------------------------- | ------------------: | --------------------: | ---------: | --------------------------: | -------------------------: | ---------------------------: | ----------------------------------- |
@@ -210,8 +218,9 @@ work with native portrait and square capture viewports. They are not repeated be
   no CPU pinning and no controlled background load. Cold/warm labels describe first-execution vs
   later-execution ordering in one harness process, not an OS-cold cache.
 - Only the `small` and `multiple` workloads have repeated paired measurements (3 repetitions).
-  The sweep and native-format results use one repetition each. Do not claim variability bounds for
-  them.
+  The sweep and native-format results use one repetition each; the current harness marks those rows
+  ineligible for performance claims and reports directional wording only. Do not claim variability
+  bounds for them.
 - Raw screencast frames are damage-driven: static scenes store very few frames, while animated
   scroll generated 23 recaptured frames in the `scroll` row. Reuse counts depend on the workload.
 - Selective regeneration still re-composes and re-encodes the whole video. Only browser capture of

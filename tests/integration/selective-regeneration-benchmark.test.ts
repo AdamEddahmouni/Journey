@@ -600,11 +600,19 @@ describe.skipIf(!enabled)('selective regeneration paired benchmark', () => {
     const medianSelective = computeStats(selectiveWalls).median;
     const medianFull = computeStats(fullWalls).median;
     const observedLower = medianSelective < medianFull;
+    const MIN_CLAIM_REPETITIONS = 3;
+    const claimEligible =
+      scenario.performanceClaimEligible && records.length >= MIN_CLAIM_REPETITIONS;
     const claimNote = !scenario.performanceClaimEligible
       ? 'No performance claim: this workload has no reused scene or is a full-replay fallback.'
-      : observedLower
-        ? 'Observed median selective wall time is lower for this paired workload on this machine; see workload limits and variability.'
-        : 'Observed median selective wall time is not lower for this workload in this run; make no speedup claim.';
+      : records.length < MIN_CLAIM_REPETITIONS
+        ? `Directional evidence only (${records.length} paired repetition${records.length === 1 ? '' : 's'}); at least ${MIN_CLAIM_REPETITIONS} paired repetitions are required for a performance claim.`
+        : observedLower
+          ? 'Observed median selective wall time is lower for this paired workload on this machine; see workload limits and variability.'
+          : 'Observed median selective wall time is not lower for this workload in this run; make no speedup claim.';
+    const medianDelta = computeStats(deltas).median;
+    const wallDifferencePercentOfFull =
+      medianFull === 0 ? 0 : Math.round((medianDelta / medianFull) * 1000) / 10;
     const lastSelective = records[records.length - 1]!.selective;
     const lastFull = records[records.length - 1]!.full;
     const scenarioReport: Record<string, unknown> = {
@@ -616,7 +624,7 @@ describe.skipIf(!enabled)('selective regeneration paired benchmark', () => {
       expectedFallbackReason: scenario.expectedFallbackReason ?? null,
       expectedRecapturedSceneIds: scenario.expectedRecapturedSceneIds,
       expectedReusedSceneIds: scenario.expectedReusedSceneIds,
-      performanceClaimEligible: scenario.performanceClaimEligible,
+      performanceClaimEligible: claimEligible,
       observedMedianSelectiveLower: observedLower,
       claimNote,
       reps: records.length,
@@ -644,10 +652,7 @@ describe.skipIf(!enabled)('selective regeneration paired benchmark', () => {
         selectiveWallMs: computeStats(selectiveWalls),
         fullWallMs: computeStats(fullWalls),
         wallDifferenceMs: computeStats(deltas),
-        wallDifferencePercentOfFull:
-          medianFull === 0
-            ? 0
-            : Math.round(((medianFull - medianSelective) / medianFull) * 1000) / 10,
+        wallDifferencePercentOfFull,
         selectiveCaptureMs: selectiveCapture,
         fullCaptureMs: fullCapture,
         selectiveExportMs: selectiveExport,

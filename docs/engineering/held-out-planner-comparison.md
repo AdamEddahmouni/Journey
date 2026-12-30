@@ -322,4 +322,3 @@ fulfillment 6/6, 0 grounding/ordering/repetition/safety/step-budget/continuity v
 fixture revision `fb28dc2fa216a5483526448e6cbe9da9a97d72af28d814e3a3333dfec36e00be`. This is the
 same workload and environment as the `screening-fix-2026-12-30` row above; timing varies between
 runs and is advisory.
-\n
