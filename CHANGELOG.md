@@ -51,6 +51,13 @@ All notable changes to this project are documented here. The format is based on 
   sends `x-api-key` with `anthropic-version: 2023-06-01` instead of a Bearer token, and the default
   endpoints for xAI, Perplexity and Together now match their documented OpenAI-compatible URLs.
   Providers remain fixture-tested only, not live-qualified.
+- Public `@journey/sdk` programmatic interface: model-free validation, deterministic and manual
+  planning, recording, export, redacted failure diagnostics and recovery plans, drift baselines,
+  comparison, reviewed repair, regeneration plans, selective regeneration, batch runs, watch
+  workflows, typed progress events, cancellation and capability discovery. State-changing baseline
+  replacement, rollback, repair and replacement regeneration require explicit confirmations.
+  Includes an independent external consumer example (`examples/sdk-consumer`), a packed-consumer
+  verification script with a headless GitHub Actions workflow, and SDK/automation documentation.
 
 ## [0.4.0] - 2026-12-30
 

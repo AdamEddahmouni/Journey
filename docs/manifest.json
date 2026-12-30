@@ -67,6 +67,7 @@
     { "path": "docs/usage/mcp.md", "section": "usage", "status": "current" },
     { "path": "docs/usage/project-format.md", "section": "usage", "status": "current" },
     { "path": "docs/usage/quick-start.md", "section": "usage", "status": "current" },
+    { "path": "docs/usage/sdk.md", "section": "usage", "status": "current" },
     { "path": "docs/usage/studio.md", "section": "usage", "status": "current" },
     { "path": "docs/usage/troubleshooting.md", "section": "usage", "status": "current" },
 
@@ -453,6 +454,11 @@
     { "path": "brand/motion-identity.md", "section": "specialized", "status": "current" },
     { "path": "brand/review.md", "section": "specialized", "status": "historical" },
     { "path": "examples/README.md", "section": "specialized", "status": "current" },
+    {
+      "path": "examples/sdk-consumer/README.md",
+      "section": "specialized",
+      "status": "current"
+    },
     {
       "path": "examples/showcases/grafana/README.md",
       "section": "specialized",
