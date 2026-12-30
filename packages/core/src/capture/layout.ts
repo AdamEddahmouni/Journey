@@ -33,7 +33,11 @@ export interface StageLayout {
   /** 80% title-safe rectangle: keep text and captions inside this area. */
   titleSafeArea: Box;
   cornerRadius: number;
+  /** Text baseline for project captions and the watermark; safe-area aware. */
   captionY: number;
+  /** Horizontal start/end bounds for project captions and the watermark. */
+  captionLeft: number;
+  captionRight: number;
   captionFontPx: number;
 }
 
@@ -119,14 +123,22 @@ export function stageLayout(
     height: stage.height - titleInset.y * 2,
   };
 
+  const page: Box = {
+    x: Math.round((stage.width - pageWidth) / 2),
+    y: Math.round((stage.height - pageHeight) / 2),
+    width: Math.round(pageWidth),
+    height: Math.round(pageHeight),
+  };
+  // Landscape keeps its original footer position for backward compatibility.
+  // Vertical stages keep the project caption and watermark inside the 80%
+  // title-safe rectangle instead of the legacy bottom edge.
+  const captionY =
+    orientation === 'landscape'
+      ? Math.round(stage.height - 18 * scale)
+      : Math.round(titleSafeArea.y + titleSafeArea.height - 18 * scale);
   return {
     stage,
-    page: {
-      x: Math.round((stage.width - pageWidth) / 2),
-      y: Math.round((stage.height - pageHeight) / 2),
-      width: Math.round(pageWidth),
-      height: Math.round(pageHeight),
-    },
+    page,
     scale,
     orientation,
     safeArea,
@@ -135,7 +147,10 @@ export function stageLayout(
       options.radius === undefined
         ? Math.max(2, Math.round(16 * scale))
         : Math.max(0, Math.round(options.radius * scale)),
-    captionY: Math.round(stage.height - 18 * scale),
+    captionY,
+    captionLeft: orientation === 'landscape' ? page.x : titleSafeArea.x,
+    captionRight:
+      orientation === 'landscape' ? page.x + page.width : titleSafeArea.x + titleSafeArea.width,
     captionFontPx: Math.max(8, Math.round((orientation === 'landscape' ? 16 : 18) * scale)),
   };
 }

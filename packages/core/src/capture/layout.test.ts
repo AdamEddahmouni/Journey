@@ -62,6 +62,15 @@ describe('stage layout', () => {
     expect(layout.safeArea).toEqual({ x: 54, y: 96, width: 972, height: 1_728 });
     expect(layout.titleSafeArea).toEqual({ x: 108, y: 192, width: 864, height: 1_536 });
     expect(layout.captionFontPx).toBe(18);
+    expect(layout.captionY).toBe(1_710);
+    expect(layout.captionLeft).toBe(layout.titleSafeArea.x);
+    expect(layout.captionRight).toBe(layout.titleSafeArea.x + layout.titleSafeArea.width);
+    expect(layout.captionY - layout.captionFontPx / 2).toBeGreaterThanOrEqual(
+      layout.titleSafeArea.y,
+    );
+    expect(layout.captionY + layout.captionFontPx / 2).toBeLessThanOrEqual(
+      layout.titleSafeArea.y + layout.titleSafeArea.height,
+    );
   });
 
   it('uses the vertical scale and native square page for a square stage', () => {
@@ -73,6 +82,15 @@ describe('stage layout', () => {
     expect(layout.safeArea).toEqual({ x: 54, y: 54, width: 972, height: 972 });
     expect(layout.titleSafeArea).toEqual({ x: 108, y: 108, width: 864, height: 864 });
     expect(layout.captionFontPx).toBe(18);
+    expect(layout.captionY).toBe(954);
+    expect(layout.captionLeft).toBe(layout.titleSafeArea.x);
+    expect(layout.captionRight).toBe(layout.titleSafeArea.x + layout.titleSafeArea.width);
+    expect(layout.captionY - layout.captionFontPx / 2).toBeGreaterThanOrEqual(
+      layout.titleSafeArea.y,
+    );
+    expect(layout.captionY + layout.captionFontPx / 2).toBeLessThanOrEqual(
+      layout.titleSafeArea.y + layout.titleSafeArea.height,
+    );
   });
 });
 

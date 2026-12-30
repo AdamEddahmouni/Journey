@@ -102,8 +102,8 @@ encoder requires even dimensions, and large stages cost proportionally more memo
 1920x1080 is the qualified default. Native landscape 1920x1080, portrait 1080x1920 and square
 1080x1080 recordings are verified by real Chromium capture, FFprobe dimensions, full decode and
 sampled visual review. Portrait and square stages use the 1080px short side as the design scale
-and keep captions and overlay text inside the 80% title-safe area; brand marks stay inside the 90%
-action-safe area. Landscape output keeps its original layout.
+and keep the project caption, watermark, captions and overlay text inside the 80% title-safe area;
+brand marks stay inside the 90% action-safe area. Landscape output keeps its original layout.
 
 ```json
 "presentation": {

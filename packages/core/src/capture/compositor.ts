@@ -770,9 +770,9 @@ export function drawStage(ctx: SKRSContext2D, state: DrawState): void {
   ctx.font = `500 ${layout.captionFontPx}px "Segoe UI", system-ui, sans-serif`;
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
-  ctx.fillText(state.caption, page.x, layout.captionY);
+  ctx.fillText(state.caption, layout.captionLeft, layout.captionY);
   ctx.textAlign = 'right';
-  ctx.fillText('Made with Journey', page.x + page.width, layout.captionY);
+  ctx.fillText('Made with Journey', layout.captionRight, layout.captionY);
   ctx.textAlign = 'left';
 }
 
