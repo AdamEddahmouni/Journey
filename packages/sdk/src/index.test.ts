@@ -11,9 +11,12 @@ import {
 import {
   CORE_VERSION,
   PRESENTATION_PRESETS,
+  SdkCancelledError,
   SdkConfirmationError,
   SdkError,
+  SdkValidationError,
   createJourney,
+  isSdkError,
   projectSchema,
   type BatchReport,
   type JourneyProject,
@@ -665,5 +668,189 @@ describe('SDK batch and watch workflows', () => {
     controller.abort();
     expect(watcher.closed).toBe(true);
     await watcher.close();
+  });
+});
+
+describe('SDK errors, configuration and provider isolation', () => {
+  it('exposes structured error classes with stable JSON output', () => {
+    const validation = new SdkValidationError('config', 'bad config', {
+      details: { option: 'runsDir' },
+    });
+    expect(validation).toBeInstanceOf(SdkError);
+    expect(validation).toBeInstanceOf(SdkValidationError);
+    expect(validation.name).toBe('SdkValidationError');
+    expect(validation.code).toBe('config');
+    expect(validation.toJSON()).toEqual({
+      name: 'SdkValidationError',
+      code: 'config',
+      message: 'bad config',
+      details: { option: 'runsDir' },
+    });
+    expect(isSdkError(validation)).toBe(true);
+    expect(isSdkError(new Error('plain'))).toBe(false);
+    expect(isSdkError(null)).toBe(false);
+
+    const cancelled = new SdkCancelledError();
+    expect(cancelled.code).toBe('cancelled');
+    expect(cancelled.name).toBe('SdkCancelledError');
+    expect(cancelled.toJSON()).toEqual({
+      name: 'SdkCancelledError',
+      code: 'cancelled',
+      message: 'Operation cancelled.',
+    });
+    expect(isSdkError(cancelled)).toBe(true);
+
+    const confirmation = new SdkConfirmationError('confirm first');
+    expect(confirmation.toJSON()).toEqual({
+      name: 'SdkConfirmationError',
+      code: 'confirmation-required',
+      message: 'confirm first',
+    });
+    expect('cause' in validation.toJSON()).toBe(false);
+  });
+
+  it('validates configuration, option objects, signals and watch inputs before work starts', async () => {
+    expect(() => createJourney(null as never)).toThrow(SdkValidationError);
+    expect(() => createJourney([] as never)).toThrow(SdkValidationError);
+    expect(() => createJourney({ runsDir: '   ' })).toThrow(/runsDir/i);
+    expect(() => createJourney({ baselineDir: 42 as never })).toThrow(SdkValidationError);
+    expect(() => createJourney({ apiKey: 'not-allowed' } as never)).toThrow(
+      /Unknown createJourney option/,
+    );
+    expect(() => createJourney({ apiKey: 'not-allowed' } as never)).toThrow(SdkValidationError);
+
+    const journey = createJourney({ runsDir: tempDir() });
+    await expect(journey.plan(null as never)).rejects.toMatchObject({
+      code: 'invalid-request',
+    });
+    await expect(
+      journey.plan({ url: 'http://app.test/', signal: {} as never }),
+    ).rejects.toMatchObject({ code: 'invalid-signal' });
+    await expect(journey.record(projectInput(), null as never)).rejects.toMatchObject({
+      code: 'invalid-request',
+    });
+    await expect(journey.exportRun(tempDir(), null as never)).rejects.toMatchObject({
+      code: 'invalid-request',
+    });
+    await expect(journey.batch.record('batch.json', null as never)).rejects.toMatchObject({
+      code: 'invalid-request',
+    });
+    expect(() => journey.watch(null as never)).toThrow(SdkValidationError);
+    expect(() => journey.watch({ configPath: 'batch.json', signal: {} as never })).toThrow(
+      /AbortSignal/i,
+    );
+    expect(() =>
+      journey.watch({ configPath: 'batch.json', watchPaths: 'not-an-array' as never }),
+    ).toThrow(/watchPaths/i);
+    expect(() => journey.watch({ configPath: 'batch.json', debounceMs: -1 })).toThrow(
+      /debounceMs/i,
+    );
+    expect(() => journey.watch({ configPath: 'batch.json', concurrency: 0 })).toThrow(
+      /concurrency/i,
+    );
+    await expect(journey.drift.createBaseline('run', null as never)).rejects.toMatchObject({
+      code: 'invalid-request',
+    });
+    await expect(journey.drift.compare('run', null as never)).rejects.toMatchObject({
+      code: 'invalid-request',
+    });
+    await expect(journey.drift.accept('run', null as never)).rejects.toMatchObject({
+      code: 'invalid-request',
+    });
+    await expect(journey.drift.rollback(null as never)).rejects.toMatchObject({
+      code: 'invalid-request',
+    });
+    expect(() => journey.drift.previewRepair({}, null as never)).toThrow(SdkValidationError);
+    expect(() => journey.drift.applyRepair('project.json', null as never)).toThrow(
+      SdkValidationError,
+    );
+    expect(() => journey.drift.planRegeneration(null as never)).toThrow(SdkValidationError);
+    await expect(journey.drift.regenerate(null as never)).rejects.toMatchObject({
+      code: 'invalid-request',
+    });
+  });
+
+  it('turns a pre-aborted signal into SdkCancelledError before work or events', async () => {
+    const journey = createJourney({ runsDir: tempDir() });
+    const controller = new AbortController();
+    controller.abort();
+    const events: SdkEvent[] = [];
+    await expect(
+      journey.plan({
+        url: 'http://app.test/',
+        mode: 'manual',
+        manualSteps: projectInput().steps,
+        signal: controller.signal,
+        onEvent: (event) => events.push(event),
+      }),
+    ).rejects.toBeInstanceOf(SdkCancelledError);
+    expect(events).toEqual([]);
+    await expect(
+      journey.record(projectInput(), { signal: controller.signal }),
+    ).rejects.toMatchObject({ code: 'cancelled', name: 'SdkCancelledError' });
+    await expect(
+      journey.batch.record('batch.json', { signal: controller.signal }),
+    ).rejects.toBeInstanceOf(SdkCancelledError);
+    await expect(
+      journey.drift.regenerate({
+        sourceRunDir: 'missing',
+        project: projectInput(),
+        outDir: 'out',
+        signal: controller.signal,
+      }),
+    ).rejects.toBeInstanceOf(SdkCancelledError);
+  });
+
+  it('keeps provider configuration isolated from the model-free engine', async () => {
+    const previousKey = process.env['OPENAI_API_KEY'];
+    const previousProvider = process.env['JOURNEY_AI_PROVIDER'];
+    const originalFetch = globalThis.fetch;
+    let fetchCalls = 0;
+    globalThis.fetch = (async () => {
+      fetchCalls += 1;
+      throw new Error('unexpected network call');
+    }) as typeof fetch;
+    try {
+      process.env['OPENAI_API_KEY'] = 'test-fixture-not-a-real-key';
+      process.env['JOURNEY_AI_PROVIDER'] = 'openai';
+      const journey = createJourney();
+      expect(journey.capabilities().operations.planning).toEqual({
+        modes: ['automatic', 'manual'],
+        modelFree: true,
+        aiProviders: false,
+      });
+      expect(journey.capabilities().safety.modelProviders).toBe(false);
+      expect(journey.validateProject(projectInput()).valid).toBe(true);
+      const result = await journey.plan({
+        url: 'http://app.test/',
+        mode: 'manual',
+        manualSteps: projectInput().steps,
+      });
+      expect(result.modelFree).toBe(true);
+      expect(fetchCalls).toBe(0);
+      for (const option of ['ai', 'provider', 'model', 'apiKey', 'baseUrl']) {
+        await expect(
+          journey.plan({ url: 'http://app.test/', [option]: 'openai' } as never),
+        ).rejects.toMatchObject({ code: 'unsupported-option' });
+      }
+      expect(fetchCalls).toBe(0);
+    } finally {
+      globalThis.fetch = originalFetch;
+      if (previousKey === undefined) delete process.env['OPENAI_API_KEY'];
+      else process.env['OPENAI_API_KEY'] = previousKey;
+      if (previousProvider === undefined) delete process.env['JOURNEY_AI_PROVIDER'];
+      else process.env['JOURNEY_AI_PROVIDER'] = previousProvider;
+    }
+  });
+
+  it('keeps package engine metadata aligned with the reported Node support range', () => {
+    const manifest = JSON.parse(
+      readFileSync(join(process.cwd(), 'packages', 'sdk', 'package.json'), 'utf8'),
+    ) as { engines?: { node?: string }; private?: boolean; exports?: Record<string, unknown> };
+    const capabilities = createJourney().capabilities();
+    expect(manifest.engines?.node).toBe(capabilities.runtime.supportedNodeRange);
+    expect(capabilities.runtime.minimumNodeVersion).toBe('22.13');
+    expect(manifest.private).toBe(true);
+    expect(Object.keys(manifest.exports ?? {})).toEqual(['.']);
   });
 });

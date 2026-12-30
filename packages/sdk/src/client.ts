@@ -63,7 +63,18 @@ import {
   type JourneyProject,
   type PresentationPreset,
 } from '@journey/protocol';
-import { SdkConfirmationError, SdkError } from './errors.js';
+import { SdkCancelledError, SdkConfirmationError, SdkError, SdkValidationError } from './errors.js';
+import {
+  asCancellation,
+  assertDurationOption,
+  assertOptionsObject,
+  assertSignal,
+  isRecord,
+  parseHttpUrl,
+  resolveConcurrency,
+  resolveWatchPaths,
+  throwIfAborted,
+} from './input.js';
 import {
   completeEvent,
   emitEvent,
@@ -107,33 +118,6 @@ import {
 
 const MAX_PROJECT_FILE_BYTES = 8 * 1024 * 1024;
 
-function throwIfAborted(signal: AbortSignal | undefined): void {
-  if (signal?.aborted) {
-    throw new SdkError('cancelled', 'Operation cancelled.', { cause: signal.reason });
-  }
-}
-
-function parseHttpUrl(value: string, label = 'url'): string {
-  if (typeof value !== 'string' || value.trim() === '') {
-    throw new SdkError('invalid-url', `${label} must be a non-empty http(s) URL.`);
-  }
-  let parsed: URL;
-  try {
-    parsed = new URL(value);
-  } catch (error) {
-    throw new SdkError('invalid-url', `${label} must be an absolute http(s) URL.`, {
-      cause: error,
-    });
-  }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new SdkError('invalid-url', `${label} must use http or https.`);
-  }
-  if (parsed.username !== '' || parsed.password !== '') {
-    throw new SdkError('invalid-url', `${label} must not contain credentials.`);
-  }
-  return parsed.toString();
-}
-
 function readProjectDocumentFile(pathInput: string): unknown {
   if (typeof pathInput !== 'string' || pathInput.trim() === '') {
     throw new SdkError('project.invalid-path', 'Project path must be a non-empty string.');
@@ -169,10 +153,6 @@ function readProjectDocumentFile(pathInput: string): unknown {
       cause: error,
     });
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function parseProjectDocument(input: unknown): JourneyProject {
@@ -387,26 +367,32 @@ function createBatchApi(): SdkBatchApi {
   return {
     loadConfig(configPath: string): LoadedBatchConfig {
       if (typeof configPath !== 'string' || configPath.trim() === '') {
-        throw new SdkError('config', 'A batch config path is required.');
+        throw new SdkValidationError('config', 'A batch config path is required.');
       }
       return loadBatchConfig(resolve(configPath));
     },
     async record(configPath: string, options: SdkBatchRecordOptions = {}): Promise<SdkBatchResult> {
+      assertOptionsObject(options, 'batch.record options');
+      const signal = assertSignal(options.signal, 'batch.record signal');
       const operation: SdkOperation = 'batch';
-      throwIfAborted(options.signal);
+      throwIfAborted(signal, 'Batch recording');
       const started = performance.now();
       emitEvent(options.onEvent, startEvent(operation));
       try {
         if (typeof configPath !== 'string' || configPath.trim() === '') {
-          throw new SdkError('config', 'A batch config path is required.');
+          throw new SdkValidationError('config', 'A batch config path is required.');
         }
         const loaded = loadBatchConfig(resolve(configPath));
-        const concurrency = options.concurrency ?? loaded.concurrency;
+        const concurrency = resolveConcurrency(
+          options.concurrency,
+          loaded.concurrency,
+          MAX_BATCH_CONCURRENCY,
+        );
         const report = await executeBatchRecording({
           loaded,
           concurrency,
           skipExport: options.skipExport === true,
-          signal: options.signal,
+          signal,
           operation,
           onEvent: options.onEvent,
         });
@@ -418,23 +404,27 @@ function createBatchApi(): SdkBatchApi {
         );
         return { config: loaded, report };
       } catch (error) {
-        emitEvent(options.onEvent, errorEvent(operation, error));
-        throw error;
+        const failure = asCancellation(error, signal);
+        emitEvent(options.onEvent, errorEvent(operation, failure));
+        throw failure;
       }
     },
   };
 }
 
 function watch(options: SdkWatchOptions): SdkWatcher {
-  if (options === null || typeof options !== 'object') {
-    throw new SdkError('invalid-request', 'watch requires an options object.');
-  }
+  assertOptionsObject(options, 'watch options');
   if (typeof options.configPath !== 'string' || options.configPath.trim() === '') {
-    throw new SdkError('config', 'watch requires a configPath.');
+    throw new SdkValidationError('config', 'watch requires a configPath.');
   }
-  throwIfAborted(options.signal);
+  const signal = assertSignal(options.signal, 'watch signal');
+  throwIfAborted(signal, 'Watch');
+  const extraWatchPaths = resolveWatchPaths(options.watchPaths);
+  assertDurationOption(options.debounceMs, 'debounceMs', { allowZero: true });
+  if (options.concurrency !== undefined) {
+    resolveConcurrency(options.concurrency, 1, MAX_BATCH_CONCURRENCY);
+  }
   const configPath = resolve(options.configPath);
-  const extraWatchPaths = (options.watchPaths ?? []).map((watchPath) => resolve(watchPath));
   const initial = loadBatchConfig(configPath);
   assertWatchPathsDoNotOverlapOutputs(initial, extraWatchPaths);
 
@@ -485,7 +475,11 @@ function watch(options: SdkWatchOptions): SdkWatcher {
         );
         const report = await executeBatchRecording({
           loaded,
-          concurrency: options.concurrency ?? loaded.concurrency,
+          concurrency: resolveConcurrency(
+            options.concurrency,
+            loaded.concurrency,
+            MAX_BATCH_CONCURRENCY,
+          ),
           skipExport: options.skipExport === true,
           signal: controller.signal,
           operation,
@@ -503,7 +497,8 @@ function watch(options: SdkWatchOptions): SdkWatcher {
           // A progress listener must never change a cycle's outcome.
         }
       } catch (error) {
-        onError(error);
+        const failure = asCancellation(error, controller.signal);
+        if (!closed && !controller.signal.aborted) onError(failure);
       } finally {
         cycleAbort.signal.removeEventListener('abort', abortCycle);
       }
@@ -546,21 +541,21 @@ function watch(options: SdkWatchOptions): SdkWatcher {
   const close = (): Promise<void> => {
     if (closePromise !== undefined) return closePromise;
     closed = true;
-    options.signal?.removeEventListener('abort', handleSignalAbort);
+    signal?.removeEventListener('abort', handleSignalAbort);
     try {
       watcher.close();
     } catch (error) {
       onError(error);
     }
-    cycleAbort.abort(new SdkError('cancelled', 'Watch stopped.'));
+    cycleAbort.abort(new SdkCancelledError('Watch stopped.'));
     closePromise = Promise.resolve(activeCycle?.catch(() => {})).then(() => undefined);
     return closePromise;
   };
 
-  if (options.signal?.aborted) {
+  if (signal?.aborted) {
     void close();
   } else {
-    options.signal?.addEventListener('abort', handleSignalAbort, { once: true });
+    signal?.addEventListener('abort', handleSignalAbort, { once: true });
   }
 
   return {
@@ -584,8 +579,9 @@ function createDriftApi(defaultBaselineDir: string | undefined): SdkDriftApi {
       runDir: string,
       options: SdkDriftBaselineCreateOptions = {},
     ): Promise<SdkDriftBaselineResult> {
+      assertOptionsObject(options, 'drift.createBaseline options');
       if (typeof runDir !== 'string' || runDir.trim() === '') {
-        throw new SdkError('config', 'createBaseline requires a run directory path.');
+        throw new SdkValidationError('config', 'createBaseline requires a run directory path.');
       }
       const baselineDir = baselineDirectory(options.baselineDir);
       const operation: SdkOperation = 'drift.baseline.create';
@@ -621,8 +617,9 @@ function createDriftApi(defaultBaselineDir: string | undefined): SdkDriftApi {
       runDir: string,
       options: SdkDriftCompareOptions = {},
     ): Promise<SdkDriftCompareResult> {
+      assertOptionsObject(options, 'drift.compare options');
       if (typeof runDir !== 'string' || runDir.trim() === '') {
-        throw new SdkError('config', 'compare requires a candidate run directory path.');
+        throw new SdkValidationError('config', 'compare requires a candidate run directory path.');
       }
       const baselineDir = baselineDirectory(options.baselineDir);
       const operation: SdkOperation = 'drift.baseline.compare';
@@ -656,20 +653,21 @@ function createDriftApi(defaultBaselineDir: string | undefined): SdkDriftApi {
     },
 
     async accept(runDir: string, options: SdkDriftAcceptOptions) {
-      if (options === null || typeof options !== 'object') {
-        throw new SdkError('invalid-request', 'accept requires options with reviewer.');
-      }
+      assertOptionsObject(options, 'accept options with reviewer');
       if (options.confirmReplace !== true) {
         throw new SdkConfirmationError(
           'Accepting a baseline replaces the reviewed baseline. Review the comparison and pass confirmReplace: true.',
         );
       }
       if (typeof runDir !== 'string' || runDir.trim() === '') {
-        throw new SdkError('config', 'accept requires a candidate run directory path.');
+        throw new SdkValidationError('config', 'accept requires a candidate run directory path.');
       }
       const reviewer = typeof options.reviewer === 'string' ? options.reviewer.trim() : '';
       if (reviewer === '') {
-        throw new SdkError('config', 'Accepting a baseline requires a non-empty reviewer name.');
+        throw new SdkValidationError(
+          'config',
+          'Accepting a baseline requires a non-empty reviewer name.',
+        );
       }
       const baselineDir = baselineDirectory(options.baselineDir);
       const operation: SdkOperation = 'drift.baseline.accept';
@@ -693,9 +691,7 @@ function createDriftApi(defaultBaselineDir: string | undefined): SdkDriftApi {
     },
 
     async rollback(options: SdkDriftRollbackOptions) {
-      if (options === null || typeof options !== 'object') {
-        throw new SdkError('invalid-request', 'rollback requires options.');
-      }
+      assertOptionsObject(options, 'rollback options');
       if (options.confirmRollback !== true) {
         throw new SdkConfirmationError(
           'Rolling back replaces the current baseline with the previous backup. Pass confirmRollback: true.',
@@ -720,9 +716,7 @@ function createDriftApi(defaultBaselineDir: string | undefined): SdkDriftApi {
     },
 
     previewRepair(projectInput: unknown, options: SdkRepairProposalOptions) {
-      if (options === null || typeof options !== 'object') {
-        throw new SdkError('invalid-request', 'previewRepair requires options.');
-      }
+      assertOptionsObject(options, 'previewRepair options');
       const document =
         typeof projectInput === 'string' ? readProjectDocumentFile(projectInput) : projectInput;
       return buildRepairProposalCore(document, {
@@ -738,19 +732,17 @@ function createDriftApi(defaultBaselineDir: string | undefined): SdkDriftApi {
     },
 
     applyRepair(projectPath: string, options: SdkRepairApplyOptions) {
-      if (options === null || typeof options !== 'object') {
-        throw new SdkError('invalid-request', 'applyRepair requires options.');
-      }
+      assertOptionsObject(options, 'applyRepair options');
       if (options.confirmWrite !== true) {
         throw new SdkConfirmationError(
           'Applying a repair writes a project file. Review the proposal and pass confirmWrite: true.',
         );
       }
       if (typeof projectPath !== 'string' || projectPath.trim() === '') {
-        throw new SdkError('config', 'applyRepair requires a project file path.');
+        throw new SdkValidationError('config', 'applyRepair requires a project file path.');
       }
       if (typeof options.outPath !== 'string' || options.outPath.trim() === '') {
-        throw new SdkError('config', 'applyRepair requires an explicit outPath.');
+        throw new SdkValidationError('config', 'applyRepair requires an explicit outPath.');
       }
       const resolvedProject = resolve(projectPath);
       const operation: SdkOperation = 'drift.repair.apply';
@@ -781,14 +773,15 @@ function createDriftApi(defaultBaselineDir: string | undefined): SdkDriftApi {
     },
 
     planRegeneration(options: SdkRegenerationPlanOptions): RegenerationPlan {
-      if (options === null || typeof options !== 'object') {
-        throw new SdkError('invalid-request', 'planRegeneration requires options.');
-      }
+      assertOptionsObject(options, 'planRegeneration options');
       if (typeof options.sourceRunDir !== 'string' || options.sourceRunDir.trim() === '') {
-        throw new SdkError('config', 'planRegeneration requires a sourceRunDir.');
+        throw new SdkValidationError('config', 'planRegeneration requires a sourceRunDir.');
       }
       if (options.project !== undefined && options.projectPath !== undefined) {
-        throw new SdkError('invalid-request', 'Provide either project or projectPath, not both.');
+        throw new SdkValidationError(
+          'invalid-request',
+          'Provide either project or projectPath, not both.',
+        );
       }
       let projectDocument: unknown;
       if (options.projectPath !== undefined) {
@@ -814,23 +807,25 @@ function createDriftApi(defaultBaselineDir: string | undefined): SdkDriftApi {
     },
 
     async regenerate(options: SdkRegenerateOptions): Promise<RegenerateSelectivelyResult> {
-      if (options === null || typeof options !== 'object') {
-        throw new SdkError('invalid-request', 'regenerate requires options.');
-      }
-      throwIfAborted(options.signal);
+      assertOptionsObject(options, 'regenerate options');
+      const signal = assertSignal(options.signal, 'regenerate signal');
+      throwIfAborted(signal, 'Regeneration');
       if (options.replace === true && options.confirmReplace !== true) {
         throw new SdkConfirmationError(
           'Replacing an existing output directory during regeneration needs explicit confirmation. Pass confirmReplace: true with replace: true.',
         );
       }
       if (typeof options.sourceRunDir !== 'string' || options.sourceRunDir.trim() === '') {
-        throw new SdkError('config', 'regenerate requires a sourceRunDir.');
+        throw new SdkValidationError('config', 'regenerate requires a sourceRunDir.');
       }
       if (typeof options.outDir !== 'string' || options.outDir.trim() === '') {
-        throw new SdkError('config', 'regenerate requires an outDir.');
+        throw new SdkValidationError('config', 'regenerate requires an outDir.');
       }
       if (options.project !== undefined && options.projectPath !== undefined) {
-        throw new SdkError('invalid-request', 'Provide either project or projectPath, not both.');
+        throw new SdkValidationError(
+          'invalid-request',
+          'Provide either project or projectPath, not both.',
+        );
       }
       const operation: SdkOperation = 'drift.regenerate';
       const started = performance.now();
@@ -850,26 +845,44 @@ function createDriftApi(defaultBaselineDir: string | undefined): SdkDriftApi {
           ...(options.appRevision === undefined ? {} : { appRevision: options.appRevision }),
           ...(options.replace === undefined ? {} : { replace: options.replace }),
           ...(options.planOnly === undefined ? {} : { planOnly: options.planOnly }),
-          ...(options.signal === undefined ? {} : { signal: options.signal }),
+          ...(signal === undefined ? {} : { signal }),
           onProgress: (message, fraction) =>
             emitEvent(options.onEvent, progressEvent(operation, message, { fraction })),
         });
         emitEvent(options.onEvent, completeEvent(operation, performance.now() - started));
         return result;
       } catch (error) {
-        emitEvent(options.onEvent, errorEvent(operation, error));
-        throw error;
+        const failure = asCancellation(error, signal);
+        emitEvent(options.onEvent, errorEvent(operation, failure));
+        throw failure;
       }
     },
   };
 }
 
 export function createJourney(options: JourneyOptions = {}): Journey {
-  if (options === null || typeof options !== 'object') {
-    throw new SdkError('invalid-options', 'createJourney options must be an object.');
+  const validated = assertOptionsObject(options, 'createJourney options');
+  for (const key of Object.keys(validated)) {
+    if (key !== 'runsDir' && key !== 'baselineDir') {
+      throw new SdkValidationError('invalid-options', `Unknown createJourney option "${key}".`, {
+        details: { option: key },
+      });
+    }
   }
-  const runsDir = options.runsDir;
-  const baselineDir = options.baselineDir;
+  for (const [label, value] of [
+    ['runsDir', validated.runsDir],
+    ['baselineDir', validated.baselineDir],
+  ] as const) {
+    if (value !== undefined && (typeof value !== 'string' || value.trim() === '')) {
+      throw new SdkValidationError(
+        'invalid-options',
+        `${label} must be a non-empty string when provided.`,
+        { details: { option: label } },
+      );
+    }
+  }
+  const runsDir = validated.runsDir;
+  const baselineDir = validated.baselineDir;
   const drift = createDriftApi(baselineDir);
   const batch = createBatchApi();
 
@@ -949,36 +962,50 @@ export function createJourney(options: JourneyOptions = {}): Journey {
     },
 
     async plan(request: SdkPlanRequest): Promise<SdkPlanResult> {
-      if (request === null || typeof request !== 'object') {
-        throw new SdkError('invalid-request', 'plan requires a request object.');
-      }
-      if (isRecord(request) && request['ai'] !== undefined) {
-        throw new SdkError(
-          'unsupported-option',
-          'AI planning is not exposed by the SDK. Use the CLI with explicit provider configuration.',
+      assertOptionsObject(request, 'plan request');
+      if (isRecord(request)) {
+        const providerOption = ['ai', 'provider', 'providers', 'model', 'apiKey', 'baseUrl'].find(
+          (key) => request[key] !== undefined,
         );
+        if (providerOption !== undefined) {
+          throw new SdkValidationError(
+            'unsupported-option',
+            `Option "${providerOption}" is not exposed by the SDK. Use the CLI with explicit provider configuration.`,
+            { details: { option: providerOption } },
+          );
+        }
       }
+      const signal = assertSignal(request.signal, 'plan signal');
       const operation: SdkOperation = 'plan';
       const started = performance.now();
-      throwIfAborted(request.signal);
+      throwIfAborted(signal, 'plan');
       emitEvent(request.onEvent, startEvent(operation));
       try {
         const url = parseHttpUrl(request.url);
         const mode = request.mode ?? 'automatic';
         if (mode !== 'automatic' && mode !== 'manual') {
-          throw new SdkError('invalid-option', 'plan mode must be "automatic" or "manual".');
+          throw new SdkValidationError(
+            'invalid-option',
+            'plan mode must be "automatic" or "manual".',
+          );
         }
         if (
           request.maxSteps !== undefined &&
           (!Number.isInteger(request.maxSteps) || request.maxSteps < 1 || request.maxSteps > 100)
         ) {
-          throw new SdkError('invalid-option', 'maxSteps must be an integer between 1 and 100.');
+          throw new SdkValidationError(
+            'invalid-option',
+            'maxSteps must be an integer between 1 and 100.',
+          );
         }
         if (
           request.goal !== undefined &&
           (typeof request.goal !== 'string' || request.goal.length > 500)
         ) {
-          throw new SdkError('invalid-option', 'goal must be a string of at most 500 characters.');
+          throw new SdkValidationError(
+            'invalid-option',
+            'goal must be a string of at most 500 characters.',
+          );
         }
         emitEvent(
           request.onEvent,
@@ -1012,13 +1039,14 @@ export function createJourney(options: JourneyOptions = {}): Journey {
           ...(request.noSideEffects === undefined ? {} : { noSideEffects: request.noSideEffects }),
           ...(request.allowRequests === undefined ? {} : { allowRequests: request.allowRequests }),
           ...(request.storageState === undefined ? {} : { storageState: request.storageState }),
-          ...(request.signal === undefined ? {} : { signal: request.signal }),
+          ...(signal === undefined ? {} : { signal }),
         });
         emitEvent(request.onEvent, completeEvent(operation, performance.now() - started));
         return { result, modelFree: true };
       } catch (error) {
-        emitEvent(request.onEvent, errorEvent(operation, error));
-        throw error;
+        const failure = asCancellation(error, signal);
+        emitEvent(request.onEvent, errorEvent(operation, failure));
+        throw failure;
       }
     },
 
@@ -1026,8 +1054,10 @@ export function createJourney(options: JourneyOptions = {}): Journey {
       projectInput: JourneyProject | string,
       recordOptions: SdkRecordOptions = {},
     ): Promise<RecordResult> {
+      assertOptionsObject(recordOptions, 'record options');
+      const signal = assertSignal(recordOptions.signal, 'record signal');
       const operation: SdkOperation = 'record';
-      throwIfAborted(recordOptions.signal);
+      throwIfAborted(signal, 'record');
       const started = performance.now();
       emitEvent(recordOptions.onEvent, startEvent(operation));
       try {
@@ -1073,7 +1103,7 @@ export function createJourney(options: JourneyOptions = {}): Journey {
           ...(recordOptions.fixtureSeed === undefined
             ? {}
             : { fixtureSeed: recordOptions.fixtureSeed }),
-          ...(recordOptions.signal === undefined ? {} : { signal: recordOptions.signal }),
+          ...(signal === undefined ? {} : { signal }),
           onProgress: (message, fraction) =>
             emitEvent(recordOptions.onEvent, progressEvent(operation, message, { fraction })),
         };
@@ -1081,8 +1111,9 @@ export function createJourney(options: JourneyOptions = {}): Journey {
         emitEvent(recordOptions.onEvent, completeEvent(operation, performance.now() - started));
         return result;
       } catch (error) {
-        emitEvent(recordOptions.onEvent, errorEvent(operation, error));
-        throw error;
+        const failure = asCancellation(error, signal);
+        emitEvent(recordOptions.onEvent, errorEvent(operation, failure));
+        throw failure;
       }
     },
 
@@ -1090,16 +1121,21 @@ export function createJourney(options: JourneyOptions = {}): Journey {
       runDirInput: string,
       exportOptions: SdkExportOptions = {},
     ): Promise<SdkExportResult> {
+      assertOptionsObject(exportOptions, 'exportRun options');
+      const signal = assertSignal(exportOptions.signal, 'exportRun signal');
       const operation: SdkOperation = 'export';
-      throwIfAborted(exportOptions.signal);
+      throwIfAborted(signal, 'exportRun');
       if (typeof runDirInput !== 'string' || runDirInput.trim() === '') {
-        throw new SdkError('config', 'exportRun requires a run directory path.');
+        throw new SdkValidationError('config', 'exportRun requires a run directory path.');
       }
       if (
         exportOptions.format !== undefined &&
         !(VIDEO_FORMATS as readonly string[]).includes(exportOptions.format)
       ) {
-        throw new SdkError('invalid-option', 'Unsupported export format. Use mp4, webm or gif.');
+        throw new SdkValidationError(
+          'invalid-option',
+          'Unsupported export format. Use mp4, webm or gif.',
+        );
       }
       const started = performance.now();
       emitEvent(exportOptions.onEvent, startEvent(operation));
@@ -1121,7 +1157,7 @@ export function createJourney(options: JourneyOptions = {}): Journey {
           ...(exportOptions.pace === undefined ? {} : { pace: exportOptions.pace }),
           ...(exportOptions.motion === undefined ? {} : { motion: exportOptions.motion }),
           ...(exportOptions.cache === undefined ? {} : { cache: exportOptions.cache }),
-          ...(exportOptions.signal === undefined ? {} : { signal: exportOptions.signal }),
+          ...(signal === undefined ? {} : { signal }),
           onProgress: (fraction) =>
             emitEvent(
               exportOptions.onEvent,
@@ -1154,21 +1190,25 @@ export function createJourney(options: JourneyOptions = {}): Journey {
           ...(timings === undefined ? {} : { timings }),
         };
       } catch (error) {
-        emitEvent(exportOptions.onEvent, errorEvent(operation, error));
-        throw error;
+        const failure = asCancellation(error, signal);
+        emitEvent(exportOptions.onEvent, errorEvent(operation, failure));
+        throw failure;
       }
     },
 
     listRuns(outputDir: string): RunManifest[] {
       if (typeof outputDir !== 'string' || outputDir.trim() === '') {
-        throw new SdkError('config', 'listRuns requires an output directory path.');
+        throw new SdkValidationError('config', 'listRuns requires an output directory path.');
       }
       return listRunsCore(resolve(outputDir));
     },
 
     describeFailure(error: unknown, context: SdkFailureContext): RunFailure {
       if (context === null || typeof context !== 'object') {
-        throw new SdkError('invalid-request', 'describeFailure requires a failure context.');
+        throw new SdkValidationError(
+          'invalid-request',
+          'describeFailure requires a failure context.',
+        );
       }
       const failureContext: RunFailureContext = {
         stage: context.stage,

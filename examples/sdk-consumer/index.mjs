@@ -8,7 +8,13 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createJourney } from '@journey/sdk';
+import {
+  SdkCancelledError,
+  SdkConfirmationError,
+  SdkValidationError,
+  createJourney,
+  isSdkError,
+} from '@journey/sdk';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const journey = createJourney();
@@ -33,11 +39,55 @@ const proposal = journey.drift.previewRepair(project, {
   reason: 'button label changed in app revision 2',
 });
 
+const errors = {
+  validationCode: null,
+  validationJsonCode: null,
+  validationIsSdkError: false,
+  cancelledCode: null,
+  cancelledIsSdkError: false,
+  confirmationCode: null,
+};
+try {
+  createJourney({ runsDir: '' });
+} catch (error) {
+  if (error instanceof SdkValidationError) {
+    errors.validationCode = error.code;
+    errors.validationJsonCode = error.toJSON().code;
+    errors.validationIsSdkError = isSdkError(error);
+  }
+}
+try {
+  await journey.drift.accept('unused', {});
+} catch (error) {
+  if (error instanceof SdkConfirmationError) errors.confirmationCode = error.code;
+}
+const aborted = new AbortController();
+aborted.abort();
+try {
+  await journey.plan({
+    url: 'http://app.test/',
+    mode: 'manual',
+    manualSteps: project.steps,
+    signal: aborted.signal,
+  });
+} catch (error) {
+  if (error instanceof SdkCancelledError) {
+    errors.cancelledCode = error.code;
+    errors.cancelledIsSdkError = isSdkError(error);
+  }
+}
+
 if (
   !validation.valid ||
   invalid.valid ||
   recovery.options.length === 0 ||
-  proposal.changes.length === 0
+  proposal.changes.length === 0 ||
+  errors.validationCode !== 'invalid-options' ||
+  errors.validationJsonCode !== 'invalid-options' ||
+  errors.validationIsSdkError !== true ||
+  errors.cancelledCode !== 'cancelled' ||
+  errors.cancelledIsSdkError !== true ||
+  errors.confirmationCode !== 'confirmation-required'
 ) {
   console.error(
     JSON.stringify(
@@ -92,6 +142,7 @@ console.log(
         changes: proposal.changes.length,
         hasDiff: proposal.unifiedDiff.length > 0,
       },
+      errors,
     },
     null,
     2,

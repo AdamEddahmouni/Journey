@@ -11,6 +11,16 @@ All packages are workspace packages in this repository; nothing is published
 to a registry yet. The SDK is model-free: it does not expose AI provider
 configuration, credentials handling, raw browser control or shell access.
 
+### Distribution strategy
+
+`@journey/sdk` deliberately keeps `"private": true` as a publish guard. Local
+tarballs are fully supported: `pnpm --filter @journey/sdk pack` runs the
+prepack export check and produces a package with `dist` and TypeScript
+declarations. Public npm publication needs a separate
+maintainer decision on the public name, scope ownership, trusted publishing
+and release authorization, so no publish workflow is enabled. The SDK is not
+part of the aggregate `journey-demo` npm tarball.
+
 ## Build and import
 
 ```sh
@@ -53,6 +63,26 @@ layout and stability policy.
 
 Every operation returns plain JSON-serializable objects suitable for logs or
 CI reports.
+
+### Export boundary and typed results
+
+The only package export is the root `@journey/sdk` entry (`exports["."]`) with
+ESM JavaScript and generated TypeScript declarations. Internal modules, test
+files and subpath imports are not exported. `pnpm --filter @journey/sdk run
+check:exports` (also the package `prepack` hook) verifies the manifest paths,
+declaration file, runtime export list and documented type inventory before a
+tarball is created.
+
+Runtime exports are `createJourney`, `SDK_API_VERSION`, `SdkError`,
+`SdkValidationError`, `SdkConfirmationError`, `SdkCancelledError`, `isSdkError`,
+the protocol constants and schema helpers (`ACTION_NAMES`,
+`DESKTOP_PROJECT_VERSION`, `PRESENTATION_PRESETS`, `SCHEMA_VERSION`,
+`projectSchema`) and the core constants (`CORE_VERSION`, `RUN_FAILURE_CODES`,
+`RUN_FAILURE_STAGES`, `VIDEO_FORMATS`). Type-only exports include `Journey`,
+`JourneyOptions`, `SdkEvent`, every `Sdk*Options`/`Sdk*Result` type, the public
+protocol and core result types, `SdkErrorCode`, `SdkErrorJSON` and the typed
+result map `SdkOperationResults` with `SdkResultFor<K>` for looking up a result
+by operation name.
 
 ### Capability discovery
 
@@ -172,6 +202,29 @@ local workflow.
   listing or credentials API. It also adds no MCP tools; the
   [MCP adapter](mcp.md) keeps its four bounded operations.
 
+## Errors and input validation
+
+All SDK-raised errors extend `SdkError` and expose a stable `code`, an optional
+bounded `details` object and `toJSON()` output that never includes `cause`:
+
+| Class                  | Code(s)                                                                                                                 | When                                                                          |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `SdkValidationError`   | `config`, `invalid-option`, `invalid-options`, `invalid-request`, `invalid-signal`, `invalid-url`, `unsupported-option` | Invalid caller input, configuration, URL, option or signal before work starts |
+| `SdkConfirmationError` | `confirmation-required`                                                                                                 | State-changing operation lacks explicit confirmation                          |
+| `SdkCancelledError`    | `cancelled`                                                                                                             | AbortSignal was aborted before or during an operation                         |
+| `SdkError`             | Project and watch codes such as `project.invalid`, `project.not-found`, `watch.output-overlap`                          | Project-file and watch-overlap failures                                       |
+
+`isSdkError(value)` recognizes SDK-raised errors across realms. `createJourney`
+validates its options strictly: only `runsDir` and `baselineDir` are accepted,
+both must be non-empty strings when provided, and unknown keys (including
+provider or credential settings) raise `invalid-options`. Option objects,
+`AbortSignal` values, watch paths, debounce values and concurrency are checked
+before work begins; an invalid signal raises `invalid-signal`. Provider
+configuration in the environment never changes capability discovery or makes
+the deterministic planner contact an external service. `ai`, `provider`,
+`providers`, `model`, `apiKey` and `baseUrl` request options are refused with
+`unsupported-option`.
+
 ## Cancellation and progress events
 
 Operations that can take time (`plan`, `record`, `exportRun`, `batch.record`,
@@ -195,11 +248,14 @@ is present only when the engine reports a completion fraction.
 
 The long-running operations (`plan`, `record`, `exportRun`, `batch.record`,
 `watch`, `drift.regenerate`) accept an `AbortSignal`. An already-aborted signal
-rejects with `SdkError` code `cancelled` before work starts; the signal is
+rejects with `SdkCancelledError` code `cancelled` before work starts and emits
+no progress events; a non-signal value raises `invalid-signal`. The signal is
 passed through to the engine so in-flight browser capture, export and
-regeneration stop and clean up. For watch, aborting the signal closes the
-watcher and waits for cleanup. Baseline and repair calls are file-only and do
-not take a signal.
+regeneration stop and clean up, and an error caused by aborting the signal is
+normalized to `SdkCancelledError`. For watch, aborting the signal or calling
+`close()` closes the watcher and waits for cleanup without reporting the
+intentional stop through `onError`. Baseline and repair calls are file-only and
+do not take a signal.
 
 ## Machine-readable results and CI
 
@@ -225,7 +281,7 @@ libraries, and install FFmpeg for any capture/export work. The SDK itself adds
 no native build step beyond the workspace dependencies. The model-free paths
 work with no network access except loopback to the target application.
 
-## Independent consumer example
+## Packaging and independent consumer example
 
 [`examples/sdk-consumer`](../../examples/sdk-consumer/README.md) is a separate
 package with its own `package.json`, `index.mjs` and `headless.mjs`. It imports
@@ -239,12 +295,17 @@ node scripts/check-sdk-consumer.mjs
 node scripts/check-sdk-consumer.mjs --record --report artifacts/sdk-consumer/report.json
 ```
 
-The script builds the three packages, packs their tarballs, installs them with
-pnpm using local overrides, and verifies capability discovery, validation,
-failure diagnostics, repair preview and (with `--record`) a completed MP4. The
-committed example's own commands (`pnpm install`, `node index.mjs`,
-`node headless.mjs`) work after packing the tarballs into its gitignored
-`vendor/` directory; the example README shows the commands.
+The script builds the three packages, packs their tarballs (the SDK prepack
+hook verifies its export boundary and declarations), installs them with pnpm
+using local overrides, and verifies capability discovery, validation, failure
+diagnostics, repair preview, structured error classes and (with `--record`) a
+completed MP4. It also checks that the installed package contains its
+package manifest and declaration files, keeps `private: true`, and type-checks a standalone
+TypeScript consumer against the packed declarations with strict mode and
+`skipLibCheck` disabled. The committed example's own commands (`pnpm install`,
+`node index.mjs`, `node headless.mjs`) work after packing the tarballs into its
+gitignored `vendor/` directory; the example README shows the commands and the
+current `0.5.0` tarball names.
 
 ## Limits
 
@@ -256,5 +317,9 @@ committed example's own commands (`pnpm install`, `node index.mjs`,
 - Live AI provider qualification, desktop schemaVersion 2 execution and
   private platform/Blood work are not part of this surface.
 - The aggregate `journey-demo` npm distribution still stages the CLI, Studio,
-  core and protocol packages. Adding `@journey/sdk` to that aggregate bundle or
-  publishing it separately is a separate release decision.
+  core and protocol packages. `@journey/sdk` stays `private: true` and is not
+  included; publishing a public SDK package requires an explicit maintainer
+  decision and release authorization.
+- A publishable name check against the public npm registry has not been done;
+  the local `@journey/sdk` name is the workspace identity, not a registry
+  reservation.
