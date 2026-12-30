@@ -35,6 +35,7 @@ export function ScenePreview({
   runId,
   scenes,
   selectedSceneIndex,
+  playheadSceneIndex,
   playheadMs,
   totalMs,
   storyboard,
@@ -43,6 +44,8 @@ export function ScenePreview({
   runId: string | null;
   scenes: PreviewScene[];
   selectedSceneIndex: number;
+  /** Scene under the playhead; when recorded frames play, they follow it. */
+  playheadSceneIndex?: number | undefined;
   playheadMs: number;
   totalMs: number;
   storyboard: { sceneLabel: string; scene: string | null; stepLabel: string };
@@ -119,7 +122,11 @@ export function ScenePreview({
     () => (hasRecordedFrames ? nearestPreviewFrame(frames, playheadRecordedMs) : null),
     [hasRecordedFrames, frames, playheadRecordedMs],
   );
-  const activeScene = linkedScenes[selectedSceneIndex];
+  const activeSceneIndex =
+    hasRecordedFrames && playheadSceneIndex !== undefined && playheadSceneIndex >= 0
+      ? playheadSceneIndex
+      : selectedSceneIndex;
+  const activeScene = linkedScenes[activeSceneIndex];
   const hasSceneTiming = linkedScenes.some((scene) => scene.recordedSpan !== undefined);
 
   const statusText =
@@ -181,7 +188,10 @@ export function ScenePreview({
           {hasRecordedFrames ? 'Recorded' : 'Storyboard'}
         </span>
         {activeScene && (
-          <span className="pointer-events-none absolute bottom-2 right-2 rounded bg-black/65 px-1.5 py-0.5 font-mono text-[10px] text-white">
+          <span
+            aria-label={`Preview segment: ${activeScene.label}`}
+            className="pointer-events-none absolute bottom-2 right-2 rounded bg-black/65 px-1.5 py-0.5 font-mono text-[10px] text-white"
+          >
             {activeScene.label}
           </span>
         )}
@@ -196,7 +206,7 @@ export function ScenePreview({
             const frame = hasRecordedFrames
               ? scenePreviewFrame(frames, scene, totalMs, recordedDurationMs)
               : null;
-            const active = index === selectedSceneIndex;
+            const active = index === activeSceneIndex;
             return (
               <li key={`${scene.label}-${scene.startMs}-${index}`} className="shrink-0">
                 <button

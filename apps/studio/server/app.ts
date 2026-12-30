@@ -1267,20 +1267,24 @@ function readRunFrames(runsDir: string, manifest: RunManifest): RunFramesRespons
     manifest.durationMs >= 0
       ? Math.round(manifest.durationMs)
       : null;
-  const durationMs = manifestDuration ?? 0;
-  const scenes = readRunScenes(runsDir, manifest.id, durationMs);
-  const empty: RunFramesResponse = {
-    durationMs,
-    frames: [],
-    ...(scenes.length > 0 ? { scenes } : {}),
+  // Derive scenes from the final clock: the manifest duration can be null,
+  // in which case the last valid frame time sets the run duration.
+  const response = (
+    durationMs: number,
+    frames: Array<{ file: string; tMs: number }>,
+  ): RunFramesResponse => {
+    const scenes = readRunScenes(runsDir, manifest.id, durationMs);
+    return { durationMs, frames, ...(scenes.length > 0 ? { scenes } : {}) };
   };
   const framesPath = containedRunFile(runsDir, manifest.id, 'frames.json');
-  if (!framesPath) return empty;
+  if (!framesPath) return response(manifestDuration ?? 0, []);
   try {
     const stats = statSync(framesPath);
-    if (!stats.isFile() || stats.size > MAX_FRAMES_MANIFEST_BYTES) return empty;
+    if (!stats.isFile() || stats.size > MAX_FRAMES_MANIFEST_BYTES) {
+      return response(manifestDuration ?? 0, []);
+    }
     const parsed: unknown = JSON.parse(readFileSync(framesPath, 'utf8'));
-    if (!Array.isArray(parsed)) return empty;
+    if (!Array.isArray(parsed)) return response(manifestDuration ?? 0, []);
     const frames: Array<{ file: string; tMs: number }> = [];
     for (const entry of parsed) {
       if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) continue;
@@ -1298,13 +1302,9 @@ function readRunFrames(runsDir: string, manifest: RunManifest): RunFramesRespons
     frames.sort((a, b) => a.tMs - b.tMs || a.file.localeCompare(b.file));
     const capped = frames.slice(0, MAX_PREVIEW_FRAMES);
     const lastFrame = capped[capped.length - 1];
-    return {
-      durationMs: manifestDuration ?? lastFrame?.tMs ?? 0,
-      frames: capped,
-      ...(scenes.length > 0 ? { scenes } : {}),
-    };
+    return response(manifestDuration ?? lastFrame?.tMs ?? 0, capped);
   } catch {
-    return empty;
+    return response(manifestDuration ?? 0, []);
   }
 }
 

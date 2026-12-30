@@ -408,6 +408,7 @@ export function Timeline({
           runId={runId}
           scenes={scenes}
           selectedSceneIndex={previewSceneIndex}
+          playheadSceneIndex={Math.max(0, playheadSceneIndex)}
           playheadMs={playheadMs}
           totalMs={totalMs}
           storyboard={{

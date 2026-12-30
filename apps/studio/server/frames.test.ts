@@ -187,6 +187,32 @@ describe('run frame previews', () => {
     });
   });
 
+  it('derives scene spans when the manifest duration is null', async () => {
+    const runDir = createRun('null-duration-scenes', manifest('null-duration-scenes', null));
+    mkdirSync(join(runDir, 'frames'));
+    writeFileSync(join(runDir, 'frames', '00001.jpg'), 'jpeg');
+    writeFileSync(join(runDir, 'frames.json'), JSON.stringify([{ file: '00001.jpg', tMs: 1_450 }]));
+    writeFileSync(
+      join(runDir, 'timeline.json'),
+      JSON.stringify({
+        events: [
+          { type: 'navigate', tMs: 300, scene: 'Overview' },
+          { type: 'focus', tMs: 900, scene: 'Pricing' },
+          { type: 'scroll', tMs: 1_200, scene: 'FAQ' },
+        ],
+      }),
+    );
+    expect((await listFrames('null-duration-scenes')).json() as RunFramesResponse).toEqual({
+      durationMs: 1_450,
+      frames: [{ file: '00001.jpg', tMs: 1_450 }],
+      scenes: [
+        { scene: 'Overview', startMs: 0, endMs: 900 },
+        { scene: 'Pricing', startMs: 900, endMs: 1_200 },
+        { scene: 'FAQ', startMs: 1_200, endMs: 1_450 },
+      ],
+    });
+  });
+
   it('returns 404 when the run does not exist', async () => {
     expect((await listFrames('absent')).statusCode).toBe(404);
     expect((await frame('absent', '00001.jpg')).statusCode).toBe(404);

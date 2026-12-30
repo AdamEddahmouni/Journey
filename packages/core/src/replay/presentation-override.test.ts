@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import type { Presentation } from '@journey/protocol';
 import { afterAll, describe, expect, it } from 'vitest';
 import { makeRun, TEST_PRESENTATION } from '../drift/test-helpers.js';
-import { exportRun, resolveExportPresentation } from './index.js';
+import { motionProfileForMode } from '../motion/index.js';
+import { exportRun, recordComposeDirection, resolveExportPresentation } from './index.js';
 
 const stored: Presentation = {
   width: 640,
@@ -105,6 +106,26 @@ describe('resolveExportPresentation', () => {
       sceneTransition: { kind: 'wipe', durationMs: 650 },
       pacing: { camera: 'subject', cursor: 'snappy' },
     });
+  });
+
+  it('maps record-time presentation direction to compositor options', () => {
+    const direction = recordComposeDirection(
+      {
+        ...stored,
+        sceneTransition: { kind: 'fade', durationMs: 600 },
+        pacing: { camera: 'subject', cursor: 'deliberate' },
+      },
+      'normal',
+    );
+    expect(direction.transition).toEqual({ kind: 'fade', durationMs: 600 });
+    expect(direction.profile.cameraFraming).toBe('subject');
+    expect(direction.profile.cursorMinMs).toBeGreaterThan(
+      motionProfileForMode('normal', 'smooth').cursorMinMs,
+    );
+    // A project without direction fields keeps the default cut/natural path.
+    const plain = recordComposeDirection(stored, 'normal');
+    expect(plain.transition).toBeUndefined();
+    expect(plain.profile.cameraFraming).toBe('adaptive');
   });
 
   it('rejects an invalid presentation override', () => {

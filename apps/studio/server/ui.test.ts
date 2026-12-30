@@ -302,6 +302,30 @@ describe.skipIf(!hasUi)('Studio UI', () => {
       '/frames/001.png',
     );
 
+    // With a step still selected, scrubbing into another scene moves the
+    // preview badge and pressed thumbnail with the playhead, not the selection.
+    await range.scrollIntoViewIfNeeded();
+    const scrubBox = await range.boundingBox();
+    if (!scrubBox) throw new Error('Timeline position is not visible.');
+    await range.click({
+      position: { x: Math.round(scrubBox.width * 0.85), y: Math.round(scrubBox.height / 2) },
+    });
+    await poll(async () => Number(await range.inputValue())).toBeGreaterThan(1_600);
+    await poll(() => page.getByLabel('Playhead preview frame').getAttribute('src')).toContain(
+      '/frames/002.png',
+    );
+    await poll(() =>
+      page
+        .getByRole('button', { name: 'Thumbnail Details: seek to 0:01.6' })
+        .getAttribute('aria-pressed'),
+    ).toBe('true');
+    expect(
+      await page
+        .getByRole('button', { name: 'Thumbnail Intro: seek to 0:00.0' })
+        .getAttribute('aria-pressed'),
+    ).toBe('false');
+    await poll(() => page.getByLabel('Preview segment: Details').count()).toBe(1);
+
     // Caption-list editing: add, edit, duplicate and remove rows.
     await page.getByRole('button', { name: 'Add caption' }).click();
     await poll(() => page.getByLabel('Caption 1 text').count()).toBe(1);

@@ -232,6 +232,24 @@ export interface RunManifest {
 
 export const CAPTURE_VIEWPORT = APPLICATION_VIEWPORT;
 
+/**
+ * Map a project's presentation direction to the initial compositor options
+ * used by recording. Shared with tests so the record-time path covers scene
+ * transition and pacing wiring without starting a browser.
+ */
+export function recordComposeDirection(
+  presentation: Presentation,
+  pace: Pace = 'normal',
+): {
+  transition?: Presentation['sceneTransition'] | undefined;
+  profile: ReturnType<typeof motionProfileForMode>;
+} {
+  return {
+    ...(presentation.sceneTransition ? { transition: presentation.sceneTransition } : {}),
+    profile: motionProfileForMode(pace, presentation.motion, presentation.pacing),
+  };
+}
+
 export async function recordProject(
   projectInput: JourneyProject,
   options: RecordOptions,
@@ -561,14 +579,7 @@ export async function recordProject(
           },
           ...(project.presentation.elements ? { elements: project.presentation.elements } : {}),
           ...(project.presentation.brand ? { brand: project.presentation.brand } : {}),
-          ...(project.presentation.sceneTransition
-            ? { transition: project.presentation.sceneTransition }
-            : {}),
-          profile: motionProfileForMode(
-            options.pace ?? 'normal',
-            project.presentation.motion,
-            project.presentation.pacing,
-          ),
+          ...recordComposeDirection(project.presentation, options.pace ?? 'normal'),
           signal: options.signal,
           onProgress: (fraction) =>
             options.onProgress?.('Composing video', Math.min(0.99, fraction)),
