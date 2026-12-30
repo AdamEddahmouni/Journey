@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [0.5.0] - 2026-12-30
 
+### Security
+
+- Remediated GHSA-p9q2-3w37-w9wr by forcing `minimatch` 11.0.25 through a narrow
+  `pnpm-workspace.yaml` override covering the vulnerable `>=11.0.0 <11.0.25` range. Both the
+  production Studio `@fastify/static` → `glob` chain and the development ESLint and
+  TypeScript-ESLint chains resolve the fixed version; the full-lockfile OSV scan has no findings.
+
 ### Added
 
 - Confirmed fresh replay preserves safe recording options (`theme`, `pace`, viewport, device scale
@@ -97,17 +104,38 @@ All notable changes to this project are documented here. The format is based on 
   background selective regeneration with progress, cancellation, video review and result
   inspection. New runs appear in Recent runs; server paths remain contained and internal
   directories are not returned.
+- Studio candidate repair workspace: the drift workspace now discovers ranked replacement
+  candidates for a changed step with confidence and ambiguity labels, evidence and reasons,
+  original versus proposed targets, explicit candidate selection, refusal for ambiguous or
+  unsupported candidates, fresh revalidation before apply, stale-proposal rejection, confirmed
+  apply, repair history and undo, followed by replay and selective regeneration. Added reusable
+  loopback APIs and real-browser tests for recovery, ambiguity, stale rejection, undo and
+  regeneration; paths remain contained and diagnostics redacted.
+- Hardened public `@journey/sdk` consumer contracts: structured validation and cancellation
+  errors, strict option and provider-isolation validation, typed operation results, an export
+  boundary and declaration check, standalone strict TypeScript consumer verification, and a
+  documented decision to keep the package `private` as an explicit publish guard. The SDK remains
+  unpublished and the model-free default is unchanged.
+- Fresh sealed planning evaluation corpus: 13 Northstar fixtures covering overview, dashboard,
+  settings with hidden prerequisites, forms, a three-page workflow, menus, dialogs, auth boundary,
+  search/filter, dynamic content and a negative destructive-control case, evaluated once without
+  tuning. The single qualification run executed 12/12 with 95.8% planned coverage, 87.5% observed
+  coverage, 18/18 objective fulfillment and zero safety, redundancy or execution violations;
+  honest gaps are recorded. A general multi-page workflow transition fix moved `heldout-workflow`
+  from 0% to 100%, taking held-out to 95% planned / 85% observed / 16/16 objective; because that
+  corpus was used to diagnose the fix it is no longer described as untouched for future tuning.
+  See `docs/engineering/held-out-planner-comparison.md`.
 - Expanded planning evaluation corpus with separate development (`tests/fixtures/planning-dev`,
-  10 Harbor cases) and untouched held-out (`tests/fixtures/planning-heldout`, 10 Beacon cases)
-  fixtures covering settings, dashboards, search/filtering, forms, multi-page workflows, menus,
-  dialogs, auth boundaries, hidden prerequisites and dynamic content. Added deterministic planner
-  improvements found on development fixtures (stemmed goal matching, navigation-chrome filtering,
-  page-local control matching, objective view budgets, dialog completion, delayed-content settle
-  wait and explicit ARIA roles for hidden menu items) while preserving the original Atlas hard
-  benchmark (8/8 executed, observed/planned coverage 0.875, objective 6/6, zero violations).
-  Results: development 10/10 executed, 100% planned / 95% observed coverage, 15/15 objective;
-  held-out 10/10 executed, 85% planned / 75% observed coverage, 14/16 objective, zero safety,
-  redundancy or execution violations. See `docs/engineering/held-out-planner-comparison.md`.
+  10 Harbor cases) and held-out (`tests/fixtures/planning-heldout`, 10 Beacon cases) fixtures
+  covering settings, dashboards, search/filtering, forms, multi-page workflows, menus, dialogs,
+  auth boundaries, hidden prerequisites and dynamic content. Added deterministic planner
+  improvements (stemmed goal matching, navigation-chrome filtering, page-local control matching,
+  objective view budgets, dialog completion, delayed-content settle wait and explicit ARIA roles
+  for hidden menu items) while preserving the original Atlas hard benchmark (8/8 executed,
+  observed/planned coverage 0.875, objective 6/6, zero violations). Pre-fix results (development
+  10/10 executed, 100% planned / 95% observed, 15/15 objective; held-out 10/10 executed, 85%
+  planned / 75% observed, 14/16 objective, zero violations) are preserved in the engineering
+  record alongside the post-fix and sealed results.
 
 ## [0.4.0] - 2026-12-30
 
