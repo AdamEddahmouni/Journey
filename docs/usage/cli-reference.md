@@ -37,6 +37,11 @@ show whether a flag is active by default.
 | `preview <file>`            | Execute a project in a visible browser without recording          |
 | `record <file>`             | Execute, capture and export a demonstration                       |
 | `batch <config>`            | Record several projects from a JSON batch config                  |
+| `drift baseline <run>`      | Create a content-stable drift baseline from a run                 |
+| `drift compare <run>`       | Compare a run with a baseline; write JSON and an HTML report      |
+| `drift accept <run>`        | Accept a reviewed run as the new baseline (keeps a rollback copy) |
+| `drift rollback`            | Restore the previous baseline preserved by the last acceptance    |
+| `drift repair <project>`    | Preview or apply a reviewed replacement target for a step         |
 | `export <run>`              | Re-compose an existing run into MP4, WebM or GIF                  |
 | `verify <file>`             | Decode a finished video and verify its shape and timing           |
 | `schema`                    | Print the JSON Schema for a project format                        |
@@ -460,6 +465,56 @@ The report is deterministic input order, not completion order: `schemaVersion`, 
 `elapsedMs`, the recording result as `value`, and `error` when failed or skipped). The command
 exits with a runtime failure (1) when any item failed or was skipped, and still writes the report
 and CI result payload.
+
+## `drift`
+
+Stable drift comparison, reviewed repair and baseline lifecycle. Drift reads the run's stored
+project, timeline, frames, outcomes and `run.json` environment metadata (browser version,
+viewport, device scale factor, font environment, presentation, recording options, capture
+metadata, application revision, seed and normalized project identity). A failed replay outcome
+is derived from the run manifest, and a failed run or assertion needs no separate sidecar.
+
+```sh
+journey drift baseline artifacts/runs/<run> --out drift-baseline
+journey drift compare artifacts/runs/<candidate> --baseline drift-baseline \
+  --report artifacts/drift-report --result artifacts/drift-compare.json
+journey drift repair demo.journey.json --step step-002 --run artifacts/runs/<failed> \
+  --role button --name "View result" --apply --out repaired.journey.json \
+  --reviewer "Reviewer name"
+journey drift accept artifacts/runs/<regenerated> --baseline drift-baseline \
+  --reviewer "Reviewer name" --note "Reviewed changed target"
+journey drift rollback --baseline drift-baseline --reviewer "Reviewer name"
+```
+
+- **Baseline identity** is content-stable: `createdAt` and `sourceRunId` are provenance and do
+  not change the digest. Creating the same baseline from another run directory or time keeps
+  the same digest.
+- **Environment mismatches** (viewport, fonts, engine, browser version, device scale factor,
+  frame rate, presentation, recording theme/pace/export choices, capture format/quality, seed)
+  fail the comparison as `environmental-mismatch`. `journey drift accept` refuses them unless
+  `--allow-environment-mismatch` is given; the override and its mismatches are recorded in
+  `review.json`.
+- **Semantic alignment** matches steps by id, then semantic identity (so a renamed step id still
+  aligns), then action/order (so a changed target is reported as `alignment.target-changed`
+  instead of missing plus added). Added steps never pass silently: they classify the overall
+  comparison as `wrong-outcome` and appear in `reasons`.
+- **Masks** are reviewed rectangles with a required reason, capped at 20% of the frame. Pixel
+  comparison excludes them and reports the exact union area.
+- **Reports** are local static HTML with a restrictive Content-Security-Policy, escaped dynamic
+  values and no scripts or remote requests. Outcome and failure text is redacted before it enters
+  comparison results, baseline steps or reports.
+- **Repair** never edits a project implicitly. `journey drift repair` prints a structured proposal
+  and unified diff; `--apply` writes the validated browser project atomically, keeps a
+  `.pre-repair-<timestamp>.bak` copy when updating in place, and appends a repair history record
+  next to the project. `--run` attaches the observed failed outcome with redacted text. `--target`
+  accepts a JSON target, or use one shorthand (`--role` with `--name`, `--label`, `--heading`,
+  `--selector`, `--text` or `--test-id`); navigate steps take `--url`.
+- **Containment**: run, baseline, frame and report paths reject symbolic links and path
+  traversal. `--result <file>` writes the structured JSON result atomically.
+- Metadata overrides for baseline, compare and accept: `--app-revision`, `--fonts`, `--engine`,
+  `--browser-version`, `--device-scale-factor`, `--viewport`, `--seed`, `--theme`, `--pace`.
+  Stored run metadata is used automatically; overrides are for older runs or controlled
+  reproduction.
 
 ## `export <run>`
 

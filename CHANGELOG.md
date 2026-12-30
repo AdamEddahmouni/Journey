@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+### Added
+
+- Demo drift and reviewed repair: `journey drift baseline|compare|accept|rollback|repair` with
+  content-stable baseline identity, automatic run environment metadata (browser version, fonts,
+  viewport, device scale factor, recording options, capture metadata, project identity), semantic
+  step alignment, target-identity and goal-outcome differences, added-step failure, reviewed masks,
+  redacted outcomes, CSP-safe HTML reports, explicit environment-mismatch overrides, and atomic
+  project repair with diff preview, backup and history. Browser runs now record environment
+  metadata in `run.json`; existing projects and runs remain compatible.
+
 ## [0.4.0] - 2026-12-30
 
 Release candidate for the integrated browser product; untagged and unpublished. Desktop agent work remains experimental and is not part of the qualified browser surface. See [docs/release/v0.4.0.md](docs/release/v0.4.0.md).
