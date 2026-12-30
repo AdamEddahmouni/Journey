@@ -112,6 +112,12 @@ starts Electron on a real desktop and is an on-demand Windows check, not part of
 [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml),
 [`.github/workflows/media-qualification.yml`](../../.github/workflows/media-qualification.yml) and
 [`.github/workflows/reusable-media-qualification.yml`](../../.github/workflows/reusable-media-qualification.yml).
+The `npm package` workflow builds the `journey-demo` tarball, pins its production graph in
+`npm-shrinkwrap.json`, runs `scripts/npm-artifact.mjs` to scan the pinned and installed graphs with
+OSV and write the SBOM, provenance, installed graph and checksums, and then runs
+`scripts/smoke-npm.mjs` on Ubuntu, Windows and macOS for the fresh install, the existing consumer
+project install and the installed CLI/Studio runtime. It never publishes unless dispatched on a
+version tag with `confirm=publish`.
 Commit messages are checked locally by the `commit-msg` hook, since a PR title becomes the squash
 commit message.
 

@@ -122,6 +122,25 @@ revision and qualifies that same file on Linux, Windows and macOS. The installed
 `journey`. Internal workspace packages are included in the distribution, while third-party
 dependencies are installed by npm.
 
+The tarball ships an `npm-shrinkwrap.json` that `scripts/stage-npm.mjs` generates with npm from
+the pinned direct dependency versions. The npm registry records `_hasShrinkwrap` from that file,
+so a registry install uses the pinned transitive tree (including the Studio
+`@fastify/static` → `glob` → `minimatch` chain) below the package instead of re-resolving ranges.
+Workspace pnpm overrides do not reach a consumer's npm install, so the shrinkwrap is the supported
+pin for published installs. A local `npm install ./journey-demo.tgz` has no registry metadata and
+resolves ranges fresh; the gate therefore scans both the shrinkwrap graph and the actually
+installed graph, and fails if the shrinkwrap does not cover every installed production package.
+
+`node scripts/npm-artifact.mjs <tarball> --commit <sha>` installs the tarball in isolation, checks
+`LICENSE` and `NOTICE` preservation, validates and scans both graphs with OSV, and writes
+`sbom.cdx.json`, `provenance.json`, `installed-graph.json` and `SHA256SUMS` beside the tarball.
+The `npm package` workflow uploads those files with the candidate. `scripts/smoke-npm.mjs` then
+qualifies the same tarball on Linux, Windows and macOS: it checks the installed CLI with `npm
+exec` and `npx`, the Studio runtime and bundled demo, the security gate, and installation into an
+existing consumer project that already has a conflicting `glob@9` tree. Any OSV finding, missing
+shrinkwrap coverage, install failure or security-scan error fails the workflow. Nothing in these
+steps publishes or tags anything.
+
 ### First publication and trusted publishing
 
 - Review the initial package in [npm](https://www.npmjs.com/package/journey-demo). If npm staged
@@ -183,18 +202,25 @@ on fixed `minimatch` 11.0.25 (GHSA-p9q2-3w37-w9wr) until those upstream ranges r
 naturally. Remove the override and regenerate the lockfile when the parent packages no longer
 select a vulnerable range.
 
+The workspace lockfile scan does not cover what npm installs for a consumer. The npm distribution
+gate runs in the `npm package` workflow (`scripts/npm-artifact.mjs` and `scripts/smoke-npm.mjs`) and
+queries OSV for every pinned shrinkwrap package and every locally installed production package;
+it fails closed when OSV is unavailable or returns a finding. Run `node scripts/npm-artifact.mjs
+<staged-tarball>` locally when qualifying a candidate.
+
 ## Release gates at a glance
 
-| Gate                    | Required for every release | Notes                                                                 |
-| ----------------------- | -------------------------- | --------------------------------------------------------------------- |
-| `pnpm verify` green     | Yes                        | On the exact release commit                                           |
-| Recording qualification | Yes                        | `pnpm record:e2e`; re-run if the pipeline changed                     |
-| Media inspection        | Yes                        | `ffprobe` + watch the output                                          |
-| Docs current            | Yes                        | README, release notes, changelog, release record                      |
-| Site check              | When site claims change    | `pnpm check:site` (desktop, mobile, zoomed, narrow)                   |
-| Maintainer sign-off     | Yes                        | Explicit; no automatic release                                        |
-| Packaging integrity     | When candidates are built  | `pnpm package:local` then `pnpm package:verify` on the release commit |
-| Public distribution     | Only when approved         | License and packaging are founder decisions                           |
+| Gate                    | Required for every release   | Notes                                                                 |
+| ----------------------- | ---------------------------- | --------------------------------------------------------------------- |
+| `pnpm verify` green     | Yes                          | On the exact release commit                                           |
+| Recording qualification | Yes                          | `pnpm record:e2e`; re-run if the pipeline changed                     |
+| Media inspection        | Yes                          | `ffprobe` + watch the output                                          |
+| Docs current            | Yes                          | README, release notes, changelog, release record                      |
+| Site check              | When site claims change      | `pnpm check:site` (desktop, mobile, zoomed, narrow)                   |
+| Maintainer sign-off     | Yes                          | Explicit; no automatic release                                        |
+| Packaging integrity     | When candidates are built    | `pnpm package:local` then `pnpm package:verify` on the release commit |
+| npm artifact gate       | When the npm package changes | `scripts/npm-artifact.mjs`; OSV scan of pinned and installed graphs   |
+| Public distribution     | Only when approved           | License and packaging are founder decisions                           |
 
 ## Incident response and rollback
 

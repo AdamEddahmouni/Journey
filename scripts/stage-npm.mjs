@@ -1,5 +1,14 @@
 /** Stage a single cross-platform npm distribution from built workspace outputs. */
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  writeFileSync,
+} from 'node:fs';
 import { join, resolve } from 'node:path';
 
 const root = resolve(process.argv[2] ?? process.cwd());
@@ -107,7 +116,16 @@ writeFileSync(
       engines: readJson(join(root, 'apps/cli/package.json')).engines,
       bin: { journey: './cli/dist/bin.js' },
       imports,
-      files: ['cli', 'core', 'protocol', 'studio', 'LICENSE', 'NOTICE', 'README.md'],
+      files: [
+        'cli',
+        'core',
+        'protocol',
+        'studio',
+        'LICENSE',
+        'NOTICE',
+        'README.md',
+        'npm-shrinkwrap.json',
+      ],
       dependencies: Object.fromEntries(
         Object.entries(dependencies).sort(([a], [b]) => a.localeCompare(b)),
       ),
@@ -128,4 +146,79 @@ writeFileSync(
     2,
   ) + '\n',
 );
+
+// Resolve the full production graph with npm itself and publish it as
+// npm-shrinkwrap.json. The npm registry sets `_hasShrinkwrap` from this file,
+// so consumer installs use the pinned transitive versions instead of
+// re-resolving dependency ranges (for example @fastify/static -> glob ->
+// minimatch). pnpm overrides in the workspace cannot affect a consumer's npm
+// installation, so this is the supported pin for the published distribution.
+const npm = spawnSync(
+  'npm',
+  [
+    'install',
+    '--package-lock-only',
+    '--ignore-scripts',
+    '--no-audit',
+    '--no-fund',
+    '--registry=https://registry.npmjs.org/',
+  ],
+  { cwd: stage, encoding: 'utf8', shell: process.platform === 'win32' },
+);
+if (npm.status !== 0) {
+  throw new Error(
+    'npm could not resolve the distribution graph: ' +
+      (npm.stderr || npm.stdout || 'unknown error'),
+  );
+}
+const lockPath = join(stage, 'package-lock.json');
+const shrinkwrapPath = join(stage, 'npm-shrinkwrap.json');
+if (!existsSync(lockPath)) throw new Error('npm did not write package-lock.json');
+renameSync(lockPath, shrinkwrapPath);
+const shrinkwrap = readJson(shrinkwrapPath);
+if (shrinkwrap.lockfileVersion !== 3) {
+  throw new Error('npm-shrinkwrap.json must be lockfile version 3');
+}
+const rootEntry = shrinkwrap.packages?.[''];
+if (!rootEntry || rootEntry.name !== 'journey-demo' || rootEntry.version !== version) {
+  throw new Error('npm-shrinkwrap.json root does not match journey-demo@' + version);
+}
+const pinned = new Map();
+for (const [path, entry] of Object.entries(shrinkwrap.packages)) {
+  if (path === '') continue;
+  if (!path.startsWith('node_modules/') || !entry || typeof entry !== 'object') {
+    throw new Error('Unexpected npm-shrinkwrap.json entry: ' + path);
+  }
+  if (entry.link) throw new Error('npm-shrinkwrap.json must not contain links: ' + path);
+  const name =
+    typeof entry.name === 'string'
+      ? entry.name
+      : path.slice(path.lastIndexOf('node_modules/') + 'node_modules/'.length);
+  if (name === 'journey-demo' || name.startsWith('@journey/')) {
+    throw new Error('npm-shrinkwrap.json contains a private package: ' + name);
+  }
+  if (typeof entry.version !== 'string' || !exactVersion.test(entry.version)) {
+    throw new Error('npm-shrinkwrap.json entry has no exact version: ' + path);
+  }
+  if (
+    typeof entry.resolved !== 'string' ||
+    !entry.resolved.startsWith('https://registry.npmjs.org/')
+  ) {
+    throw new Error('npm-shrinkwrap.json entry is not from the public npm registry: ' + path);
+  }
+  if (typeof entry.integrity !== 'string' || !entry.integrity.startsWith('sha512-')) {
+    throw new Error('npm-shrinkwrap.json entry has no sha512 integrity: ' + path);
+  }
+  pinned.set(path, { name, version: entry.version });
+}
+for (const [name, pinnedVersion] of Object.entries(dependencies)) {
+  const entry = pinned.get('node_modules/' + name);
+  if (!entry) throw new Error('npm-shrinkwrap.json is missing direct dependency ' + name);
+  if (entry.name !== name || entry.version !== pinnedVersion) {
+    throw new Error(
+      `npm-shrinkwrap.json resolves ${name} to ${entry.version}, expected ${pinnedVersion}`,
+    );
+  }
+}
 console.log('Staged journey-demo@' + version + ' at ' + stage);
+console.log('Pinned ' + pinned.size + ' npm packages in npm-shrinkwrap.json');
