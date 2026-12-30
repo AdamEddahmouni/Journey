@@ -381,6 +381,7 @@ describe('buildNpmSbom', () => {
     expect(sbom.metadata.properties).toEqual([{ name: 'journey:distribution', value: 'npm' }]);
     expect(sbom.components.map((component) => component.name)).toEqual(['@scope/beta', 'zod']);
     expect(sbom.components[0]).toMatchObject({
+      'bom-ref': 'pkg:npm/%40scope/beta@2.0.0',
       purl: 'pkg:npm/%40scope/beta@2.0.0',
       licenses: [{ expression: 'MIT OR Apache-2.0' }],
     });

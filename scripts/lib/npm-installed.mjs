@@ -331,12 +331,13 @@ export function buildNpmSbom({ name, version, license, packages, tool = 'npm-art
   const components = [...packages]
     .sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version))
     .map((entry) => {
+      const purl = `pkg:npm/${entry.name.replaceAll('@', '%40')}@${entry.version}`;
       const component = {
         type: 'library',
-        'bom-ref': `pkg:npm/${entry.name}@${entry.version}`,
+        'bom-ref': purl,
         name: entry.name,
         version: entry.version,
-        purl: `pkg:npm/${entry.name.replace('@', '%40')}@${entry.version}`,
+        purl,
       };
       const licenses = licenseEntry(entry.license);
       if (licenses) component.licenses = [licenses];
