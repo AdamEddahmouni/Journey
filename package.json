@@ -37,6 +37,7 @@
     "release:cut": "node scripts/release.mjs cut",
     "package:local": "node scripts/package-local.mjs",
     "package:verify": "node scripts/verify-package-local.mjs",
+    "sdk:consumer": "node scripts/check-sdk-consumer.mjs",
     "hooks:install": "git config core.hooksPath .githooks",
     "verify": "pnpm build && pnpm lint && pnpm format:check && pnpm check:docs && pnpm typecheck && pnpm test",
     "preflight": "node scripts/preflight.mjs",

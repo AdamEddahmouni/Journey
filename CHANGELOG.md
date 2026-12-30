@@ -66,6 +66,13 @@ All notable changes to this project are documented here. The format is based on 
   session and reorder full-replay fallbacks, cancellation, missing artifacts and cache
   invalidation) and native portrait/square selective cases. Measured results and limits are
   recorded in `docs/engineering/selective-regeneration-benchmarks.md`.
+- Public `@journey/sdk` programmatic interface: model-free validation, deterministic and manual
+  planning, recording, export, redacted failure diagnostics and recovery plans, drift baselines,
+  comparison, reviewed repair, regeneration plans, selective regeneration, batch runs, watch
+  workflows, typed progress events, cancellation and capability discovery. State-changing baseline
+  replacement, rollback, repair and replacement regeneration require explicit confirmations.
+  Includes an independent external consumer example (`examples/sdk-consumer`), a packed-consumer
+  verification script with a headless GitHub Actions workflow, and SDK/automation documentation.
 
 ## [0.4.0] - 2026-12-30
 

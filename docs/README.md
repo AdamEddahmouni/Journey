@@ -104,6 +104,7 @@ the usage guides.
 | [MCP adapter](usage/mcp.md)                         | current |
 | [Project format](usage/project-format.md)           | current |
 | [Quick start](usage/quick-start.md)                 | current |
+| [SDK and automation guide](usage/sdk.md)            | current |
 | [Studio guide](usage/studio.md)                     | current |
 | [Troubleshooting](usage/troubleshooting.md)         | current |
 
@@ -259,9 +260,10 @@ the usage guides.
 | [Journey motion identity](../brand/motion-identity.md)                             | current    |
 | [Brand review package (v0.2.0)](../brand/review.md)                                | historical |
 | [Journey examples](../examples/README.md)                                          | current    |
+| [Journey SDK consumer example](../examples/sdk-consumer/README.md)                 | current    |
 | [Independent showcase: Grafana Analytics](../examples/showcases/grafana/README.md) | current    |
 | [Example demonstration videos](../examples/videos/README.md)                       | current    |
 | [Tests](../tests/README.md)                                                        | current    |
 
-_118 documents listed, generated from [manifest.json](manifest.json). See that file for the 7 explicit exemptions._
+_120 documents listed, generated from [manifest.json](manifest.json). See that file for the 7 explicit exemptions._
 <!-- docs-catalog:end -->

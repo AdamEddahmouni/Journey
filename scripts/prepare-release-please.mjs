@@ -23,6 +23,7 @@ export const ALLOWED_GENERATED_FILES = new Set([
   'apps/studio/package.json',
   'packages/core/package.json',
   'packages/protocol/package.json',
+  'packages/sdk/package.json',
   'packages/core/src/index.ts',
   'docs/release/conventional-history.md',
 ]);
