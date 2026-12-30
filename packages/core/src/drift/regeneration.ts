@@ -30,7 +30,8 @@ import { framePresentationMs } from '../capture/frames.js';
 import { exportRun, recordProject } from '../replay/index.js';
 import type { Pace } from '../motion/index.js';
 import type { Timeline, TimelineEvent } from '../timeline.js';
-import { alignRun, stepIdentity } from './align.js';
+import { canonicalJson } from '../replay/cache.js';
+import { alignRun } from './align.js';
 import { projectDigest, sha256Hex } from './manifest.js';
 import {
   assertRealDirectory,
@@ -149,6 +150,8 @@ export interface RegenerateSelectivelyOptions {
   outDir: string;
   affectedStepIds?: readonly string[] | undefined;
   sessionState?: boolean | undefined;
+  /** Explicit application revision to record for the regenerated output. */
+  appRevision?: string | undefined;
   replace?: boolean | undefined;
   planOnly?: boolean | undefined;
   onProgress?: ((message: string, fraction?: number) => void) | undefined;
@@ -230,39 +233,56 @@ function groupScenes(project: DriftProject): SceneRange[] {
   return scenes;
 }
 
-function semanticIdentity(step: DriftProjectStep): string {
-  return stepIdentity(step).semanticIdentity;
+function captureConfigOf(project: DriftProject): unknown {
+  const {
+    steps: _steps,
+    name: _name,
+    schemaVersion: _schemaVersion,
+    kind: _kind,
+    ...rest
+  } = project as unknown as Record<string, unknown>;
+  return rest;
+}
+
+function stepWithoutId(step: DriftProjectStep): Record<string, unknown> {
+  const { id: _id, ...rest } = step as unknown as Record<string, unknown>;
+  return rest;
 }
 
 function autoAffectedStepIds(
   target: DriftProject,
   source: DriftProject | undefined,
-): { affected: Set<string>; structureChanged: boolean } {
+): { affected: Set<string>; structureChanged: boolean; configChanged: boolean } {
   const affected = new Set<string>();
-  if (source === undefined) return { affected, structureChanged: false };
-  if (source.steps.length !== target.steps.length) {
-    return { affected, structureChanged: true };
+  if (source === undefined) {
+    return { affected, structureChanged: false, configChanged: false };
   }
-  let structureChanged = false;
+  if (source.steps.length !== target.steps.length) {
+    return { affected, structureChanged: true, configChanged: false };
+  }
+  const configChanged =
+    canonicalJson(captureConfigOf(target)) !== canonicalJson(captureConfigOf(source));
   for (let index = 0; index < target.steps.length; index += 1) {
     const targetStep = target.steps[index]!;
     const sourceStep = source.steps[index]!;
-    if (semanticIdentity(targetStep) !== semanticIdentity(sourceStep)) {
+    // Compare every capture-affecting field, not only semantic identity:
+    // scroll offsets, timings, scene labels and other step metadata can change
+    // the recorded output even when action and target stay identical.
+    if (canonicalJson(stepWithoutId(targetStep)) !== canonicalJson(stepWithoutId(sourceStep))) {
       affected.add(targetStep.id);
     }
-    if (sourceStep.id !== targetStep.id) {
-      // A renamed id keeps the same visual frames only when semantics match.
-      if (semanticIdentity(targetStep) !== semanticIdentity(sourceStep))
-        affected.add(targetStep.id);
-    }
   }
-  // Scene grouping must align one-to-one for frame and timeline reuse.
-  const targetScenes = groupScenes(target).map((scene) =>
-    scene.steps.map((step) => step.id).join('\u0000'),
-  );
-  const sourceScenes = groupScenes(source);
-  if (targetScenes.length !== sourceScenes.length) structureChanged = true;
-  return { affected, structureChanged };
+  // Scene grouping and membership must match exactly for frame and timeline
+  // reuse. A same-length regrouping is still a structure change.
+  const sceneSignature = (project: DriftProject) =>
+    groupScenes(project).map((scene) => ({
+      sceneId: scene.sceneId,
+      stepIds: scene.steps.map((step) => step.id),
+    }));
+  if (canonicalJson(sceneSignature(target)) !== canonicalJson(sceneSignature(source))) {
+    return { affected, structureChanged: true, configChanged };
+  }
+  return { affected, structureChanged: false, configChanged };
 }
 
 function computeSceneBoundaries(
@@ -338,10 +358,11 @@ export function planSelectiveRegeneration(
   const project = projectSchema.parse(projectInput) as unknown as JourneyProject & DriftProject;
   const driftProject = project as unknown as DriftProject;
   const sourceProject = input.sourceProject;
-  const { affected: autoAffected, structureChanged } = autoAffectedStepIds(
-    driftProject,
-    sourceProject,
-  );
+  const {
+    affected: autoAffected,
+    structureChanged,
+    configChanged,
+  } = autoAffectedStepIds(driftProject, sourceProject);
   const requested = input.affectedStepIds ?? [];
   const stepIds = new Set(driftProject.steps.map((step) => step.id));
   for (const stepId of requested) {
@@ -350,10 +371,10 @@ export function planSelectiveRegeneration(
     }
   }
   const affected = new Set([...autoAffected, ...requested]);
-  if (affected.size === 0 && !structureChanged) {
+  if (affected.size === 0 && !structureChanged && !configChanged) {
     throw new DriftError(
       'regeneration.no-change',
-      'No changed steps or affected steps were identified; nothing needs regeneration.',
+      'No changed steps, project settings or affected steps were identified; nothing needs regeneration.',
     );
   }
 
@@ -363,11 +384,14 @@ export function planSelectiveRegeneration(
     sourceProject !== undefined && input.sourceTimeline !== undefined
       ? computeSceneBoundaries(sourceProject, input.sourceTimeline)
       : null;
+  const boundariesKnown = boundariesResult !== null && boundariesResult.known;
   const globalReasons: string[] = [];
   if (structureChanged) globalReasons.push('project-structure-changed');
+  if (configChanged) globalReasons.push('project-configuration-changed');
   if (sessionState) globalReasons.push('session-state');
-  if (boundariesResult !== null && !boundariesResult.known)
+  if (sourceProject !== undefined && !boundariesKnown) {
     globalReasons.push('timeline-boundary-unknown');
+  }
 
   const scenePlans: RegenerationScenePlan[] = scenes.map((scene) => {
     const firstStep = scene.steps[0]!;
@@ -382,10 +406,13 @@ export function planSelectiveRegeneration(
     if (priorStateSteps.length > 0) reasons.push('earlier-state-change');
     if (sessionState) reasons.push('session-state');
     if (structureChanged) reasons.push('project-structure-changed');
+    if (configChanged) reasons.push('project-configuration-changed');
+    // A selective plan needs proven source scene boundaries. Missing timeline
+    // metadata is uncertainty, not permission to reuse frames.
     const boundaryKnown =
-      boundariesResult === null
-        ? true
-        : boundariesResult.boundaries[scene.index] !== undefined && boundariesResult.known;
+      boundariesResult !== null &&
+      boundariesResult.known &&
+      boundariesResult.boundaries[scene.index] !== undefined;
     if (!boundaryKnown) reasons.push('timeline-boundary-unknown');
     const independentlyEstablishable = reasons.length === 0;
     const action: RegenerationSceneAction = independentlyEstablishable
@@ -403,7 +430,7 @@ export function planSelectiveRegeneration(
     const dependencies: RegenerationDependency[] = [
       {
         kind: 'navigation',
-        stepIds: startsWithNavigate ? [firstStep.id] : [firstStep.id],
+        stepIds: [firstStep.id],
         satisfied: startsWithNavigate,
         detail: startsWithNavigate
           ? 'Scene starts with an explicit navigation step.'
@@ -836,6 +863,7 @@ async function fullReplayFallback(input: {
   replace: boolean;
   workDir: string;
   startedAt: number;
+  appRevision: string | undefined;
   fallbackReason: string | null;
   signal: AbortSignal | undefined;
   onProgress: ((message: string, fraction?: number) => void) | undefined;
@@ -846,8 +874,10 @@ async function fullReplayFallback(input: {
     theme: recordingTheme(project, source),
     pace: recordingPace(source),
     headed: false,
-    ...(source.manifest.appRevision === null ? {} : { appRevision: source.manifest.appRevision }),
-    ...(source.manifest.fixtureSeed === null ? {} : { fixtureSeed: source.manifest.fixtureSeed }),
+    // Never copy the source run's application revision into a regenerated run;
+    // use an explicit override or let the fresh recording capture its own.
+    ...(input.appRevision === undefined ? {} : { appRevision: input.appRevision }),
+    ...(source.manifest.fixtureSeed !== null ? { fixtureSeed: source.manifest.fixtureSeed } : {}),
     signal: input.signal,
     onProgress: input.onProgress,
   });
@@ -976,6 +1006,7 @@ export async function regenerateSelectively(
         replace,
         workDir,
         startedAt,
+        appRevision: options.appRevision,
         fallbackReason: plan.reasons.join(',') || 'dependencies-uncertain',
         signal: options.signal,
         onProgress: options.onProgress,
@@ -998,6 +1029,7 @@ export async function regenerateSelectively(
         replace,
         workDir,
         startedAt,
+        appRevision: options.appRevision,
         fallbackReason: 'timeline-boundary-unknown',
         signal: options.signal,
         onProgress: options.onProgress,
@@ -1052,9 +1084,7 @@ export async function regenerateSelectively(
         theme: recordingTheme(project, source),
         pace: recordingPace(source),
         headed: false,
-        ...(source.manifest.appRevision === null
-          ? {}
-          : { appRevision: source.manifest.appRevision }),
+        ...(options.appRevision === undefined ? {} : { appRevision: options.appRevision }),
         ...(source.manifest.fixtureSeed === null
           ? {}
           : { fixtureSeed: source.manifest.fixtureSeed }),
@@ -1106,19 +1136,49 @@ export async function regenerateSelectively(
       const parsed = JSON.parse(readFileSync(rawManifestPath, 'utf8')) as unknown;
       if (isRecord(parsed)) sourceManifestRaw = parsed;
     }
+    // Rebuild provenance from the fresh recapture, not from the source run:
+    // a repaired demo can target a new application revision and capture state.
+    const freshEnvironment = (() => {
+      for (const entry of recaptured) {
+        const rawPath = join(entry.subRun.runDir, 'run.json');
+        if (!existsSync(rawPath)) continue;
+        try {
+          const parsed = JSON.parse(readFileSync(rawPath, 'utf8')) as unknown;
+          if (isRecord(parsed) && isRecord(parsed['environment'])) return parsed['environment'];
+        } catch {
+          // Fall through to source metadata; the recapture itself succeeded.
+        }
+      }
+      return isRecord(sourceManifestRaw['environment']) ? sourceManifestRaw['environment'] : {};
+    })();
+    const sourceEnvironment = isRecord(sourceManifestRaw['environment'])
+      ? sourceManifestRaw['environment']
+      : {};
+    const freshRecording = isRecord(freshEnvironment['recording'])
+      ? { ...freshEnvironment['recording'], skipExport: false }
+      : isRecord(sourceEnvironment['recording'])
+        ? { ...sourceEnvironment['recording'], skipExport: false }
+        : undefined;
+    const freshCapture = isRecord(freshEnvironment['capture'])
+      ? { ...freshEnvironment['capture'], format: 'mp4' }
+      : isRecord(sourceEnvironment['capture'])
+        ? { ...sourceEnvironment['capture'], format: 'mp4' }
+        : undefined;
+    const freshRevision =
+      options.appRevision === undefined
+        ? (freshEnvironment['appRevision'] ?? null)
+        : options.appRevision;
     sourceManifestRaw = {
       ...sourceManifestRaw,
-      environment: isRecord(sourceManifestRaw['environment'])
-        ? {
-            ...sourceManifestRaw['environment'],
-            engine: source.manifest.engine,
-            browserVersion: source.manifest.browserVersion,
-            deviceScaleFactor: source.manifest.deviceScaleFactor,
-            fonts: source.manifest.fonts,
-            appRevision: source.manifest.appRevision,
-            fixtureSeed: source.manifest.fixtureSeed,
-          }
-        : sourceManifestRaw['environment'],
+      environment: {
+        ...freshEnvironment,
+        appRevision: freshRevision,
+        ...(source.manifest.fixtureSeed === null
+          ? {}
+          : { fixtureSeed: source.manifest.fixtureSeed }),
+        ...(freshRecording === undefined ? {} : { recording: freshRecording }),
+        ...(freshCapture === undefined ? {} : { capture: freshCapture }),
+      },
     };
     writeManifestForSelectiveRun(sourceManifestRaw, stagedRun, outDir, {
       frames: splice.frames,

@@ -73,6 +73,7 @@ interface RegenerateOptions extends JsonOption, ResultFileOption {
   out: string;
   step?: string[] | undefined;
   sessionState?: boolean | undefined;
+  appRevision?: string | undefined;
   replace?: boolean | undefined;
   planOnly?: boolean | undefined;
 }
@@ -628,6 +629,7 @@ export function registerDriftCommands(program: Command, runtime: CliRuntime): vo
       [],
     )
     .option('--session-state', 'source run depends on session state; force a full replay')
+    .option('--app-revision <value>', 'application revision of the regenerated demonstration')
     .option('--replace', 'atomically replace an existing output directory')
     .option('--plan-only', 'print the dependency and reuse plan without recording')
     .option('--result <file>', 'write the structured regeneration result JSON to this file')
@@ -637,12 +639,17 @@ export function registerDriftCommands(program: Command, runtime: CliRuntime): vo
       if ((options.step ?? []).some((step) => step.trim() === '')) {
         fail('--step must not be empty.');
       }
+      const appRevision = options.appRevision?.trim();
+      if (options.appRevision !== undefined && appRevision === '') {
+        fail('--app-revision must not be empty.');
+      }
       const result = await regenerateSelectively({
         sourceRunDir: assertRunDir(run),
         projectPath: resolve(options.project),
         outDir: resolve(options.out),
         ...(steps.length === 0 ? {} : { affectedStepIds: steps }),
         ...(options.sessionState === true ? { sessionState: true } : {}),
+        ...(appRevision === undefined ? {} : { appRevision }),
         ...(options.replace === true ? { replace: true } : {}),
         ...(options.planOnly === true ? { planOnly: true } : {}),
         onProgress: (message) => runtime.info(message),

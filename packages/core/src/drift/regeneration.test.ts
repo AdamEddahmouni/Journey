@@ -24,7 +24,13 @@ afterEach(() => {
 });
 
 function project(
-  overrides: { clickName?: string; summaryClick?: boolean; extraStep?: boolean } = {},
+  overrides: {
+    clickName?: string;
+    summaryClick?: boolean;
+    extraStep?: boolean;
+    scrollOffsetY?: number;
+    theme?: 'dark' | 'light';
+  } = {},
 ) {
   const summarySteps = [
     { id: 'summary-nav', action: 'navigate', url: 'http://app.test/summary', scene: 'summary' },
@@ -62,6 +68,13 @@ function project(
       text: 'Ready',
       scene: 'detail',
     },
+    {
+      id: 'detail-scroll',
+      action: 'scroll',
+      target: { strategy: 'css', selector: '#result' },
+      offsetY: overrides.scrollOffsetY ?? 0,
+      scene: 'detail',
+    },
     { id: 'detail-wait', action: 'wait', durationMs: 100, scene: 'detail' },
     ...(overrides.extraStep
       ? [{ id: 'detail-extra', action: 'wait' as const, durationMs: 50, scene: 'detail' }]
@@ -71,7 +84,13 @@ function project(
     schemaVersion: 1,
     name: 'Selective regeneration fixture',
     target: { url: 'http://app.test/' },
-    presentation: { width: 640, height: 360, fps: 10, theme: 'dark', motion: 'smooth' },
+    presentation: {
+      width: 640,
+      height: 360,
+      fps: 10,
+      theme: overrides.theme ?? 'dark',
+      motion: 'smooth',
+    },
     steps: [...summarySteps, ...detailSteps],
   });
 }
@@ -127,6 +146,47 @@ describe('selective regeneration planning', () => {
     expect(
       detail.dependencies.find((dependency) => dependency.kind === 'prior-state')?.satisfied,
     ).toBe(true);
+  });
+
+  it('detects a changed scroll offset as an affected step in the detail scene', () => {
+    const plan = planSelectiveRegeneration(project({ scrollOffsetY: 240 }), {
+      sourceProject: project() as never,
+      sourceTimeline,
+    });
+    expect(plan.mode).toBe('selective');
+    expect(plan.affectedStepIds).toEqual(['detail-scroll']);
+    expect(plan.scenes.map((scene) => [scene.sceneId, scene.action])).toEqual([
+      ['summary', 'reuse'],
+      ['detail', 'recapture'],
+    ]);
+  });
+
+  it('requires full replay for project presentation changes and scene regrouping', () => {
+    const presentationPlan = planSelectiveRegeneration(project({ theme: 'light' }), {
+      sourceProject: project() as never,
+      sourceTimeline,
+    });
+    expect(presentationPlan.mode).toBe('full-replay');
+    expect(presentationPlan.reasons).toContain('project-configuration-changed');
+    expect(presentationPlan.scenes.every((scene) => scene.reasons.length > 0)).toBe(true);
+
+    const regrouped = project();
+    (regrouped.steps[1] as Record<string, unknown>)['scene'] = 'detail';
+    const regroupPlan = planSelectiveRegeneration(regrouped, {
+      sourceProject: project() as never,
+      sourceTimeline,
+    });
+    expect(regroupPlan.mode).toBe('full-replay');
+    expect(regroupPlan.reasons).toContain('project-structure-changed');
+    expect(regroupPlan.scenes.every((scene) => scene.reasons.length > 0)).toBe(true);
+  });
+
+  it('requires full replay when source scene boundaries are not supplied', () => {
+    const plan = planSelectiveRegeneration(project({ clickName: 'View result' }), {
+      sourceProject: project() as never,
+    });
+    expect(plan.mode).toBe('full-replay');
+    expect(plan.reasons).toContain('timeline-boundary-unknown');
   });
 
   it('requires full replay when an earlier scene changed application state', () => {

@@ -518,6 +518,7 @@ describe('journey drift regenerate planning CLI', () => {
     ];
     makeRun(runDir, {
       steps,
+      presentation: { width: 640, height: 360, fps: 10, theme: 'dark', motion: 'smooth' },
       events: [
         { type: 'navigate', tMs: 100, url: 'http://app.test/summary' },
         { type: 'wait', tMs: 200, durationMs: 100 },
@@ -560,6 +561,8 @@ describe('journey drift regenerate planning CLI', () => {
       projectFile,
       '--out',
       outDir,
+      '--app-revision',
+      'fixture-v2',
       '--plan-only',
       '--json',
     ]);

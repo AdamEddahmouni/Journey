@@ -53,6 +53,34 @@ describe('run artifact loading', () => {
     expect(run.projectDigest).toMatch(/^[0-9a-f]{64}$/);
   });
 
+  it('does not mark steps passed when a failed manifest step index is out of range', () => {
+    const dir = join(tempDir(), 'run');
+    makeRun(
+      dir,
+      baseRunSpec({
+        manifestExtra: {
+          status: 'failed',
+          failureStage: 'capture',
+          error: 'failed',
+          failure: {
+            code: 'TARGET_NOT_FOUND',
+            stage: 'capture',
+            message: 'Timeout 5s exceeded: could not resolve button "Show result".',
+            retryable: true,
+            dispatchUncertain: false,
+            ambiguous: false,
+            priorInteractions: false,
+            step: { index: 99, id: 'missing-step', action: 'click', target: 'button' },
+          },
+        },
+      }),
+    );
+    const run = readRun(dir);
+    expect(run.outcomes).toHaveLength(2);
+    expect(run.outcomes.every((outcome) => outcome.status === 'skipped')).toBe(true);
+    expect(run.outcomes[0]?.reason).toBeTruthy();
+  });
+
   it('accepts an outcomes object with a steps array and a desktop v2 project', () => {
     const dir = join(tempDir(), 'run');
     makeRun(dir, baseRunSpec());

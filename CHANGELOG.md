@@ -18,7 +18,9 @@ All notable changes to this project are documented here. The format is based on 
   state is proven independent, recaptures only affected scenes with real browser capture, and
   re-composes the video with separate capture and export timings. Uncertain dependencies fall back
   to a full replay; output is staged atomically with cancellation cleanup, and `--plan-only`
-  exposes the deterministic reuse/recapture plan.
+  exposes the deterministic reuse/recapture plan. Changed scroll offsets, presentation/capture
+  settings and scene regrouping are detected explicitly; regenerated runs record fresh provenance
+  and accept `--app-revision` instead of copying the source run's revision.
 
 ## [0.4.0] - 2026-12-30
 

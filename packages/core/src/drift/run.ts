@@ -452,6 +452,20 @@ function outcomesFromManifest(
     }
     if (failure?.step !== undefined) {
       const failedIndex = failure.step.index;
+      if (
+        !Number.isInteger(failedIndex) ||
+        failedIndex < 0 ||
+        failedIndex >= project.steps.length
+      ) {
+        // An out-of-range failure step cannot prove any earlier step passed.
+        // Report every step as uncertain instead of silently marking all passed.
+        const uncertain =
+          reason ??
+          sanitizeOutcomeText(
+            `Reported failed step index ${String(failedIndex)} is outside the project; step outcomes are unknown.`,
+          );
+        return { stepId: step.id, status: 'skipped', reason: uncertain };
+      }
       if (index < failedIndex) return { stepId: step.id, status: 'passed' };
       if (index === failedIndex) {
         const targetLoss =

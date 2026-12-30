@@ -196,6 +196,7 @@ describe.skipIf(!enabled)('selective regeneration with real browser and encoder'
         sourceRunDir: first.runDir,
         projectPath: repairedPath,
         outDir: selectiveDir,
+        appRevision: 'fixture-v2',
       });
       const selectiveWallMs = Math.round(performance.now() - selectiveStarted);
       expect(selective.mode).toBe('selective');
@@ -224,9 +225,17 @@ describe.skipIf(!enabled)('selective regeneration with real browser and encoder'
         status: string;
         video: string | null;
         output?: { width: number; height: number; fps: number; frames: number };
+        environment?: {
+          appRevision?: string | null;
+          recording?: { skipExport?: boolean };
+          capture?: { format?: string | null };
+        };
       };
       expect(selectiveManifest.status).toBe('completed');
       expect(selectiveManifest.video).toBe('demo.mp4');
+      expect(selectiveManifest.environment?.appRevision).toBe('fixture-v2');
+      expect(selectiveManifest.environment?.recording?.skipExport).toBe(false);
+      expect(selectiveManifest.environment?.capture?.format).toBe('mp4');
       const selectiveFrames = frameDigests(selectiveDir);
       const reusedDigestCount = [...selectiveFrames.values()].filter((digest) =>
         [...sourceDigests.values()].includes(digest),
@@ -248,11 +257,16 @@ describe.skipIf(!enabled)('selective regeneration with real browser and encoder'
         projectPath: repairedPath,
         outDir: fallbackDir,
         sessionState: true,
+        appRevision: 'fixture-v2',
       });
       expect(fallback.mode).toBe('full-replay');
       expect(fallback.fallbackReason).toContain('session-state');
       expect(fallback.videoPath).not.toBeNull();
       decodeVideo(fallback.videoPath!);
+      const fallbackManifest = JSON.parse(readFileSync(join(fallbackDir, 'run.json'), 'utf8')) as {
+        environment?: { appRevision?: string | null };
+      };
+      expect(fallbackManifest.environment?.appRevision).toBe('fixture-v2');
       const fallbackRecord = JSON.parse(
         readFileSync(join(fallbackDir, 'regeneration.json'), 'utf8'),
       ) as { mode: string; fallbackReason: string };
@@ -281,7 +295,7 @@ describe.skipIf(!enabled)('selective regeneration with real browser and encoder'
         outputDir: fullDir,
         pace: 'fast',
         theme: 'dark',
-        appRevision: 'fixture-v1',
+        appRevision: 'fixture-v2',
         fixtureSeed: 'selective-demo',
       });
       const fullWallMs = Math.round(performance.now() - fullStarted);

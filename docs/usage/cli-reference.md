@@ -517,10 +517,15 @@ journey drift regenerate artifacts/runs/<source> --project repaired.journey.json
   project into scenes from `step.scene` labels (or navigation boundaries when labels are absent).
   A scene may be reused or recaptured only when it starts with an explicit `navigate` step, no
   earlier state-changing interaction precedes it, and no session state was supplied; otherwise the
-  planner requires a full replay. `--plan-only` prints the dependency plan and reused/recaptured
-  ranges without recording. `--step <id>` flags an affected step (changed steps are also detected
-  from the source project). Safe affected scenes are recaptured with real Chromium capture while
-  unchanged scene frames and timeline events are reused, then the video is re-composed. The run
+  planner requires a full replay. Changed capture-affecting step fields (including scroll offsets),
+  project presentation/capture settings and scene regrouping are detected and force full replay
+  when reuse is not provably safe; missing source scene boundaries also fall back. `--plan-only`
+  prints the dependency plan and reused/recaptured ranges without recording. `--step <id>` flags
+  an affected step (changed steps are also detected from the source project). Safe affected scenes
+  are recaptured with real Chromium capture while unchanged scene frames and timeline events are
+  reused, then the video is re-composed. Regenerated runs rebuild provenance from the fresh
+  recapture; use `--app-revision <value>` to record the repaired application revision rather than
+  copying the source run's revision. The run
   directory is written in a staging directory and committed atomically; `--replace` swaps an
   existing output with rollback on failure, and cancellation removes staging without a partial run.
   `--session-state` forces the full-replay fallback. `regeneration.json` records the plan, media

@@ -93,7 +93,7 @@ describe('automatic environment metadata and baseline identity', () => {
         format: 'mp4',
         quality: 'balanced',
       },
-      presentation: { width: 640, height: 360, fps: 10, theme: 'dark', motion: null },
+      presentation: { width: 640, height: 360, fps: 10, theme: 'dark', motion: 'smooth' },
     });
     expect(baseline.metadata.projectIdentity).toMatch(/^[0-9a-f]{64}$/);
   });

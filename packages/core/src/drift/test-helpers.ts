@@ -56,14 +56,22 @@ export interface RunSpec {
   frames: RunSpecFrame[];
   width?: number | undefined;
   height?: number | undefined;
-  presentation?: { width: number; height: number; fps: number; theme: string } | undefined;
+  presentation?:
+    | { width: number; height: number; fps: number; theme: string; motion: 'smooth' | 'none' }
+    | undefined;
   outcomes?: unknown;
   presentationExtra?: Record<string, unknown> | undefined;
   manifestExtra?: Record<string, unknown> | undefined;
   runId?: string | undefined;
 }
 
-export const TEST_PRESENTATION = { width: 640, height: 360, fps: 10, theme: 'dark' };
+export const TEST_PRESENTATION = {
+  width: 640,
+  height: 360,
+  fps: 10,
+  theme: 'dark',
+  motion: 'smooth' as const,
+};
 
 /** Write a complete synthetic Journey run directory with real PNG frames. */
 export function makeRun(runDir: string, spec: RunSpec): void {
