@@ -27,6 +27,7 @@
     "@types/node": "^26.6.12"
   },
   "files": [
-    "dist"
+    "dist",
+    "demo"
   ]
 }

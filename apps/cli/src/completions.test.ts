@@ -32,7 +32,13 @@ describe('shell completion scripts', () => {
   it('builds a model from the live command tree with flags and subcommands', () => {
     const model = buildCompletionModel(createProgram());
     const names = model.commands.map((command) => command.name);
-    expect(names).toEqual(expect.arrayContaining(['record', 'compose', 'session', 'completions']));
+    expect(names).toEqual(
+      expect.arrayContaining(['record', 'compose', 'session', 'completions', 'demo']),
+    );
+    const demo = model.commands.find((command) => command.name === 'demo');
+    expect(demo?.options.map((option) => option.long)).toEqual(
+      expect.arrayContaining(['--port', '--no-open']),
+    );
     const record = model.commands.find((command) => command.name === 'record');
     expect(record?.options.some((option) => option.long === '--out' && option.takesValue)).toBe(
       true,
