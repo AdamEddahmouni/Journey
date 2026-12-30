@@ -72,6 +72,9 @@ export function aiEndpointIssue(
   if (url.protocol !== 'https:' && url.protocol !== 'http:') {
     return `JOURNEY_AI_BASE_URL must use http or https, got ${url.protocol}`;
   }
+  if (url.username !== '' || url.password !== '') {
+    return 'JOURNEY_AI_BASE_URL must not include a username or password.';
+  }
   if (url.protocol === 'https:') return null;
   if (isLoopbackHostname(url.hostname)) return null;
   if (env.JOURNEY_AI_ALLOW_INSECURE_HTTP === '1') return null;
@@ -273,7 +276,12 @@ export async function completeAiRequest(
     signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
   });
 
-  if (!response.ok) throw new Error(`AI provider responded ${response.status}`);
+  if (!response.ok) {
+    if (response.status === 429) {
+      throw new Error(`AI provider rate limited (${response.status})`);
+    }
+    throw new Error(`AI provider responded ${response.status}`);
+  }
 
   let payload: unknown;
   try {

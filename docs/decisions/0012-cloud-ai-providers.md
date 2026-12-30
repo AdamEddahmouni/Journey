@@ -45,10 +45,12 @@ planning, Studio planning, benchmarks and the desktop agent.
 - Provider integrations are fixture-tested with local protocol stubs. Native adapters (Anthropic,
   Google, Azure OpenAI, Cohere) and the shared transport assert URL, headers, request body and
   response parsing; OpenAI-compatible clouds are covered by registry endpoint/auth tests and
-  JSON-mode tests. Anthropic Messages uses `x-api-key` and `anthropic-version: 2023-06-01`; xAI,
-  Perplexity and Together use their documented default endpoints. They are not live-qualified
-  against paid services in this repository, and plan quality remains a separate qualification
-  question.
+  JSON-mode tests. Anthropic Messages uses `x-api-key` and `anthropic-version: 2023-06-01`; the
+  official documentation was checked on 2026-12-30 and confirms Perplexity at
+  `https://api.perplexity.ai`, xAI at `https://api.grok.com/v1` and Together at
+  `https://api.together.ai/v1`. They are not live-qualified against paid services in this
+  repository, and connectivity, structured-output behavior and plan quality remain separate
+  qualification questions recorded in the provider capability matrix.
 
 ## Consequences
 

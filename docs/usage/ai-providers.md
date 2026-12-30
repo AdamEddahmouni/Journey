@@ -65,8 +65,8 @@ Rules that apply to every provider:
 - `groq` - Groq; key `GROQ_API_KEY`; `https://api.groq.com/openai/v1`
 - `mistral` - Mistral AI; key `MISTRAL_API_KEY`; `https://api.mistral.ai/v1`
 - `deepseek` - DeepSeek; key `DEEPSEEK_API_KEY`; `https://api.deepseek.com`
-- `xai` - xAI; key `XAI_API_KEY`; `https://api.x.ai/v1`
-- `together` - Together AI; key `TOGETHER_API_KEY`; `https://api.together.xyz/v1`
+- `xai` - xAI; key `XAI_API_KEY`; `https://api.grok.com/v1`
+- `together` - Together AI; key `TOGETHER_API_KEY`; `https://api.together.ai/v1`
 - `perplexity` - Perplexity; key `PERPLEXITY_API_KEY`; `https://api.perplexity.ai`
 - `fireworks` - Fireworks AI; key `FIREWORKS_API_KEY`; `https://api.fireworks.ai/inference/v1`
 - `huggingface` - Hugging Face router; key `HF_TOKEN`; `https://router.huggingface.co/v1`
@@ -86,6 +86,79 @@ repair, because their model coverage for JSON-object mode varies; the section st
 applies. All keys are read from the process environment; Journey does not load `.env` files itself
 and does not store keys in projects, logs, run artifacts or Studio health output.
 
+## Provider capability matrix
+
+`Implemented` means a registered adapter exists. `Fixture-tested` means local tests exercise the
+request shape, registry and response extraction without a real account. `Connectivity verified`
+means a real authenticated call was made to the provider. `Structured-output verified` means a real
+model returned valid structured output through the adapter. `Planner-quality evaluated` means a
+real model was scored by the planner benchmark. `Recommended` means usable for general use without
+a live qualification pass; only model-free planning meets that bar. `openai-compatible` is
+recommended only for a loopback or user-controlled local endpoint.
+
+| Provider            | Implemented | Fixture-tested         | Connectivity verified | Structured-output verified | Planner-quality evaluated | Recommended                                     |
+| ------------------- | ----------- | ---------------------- | --------------------- | -------------------------- | ------------------------- | ----------------------------------------------- |
+| `openai-compatible` | Yes         | Yes (protocol stub)    | No                    | No                         | No                        | Local endpoints only; model-free is the default |
+| `openai`            | Yes         | Yes (request/registry) | No                    | No                         | No                        | No; explicit opt-in only                        |
+| `anthropic`         | Yes         | Yes (protocol stub)    | No                    | No                         | No                        | No; explicit opt-in only                        |
+| `google`            | Yes         | Yes (protocol stub)    | No                    | No                         | No                        | No; explicit opt-in only                        |
+| `azure`             | Yes         | Yes (protocol stub)    | No                    | No                         | No                        | No; explicit opt-in only                        |
+| `cohere`            | Yes         | Yes (protocol stub)    | No                    | No                         | No                        | No; explicit opt-in only                        |
+| `openrouter`        | Yes         | Yes (request/registry) | No                    | No                         | No                        | No; explicit opt-in only                        |
+| `groq`              | Yes         | Yes (request/registry) | No                    | No                         | No                        | No; explicit opt-in only                        |
+| `mistral`           | Yes         | Yes (request/registry) | No                    | No                         | No                        | No; explicit opt-in only                        |
+| `deepseek`          | Yes         | Yes (request/registry) | No                    | No                         | No                        | No; explicit opt-in only                        |
+| `xai`               | Yes         | Yes (request/registry) | No                    | No                         | No                        | No; explicit opt-in only                        |
+| `together`          | Yes         | Yes (request/registry) | No                    | No                         | No                        | No; explicit opt-in only                        |
+| `perplexity`        | Yes         | Yes (request/registry) | No                    | No                         | No                        | No; explicit opt-in only                        |
+| `fireworks`         | Yes         | Yes (request/registry) | No                    | No                         | No                        | No; explicit opt-in only                        |
+| `huggingface`       | Yes         | Yes (request/registry) | No                    | No                         | No                        | No; explicit opt-in only                        |
+| `nvidia`            | Yes         | Yes (request/registry) | No                    | No                         | No                        | No; explicit opt-in only                        |
+| `cerebras`          | Yes         | Yes (request/registry) | No                    | No                         | No                        | No; explicit opt-in only                        |
+| `sambanova`         | Yes         | Yes (request/registry) | No                    | No                         | No                        | No; explicit opt-in only                        |
+| `moonshot`          | Yes         | Yes (request/registry) | No                    | No                         | No                        | No; explicit opt-in only                        |
+| `dashscope`         | Yes         | Yes (request/registry) | No                    | No                         | No                        | No; explicit opt-in only                        |
+| `minimax`           | Yes         | Yes (request/registry) | No                    | No                         | No                        | No; explicit opt-in only                        |
+| `deepinfra`         | Yes         | Yes (request/registry) | No                    | No                         | No                        | No; explicit opt-in only                        |
+| `ollama-cloud`      | Yes         | Yes (request/registry) | No                    | No                         | No                        | No; explicit opt-in only                        |
+| `cloudflare`        | Yes         | Yes (request/registry) | No                    | No                         | No                        | No; explicit opt-in only                        |
+
+Structured-output verification is `No` for every provider: tests check whether the request carries
+`response_format` or its provider equivalent, not whether a live model honors it. Connectivity,
+structured-output behavior and planner quality remain separate live-qualification questions.
+
+### Documentation verification basis (2026-12-30)
+
+Default endpoints, authentication headers and request paths were checked against official provider
+documentation on 2026-12-30. Unauthenticated endpoint probes only checked that a route exists
+(401/400/405 responses); they are not connectivity verification.
+
+- `openai-compatible`: OpenAI Chat Completions reference (`https://developers.openai.com/api/reference/resources/chat`): `POST https://api.openai.com/v1/chat/completions`, `Authorization: Bearer`.
+- `openai`: same OpenAI reference; base `https://api.openai.com/v1`, Bearer.
+- `anthropic`: Anthropic Messages reference (`https://docs.anthropic.com/en/api/messages`) and getting started (`https://docs.anthropic.com/en/api/getting-started`): `POST /v1/messages` at `https://api.anthropic.com`, `x-api-key`, `anthropic-version` header (`2023-06-01` is a supported version).
+- `google`: Gemini API reference (`https://ai.google.dev/api/generate-content`) and text generation guide (`https://ai.google.dev/gemini-api/docs/text-generation`): `POST /v1beta/models/{model}:generateContent`, `x-goog-api-key`.
+- `azure`: Azure OpenAI REST reference (`https://learn.microsoft.com/en-us/azure/ai-foundry/openai/reference`): resource-scoped `/openai/deployments/{deployment}/chat/completions?api-version=...`, `api-key` header; `2024-10-21` is the documented GA version.
+- `cohere`: Cohere Chat reference (`https://docs.cohere.com/reference/chat`): `POST https://api.cohere.com/v2/chat`, `Authorization: Bearer`.
+- `openrouter`: OpenRouter API reference (`https://openrouter.ai/docs/api-reference/overview`): `https://openrouter.ai/api/v1/chat/completions`, Bearer.
+- `groq`: Groq API reference (`https://console.groq.com/docs/api-reference`): `https://api.groq.com/openai/v1/chat/completions`, Bearer.
+- `mistral`: Mistral API reference (`https://docs.mistral.ai/api/`): `/v1/chat/completions` at `https://api.mistral.ai/v1`, Bearer.
+- `deepseek`: DeepSeek API docs (`https://api-docs.deepseek.com/`): base `https://api.deepseek.com`, Bearer.
+- `xai`: xAI documentation (`https://docs.grok.com/developers/model-capabilities/legacy/chat-completions` and `https://docs.x.ai/docs/api-reference`): API served at `https://api.grok.com/v1`, `Authorization: Bearer $XAI_API_KEY`.
+- `together`: Together AI Chat Completions reference (`https://docs.together.ai/reference/chat-completions`): `POST https://api.together.ai/v1/chat/completions`, Bearer; the docs also show `api-inference.together.ai`.
+- `perplexity`: Perplexity Chat Completions reference (`https://docs.perplexity.ai/api-reference/chat-completions`): `POST https://api.perplexity.ai/chat/completions`, Bearer.
+- `fireworks`: Fireworks API reference (`https://docs.fireworks.ai/api-reference/post-chatcompletions`): `https://api.fireworks.ai/inference/v1/chat/completions`, Bearer.
+- `huggingface`: Hugging Face Inference Providers docs (`https://huggingface.co/docs/inference-providers/index`): `https://router.huggingface.co/v1/chat/completions`, `Authorization: Bearer $HF_TOKEN`.
+- `nvidia`: NVIDIA NIM API reference (`https://docs.api.nvidia.com/nim/reference/llm-apis`): `https://integrate.api.nvidia.com/v1/chat/completions`, Bearer.
+- `cerebras`: Cerebras Chat Completions reference (`https://inference-docs.cerebras.ai/api-reference/chat-completions`): `https://api.cerebras.ai/v1/chat/completions`, Bearer.
+- `sambanova`: SambaNova API reference and OpenAPI specification (`https://docs.sambanova.ai/`): server `https://api.sambanova.ai/v1`, Bearer for OpenAI-compatible routes.
+- `moonshot`: Moonshot API reference (`https://platform.moonshot.ai/docs/api/chat`): `https://api.moonshot.ai/v1/chat/completions`, Bearer.
+- `dashscope`: Alibaba Model Studio compatible API guide (`https://www.alibabacloud.com/help/en/model-studio/compatibility-of-openai-with-dashscope`): Singapore `https://dashscope-intl.aliyuncs.com/compatible-mode/v1` remains usable; workspace-specific domains are recommended, and Bearer auth is used.
+- `minimax`: MiniMax OpenAI-compatible API reference (`https://platform.minimax.io/docs/api-reference/text-openai-api`): `https://api.minimax.io/v1`, Bearer; docs say `json_object` mode is supported only by `MiniMax-M4` (excluding US Hosting), so Journey keeps this adapter prompt-only.
+- `deepinfra`: DeepInfra OpenAI-compatible API docs (`https://deepinfra.com/docs/openai_api`): `https://api.deepinfra.com/v1/openai/chat/completions`, Bearer.
+- `ollama-cloud`: Ollama Cloud docs (`https://docs.ollama.com/cloud/api` and OpenAI compatibility guide `https://docs.ollama.com/api/openai-compatibility`): base `https://ollama.com/v1`, `OLLAMA_API_KEY`, Bearer-compatible client auth.
+- `cloudflare`: Cloudflare Workers AI OpenAI compatibility docs (`https://developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility/`): `https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1/chat/completions`, `Authorization: Bearer`.
+- `github-models`: retired on 30 July 2026; no adapter is registered (see the retirement note below).
+
 ## Generic OpenAI-compatible endpoint
 
 Use this for a local model server or any cloud service that implements
@@ -101,8 +174,9 @@ Journey sends `content-type: application/json`, `authorization: Bearer $JOURNEY_
 body with `model`, `temperature: 0.2`, `max_tokens`, `messages`, and
 `response_format: { "type": "json_object" }`. The server must return JSON with
 `choices[0].message.content`. A server that rejects `response_format` returns HTTP 400, which
-Journey records as `AI provider responded 400` for that plan. A connection error is recorded as a
-`connection` failure.
+Journey records as `AI provider responded 400` for that plan. HTTP 429 is reported as
+`AI provider rate limited (429)`; Journey does not retry it automatically. A connection error is
+recorded as a `connection` failure.
 
 ## Credentials and privacy
 
@@ -290,7 +364,7 @@ export XAI_API_KEY=...
 export JOURNEY_AI_MODEL=grok-4.7
 ```
 
-- **Endpoint:** `https://api.x.ai/v1/chat/completions`; override with `JOURNEY_AI_BASE_URL` for a
+- **Endpoint:** `https://api.grok.com/v1/chat/completions`; override with `JOURNEY_AI_BASE_URL` for a
   proxy.
 - **Auth:** `Authorization: Bearer $XAI_API_KEY` (or `JOURNEY_AI_API_KEY`).
 - **Request:** OpenAI-compatible Chat Completions with `response_format: { "type": "json_object" }`.
@@ -305,8 +379,8 @@ export TOGETHER_API_KEY=...
 export JOURNEY_AI_MODEL=MiniMaxAI/MiniMax-M3.1-Flash
 ```
 
-- **Endpoint:** `https://api.together.xyz/v1/chat/completions`; override with
-  `JOURNEY_AI_BASE_URL` for a proxy.
+- **Endpoint:** `https://api.together.ai/v1/chat/completions`; override with
+  `JOURNEY_AI_BASE_URL` for a proxy. The official docs also show `api-inference.together.ai`.
 - **Auth:** `Authorization: Bearer $TOGETHER_API_KEY` (or `JOURNEY_AI_API_KEY`).
 - **Request:** OpenAI-compatible Chat Completions without `response_format`; Journey requests JSON
   in the prompt and checks it with validation.
@@ -541,10 +615,13 @@ export JOURNEY_AI_MODEL=@cf/google/gemma-4-26b-a4b-it
 
 Provider adapters are fixture-tested with local protocol stubs. Native providers (Anthropic,
 Google, Azure OpenAI, Cohere) and the shared transport have stub tests that assert the request
-URL, headers, body and response parsing; OpenAI-compatible clouds are covered by registry tests
-for endpoint and Bearer auth, plus tests for their JSON-mode behavior. The Anthropic adapter uses
-`x-api-key` with `anthropic-version: 2023-06-01`; default endpoints for xAI, Perplexity and Together
-were corrected from an earlier audit. These checks do not constitute live qualification: no
-provider here has been connectivity-tested or quality-evaluated with a real account in this
-repository. Plan quality with a real model is separate from connectivity. See
+URL, headers, body, response parsing and bounded transport; OpenAI-compatible clouds are covered by
+registry tests for endpoint and Bearer auth, plus tests for their JSON-mode behavior. The
+Anthropic adapter uses `x-api-key` with `anthropic-version: 2023-06-01`. On 2026-12-30, official
+documentation confirmed the Anthropic auth/version, Perplexity's `https://api.perplexity.ai`
+endpoint, and corrected xAI to `https://api.grok.com/v1` and Together to
+`https://api.together.ai/v1`. The provider capability matrix records each state separately. These
+checks do not constitute live qualification: no provider here has been connectivity-tested,
+structured-output-tested or quality-evaluated with a real account in this repository. Plan
+quality with a real model is separate from connectivity. See
 [AI qualification](../engineering/ai-qualification.md).

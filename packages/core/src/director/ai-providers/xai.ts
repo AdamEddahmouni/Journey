@@ -4,7 +4,7 @@ import { openAiCompatibleProviderSpec } from '../ai-provider-core.js';
 export const xaiProvider = openAiCompatibleProviderSpec({
   id: 'xai',
   label: 'xAI',
-  baseUrl: 'https://api.x.ai/v1',
+  baseUrl: 'https://api.grok.com/v1',
   keyEnv: ['XAI_API_KEY'],
   aliases: ['grok'],
 });

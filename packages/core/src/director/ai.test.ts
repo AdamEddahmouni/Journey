@@ -68,25 +68,33 @@ const discovery: DiscoveryResult = {
 interface StubReply {
   status?: number;
   content?: string;
-  /** Raw response body sent verbatim (for oversized or malformed bodies). */
+  /** Raw response body sent verbatim (for oversized, malformed or error bodies). */
   raw?: string;
   /** Wait before answering, for cancellation tests. */
   delayMs?: number;
+}
+
+interface StubRequest {
+  messages: Array<{ role: string; content: string }>;
+  model?: string;
+  max_tokens?: number;
+  temperature?: number;
+  response_format?: unknown;
 }
 
 const servers: Server[] = [];
 
 async function startStub(replies: StubReply[]): Promise<{
   baseUrl: string;
-  requests: Array<{ messages: Array<{ role: string; content: string }> }>;
+  requests: StubRequest[];
 }> {
-  const requests: Array<{ messages: Array<{ role: string; content: string }> }> = [];
+  const requests: StubRequest[] = [];
   const server = createServer((request, response) => {
     let body = '';
     request.on('data', (chunk: Buffer) => (body += chunk.toString()));
     request.on('end', () => {
       try {
-        requests.push(JSON.parse(body) as { messages: Array<{ role: string; content: string }> });
+        requests.push(JSON.parse(body) as StubRequest);
       } catch {
         requests.push({ messages: [] });
       }
@@ -94,7 +102,7 @@ async function startStub(replies: StubReply[]): Promise<{
       const send = () => {
         if (response.destroyed) return;
         if (reply.status && reply.status >= 400) {
-          response.writeHead(reply.status).end('provider error');
+          response.writeHead(reply.status).end(reply.raw ?? 'provider error');
           return;
         }
         if (reply.raw !== undefined) {
@@ -333,9 +341,15 @@ describe('AI endpoint transport security', () => {
     expect(aiEndpointConfigIssue(allowed, {})).toBeNull();
   });
 
-  it('rejects non-HTTP protocols and malformed URLs', () => {
+  it('rejects non-HTTP protocols, malformed URLs and credentials in the URL', () => {
     expect(aiEndpointIssue('ftp://example.com/v1', {})).toMatch(/http or https/);
     expect(aiEndpointIssue('not a url', {})).toMatch(/not a valid URL/);
+    expect(aiEndpointIssue('https://user:secret@api.example.com/v1', {})).toMatch(
+      /must not include a username or password/,
+    );
+    expect(aiEndpointIssue('https://user@api.example.com/v1', {})).toMatch(
+      /must not include a username or password/,
+    );
   });
 
   it('refuses a remote plaintext endpoint before sending any request', async () => {
@@ -897,9 +911,9 @@ describe('AI provider registry', () => {
   it('uses the documented default endpoints for audited OpenAI-compatible providers', () => {
     const expected: Record<string, string> = {
       anthropic: 'https://api.anthropic.com/v1',
-      xai: 'https://api.x.ai/v1',
+      xai: 'https://api.grok.com/v1',
       perplexity: 'https://api.perplexity.ai',
-      together: 'https://api.together.xyz/v1',
+      together: 'https://api.together.ai/v1',
     };
     for (const [id, baseUrl] of Object.entries(expected)) {
       const spec = AI_PROVIDER_SPECS.find((candidate) => candidate.id === id);
@@ -1048,5 +1062,141 @@ describe('AI compatible-provider JSON-mode opt-outs', () => {
       );
       expect((request.body as Record<string, unknown>).response_format, id).toBeUndefined();
     }
+  });
+});
+
+describe('AI provider transport hardening', () => {
+  it('reports rate limits without retrying and without echoing the error body', async () => {
+    const secret = 'sk-canary-rate-limit-secret';
+    const stub = await startStub([{ status: 429, raw: `quota exceeded for ${secret}` }]);
+    const result = await plan({
+      url: discovery.startUrl,
+      mode: 'ai',
+      discovery,
+      ai: { baseUrl: stub.baseUrl, apiKey: secret, model: 'stub' },
+    });
+    expect(result.planner).toBe('automatic');
+    const notes = result.notes.join(' ');
+    expect(notes).toMatch(/rate limited \(429\)/i);
+    expect(notes).not.toContain(secret);
+    expect(stub.requests).toHaveLength(1);
+  });
+
+  it('reports other HTTP errors by status only and never echoes the body', async () => {
+    const secret = 'sk-canary-bad-request-secret';
+    const stub = await startStub([{ status: 400, raw: `bad request for ${secret}` }]);
+    const result = await plan({
+      url: discovery.startUrl,
+      mode: 'ai',
+      discovery,
+      ai: { baseUrl: stub.baseUrl, apiKey: secret, model: 'stub' },
+    });
+    expect(result.planner).toBe('automatic');
+    const notes = result.notes.join(' ');
+    expect(notes).toContain('AI provider responded 400');
+    expect(notes).not.toContain(secret);
+    expect(stub.requests).toHaveLength(1);
+  });
+
+  it('reports malformed JSON and empty replies cleanly', async () => {
+    const cases: Array<[string, RegExp]> = [
+      ['{not-json', /invalid JSON/i],
+      ['{"choices":[{"message":{"content":""}}]}', /empty response/i],
+    ];
+    for (const [raw, pattern] of cases) {
+      const stub = await startStub([{ raw }]);
+      const result = await plan({
+        url: discovery.startUrl,
+        mode: 'ai',
+        discovery,
+        ai: { baseUrl: stub.baseUrl, apiKey: 'test', model: 'stub' },
+      });
+      expect(result.planner).toBe('automatic');
+      expect(result.notes.join(' ')).toMatch(pattern);
+      expect(stub.requests).toHaveLength(1);
+    }
+  });
+
+  it('rejects an oversized model reply after bounded parsing', async () => {
+    const stub = await startStub([
+      { raw: JSON.stringify({ choices: [{ message: { content: 'x'.repeat(100_001) } }] }) },
+    ]);
+    const result = await plan({
+      url: discovery.startUrl,
+      mode: 'ai',
+      discovery,
+      ai: { baseUrl: stub.baseUrl, apiKey: 'test', model: 'stub' },
+    });
+    expect(result.planner).toBe('automatic');
+    expect(result.notes.join(' ')).toMatch(/oversized response/i);
+    expect(stub.requests).toHaveLength(1);
+  });
+
+  it('times out a slow provider without retrying', async () => {
+    const stub = await startStub([{ content: '{"steps":[]}', delayMs: 1_000 }]);
+    const started = Date.now();
+    const result = await plan({
+      url: discovery.startUrl,
+      mode: 'ai',
+      discovery,
+      ai: { baseUrl: stub.baseUrl, apiKey: 'test', model: 'stub', timeoutMs: 50 },
+    });
+    expect(Date.now() - started).toBeLessThan(900);
+    expect(result.planner).toBe('automatic');
+    expect(result.notes.join(' ')).toMatch(/timeout|timed out|abort/i);
+    expect(stub.requests).toHaveLength(1);
+  });
+
+  it('propagates caller cancellation to the provider request', async () => {
+    const stub = await startStub([{ content: '{"steps":[]}', delayMs: 1_000 }]);
+    const controller = new AbortController();
+    const pending = completeAiRequest(
+      { baseUrl: stub.baseUrl, apiKey: 'test', model: 'stub' },
+      [{ role: 'user', content: 'hello' }],
+      {},
+      controller.signal,
+    );
+    setTimeout(() => controller.abort(new Error('client-cancelled')), 50);
+    await expect(pending).rejects.toThrow(/abort|cancel/i);
+  });
+
+  it('passes configured token limits and temperature in the request body', async () => {
+    const stub = await startStub([{ content: 'ok' }]);
+    const response = await completeAiRequest(
+      { baseUrl: stub.baseUrl, apiKey: 'test', model: 'stub', maxTokens: 321 },
+      [{ role: 'user', content: 'hello' }],
+      { temperature: 0.4 },
+    );
+    expect(response.text).toBe('ok');
+    expect(stub.requests[0]).toMatchObject({
+      model: 'stub',
+      max_tokens: 321,
+      temperature: 0.4,
+    });
+    expect(stub.requests[0]?.response_format).toBeUndefined();
+  });
+
+  it('resolves aliases and never includes keys in configuration problems', () => {
+    const secret = 'sk-canary-config-secret';
+    expect(
+      aiProviderFromEnv({
+        JOURNEY_AI_PROVIDER: 'grok',
+        XAI_API_KEY: 'xai-key',
+        JOURNEY_AI_MODEL: 'grok-test',
+      }),
+    ).toMatchObject({ provider: 'xai', baseUrl: 'https://api.grok.com/v1' });
+    expect(
+      aiProviderFromEnv({
+        JOURNEY_AI_PROVIDER: 'together-ai',
+        TOGETHER_API_KEY: 'together-key',
+        JOURNEY_AI_MODEL: 'model-name',
+      }),
+    ).toMatchObject({ provider: 'together', baseUrl: 'https://api.together.ai/v1' });
+    const problem = aiProviderConfigProblem({
+      JOURNEY_AI_PROVIDER: 'openai',
+      OPENAI_API_KEY: secret,
+    });
+    expect(problem).toMatch(/needs JOURNEY_AI_MODEL/);
+    expect(problem).not.toContain(secret);
   });
 });
