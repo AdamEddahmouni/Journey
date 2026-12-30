@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+### Added
+
+- Confirmed fresh replay preserves safe recording options (`theme`, `pace`, viewport, device scale
+  factor, visible-browser preference, no-side-effects guard and capture-only output preference) from
+  an optional manifest snapshot. Sensitive permissions are reset: consequential actions require an
+  explicit renewed grant and confirmation, and request allowlists or session-state files are never
+  inherited; output paths always come from a fresh contained run directory.
+
 ## [0.4.0] - 2026-12-30
 
 Release candidate for the integrated browser product; untagged and unpublished. Desktop agent work remains experimental and is not part of the qualified browser surface. See [docs/release/v0.4.0.md](docs/release/v0.4.0.md).

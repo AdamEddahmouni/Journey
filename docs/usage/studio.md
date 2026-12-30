@@ -224,6 +224,22 @@ rename a scene across every step that uses it, clear it, or auto-segment the pro
     application state. The API equivalent is `POST /api/runs/:id/retry` with
     `{ "confirmFreshReplay": true }`; without it the server returns `409` with
     `requiresConfirmation: true` and starts no job.
+  - A confirmed fresh replay preserves the safe recording options stored in the failed run's
+    manifest snapshot: theme, pace, browser viewport, device scale factor, visible-browser
+    preference, the no-side-effects guard and capture-only output preference. The stored project
+    keeps its presentation dimensions and FPS. Every replay creates a fresh run directory under the
+    authorized runs root with the engine's fixed `demo.mp4` output name; no output path or file name
+    is read from a manifest or supplied by a retry request.
+  - Sensitive permissions are never inherited. If the failed run allowed consequential actions,
+    Studio warns about it and the fresh replay starts with that permission off. Renewing it requires
+    an explicit grant and confirmation in the request: `"allowConsequentialActions": true` together
+    with `"confirmRenewedPermissions": true`. Without the confirmation the server returns `409` with
+    `code: "PERMISSION_CONFIRMATION_REQUIRED"` and `requiresPermissionConfirmation: true`; a
+    confirmation without a grant is rejected with `400`. Request allowlist entries and saved
+    session-state paths are not stored in the snapshot (only boolean markers) and are not carried
+    forward; re-record with them when the application still needs that access.
+  - Manifests from older versions have no recording snapshot and replay with the engine defaults;
+    a malformed snapshot is ignored rather than partially trusted.
   - No checkpoint continuation is supported. Retry and fresh replay always start from step 1.
 - Plain retry is blocked, with the reason shown, when the target matched several controls (choose
   the intended control by editing the step), when the failed action may already have reached the
