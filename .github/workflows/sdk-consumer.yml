@@ -1,0 +1,58 @@
+name: SDK consumer
+
+# Headless automation example for the public SDK. It packs the workspace
+# packages and runs the independent consumer outside the monorepo, including
+# a real Chromium recording and MP4 export through @journey/sdk. It uses the
+# model-free engine: no secrets, paid services or external model providers.
+on:
+  pull_request:
+    paths:
+      - 'packages/sdk/**'
+      - 'packages/core/**'
+      - 'packages/protocol/**'
+      - 'examples/sdk-consumer/**'
+      - 'scripts/check-sdk-consumer.mjs'
+      - '.github/workflows/sdk-consumer.yml'
+  workflow_dispatch:
+
+# Least privilege: read the repository and upload the JSON report only. No secrets.
+permissions: {}
+
+jobs:
+  consumer:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.playwright-browsers
+    concurrency:
+      group: sdk-consumer-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Setup Playwright Chromium
+        uses: ./.github/actions/setup-playwright-chromium
+        with:
+          with-deps: 'true'
+      # GitHub's Ubuntu image does not ship FFmpeg; the headless example exports MP4.
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - run: ffmpeg -version
+      - run: pnpm --filter @journey/protocol --filter @journey/core --filter @journey/sdk run build
+      - name: Run independent packed SDK consumer
+        run: node scripts/check-sdk-consumer.mjs --no-build --record --report artifacts/sdk-consumer/report.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: sdk-consumer-report
+          path: artifacts/sdk-consumer
+          retention-days: 7
+          if-no-files-found: ignore

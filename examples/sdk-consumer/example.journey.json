@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "name": "SDK consumer example",
+  "target": { "url": "http://127.0.0.1:4173/" },
+  "presentation": {
+    "width": 1280,
+    "height": 720,
+    "fps": 30,
+    "theme": "dark",
+    "motion": "smooth"
+  },
+  "steps": [
+    { "id": "step-001", "action": "navigate", "url": "http://127.0.0.1:4173/" },
+    {
+      "id": "step-002",
+      "action": "click",
+      "target": { "strategy": "role", "role": "button", "name": "Show result" }
+    },
+    {
+      "id": "step-003",
+      "action": "assert",
+      "target": { "strategy": "css", "selector": "#result" },
+      "text": "Ready"
+    },
+    { "id": "step-004", "action": "wait", "durationMs": 300 }
+  ]
+}
