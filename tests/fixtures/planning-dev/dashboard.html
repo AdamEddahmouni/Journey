@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Harbor - Metrics dashboard</title>
+    <link rel="stylesheet" href="/planning-dev/style.css" />
+  </head>
+  <body>
+    <header>
+      <nav aria-label="Primary">
+        <a href="/planning-dev/dashboard.html">Dashboard</a>
+        <a href="/planning-dev/settings.html">Settings</a>
+        <a href="/planning-dev/forms.html">Request form</a>
+        <a href="/planning-dev/onboarding.html">Onboarding</a>
+        <a href="/planning-dev/menus.html">Actions and sharing</a>
+        <a href="/planning-dev/signin.html">Sign in</a>
+        <a href="/planning-dev/live.html">Live updates</a>
+      </nav>
+    </header>
+    <main>
+      <h1>Metrics dashboard</h1>
+      <p class="muted">Compare funnels and retention for the current workspace.</p>
+      <div role="tablist" aria-label="Dashboard views">
+        <button role="tab" id="tab-funnels" aria-controls="panel-funnels" aria-selected="true">
+          Funnels
+        </button>
+        <button role="tab" id="tab-retention" aria-controls="panel-retention" aria-selected="false">
+          Retention
+        </button>
+      </div>
+      <section role="tabpanel" id="panel-funnels" aria-labelledby="tab-funnels">
+        <h2>Funnel overview</h2>
+        <p>Signup, activation and renewal across the last quarter.</p>
+      </section>
+      <section role="tabpanel" id="panel-retention" aria-labelledby="tab-retention" hidden>
+        <h2>Retention overview</h2>
+        <p>Day one, day seven and day thirty cohorts.</p>
+      </section>
+      <div class="row">
+        <label for="metrics-filter">Filter metrics</label>
+        <input id="metrics-filter" type="search" />
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Metric</th>
+            <th>Value</th>
+          </tr>
+        </thead>
+        <tbody id="metric-rows"></tbody>
+      </table>
+      <p id="metric-summary" class="muted">Funnels view: 3 metrics</p>
+      <section aria-labelledby="next-heading">
+        <h2 id="next-heading">Next steps</h2>
+        <p><a href="/planning-dev/settings.html">Adjust settings</a></p>
+      </section>
+    </main>
+    <script>
+      const metrics = {
+        funnels: [
+          ['Signup started', '1,240'],
+          ['Activation completed', '610'],
+          ['Renewal completed', '95'],
+        ],
+        retention: [
+          ['Day one', '820'],
+          ['Day seven', '410'],
+          ['Day thirty', '120'],
+        ],
+      };
+      let activeView = 'funnels';
+      const filter = document.getElementById('metrics-filter');
+      const summary = document.getElementById('metric-summary');
+      function render() {
+        const query = filter.value.trim().toLowerCase();
+        const rows = metrics[activeView].filter((row) =>
+          row.join(' ').toLowerCase().includes(query),
+        );
+        document.getElementById('metric-rows').innerHTML = rows
+          .map((row) => `<tr><td>${row[0]}</td><td>${row[1]}</td></tr>`)
+          .join('');
+        const label = activeView === 'funnels' ? 'Funnels' : 'Retention';
+        summary.textContent = query
+          ? `Filtered view: ${rows.length} metric${rows.length === 1 ? '' : 's'}`
+          : `${label} view: ${rows.length} metrics`;
+      }
+      filter.addEventListener('input', render);
+      for (const tab of document.querySelectorAll('[role="tab"]')) {
+        tab.addEventListener('click', () => {
+          activeView = tab.id === 'tab-retention' ? 'retention' : 'funnels';
+          for (const other of document.querySelectorAll('[role="tab"]')) {
+            const selected = other === tab;
+            other.setAttribute('aria-selected', String(selected));
+            document.getElementById(other.getAttribute('aria-controls')).hidden = !selected;
+          }
+          render();
+        });
+      }
+      render();
+    </script>
+  </body>
+</html>

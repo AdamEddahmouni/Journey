@@ -74,6 +74,24 @@ noise), and latency is advisory: it is printed with `~` and does not fail
 `--fail-on-regression` unless `--strict-latency` is passed. Timing on a shared machine is
 evidence, not a quality score.
 
+## Running the expanded planning corpus
+
+Two additional opt-in suites separate development fixtures used for tuning from untouched
+held-out evaluation fixtures:
+
+```sh
+node scripts/benchmark-intelligence.mjs --suite planning-dev --label my-dev-label
+node scripts/benchmark-intelligence.mjs --suite planning-heldout --label my-heldout-label
+```
+
+They cover settings, dashboard exploration, search/filtering, forms, multi-page workflows, menus,
+dialogs, authentication boundaries, hidden prerequisites, complex state and dynamic content. Reports
+go to `artifacts/planning-corpus/<development|heldout>/<label>/` and keep planned coverage, observed
+coverage, verified objective fulfillment, execution success, safety, redundancy and runtime
+efficiency separate. The fixture split, revision hashes and recorded results are in
+[held-out-planner-comparison.md](held-out-planner-comparison.md). Do not tune the planner against
+the held-out fixtures.
+
 ## Running the AI benchmark
 
 A configured OpenAI-compatible endpoint is required (for example a local llama.cpp server). No

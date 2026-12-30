@@ -359,6 +359,17 @@ describe('deterministic planner', () => {
     const steps = planDeterministic({ startUrl: app.url, pages: [app] });
     expect(steps[1]).toMatchObject({ action: 'wait', durationMs: 2_400 });
   });
+
+  it('waits a minimum interval when a dynamic page settles quickly', () => {
+    const app = page({
+      url: 'http://localhost:3000/late-short',
+      dynamic: true,
+      settleMs: 320,
+      headingDetails: [{ text: 'Late content', level: 2, top: 1_000 }],
+    });
+    const steps = planDeterministic({ startUrl: app.url, pages: [app] });
+    expect(steps[1]).toMatchObject({ action: 'wait', durationMs: 900 });
+  });
 });
 
 describe('plan cancellation', () => {
@@ -621,6 +632,91 @@ describe('goal interpretation', () => {
     expect(intent.controls).toEqual(['button\u0000Export report']);
   });
 
+  it('normalizes common plural and suffix forms when matching a goal', () => {
+    const app = page({
+      url: 'http://localhost:3000/app',
+      title: 'Analytics workspace',
+      headings: ['Filter events', 'Recording guides'],
+      headingDetails: [
+        { text: 'Filter events', level: 2, top: 100 },
+        { text: 'Recording guides', level: 2, top: 900 },
+      ],
+      elements: [
+        element({ role: 'textbox', name: 'Filter metrics', tag: 'input', top: 180 }),
+        element({ role: 'button', name: 'Export report', top: 220 }),
+      ],
+    });
+    const intent = interpretGoal('filtering metrics and exporting reports', {
+      startUrl: app.url,
+      pages: [app],
+    });
+    expect(intent.controls).toEqual(
+      expect.arrayContaining(['textbox\u0000Filter metrics', 'button\u0000Export report']),
+    );
+    expect(intent.category).toBe('workflow');
+  });
+
+  it('prefers page content over repeated navigation chrome', () => {
+    const app = page({
+      url: 'http://localhost:3000/app',
+      title: 'App',
+      elements: [
+        element({ role: 'link', name: 'Filtering guide', section: 'nav: Primary', top: 12 }),
+        element({ role: 'textbox', name: 'Filter rows', tag: 'input', top: 200 }),
+      ],
+    });
+    const intent = interpretGoal('filter rows', { startUrl: app.url, pages: [app] });
+    expect(intent.controls).toEqual(['textbox\u0000Filter rows']);
+  });
+
+  it('keeps overview pages when the goal names only the shared application name and generic words', () => {
+    const home = page({
+      url: 'http://localhost:3000/',
+      title: 'Atlas - workspace for small teams',
+      headings: ['Atlas keeps teams together'],
+      headingDetails: [{ text: 'Atlas keeps teams together', level: 1, top: 80 }],
+    });
+    const docs = page({
+      url: 'http://localhost:3000/docs',
+      title: 'Atlas - documentation',
+      headings: ['Atlas documentation'],
+      headingDetails: [{ text: 'Atlas documentation', level: 1, top: 80 }],
+    });
+    const intent = interpretGoal('Understand what Atlas offers and where to start.', {
+      startUrl: home.url,
+      pages: [home, docs],
+    });
+    expect(intent.pages).toEqual(expect.arrayContaining([home.url, docs.url]));
+  });
+
+  it('keeps a page-local match when another page has a stronger link match', () => {
+    const home = page({
+      url: 'http://localhost:3000/',
+      title: 'Home',
+      elements: [
+        element({
+          role: 'link',
+          name: 'Adjust settings',
+          href: 'http://localhost:3000/settings',
+          section: 'section: Next steps',
+          top: 500,
+        }),
+      ],
+    });
+    const settings = page({
+      url: 'http://localhost:3000/settings',
+      title: 'Settings',
+      elements: [element({ role: 'textbox', name: 'Workspace name', tag: 'input', top: 180 })],
+    });
+    const intent = interpretGoal('Adjust the workspace settings', {
+      startUrl: home.url,
+      pages: [home, settings],
+    });
+    expect(intent.controls).toEqual(
+      expect.arrayContaining(['link\u0000Adjust settings', 'textbox\u0000Workspace name']),
+    );
+  });
+
   it('opens the page that matches the goal instead of the entry point', () => {
     const home = page({ url: 'http://localhost:3000/', title: 'Home' });
     const pricing = page({
@@ -871,6 +967,162 @@ describe('narrative intelligence', () => {
     });
     // navigate (500) plus one field already crosses one second.
     expect(short.steps.length).toBeLessThanOrEqual(3);
+  });
+
+  it('shows active-view objective fields before switching to another tab', () => {
+    const generalId = 'http://localhost:3000/#view-0';
+    const notificationsId = 'http://localhost:3000/#view-1';
+    const app = page({
+      url: 'http://localhost:3000/settings',
+      title: 'Settings',
+      elements: [
+        element({
+          role: 'tab',
+          name: 'General',
+          state: { selected: true },
+          view: generalId,
+          top: 100,
+        }),
+        element({
+          role: 'tab',
+          name: 'Notifications',
+          state: { selected: false },
+          top: 100,
+        }),
+        element({
+          role: 'textbox',
+          name: 'Workspace name',
+          tag: 'input',
+          view: generalId,
+          top: 180,
+        }),
+        element({
+          role: 'combobox',
+          name: 'Digest frequency',
+          tag: 'select',
+          hidden: true,
+          requires: { role: 'tab', name: 'Notifications' },
+          view: notificationsId,
+          state: { value: 'daily' },
+          options: ['daily', 'weekly'],
+          top: 0,
+        }),
+      ],
+      views: [
+        {
+          id: generalId,
+          name: 'General',
+          kind: 'tabpanel',
+          control: { role: 'tab', name: 'General' },
+          active: true,
+          elements: ['textbox\u0000Workspace name'],
+        },
+        {
+          id: notificationsId,
+          name: 'Notifications',
+          kind: 'tabpanel',
+          control: { role: 'tab', name: 'Notifications' },
+          active: false,
+          elements: ['combobox\u0000Digest frequency'],
+        },
+      ],
+    });
+    const steps = planDeterministic(
+      { startUrl: app.url, pages: [app] },
+      20,
+      'Adjust the workspace name and review notifications',
+    );
+    const field = steps.findIndex(
+      (step) =>
+        step.action === 'type' &&
+        step.target.strategy === 'role' &&
+        step.target.name === 'Workspace name',
+    );
+    const tab = steps.findIndex(
+      (step) =>
+        step.action === 'click' &&
+        step.target.strategy === 'role' &&
+        step.target.name === 'Notifications',
+    );
+    expect(field).toBeGreaterThanOrEqual(1);
+    expect(tab).toBeGreaterThan(field);
+  });
+
+  it('stops after dismissing a dialog that satisfied the objective', () => {
+    const dialogId = 'http://localhost:3000/#view-0';
+    const menuId = 'http://localhost:3000/#view-1';
+    const app = page({
+      url: 'http://localhost:3000/menus',
+      title: 'Menus',
+      elements: [
+        element({ role: 'button', name: 'Share workspace', state: { expanded: false }, top: 100 }),
+        element({
+          role: 'button',
+          name: 'Workspace actions',
+          state: { expanded: false },
+          top: 100,
+        }),
+        element({
+          role: 'combobox',
+          name: 'Access level',
+          tag: 'select',
+          hidden: true,
+          requires: { role: 'button', name: 'Share workspace' },
+          view: dialogId,
+          state: { value: 'viewer' },
+          options: ['viewer', 'editor'],
+          top: 0,
+        }),
+        element({
+          role: 'button',
+          name: 'Cancel',
+          hidden: true,
+          requires: { role: 'button', name: 'Share workspace' },
+          view: dialogId,
+          top: 0,
+        }),
+        element({
+          role: 'menuitem',
+          name: 'Export snapshot',
+          hidden: true,
+          requires: { role: 'button', name: 'Workspace actions' },
+          view: menuId,
+          top: 0,
+        }),
+      ],
+      views: [
+        {
+          id: dialogId,
+          name: 'Share workspace',
+          kind: 'dialog',
+          control: { role: 'button', name: 'Share workspace' },
+          active: false,
+          elements: ['combobox\u0000Access level', 'button\u0000Cancel'],
+        },
+        {
+          id: menuId,
+          name: 'Workspace actions menu',
+          kind: 'menu',
+          control: { role: 'button', name: 'Workspace actions' },
+          active: false,
+          elements: ['menuitem\u0000Export snapshot'],
+        },
+      ],
+    });
+    const steps = planDeterministic(
+      { startUrl: app.url, pages: [app] },
+      20,
+      'Open the share dialog and review access levels',
+    );
+    const names = steps.flatMap((step) =>
+      'target' in step && step.target.strategy === 'role' ? [step.target.name] : [],
+    );
+    expect(names).toContain('Share workspace');
+    expect(names).toContain('Access level');
+    expect(names).toContain('Cancel');
+    expect(names).not.toContain('Workspace actions');
+    expect(names).not.toContain('Export snapshot');
+    expect(names[names.length - 1]).toBe('Cancel');
   });
 
   it('reports planning confidence with its reasons instead of a bare score', () => {

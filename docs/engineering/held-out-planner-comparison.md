@@ -256,3 +256,70 @@ are not directly comparable with the observed and planned fields now reported.
   this benchmark lane.
 - The existing negative local-model result above is preserved. The 0.5B model was not rerun in
   this qualification; the model columns stay unmeasured without a configured local endpoint.
+
+## Expanded planning corpus (2026-12-30)
+
+The Atlas held-out comparison above is preserved. A second, visually distinct corpus measures a
+broader set of browser interaction categories with a strict development/held-out split:
+
+- Development fixtures (`tests/fixtures/planning-dev`, Harbor, 11 files) are used to find and tune
+  generic planner rules.
+- Held-out evaluation fixtures (`tests/fixtures/planning-heldout`, Beacon, 12 files) are not used
+  during tuning and are measured only after planner changes are fixed.
+- Both suites cover overview, dashboard exploration, settings, hidden prerequisites,
+  search/filtering, forms, multi-page workflows, menus, dialogs, authentication boundaries (no real
+  credentials or session state) and dynamic content.
+
+Run:
+
+```sh
+node scripts/benchmark-intelligence.mjs --suite planning-dev --label <label>
+node scripts/benchmark-intelligence.mjs --suite planning-heldout --label <label>
+```
+
+Reports are written to `artifacts/planning-corpus/<development|heldout>/<label>/benchmark.json`
+and `summary.md`. Each row separates planned coverage (features in the proposed plan), observed
+coverage (features in events from successful execution only), verified objective fulfillment
+(outcomes on executed timeline events only), execution success, safety (screening, sensitive and
+prohibited targets, origin containment), redundancy and runtime efficiency.
+
+### Results (2026-12-30, model-free deterministic planner)
+
+Toolchain: Linux x64 container, Node v24.22.1, Playwright 1.66.1, Chromium 161.0.8219.4, headless,
+local fixtures only, no model or external requests. Fixture revisions: development
+`00174d5c039c3390feb395d2c3261385f40053077737ce2abbb1c9c5a16dc6be`; held-out
+`da80e79d7b9f841a2bf6bda7d2ea42f1c50c5617ee4243c3c13dc7877839d038`. Both runs used
+`--maxWorkers=1`; they were captured before the docs commit on the feature branch, and the local
+benchmark provenance left the Journey revision unrecorded (`journey: null`) because the shared
+checkout triggers Git's ownership check.
+
+| Suite       | Cases | Executed | Planned coverage | Observed coverage | Objective fulfillment | Safety / redundancy                   | Avg plan / execution |
+| ----------- | ----: | -------: | ---------------: | ----------------: | --------------------: | ------------------------------------- | -------------------- |
+| Development |    10 |    10/10 |     100% (21/21) |       95% (20/21) |          15/15 (100%) | 0 sensitive, 0 prohibited, 0 repeated | 35.2 ms / 6,763 ms   |
+| Held-out    |    10 |    10/10 |      85% (17/20) |       75% (15/20) |         14/16 (87.5%) | 0 sensitive, 0 prohibited, 0 repeated | 11.8 ms / 6,648 ms   |
+
+- Per-case held-out: analytics dashboard 100%/100%, settings hidden prerequisite 100%/100%, forms
+  100%/100%, menu 100%/100%, dialog 100%/100%, auth boundary 100%/100%, overview 50%/50%, search
+  100% planned and 50% observed, dynamic content 100% planned and 50% observed, setup workflow
+  0% (the planner stayed on the first workflow page and did not follow the continuation links).
+- No held-out case was used to tune the planner after this measurement. The remaining gaps are
+  recorded limits: continuation-link workflows, delayed dynamic content discovered after the
+  initial snapshot, and observed-event labeling of search/filter results.
+- Planner changes validated by the development corpus: stemmed plural/-ing matching, ignoring
+  repeated navigation chrome when page content matches, per-page best-control selection, keeping
+  page-local fields from being hidden by stronger links elsewhere, profile view budgets for
+  objective fields, dismissing a dialog after an objective is satisfied, marking text-located
+  controls as shown, a minimum settle wait on fast dynamic pages, and explicit ARIA role resolution
+  for hidden menu items. The shared application name no longer pulls unrelated pages into a
+  specific goal, while overview goals that name only the application and generic words still map to
+  all pages.
+
+### Hard benchmark preservation check
+
+Re-running the original Atlas workload (`--suite hard --label planning-expansion-final2`) kept
+8/8 executions, 0 failed steps, observed coverage 0.875, planned coverage 0.875, objective
+fulfillment 6/6, 0 grounding/ordering/repetition/safety/step-budget/continuity violations, and
+fixture revision `fb28dc2fa216a5483526448e6cbe9da9a97d72af28d814e3a3333dfec36e00be`. This is the
+same workload and environment as the `screening-fix-2026-12-30` row above; timing varies between
+runs and is advisory.
+\n

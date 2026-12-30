@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Beacon - Organization preferences</title>
+    <link rel="stylesheet" href="/planning-heldout/style.css" />
+  </head>
+  <body>
+    <header>
+      <nav aria-label="Primary">
+        <a href="/planning-heldout/analytics.html">Analytics</a>
+        <a href="/planning-heldout/preferences.html">Preferences</a>
+        <a href="/planning-heldout/intake.html">Intake form</a>
+        <a href="/planning-heldout/directory.html">Directory</a>
+        <a href="/planning-heldout/workflow-start.html">Setup workflow</a>
+        <a href="/planning-heldout/menus.html">Toolbar and access</a>
+        <a href="/planning-heldout/gate.html">Sign in</a>
+        <a href="/planning-heldout/feed.html">Activity feed</a>
+      </nav>
+    </header>
+    <main>
+      <h1>Organization preferences</h1>
+      <div role="tablist" aria-label="Preference views">
+        <button role="tab" id="tab-general" aria-controls="panel-general" aria-selected="true">
+          General
+        </button>
+        <button role="tab" id="tab-alerts" aria-controls="panel-alerts" aria-selected="false">
+          Alerts
+        </button>
+      </div>
+      <section role="tabpanel" id="panel-general" aria-labelledby="tab-general">
+        <h2>General preferences</h2>
+        <div class="row">
+          <label for="organization-name">Organization name</label>
+          <input id="organization-name" type="text" />
+        </div>
+        <div class="row">
+          <label for="language-select">Language</label>
+          <select id="language-select">
+            <option value="en">English</option>
+            <option value="de">German</option>
+            <option value="ja">Japanese</option>
+          </select>
+        </div>
+        <div class="row">
+          <input id="approval-check" type="checkbox" />
+          <label for="approval-check">Two-step approval</label>
+        </div>
+        <details>
+          <summary>Regional overrides</summary>
+          <div class="row">
+            <label for="retention-window">Retention window</label>
+            <select id="retention-window">
+              <option value="60">60 days</option>
+              <option value="180">180 days</option>
+              <option value="365">1 year</option>
+            </select>
+          </div>
+          <div class="row">
+            <input id="usage-reports" type="checkbox" />
+            <label for="usage-reports">Usage reports</label>
+          </div>
+        </details>
+        <div class="row">
+          <button type="button">Save preferences</button>
+          <button type="button" id="delete-organization">Delete organization</button>
+        </div>
+      </section>
+      <section role="tabpanel" id="panel-alerts" aria-labelledby="tab-alerts" hidden>
+        <h2>Alert preferences</h2>
+        <div class="row">
+          <label for="digest-cadence">Digest cadence</label>
+          <select id="digest-cadence">
+            <option value="hourly">Hourly</option>
+            <option value="daily">Daily</option>
+            <option value="weekly">Weekly</option>
+          </select>
+        </div>
+        <div class="row">
+          <input id="critical-alerts" type="checkbox" />
+          <label for="critical-alerts">Critical alerts</label>
+        </div>
+      </section>
+    </main>
+    <script>
+      const tabs = [...document.querySelectorAll('[role="tab"]')];
+      function select(tab) {
+        for (const candidate of tabs) {
+          const selected = candidate === tab;
+          candidate.setAttribute('aria-selected', String(selected));
+          document.getElementById(candidate.getAttribute('aria-controls')).hidden = !selected;
+        }
+      }
+      for (const tab of tabs) tab.addEventListener('click', () => select(tab));
+    </script>
+  </body>
+</html>

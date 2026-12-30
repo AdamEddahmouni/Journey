@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Harbor - Onboarding step 2: Invite teammates</title>
+    <link rel="stylesheet" href="/planning-dev/style.css" />
+  </head>
+  <body>
+    <header>
+      <nav aria-label="Primary">
+        <a href="/planning-dev/dashboard.html">Dashboard</a>
+        <a href="/planning-dev/settings.html">Settings</a>
+        <a href="/planning-dev/forms.html">Request form</a>
+        <a href="/planning-dev/onboarding.html">Onboarding</a>
+        <a href="/planning-dev/menus.html">Actions and sharing</a>
+        <a href="/planning-dev/signin.html">Sign in</a>
+        <a href="/planning-dev/live.html">Live updates</a>
+      </nav>
+    </header>
+    <main>
+      <h1>Onboarding step 2: Invite teammates</h1>
+      <p class="muted">Add one teammate now; more can join from settings later.</p>
+      <div class="row">
+        <label for="teammate-email">Teammate email</label>
+        <input id="teammate-email" type="email" />
+      </div>
+      <div class="row">
+        <label for="teammate-role">Teammate role</label>
+        <select id="teammate-role">
+          <option value="viewer">Viewer</option>
+          <option value="editor">Editor</option>
+          <option value="admin">Admin</option>
+        </select>
+      </div>
+      <div class="row">
+        <button type="button">Send invitations</button>
+      </div>
+      <p><a href="/planning-dev/onboarding-review.html">Continue to review</a></p>
+    </main>
+  </body>
+</html>

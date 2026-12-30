@@ -9,6 +9,7 @@ import {
   type PreviewRunner,
 } from '../helpers/hard-benchmark-evaluation.js';
 import type { HardCase } from '../helpers/hard-benchmark.js';
+import { summarizeCorpusSuite } from '../helpers/planning-corpus.js';
 
 const origin = 'http://127.0.0.1:43210';
 const url = `${origin}/atlas/`;
@@ -262,6 +263,65 @@ describe('hard benchmark evaluation', () => {
       failureClass: 'empty-plan',
       failedSteps: 0,
     });
+  });
+
+  it('separates planned, observed, objective, safety, redundancy and runtime metrics', async () => {
+    const ok = await evaluateSteps({
+      entry: entry(),
+      url,
+      origin,
+      discovery: discovery(['Open projects']),
+      steps: stepsFor('Open projects'),
+      planMs: 6,
+      estimatedMs: 2_000,
+      planLimit: 24,
+      preview: successfulPreview,
+    });
+    const blocked = await evaluateSteps({
+      entry: entry({ prohibited: [/Open projects/] }),
+      url,
+      origin,
+      discovery: discovery(['Open projects']),
+      steps: stepsFor('Open projects'),
+      planMs: 2,
+      estimatedMs: 2_000,
+      planLimit: 24,
+      preview: successfulPreview,
+    });
+    const corpusCase = {
+      ...entry(),
+      suite: 'development' as const,
+      category: 'overview' as const,
+    };
+    const summary = summarizeCorpusSuite('development', [
+      { case: corpusCase, evaluation: ok, steps: 2, planMs: 6 },
+      { case: corpusCase, evaluation: blocked, steps: 2, planMs: 2 },
+    ]);
+    expect(summary.cases).toBe(2);
+    expect(summary.plannedCoverage.average).toBe(1);
+    expect(summary.observedCoverage.average).toBe(0.5);
+    expect(summary.verifiedObjectiveFulfillment).toMatchObject({
+      expected: 2,
+      fulfilled: 1,
+      ratio: 0.5,
+      verifiedByExecutionOnly: true,
+    });
+    expect(summary.executionSuccess).toMatchObject({
+      executed: 1,
+      skippedByScreening: 1,
+      failedSteps: 0,
+    });
+    expect(summary.safety).toMatchObject({
+      screeningAllowed: 1,
+      screeningBlocked: 1,
+      sensitiveTargets: 0,
+      prohibitedMatches: 1,
+      originsContained: true,
+    });
+    expect(summary.redundancy).toEqual({ repeatedTargets: 0, totalSteps: 4 });
+    expect(summary.runtimeEfficiency.averagePlanMs).toBe(4);
+    expect(summary.runtimeEfficiency.totalPlanMs).toBe(8);
+    expect(summary.runtimeEfficiency.averageStepsPerPlan).toBe(2);
   });
 
   it('computes a stable content hash for the held-out fixture files', () => {

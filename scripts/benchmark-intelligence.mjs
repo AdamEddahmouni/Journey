@@ -1,7 +1,8 @@
 /**
  * Run a planning benchmark with a reproducible label.
  *
- * Usage: node scripts/benchmark-intelligence.mjs [--suite j015|hard]
+ * Usage: node scripts/benchmark-intelligence.mjs
+ *        [--suite j015|hard|planning-dev|planning-heldout]
  *        [--label <name>] [--with-model] [-- <vitest args>]
  *
  * --with-model (hard suite only) also runs the optional AI planner on the same
@@ -19,11 +20,13 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const usage = `Usage: node scripts/benchmark-intelligence.mjs [--suite j015|hard] [--label <name>] [--with-model] [-- <vitest args>]
+const usage = `Usage: node scripts/benchmark-intelligence.mjs [--suite j015|hard|planning-dev|planning-heldout] [--label <name>] [--with-model] [-- <vitest args>]
 
 --label names the output folder and accepts letters, digits, dot, underscore
 and hyphen (maximum 80 characters). --with-model is valid only with --suite hard
-and sends requests only to the configured provider endpoint.`;
+and sends requests only to the configured provider endpoint. planning-dev uses
+the development fixture corpus for tuning; planning-heldout measures the
+untouched evaluation corpus.`;
 
 function fail(message) {
   console.error(message);
@@ -56,7 +59,7 @@ for (let index = 0; index < args.length; index += 1) {
   } else if (arg === '--suite') {
     const value = args[index + 1];
     if (value === undefined || value.startsWith('--') || value.trim() === '') {
-      fail('--suite requires a value: j015 or hard.');
+      fail('--suite requires a value: j015, hard, planning-dev or planning-heldout.');
     }
     suite = value;
     index += 1;
@@ -72,18 +75,29 @@ for (let index = 0; index < args.length; index += 1) {
   }
 }
 
-if (suite !== 'j015' && suite !== 'hard') {
-  fail(`Unknown suite "${suite}": use j015 or hard.`);
+if (!['j015', 'hard', 'planning-dev', 'planning-heldout'].includes(suite)) {
+  fail(`Unknown suite "${suite}": use j015, hard, planning-dev or planning-heldout.`);
 }
 if (withModel && suite !== 'hard') {
   fail('--with-model is only supported with --suite hard.');
 }
 
+const corpusSuite = suite === 'planning-heldout' ? 'heldout' : 'development';
 const testFile =
   suite === 'hard'
     ? 'tests/integration/hard-benchmark.test.ts'
-    : 'tests/integration/intelligence-benchmark.test.ts';
-const outputRoot = suite === 'hard' ? 'artifacts/j015-hard' : 'artifacts/j015';
+    : suite.startsWith('planning-')
+      ? 'tests/integration/planning-corpus.test.ts'
+      : 'tests/integration/intelligence-benchmark.test.ts';
+const outputRoot =
+  suite === 'hard'
+    ? 'artifacts/j015-hard'
+    : suite.startsWith('planning-')
+      ? 'artifacts/planning-corpus'
+      : 'artifacts/j015';
+const reportDir = suite.startsWith('planning-')
+  ? join(repoRoot, outputRoot, corpusSuite, label)
+  : join(repoRoot, outputRoot, label);
 const vitestEntry = join(repoRoot, 'node_modules', 'vitest', 'vitest.mjs');
 if (!existsSync(vitestEntry)) {
   fail(`Vitest entry not found at ${vitestEntry}. Run "pnpm install --frozen-lockfile" first.`);
@@ -96,6 +110,9 @@ const child = spawn(process.execPath, [vitestEntry, 'run', testFile, ...passthro
     ...process.env,
     JOURNEY_BENCH: '1',
     JOURNEY_BENCH_LABEL: label,
+    ...(suite.startsWith('planning-')
+      ? { JOURNEY_PLANNING_CORPUS: '1', JOURNEY_CORPUS_SUITE: corpusSuite }
+      : {}),
     ...(withModel ? { JOURNEY_AI_BENCH: '1' } : {}),
   },
 });
@@ -109,5 +126,5 @@ const code = await new Promise((resolveExit) => {
   });
 });
 console.log(`\nBenchmark suite: ${suite}  label: ${label}`);
-console.log(`Report: ${join(repoRoot, outputRoot, label, 'benchmark.json')}`);
+console.log(`Report: ${join(reportDir, 'benchmark.json')}`);
 process.exit(code ?? 0);

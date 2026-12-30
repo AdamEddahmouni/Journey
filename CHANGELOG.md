@@ -51,6 +51,17 @@ All notable changes to this project are documented here. The format is based on 
   sends `x-api-key` with `anthropic-version: 2023-06-01` instead of a Bearer token, and the default
   endpoints for xAI, Perplexity and Together now match their documented OpenAI-compatible URLs.
   Providers remain fixture-tested only, not live-qualified.
+- Expanded planning evaluation corpus with separate development (`tests/fixtures/planning-dev`,
+  10 Harbor cases) and untouched held-out (`tests/fixtures/planning-heldout`, 10 Beacon cases)
+  fixtures covering settings, dashboards, search/filtering, forms, multi-page workflows, menus,
+  dialogs, auth boundaries, hidden prerequisites and dynamic content. Added deterministic planner
+  improvements found on development fixtures (stemmed goal matching, navigation-chrome filtering,
+  page-local control matching, objective view budgets, dialog completion, delayed-content settle
+  wait and explicit ARIA roles for hidden menu items) while preserving the original Atlas hard
+  benchmark (8/8 executed, observed/planned coverage 0.875, objective 6/6, zero violations).
+  Results: development 10/10 executed, 100% planned / 95% observed coverage, 15/15 objective;
+  held-out 10/10 executed, 85% planned / 75% observed coverage, 14/16 objective, zero safety,
+  redundancy or execution violations. See `docs/engineering/held-out-planner-comparison.md`.
 
 ## [0.4.0] - 2026-12-30
 

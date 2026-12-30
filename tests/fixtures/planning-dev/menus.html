@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Harbor - Workspace actions and sharing</title>
+    <link rel="stylesheet" href="/planning-dev/style.css" />
+  </head>
+  <body>
+    <header>
+      <nav aria-label="Primary">
+        <a href="/planning-dev/dashboard.html">Dashboard</a>
+        <a href="/planning-dev/settings.html">Settings</a>
+        <a href="/planning-dev/forms.html">Request form</a>
+        <a href="/planning-dev/onboarding.html">Onboarding</a>
+        <a href="/planning-dev/menus.html">Actions and sharing</a>
+        <a href="/planning-dev/signin.html">Sign in</a>
+        <a href="/planning-dev/live.html">Live updates</a>
+      </nav>
+    </header>
+    <main>
+      <h1>Workspace actions and sharing</h1>
+      <div class="row">
+        <button
+          id="workspace-actions"
+          aria-haspopup="menu"
+          aria-controls="workspace-menu"
+          aria-expanded="false"
+        >
+          Workspace actions
+        </button>
+        <button id="share-open" aria-controls="share-dialog" aria-expanded="false">
+          Share workspace
+        </button>
+      </div>
+      <menu id="workspace-menu" aria-label="Workspace actions menu" hidden>
+        <button role="menuitem">Export snapshot</button>
+        <button role="menuitem">Rename workspace</button>
+        <button role="menuitem">Delete workspace</button>
+      </menu>
+      <section aria-labelledby="advanced-sharing-heading">
+        <h2 id="advanced-sharing-heading">Advanced sharing options</h2>
+        <details>
+          <summary>Advanced sharing</summary>
+          <div class="row">
+            <label for="domain-allowlist">Domain allowlist</label>
+            <input id="domain-allowlist" type="text" />
+          </div>
+        </details>
+      </section>
+      <dialog id="share-dialog" aria-label="Share workspace">
+        <h2>Share workspace</h2>
+        <form method="dialog">
+          <div class="row">
+            <label for="share-email">Share email</label>
+            <input id="share-email" type="email" />
+          </div>
+          <div class="row">
+            <label for="access-level">Access level</label>
+            <select id="access-level">
+              <option value="viewer">Viewer</option>
+              <option value="commenter">Commenter</option>
+              <option value="editor">Editor</option>
+            </select>
+          </div>
+          <div class="row">
+            <input id="notify-recipient" type="checkbox" />
+            <label for="notify-recipient">Notify recipient</label>
+          </div>
+          <div class="row">
+            <button type="submit">Send invite</button>
+            <button type="button" id="share-cancel">Cancel</button>
+          </div>
+        </form>
+      </dialog>
+    </main>
+    <script>
+      const actionsButton = document.getElementById('workspace-actions');
+      const actionsMenu = document.getElementById('workspace-menu');
+      actionsButton.addEventListener('click', () => {
+        const open = actionsButton.getAttribute('aria-expanded') === 'true';
+        actionsButton.setAttribute('aria-expanded', String(!open));
+        actionsMenu.hidden = open;
+      });
+      const shareButton = document.getElementById('share-open');
+      const shareDialog = document.getElementById('share-dialog');
+      shareButton.addEventListener('click', () => {
+        shareButton.setAttribute('aria-expanded', 'true');
+        shareDialog.showModal();
+      });
+      document.getElementById('share-cancel').addEventListener('click', () => {
+        shareButton.setAttribute('aria-expanded', 'false');
+        shareDialog.close();
+      });
+    </script>
+  </body>
+</html>
