@@ -56,12 +56,14 @@ import {
 } from '@journey/core';
 import {
   DEFAULT_PRESENTATION,
+  PRESENTATION_PRESETS,
   describeTarget,
   parseAgentSession,
   parseProject,
   projectSchema,
   serializeProjectJsonSchema,
   stepSchema,
+  type PresentationPreset,
   type ProjectSchemaVersion,
   type AgentAction,
   type JourneyProject,
@@ -118,6 +120,7 @@ export function registerCommands(program: Command): void {
     .option('-o, --out <dir>', 'runs directory', 'artifacts/runs')
     .option('--pace <pace>', 'fast | normal | slow', 'fast')
     .option('--theme <theme>', 'light | dark')
+    .option('--preset <preset>', 'landscape | portrait | square native capture and stage')
     .option('--headed', 'show the browser while recording')
     .option('--no-export', 'capture only; do not compose a video')
     .option('--port <port>', 'local port for the sample app (default: a free port)')
@@ -128,6 +131,7 @@ export function registerCommands(program: Command): void {
         out: string;
         pace?: string;
         theme?: string;
+        preset?: string;
         headed?: boolean;
         export?: boolean;
         port?: string;
@@ -136,6 +140,7 @@ export function registerCommands(program: Command): void {
       }) => {
         // Parse every option before starting the server so a bad value fails fast.
         const port = options.port === undefined ? 0 : parsePort(options.port);
+        const preset = parsePreset(options.preset);
         if (options.serve) {
           // A long-running server never reaches the single CI document.
           if (runtime.ci) {
@@ -168,7 +173,7 @@ export function registerCommands(program: Command): void {
         }
         const server = await startDemoServer({ port });
         try {
-          const project = buildDemoProject(template, server.url);
+          const project = applyPresentationPreset(buildDemoProject(template, server.url), preset);
           runtime.info(`Serving the bundled Signal sample at ${server.url}`);
           const run = await recordFromOptions(
             runtime,
@@ -427,6 +432,7 @@ export function registerCommands(program: Command): void {
       .command('preview <file>')
       .description('Execute a visible preview')
       .option('--headless', 'run without a visible browser')
+      .option('--preset <preset>', 'landscape | portrait | square native capture viewport')
       .option('--allow-consequential-actions', 'permit clicks the safety policy blocks by default')
       .option(
         '--storage-state <file>',
@@ -437,11 +443,12 @@ export function registerCommands(program: Command): void {
       file: string,
       options: SideEffectOptions & {
         headless?: boolean;
+        preset?: string;
         allowConsequentialActions?: boolean;
         storageState?: string;
       },
     ) => {
-      const project = readProject(file);
+      const project = applyPresentationPreset(readProject(file), parsePreset(options.preset));
       const sideEffects = sideEffectSettings(options);
       runtime.progress(`Previewing ${project.name}`);
       const result = await withInterruptCancellation((signal) =>
@@ -476,11 +483,16 @@ export function registerCommands(program: Command): void {
           .option('--no-export', 'capture only; do not compose a video'),
       ),
     ),
-  ).action(async (file: string, options: RecordOptions & { out: string; export?: boolean }) => {
-    const project = readProject(file);
-    const run = await recordFromOptions(runtime, project, options, options.export === false);
-    runtime.report('record', { ok: true, result: run });
-  });
+  ).action(
+    async (
+      file: string,
+      options: RecordOptions & { out: string; export?: boolean; preset?: string },
+    ) => {
+      const project = readProject(file);
+      const run = await recordFromOptions(runtime, project, options, options.export === false);
+      runtime.report('record', { ok: true, result: run });
+    },
+  );
 
   program
     .command('batch <config>')
@@ -725,7 +737,8 @@ export function registerCommands(program: Command): void {
   ).action(
     async (
       url: string,
-      options: PlanOptions & RecordOptions & { name: string; out: string; yes?: boolean },
+      options: PlanOptions &
+        RecordOptions & { name: string; out: string; yes?: boolean; preset?: string },
     ) => {
       runtime.progress(`Planning demonstration for ${url}`);
       const result = await planFromOptions(runtime, url, options);
@@ -1176,6 +1189,7 @@ function addRecordingOptions(command: Command): Command {
   return command
     .option('--theme <theme>', 'light | dark')
     .option('--pace <pace>', 'fast | normal | slow')
+    .option('--preset <preset>', 'landscape | portrait | square native capture and stage')
     .option('--headed', 'show the browser while recording')
     .option('--allow-consequential-actions', 'permit clicks the safety policy blocks by default');
 }
@@ -1261,10 +1275,11 @@ function readManualSteps(file: string): JourneyStep[] {
 
 async function recordFromOptions(
   runtime: CliRuntime,
-  project: JourneyProject,
-  options: RecordOptions & { out: string },
+  projectInput: JourneyProject,
+  options: RecordOptions & { out: string; preset?: string },
   skipExport = false,
 ): Promise<RecordResult> {
+  const project = applyPresentationPreset(projectInput, parsePreset(options.preset));
   const sideEffects = sideEffectSettings(options);
   const run = await withInterruptCancellation((signal) =>
     recordProject(project, {
@@ -1419,6 +1434,30 @@ function parsePace(value: string | undefined): Pace | undefined {
   if (value === undefined) return undefined;
   if (value === 'fast' || value === 'normal' || value === 'slow') return value;
   return fail(`Unknown pace "${value}". Use fast, normal or slow.`);
+}
+
+function parsePreset(value: string | undefined): PresentationPreset | undefined {
+  if (value === undefined) return undefined;
+  if (value === 'landscape' || value === 'portrait' || value === 'square') return value;
+  return fail(`Unknown preset "${value}". Use landscape, portrait or square.`);
+}
+
+/** Apply a native stage + capture viewport preset without changing other settings. */
+function applyPresentationPreset(
+  project: JourneyProject,
+  preset: PresentationPreset | undefined,
+): JourneyProject {
+  if (preset === undefined) return project;
+  const selected = PRESENTATION_PRESETS[preset];
+  return projectSchema.parse({
+    ...project,
+    presentation: {
+      ...project.presentation,
+      width: selected.width,
+      height: selected.height,
+      captureViewport: { ...selected.captureViewport },
+    },
+  });
 }
 
 function parseVideoFormat(value: string | undefined): VideoFormat | undefined {

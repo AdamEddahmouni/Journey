@@ -186,16 +186,17 @@ project points at the loopback URL of the temporary server; the command prints t
 `journey demo --serve --port <port>` command that brings the sample back on the same URL for a
 later re-record.
 
-| Option            | Default          | Meaning                                                  |
-| ----------------- | ---------------- | -------------------------------------------------------- |
-| `-o, --out <dir>` | `artifacts/runs` | Runs directory that receives the recorded run            |
-| `--pace <pace>`   | `fast`           | `fast`, `normal` or `slow`                               |
-| `--theme <theme>` | project theme    | `light` or `dark`                                        |
-| `--headed`        | off              | Show the browser while recording                         |
-| `--no-export`     | off              | Capture only; do not compose a video                     |
-| `--port <port>`   | a free port      | Local port for the sample (0-65535; 0 picks a free port) |
-| `--serve`         | off              | Serve the sample only and keep running until Ctrl+C      |
-| `--no-open`       | off              | With `--serve`, do not open the browser                  |
+| Option              | Default          | Meaning                                                   |
+| ------------------- | ---------------- | --------------------------------------------------------- |
+| `-o, --out <dir>`   | `artifacts/runs` | Runs directory that receives the recorded run             |
+| `--pace <pace>`     | `fast`           | `fast`, `normal` or `slow`                                |
+| `--theme <theme>`   | project theme    | `light` or `dark`                                         |
+| `--preset <preset>` | project stage    | `landscape`, `portrait` or `square` native capture preset |
+| `--headed`          | off              | Show the browser while recording                          |
+| `--no-export`       | off              | Capture only; do not compose a video                      |
+| `--port <port>`     | a free port      | Local port for the sample (0-65535; 0 picks a free port)  |
+| `--serve`           | off              | Serve the sample only and keep running until Ctrl+C       |
+| `--no-open`         | off              | With `--serve`, do not open the browser                   |
 
 `demo --serve --ci` is refused with exit code 2 because the serve mode is long-running.
 
@@ -313,13 +314,14 @@ Executes the project in a browser without capturing anything.
 
 | Option                          | Meaning |
 | ------------------------------- | ------- |
-| Option                          | Default | Meaning                                              |
-| ------------------------------- | ------- | ---------------------------------------------------- |
-| `--headless`                    | off     | Run without a visible browser                        |
-| `--allow-consequential-actions` | off     | Permit clicks the safety policy blocks by default    |
-| `--storage-state <file>`        | none    | Authorized session state for a signed-in application |
-| `--no-side-effects`             | off     | Block state-changing requests and stop fail-closed   |
-| `--allow-request <entry>`       | none    | Allow one state-changing request (repeatable)        |
+| Option                          | Default | Meaning                                                                     |
+| ------------------------------- | ------- | ----------------------------------------------------                        |
+| `--headless`                    | off     | Run without a visible browser                                               |
+| `--preset <preset>`             | none    | Use a native `landscape`, `portrait` or `square` capture viewport and stage |
+| `--allow-consequential-actions` | off     | Permit clicks the safety policy blocks by default                           |
+| `--storage-state <file>`        | none    | Authorized session state for a signed-in application                        |
+| `--no-side-effects`             | off     | Block state-changing requests and stop fail-closed                          |
+| `--allow-request <entry>`       | none    | Allow one state-changing request (repeatable)                               |
 
 An invalid project is refused before a browser starts. With `--no-side-effects`, a blocked
 request exits with code 3 (`error.kind: "safety"`); a successful preview's JSON `result` includes
@@ -333,20 +335,24 @@ journey record [options] <file>
 
 Executes the project, captures frames and the interaction timeline, and composes a video.
 
-| Option                          | Default          | Meaning                                               |
-| ------------------------------- | ---------------- | ----------------------------------------------------- |
-| `-o, --out <dir>`               | `artifacts/runs` | Runs directory                                        |
-| `--no-export`                   | off              | Capture only; export stays on by default              |
-| `--theme <theme>`               | project theme    | `light` or `dark`                                     |
-| `--pace <pace>`                 | `normal`         | `fast`, `normal` or `slow`                            |
-| `--headed`                      | off              | Show the browser while recording (otherwise headless) |
-| `--allow-consequential-actions` | off              | Permit clicks the safety policy blocks by default     |
-| `--storage-state <file>`        | none             | Authorized session state for a signed-in app          |
-| `--no-side-effects`             | off              | Block state-changing requests and stop fail-closed    |
-| `--allow-request <entry>`       | none             | Allow one state-changing request (repeatable)         |
+| Option                          | Default          | Meaning                                                   |
+| ------------------------------- | ---------------- | --------------------------------------------------------- |
+| `-o, --out <dir>`               | `artifacts/runs` | Runs directory                                            |
+| `--no-export`                   | off              | Capture only; export stays on by default                  |
+| `--theme <theme>`               | project theme    | `light` or `dark`                                         |
+| `--pace <pace>`                 | `normal`         | `fast`, `normal` or `slow`                                |
+| `--preset <preset>`             | project stage    | `landscape`, `portrait` or `square` native capture preset |
+| `--headed`                      | off              | Show the browser while recording (otherwise headless)     |
+| `--allow-consequential-actions` | off              | Permit clicks the safety policy blocks by default         |
+| `--storage-state <file>`        | none             | Authorized session state for a signed-in app              |
+| `--no-side-effects`             | off              | Block state-changing requests and stop fail-closed        |
+| `--allow-request <entry>`       | none             | Allow one state-changing request (repeatable)             |
 
-The command prints the run directory, video path, a local timing line and every target recovery it
-made. A blocked request ends the run fail-closed: the manifest records `status: "failed"`, `failureStage:
+`--preset portrait` records a native 1080x1920 browser viewport and stage; `--preset square`
+records 1080x1080; `--preset landscape` records the 1920x1080 reference. Without a preset the
+project's `presentation.captureViewport` is used when present, otherwise the legacy 1920x1080
+viewport is scaled into the stage. The command prints the run directory, video path, a local
+timing line and every target recovery it made. A blocked request ends the run fail-closed: the manifest records `status: "failed"`, `failureStage:
 "guard"` and the redacted `guard` report, and the command exits with code 3. Ctrl+C
 cancels through the engine's normal path: the browser closes, the encoder stops, and the run
 manifest records `cancelled` instead of leaving a half-written run.
@@ -642,6 +648,7 @@ Plans a demonstration, prints it, asks for confirmation, then records it.
 | `--storage-state <file>`        | none                      | Authorized session state for a signed-in application         |
 | `--theme <theme>`               | project theme             | `light` or `dark`                                            |
 | `--pace <pace>`                 | `normal`                  | `fast`, `normal` or `slow`                                   |
+| `--preset <preset>`             | project stage             | `landscape`, `portrait` or `square` native capture preset    |
 | `--headed`                      | off                       | Show the browser while recording (otherwise headless)        |
 | `--allow-consequential-actions` | off                       | Permit clicks the safety policy blocks by default            |
 | `--name <name>`                 | `Generated demonstration` | Project name                                                 |
@@ -882,5 +889,6 @@ an earlier valid video.
 
 All exports are silent (no audio). The stage footer carries a small "Made with Journey"
 attribution; no other watermark is added. The stage is the project's
-`presentation` size unless `--size` overrides it; the browser viewport is always 1920x1080 and is
-scaled into the stage.
+`presentation` size unless `--size` overrides it. The browser viewport is the project's
+`presentation.captureViewport` when set (or the matching value from a recording `--preset`),
+otherwise 1920x1080; the captured page is fitted into the stage without stretching.

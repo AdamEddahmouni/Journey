@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { ACTION_NAMES, parseProject, safeParseProject } from './index.js';
+import {
+  ACTION_NAMES,
+  PRESENTATION_PRESETS,
+  captureViewportForPresentation,
+  parseProject,
+  safeParseProject,
+} from './index.js';
 
 const exampleProject = {
   schemaVersion: 1,
@@ -55,6 +61,44 @@ describe('presentation appearance (additive)', () => {
     );
     expect(safeParseProject(withAppearance({ cursor: 'hand' })).success).toBe(false);
     expect(safeParseProject(withAppearance({ stage: { radius: 49 } })).success).toBe(false);
+  });
+});
+
+describe('native capture viewport presets', () => {
+  it('round-trips a portrait capture viewport and exports matching presets', () => {
+    const project = parseProject({
+      ...exampleProject,
+      presentation: { ...exampleProject.presentation, ...PRESENTATION_PRESETS.portrait },
+    });
+    expect(project.presentation.width).toBe(1_080);
+    expect(project.presentation.height).toBe(1_920);
+    expect(project.presentation.captureViewport).toEqual({ width: 1_080, height: 1_920 });
+    expect(PRESENTATION_PRESETS.portrait.width / PRESENTATION_PRESETS.portrait.height).toBeCloseTo(
+      9 / 16,
+      6,
+    );
+    expect(PRESENTATION_PRESETS.square.width).toBe(PRESENTATION_PRESETS.square.height);
+  });
+
+  it('defaults legacy projects to the 1920x1080 capture viewport', () => {
+    const project = parseProject(exampleProject);
+    expect(project.presentation.captureViewport).toBeUndefined();
+    expect(captureViewportForPresentation(project.presentation)).toEqual({
+      width: 1_920,
+      height: 1_080,
+    });
+  });
+
+  it('rejects odd, tiny or oversized capture viewports', () => {
+    const withViewport = (captureViewport: unknown) => ({
+      ...exampleProject,
+      presentation: { ...exampleProject.presentation, captureViewport },
+    });
+    expect(safeParseProject(withViewport({ width: 1_081, height: 1_920 })).success).toBe(false);
+    expect(safeParseProject(withViewport({ width: 1_080, height: 1_919 })).success).toBe(false);
+    expect(safeParseProject(withViewport({ width: 318, height: 1_080 })).success).toBe(false);
+    expect(safeParseProject(withViewport({ width: 3_840, height: 3_842 })).success).toBe(false);
+    expect(safeParseProject(withViewport({ width: 1_080, height: 1_080 })).success).toBe(true);
   });
 });
 

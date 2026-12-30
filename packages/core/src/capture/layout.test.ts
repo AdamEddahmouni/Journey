@@ -50,6 +50,48 @@ describe('stage layout', () => {
     expect(large.scale).toBeGreaterThan(small.scale);
     expect(large.page.width).toBeGreaterThan(small.page.width);
   });
+
+  it('uses a readable vertical scale, native page aspect and safe areas in portrait', () => {
+    const portraitViewport = { width: 1_080, height: 1_920 };
+    const layout = stageLayout(portraitViewport, portraitViewport);
+    expect(layout.orientation).toBe('portrait');
+    expect(layout.scale).toBe(1);
+    expect(layout.page.width / layout.page.height).toBeCloseTo(9 / 16, 3);
+    expect(layout.page.width).toBeGreaterThan(900);
+    expect(layout.page.height).toBeGreaterThan(1_600);
+    expect(layout.safeArea).toEqual({ x: 54, y: 96, width: 972, height: 1_728 });
+    expect(layout.titleSafeArea).toEqual({ x: 108, y: 192, width: 864, height: 1_536 });
+    expect(layout.captionFontPx).toBe(18);
+    expect(layout.captionY).toBe(1_710);
+    expect(layout.captionLeft).toBe(layout.titleSafeArea.x);
+    expect(layout.captionRight).toBe(layout.titleSafeArea.x + layout.titleSafeArea.width);
+    expect(layout.captionY - layout.captionFontPx / 2).toBeGreaterThanOrEqual(
+      layout.titleSafeArea.y,
+    );
+    expect(layout.captionY + layout.captionFontPx / 2).toBeLessThanOrEqual(
+      layout.titleSafeArea.y + layout.titleSafeArea.height,
+    );
+  });
+
+  it('uses the vertical scale and native square page for a square stage', () => {
+    const squareViewport = { width: 1_080, height: 1_080 };
+    const layout = stageLayout(squareViewport, squareViewport);
+    expect(layout.orientation).toBe('square');
+    expect(layout.scale).toBe(1);
+    expect(layout.page).toEqual({ x: 64, y: 64, width: 952, height: 952 });
+    expect(layout.safeArea).toEqual({ x: 54, y: 54, width: 972, height: 972 });
+    expect(layout.titleSafeArea).toEqual({ x: 108, y: 108, width: 864, height: 864 });
+    expect(layout.captionFontPx).toBe(18);
+    expect(layout.captionY).toBe(954);
+    expect(layout.captionLeft).toBe(layout.titleSafeArea.x);
+    expect(layout.captionRight).toBe(layout.titleSafeArea.x + layout.titleSafeArea.width);
+    expect(layout.captionY - layout.captionFontPx / 2).toBeGreaterThanOrEqual(
+      layout.titleSafeArea.y,
+    );
+    expect(layout.captionY + layout.captionFontPx / 2).toBeLessThanOrEqual(
+      layout.titleSafeArea.y + layout.titleSafeArea.height,
+    );
+  });
 });
 
 describe('supported stage sizes', () => {
