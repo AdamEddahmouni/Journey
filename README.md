@@ -27,7 +27,7 @@ See [milestone and release status](docs/engineering/status.md) and the [Apache 2
 
 ## Get started
 
-Source milestone [![Version](https://img.shields.io/badge/version-v0.4.0-65D6E8?labelColor=0B0F14)](docs/engineering/status.md)
+Source milestone [![Version](https://img.shields.io/badge/version-v0.5.0-65D6E8?labelColor=0B0F14)](docs/engineering/status.md)
 
 Requires **Node.js 22.13+, 24 or 26** (26 recommended), **Chromium via Playwright** and **FFmpeg** (with `ffprobe`) on `PATH` for recording and video export.
 

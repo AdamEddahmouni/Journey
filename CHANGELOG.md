@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-30
+
 ### Added
 
 - Confirmed fresh replay preserves safe recording options (`theme`, `pace`, viewport, device scale

@@ -5,7 +5,7 @@
  * action protocol. See docs/architecture/overview.md.
  */
 
-export const CORE_VERSION = '0.4.0'; // x-release-please-version
+export const CORE_VERSION = '0.5.0'; // x-release-please-version
 
 export * from './timeline.js';
 export * from './timings.js';

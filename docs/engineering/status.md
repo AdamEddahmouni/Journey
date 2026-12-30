@@ -5,13 +5,13 @@
 
 | Fact                  | Value                                                                                   |
 | --------------------- | --------------------------------------------------------------------------------------- |
-| Version               | `0.4.0`                                                                                 |
+| Version               | `0.5.0`                                                                                 |
 | Release state         | Release candidate; untagged; unpublished ([release policy](release-and-maintenance.md)) |
 | Latest tagged release | `v0.1.0` (0.1.0, 2026-12-09)                                                            |
 | Published releases    | `0.3.0`                                                                                 |
 | Open changes          | `Unreleased` ([CHANGELOG.md](../../CHANGELOG.md))                                       |
 | License               | Apache-2.0 ([LICENSE](../../LICENSE), [NOTICE](../../NOTICE))                           |
-| Documentation         | 102 markdown files under `docs/`                                                        |
+| Documentation         | 103 markdown files under `docs/`                                                        |
 | Decision records      | 11 ADRs in [docs/decisions](../decisions/README.md)                                     |
 | Platform support      | See [compatibility](../product/compatibility.md)                                        |
 | Release gates         | [release-and-maintenance.md](release-and-maintenance.md)                                |
