@@ -55,6 +55,12 @@ export interface BatchWatchOptions {
   watchFactory?: WatchFactory;
   /** Reported when loading projects, watching a directory or the handler fails. */
   onError?: (error: unknown) => void;
+  /**
+   * Upper bound on distinct pending paths kept before a cycle starts; extra
+   * events still schedule a cycle but cannot grow the pending set without
+   * limit. Defaults to 1000.
+   */
+  maxPendingPaths?: number;
 }
 
 export interface BatchWatcher {
@@ -82,6 +88,12 @@ export function watchBatchFiles(options: BatchWatchOptions): BatchWatcher {
   const debounceMs = options.debounceMs ?? 300;
   if (!Number.isInteger(debounceMs) || debounceMs < 0) {
     throw new Error(`Watch debounce must be a non-negative integer, got ${String(debounceMs)}.`);
+  }
+  const maxPendingPaths = options.maxPendingPaths ?? 1_000;
+  if (!Number.isInteger(maxPendingPaths) || maxPendingPaths < 1) {
+    throw new Error(
+      `Watch maxPendingPaths must be a positive integer, got ${String(maxPendingPaths)}.`,
+    );
   }
   const onError = (error: unknown): void => {
     try {
@@ -113,9 +125,30 @@ export function watchBatchFiles(options: BatchWatchOptions): BatchWatcher {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let running: Promise<void> | undefined;
   let pendingConfig = false;
+  let pendingOverflowReported = false;
   const pendingProjects = new Set<string>();
   const pendingWatchPaths = new Set<string>();
   const pendingPaths = new Set<string>();
+
+  const addPending = (path: string, target?: Set<string>, required = false): void => {
+    if (pendingPaths.has(path)) {
+      target?.add(path);
+      return;
+    }
+    if (!required && pendingPaths.size >= maxPendingPaths) {
+      if (!pendingOverflowReported) {
+        pendingOverflowReported = true;
+        onError(
+          new Error(
+            `Watch pending change set reached ${maxPendingPaths} paths; coalescing further changes.`,
+          ),
+        );
+      }
+      return;
+    }
+    pendingPaths.add(path);
+    target?.add(path);
+  };
 
   const refreshTargets = (): void => {
     try {
@@ -157,33 +190,29 @@ export function watchBatchFiles(options: BatchWatchOptions): BatchWatcher {
       // event as a change to the config and every known project.
       relevant = true;
       pendingConfig = true;
-      pendingPaths.add(configPath);
+      addPending(configPath, undefined, true);
       for (const project of projects) {
-        pendingProjects.add(project);
-        pendingPaths.add(project);
+        addPending(project, pendingProjects, true);
       }
       for (const watchPath of watchPaths) {
-        pendingWatchPaths.add(watchPath);
-        pendingPaths.add(watchPath);
+        addPending(watchPath, pendingWatchPaths, true);
       }
     } else {
       const changed = resolve(directory, filename);
       if (samePath(changed, configPath)) {
         pendingConfig = true;
-        pendingPaths.add(changed);
+        addPending(changed, undefined, true);
         relevant = true;
       }
       for (const project of projects) {
         if (samePath(project, changed)) {
-          pendingProjects.add(project);
-          pendingPaths.add(changed);
+          addPending(changed, pendingProjects, true);
           relevant = true;
         }
       }
       for (const watchPath of watchedFiles) {
         if (samePath(watchPath, changed)) {
-          pendingWatchPaths.add(watchPath);
-          pendingPaths.add(watchPath);
+          addPending(changed, pendingWatchPaths, true);
           relevant = true;
         }
       }
@@ -191,8 +220,7 @@ export function watchBatchFiles(options: BatchWatchOptions): BatchWatcher {
       // relevant; unrelated files in config/project directories stay ignored.
       for (const watchPath of watchedDirectoryTargets) {
         if (samePath(watchPath, directory)) {
-          pendingWatchPaths.add(changed);
-          pendingPaths.add(changed);
+          addPending(changed, pendingWatchPaths);
           relevant = true;
           break;
         }
@@ -268,6 +296,7 @@ export function watchBatchFiles(options: BatchWatchOptions): BatchWatcher {
       paths: [...pendingPaths].sort(),
     };
     pendingConfig = false;
+    pendingOverflowReported = false;
     pendingProjects.clear();
     pendingWatchPaths.clear();
     pendingPaths.clear();

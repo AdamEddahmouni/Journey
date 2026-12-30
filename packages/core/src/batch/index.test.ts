@@ -21,6 +21,31 @@ function item(id: string): BatchItem {
 }
 
 describe('batch config', () => {
+  it('resolves drift baseline and source run paths against the config directory', () => {
+    const root = tempDir();
+    const configPath = join(root, 'batch.json');
+    writeFileSync(
+      configPath,
+      JSON.stringify({
+        schemaVersion: 1,
+        projects: [
+          {
+            id: 'demo',
+            project: 'projects/demo.journey.json',
+            baseline: 'baselines/demo',
+            sourceRun: 'runs/2026-12-30-demo',
+          },
+        ],
+      }),
+    );
+    const loaded = loadBatchConfig(configPath);
+    expect(loaded.items[0]).toMatchObject({
+      id: 'demo',
+      baselineDir: join(root, 'baselines/demo'),
+      sourceRunDir: join(root, 'runs/2026-12-30-demo'),
+    });
+  });
+
   it('resolves relative project and runs paths against the config directory', () => {
     const root = tempDir();
     const nested = join(root, 'configs');

@@ -129,28 +129,28 @@ it under `result`:
 
 Result payloads:
 
-| Command           | `result`                                                                                          |
-| ----------------- | ------------------------------------------------------------------------------------------------- |
-| `init`            | `out`, `name`, `steps`                                                                            |
-| `discover`        | The discovery result (`startUrl`, `pages`)                                                        |
-| `plan`            | `out`, `planner`, `steps`, `notes`                                                                |
-| `validate`        | `valid`, `issues`, `project` summary                                                              |
-| `preview`         | `events` (count), `recoveries`, `guard` (when enabled)                                            |
-| `record`          | `runDir`, `videoPath`, `durationMs`, `frameCount`, `output`, `recoveries`, `guard` (when enabled) |
-| `demo`            | The `record` result plus `demo` (`fixture`, `url`, `port`)                                        |
-| `batch`           | `plan`, `concurrency`, `total` with `--plan`; otherwise the full batch report                     |
-| `export`          | `output`                                                                                          |
-| `verify`          | The verification report (see `verify <file>`)                                                     |
-| `schema`          | `output` (with `--out`), `version`, `bytes`                                                       |
-| `captions`        | `output`, `format`, `cues` (count)                                                                |
-| `completions`     | `output` (with `--out`), `shell`, `bytes`                                                         |
-| `compose`         | `outputPath`, `frames`, `durationMs`                                                              |
-| `generate`        | `plan`, `run` (`null` when nothing was recorded)                                                  |
-| `present`         | `completed`, `executed`, `total`, `stopped`, `failure`                                            |
-| `agent`           | `session` (the `agent.session` document), `out`                                                   |
-| `doctor`          | `ok`, `checks`                                                                                    |
-| `session clear`   | `removed`                                                                                         |
-| `session project` | `runDir`, `project`, `steps`, `frames`, `redaction`, `warnings`                                   |
+| Command           | `result`                                                                                              |
+| ----------------- | ----------------------------------------------------------------------------------------------------- |
+| `init`            | `out`, `name`, `steps`                                                                                |
+| `discover`        | The discovery result (`startUrl`, `pages`)                                                            |
+| `plan`            | `out`, `planner`, `steps`, `notes`                                                                    |
+| `validate`        | `valid`, `issues`, `project` summary                                                                  |
+| `preview`         | `events` (count), `recoveries`, `guard` (when enabled)                                                |
+| `record`          | `runDir`, `videoPath`, `durationMs`, `frameCount`, `output`, `recoveries`, `guard` (when enabled)     |
+| `demo`            | The `record` result plus `demo` (`fixture`, `url`, `port`)                                            |
+| `batch`           | `plan`, `concurrency`, `total` with `--plan`; batch report; or drift cycle report with `--drift-once` |
+| `export`          | `output`                                                                                              |
+| `verify`          | The verification report (see `verify <file>`)                                                         |
+| `schema`          | `output` (with `--out`), `version`, `bytes`                                                           |
+| `captions`        | `output`, `format`, `cues` (count)                                                                    |
+| `completions`     | `output` (with `--out`), `shell`, `bytes`                                                             |
+| `compose`         | `outputPath`, `frames`, `durationMs`                                                                  |
+| `generate`        | `plan`, `run` (`null` when nothing was recorded)                                                      |
+| `present`         | `completed`, `executed`, `total`, `stopped`, `failure`                                                |
+| `agent`           | `session` (the `agent.session` document), `out`                                                       |
+| `doctor`          | `ok`, `checks`                                                                                        |
+| `session clear`   | `removed`                                                                                             |
+| `session project` | `runDir`, `project`, `steps`, `frames`, `redaction`, `warnings`                                       |
 
 Artifact paths (`out`, `runDir`, `videoPath`, `output`, the agent's `out` and `removed`) are
 absolute paths on the machine that ran the command, so an upload step can consume them without
@@ -463,6 +463,22 @@ each cycle. Ctrl+C aborts the active cycle, closes the watchers and waits for br
 cleanup before the command exits. `--watch` cannot be combined with `--plan` or `--ci` (CI mode
 expects one JSON document per invocation).
 
+With `--watch --drift`, each cycle inspects the affected projects, compares a fresh recording with
+the configured reviewed baseline and regenerates media. Application or config changes force a full
+recording (affected steps are unknown until the application is replayed). Project-only edits use
+the deterministic selective-regeneration plan: proven independent scenes are reused, affected
+scenes are recaptured, and uncertain dependencies fall back to a full replay. A project event
+without a content change is skipped. Generated output directories, baseline directories and the
+report file are ignored to prevent feedback loops; items run serially and at most 100 watch paths
+are accepted. Baselines are never created, accepted or rolled back by watch mode: use
+`journey drift accept` after review. `--drift-once` runs exactly one deterministic cycle for CI
+(compatible with `--ci`) and writes a `journey.watch-drift.report` document with per-item action,
+outcome, run, drift summary, regeneration details, error and `baselineAccepted: false`. The command
+exits non-zero when an item failed, was skipped/cancelled, or drift requires review.
+`--no-export` cannot be combined with drift mode, because baselines compare export capture
+metadata. In `--drift-once`, a project edit uses selective regeneration; if application files changed
+in the same pass, add `--full-replay` because a single pass cannot infer external app changes.
+
 ```json
 {
   "schemaVersion": 1,
@@ -470,31 +486,49 @@ expects one JSON document per invocation).
   "out": "artifacts/runs",
   "watchPaths": ["app", "content/index.html"],
   "projects": [
-    { "id": "onboarding", "project": "projects/onboarding.journey.json" },
-    { "project": "projects/checkout.journey.json", "out": "runs/checkout" }
+    {
+      "id": "onboarding",
+      "project": "projects/onboarding.journey.json",
+      "baseline": "baselines/onboarding"
+    },
+    {
+      "project": "projects/checkout.journey.json",
+      "out": "runs/checkout",
+      "baseline": "baselines/checkout",
+      "sourceRun": "runs/checkout/2026-12-30T00-00-00-000-checkout"
+    }
   ]
 }
 ```
 
 Projects are browser v1 projects. `id` is optional (defaults to `project-1`, `project-2`, ...),
 must be unique, and uses letters, digits, `-` and `_`. `out` may be set at config and item level;
-item values win. The config accepts at most 100 projects.
+item values win. `baseline` points to an existing drift baseline directory created with
+`journey drift baseline`; `sourceRun` optionally names the run used for selective regeneration (it
+defaults to the output directory entry matching the baseline's `sourceRunId`). The config accepts
+at most 100 projects.
 
-| Option                | Default             | Meaning                                                           |
-| --------------------- | ------------------- | ----------------------------------------------------------------- |
-| `--concurrency <n>`   | config value or `1` | Maximum parallel recordings (integer from 1 to 16)                |
-| `--report <file>`     | none                | Write the JSON batch report (parents created)                     |
-| `--no-export`         | off                 | Capture only; do not compose videos                               |
-| `--plan`              | off                 | Print the resolved plan and paths without recording               |
-| `--watch`             | off                 | Watch config and project files; re-record after a 300 ms debounce |
-| `--watch-path <path>` | none                | Extra app file or directory to watch in watch mode (repeatable)   |
+| Option                | Default             | Meaning                                                                        |
+| --------------------- | ------------------- | ------------------------------------------------------------------------------ |
+| `--concurrency <n>`   | config value or `1` | Maximum parallel recordings (integer from 1 to 16)                             |
+| `--report <file>`     | none                | Write the JSON report: batch report, or latest drift cycle report              |
+| `--no-export`         | off                 | Capture only; do not compose videos                                            |
+| `--plan`              | off                 | Print the resolved plan and paths without recording                            |
+| `--watch`             | off                 | Watch config and project files; re-record after a 300 ms debounce              |
+| `--drift`             | off                 | Use drift-aware comparison and regeneration (with `--watch` or `--drift-once`) |
+| `--drift-once`        | off                 | Run one deterministic drift-aware cycle and exit (CI-compatible)               |
+| `--full-replay`       | off                 | Force a full recording instead of selective project regeneration               |
+| `--watch-path <path>` | none                | Extra app file or directory to watch in watch mode (repeatable)                |
 
-The report is deterministic input order, not completion order: `schemaVersion`, `createdAt`,
+The batch report is deterministic input order, not completion order: `schemaVersion`, `createdAt`,
 `finishedAt`, `elapsedMs`, `concurrency`, `total`, `completed`, `failed`, `skipped`, and
 `items` (each with `index`, `id`, `projectPath`, `outputDir`, `status`,
 `elapsedMs`, the recording result as `value`, and `error` when failed or skipped). The command
 exits with a runtime failure (1) when any item failed or was skipped, and still writes the report
-and CI result payload.
+and CI result payload. Drift cycles return a `journey.watch-drift.report` result with `cycle`,
+`trigger`, `ok`, counts (`completed`, `failed`, `skipped`, `driftDetected`), `cancelled` and per-item
+`action`, `outcome`, `run`, `regeneration`, `drift`, `requiresReview`, `baselineAccepted: false`,
+`notes` and `error`.
 
 ## `drift`
 
