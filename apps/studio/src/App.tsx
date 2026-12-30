@@ -388,13 +388,13 @@ export default function App() {
     }
   };
 
-  const retryRun = async (runId: string) => {
+  const retryRun = async (runId: string, options?: { confirmFreshReplay?: boolean }) => {
     setError(null);
     setViewedRunId(null);
     try {
       const response = await postJson<CreateRunResponse>(
         `/api/runs/${encodeURIComponent(runId)}/retry`,
-        {},
+        options?.confirmFreshReplay === true ? { confirmFreshReplay: true } : {},
       );
       startJob('record', response.jobId);
     } catch (cause) {
@@ -920,7 +920,7 @@ export default function App() {
               setVideoFormat(formatFromPath(run.video) ?? 'mp4');
             }}
             onExport={(runId) => void startExport(runId)}
-            onRetry={(runId) => void retryRun(runId)}
+            onRetry={(runId, options) => void retryRun(runId, options)}
             onOpenProject={(runId, stepIndex) => void openRunProject(runId, stepIndex)}
             onReplan={(runId) => void replanRun(runId)}
           />

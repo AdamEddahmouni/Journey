@@ -40,6 +40,7 @@ const ambiguousFailure = {
   retryable: false,
   dispatchUncertain: false,
   ambiguous: true,
+  priorInteractions: false,
   step,
   candidates: ['Save in form: Billing', 'Save in form: Profile'],
 };
@@ -51,6 +52,7 @@ const uncertainFailure = {
   retryable: false,
   dispatchUncertain: true,
   ambiguous: false,
+  priorInteractions: false,
   step,
 };
 
@@ -61,6 +63,18 @@ const retryableFailure = {
   retryable: true,
   dispatchUncertain: false,
   ambiguous: false,
+  priorInteractions: false,
+  step,
+};
+
+const priorInteractionFailure = {
+  code: 'TARGET_NOT_FOUND',
+  stage: 'capture',
+  message: 'Timeout 5s exceeded: could not resolve button "Save" for "click".',
+  retryable: false,
+  dispatchUncertain: false,
+  ambiguous: false,
+  priorInteractions: true,
   step,
 };
 
@@ -130,6 +144,9 @@ describe('run failure recovery', () => {
       failure: retryableFailure,
       project: { schemaVersion: 2, kind: 'desktop', name: 'Desktop projection' },
     });
+    createRun('prior-interactions', '2026-01-11T00:00:00.000Z', {
+      failure: priorInteractionFailure,
+    });
     // A shared or crafted run folder that links its project to a file outside
     // the run must never expose that file through Studio.
     writeFileSync(join(directory, 'outside-project.json'), JSON.stringify(project));
@@ -171,12 +188,12 @@ describe('run failure recovery', () => {
     return (response.json() as { runs: RunSummary[] }).runs;
   };
 
-  const retry = (id: string, withToken = true) =>
+  const retry = (id: string, withToken = true, payload: unknown = {}) =>
     app.inject({
       method: 'POST',
       url: `/api/runs/${encodeURIComponent(id)}/retry`,
       headers: withToken ? { ...host, 'x-journey-token': token } : host,
-      payload: {},
+      payload,
     });
 
   it('lists structured failures with a recovery plan and no retry for ambiguous targets', async () => {
@@ -315,5 +332,53 @@ describe('run failure recovery', () => {
     const jobs = await app.inject({ method: 'GET', url: '/api/jobs', headers: host });
     const list = (jobs.json() as { jobs: Array<{ id: string; kind: string }> }).jobs;
     expect(list.find((entry) => entry.id === jobId)?.kind).toBe('record');
+  }, 60_000);
+  it('requires explicit confirmation for a fresh replay after earlier interactions', async () => {
+    const beforeJobs = (
+      (await app.inject({ method: 'GET', url: '/api/jobs', headers: host })).json() as {
+        jobs: unknown[];
+      }
+    ).jobs.length;
+    const runs = await listedRuns();
+    const prior = runs.find((run) => run.id === 'prior-interactions');
+    expect(prior?.recovery?.options.map((option) => option.action)).not.toContain('retry');
+    const replay = prior?.recovery?.options.find((option) => option.action === 'fresh-replay');
+    expect(replay).toMatchObject({
+      label: 'Start fresh replay from step 1',
+      requiresUserChoice: true,
+    });
+    expect(prior?.recovery?.blocked.find((block) => block.action === 'retry')?.reason).toMatch(
+      /Earlier completed steps may have changed/,
+    );
+
+    const unconfirmed = await retry('prior-interactions');
+    expect(unconfirmed.statusCode).toBe(409);
+    expect(unconfirmed.json()).toMatchObject({ requiresConfirmation: true });
+    expect((unconfirmed.json() as { error: string }).error).toMatch(/Confirm the fresh replay/);
+    const refused = await retry('prior-interactions', true, { confirmFreshReplay: false });
+    expect(refused.statusCode).toBe(409);
+    const jobs = await app.inject({ method: 'GET', url: '/api/jobs', headers: host });
+    expect((jobs.json() as { jobs: unknown[] }).jobs).toHaveLength(beforeJobs);
+  });
+
+  it('starts a confirmed fresh replay and rejects a malformed confirmation body', async () => {
+    const malformed = await retry('prior-interactions', true, { confirmFreshReplay: 'yes' });
+    expect(malformed.statusCode).toBe(400);
+    const response = await retry('prior-interactions', true, { confirmFreshReplay: true });
+    expect(response.statusCode).toBe(202);
+    const { jobId } = response.json() as { jobId: string };
+    await expect
+      .poll(
+        async () => {
+          const job = await app.inject({
+            method: 'GET',
+            url: `/api/jobs/${jobId}`,
+            headers: host,
+          });
+          return (job.json() as { status: string }).status;
+        },
+        { timeout: 20_000 },
+      )
+      .not.toBe('running');
   }, 60_000);
 });

@@ -24,6 +24,7 @@ const failureCases = {
     retryable: true,
     dispatchUncertain: false,
     ambiguous: false,
+    priorInteractions: false,
     step: failedStep,
   },
   'blocked-run': {
@@ -34,8 +35,19 @@ const failureCases = {
     retryable: false,
     dispatchUncertain: false,
     ambiguous: true,
+    priorInteractions: false,
     step: failedStep,
     candidates: ['Save in form: Billing', 'Save in form: Profile'],
+  },
+  'replayed-run': {
+    code: 'TARGET_NOT_FOUND',
+    stage: 'capture',
+    message: 'Timeout 5s exceeded: could not resolve button "Save" for "click".',
+    retryable: false,
+    dispatchUncertain: false,
+    ambiguous: false,
+    priorInteractions: true,
+    step: failedStep,
   },
 };
 
@@ -403,8 +415,10 @@ describe.skipIf(!hasUi)('Studio appearance', () => {
       await page.getByRole('group', { name: 'Appearance' }).waitFor();
       const retryPanel = page.getByRole('group', { name: 'Failure details for run retryable-run' });
       const blockedPanel = page.getByRole('group', { name: 'Failure details for run blocked-run' });
+      const replayPanel = page.getByRole('group', { name: 'Failure details for run replayed-run' });
       await retryPanel.waitFor({ timeout: 15_000 });
       await blockedPanel.waitFor({ timeout: 15_000 });
+      await replayPanel.waitFor({ timeout: 15_000 });
       for (const choice of ['Light', 'Dark'] as const) {
         await page.getByRole('button', { name: choice }).click();
         await expect.poll(async () => (await themeOf(page)).attribute).toBe(choice.toLowerCase());
@@ -417,6 +431,26 @@ describe.skipIf(!hasUi)('Studio appearance', () => {
         expect(blockedText).toContain('Retry is off:');
         expect(blockedText).toContain('Save in form: Billing');
         expect(blockedText).toContain('Save in form: Profile');
+        expect(await replayPanel.getByRole('button', { name: /^Retry/ }).count()).toBe(0);
+        expect(await replayPanel.textContent()).toContain('Earlier completed steps');
+        const start = replayPanel.getByRole('button', {
+          name: 'Start fresh replay of run replayed-run',
+        });
+        expect((await start.textContent())?.trim()).toBe('Start fresh replay from step 1');
+        await start.click();
+        const confirm = page.getByRole('group', {
+          name: 'Confirm fresh replay for run replayed-run',
+        });
+        await confirm.waitFor();
+        expect(await confirm.textContent()).toContain('Earlier completed steps interacted');
+        expect(await confirm.getByRole('button', { name: /^Confirm fresh replay/ }).count()).toBe(
+          1,
+        );
+        await confirm
+          .getByRole('button', { name: 'Cancel fresh replay of run replayed-run' })
+          .click();
+        await start.waitFor();
+        expect(await confirm.count()).toBe(0);
       }
     } finally {
       await context.close();

@@ -1,5 +1,6 @@
 import type { RecoveryAction } from '@journey/core';
 import type { RunSummary } from '@shared/types';
+import { useState } from 'react';
 
 const secondaryButton =
   'inline-flex min-h-7 items-center rounded border border-line-strong px-2 py-0.5 text-xs hover:border-line-hover disabled:opacity-40';
@@ -29,7 +30,7 @@ export function RunsPanel({
   onRefresh: () => void;
   onPlay: (run: RunSummary) => void;
   onExport: (runId: string) => void;
-  onRetry: (runId: string) => void;
+  onRetry: (runId: string, options?: { confirmFreshReplay?: boolean }) => void;
   onOpenProject: (runId: string, stepIndex?: number) => void;
   onReplan: (runId: string) => void;
 }) {
@@ -130,7 +131,7 @@ function RunFailureDetails({
 }: {
   run: RunSummary;
   busy: boolean;
-  onRetry: (runId: string) => void;
+  onRetry: (runId: string, options?: { confirmFreshReplay?: boolean }) => void;
   onExport: (runId: string) => void;
   onOpenProject: (runId: string, stepIndex?: number) => void;
   onReplan: (runId: string) => void;
@@ -140,7 +141,9 @@ function RunFailureDetails({
   if (!failure || !recovery) return null;
   const option = (action: RecoveryAction) =>
     recovery.options.find((candidate) => candidate.action === action);
+  const [confirmingFreshReplay, setConfirmingFreshReplay] = useState(false);
   const retry = option('retry');
+  const freshReplay = option('fresh-replay');
   const reexport = option('re-export');
   const selectTarget = option('select-target');
   const editStep = option('edit-step');
@@ -170,6 +173,43 @@ function RunFailureDetails({
           running again.
         </p>
       )}
+      {freshReplay && !confirmingFreshReplay && (
+        <p className="text-warning">
+          Earlier completed steps may have changed the application. A fresh replay will run those
+          steps again and needs your confirmation.
+        </p>
+      )}
+      {freshReplay && confirmingFreshReplay && (
+        <div
+          role="group"
+          aria-label={`Confirm fresh replay for run ${run.id}`}
+          className="grid gap-1 rounded border border-warning-border bg-warning-soft px-2 py-1.5"
+        >
+          <p className="text-warning">{freshReplay.reason}</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              aria-label={`Confirm fresh replay of run ${run.id}`}
+              className={secondaryButton}
+              disabled={busy}
+              onClick={() => {
+                setConfirmingFreshReplay(false);
+                onRetry(run.id, { confirmFreshReplay: true });
+              }}
+            >
+              Confirm fresh replay
+            </button>
+            <button
+              type="button"
+              aria-label={`Cancel fresh replay of run ${run.id}`}
+              className={secondaryButton}
+              onClick={() => setConfirmingFreshReplay(false)}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
       {selectTarget?.candidates && (
         <div className="grid gap-1">
           <p className="text-secondary">
@@ -195,6 +235,17 @@ function RunFailureDetails({
             onClick={() => onRetry(run.id)}
           >
             {retry.label}
+          </button>
+        )}
+        {freshReplay && !confirmingFreshReplay && (
+          <button
+            type="button"
+            aria-label={`Start fresh replay of run ${run.id}`}
+            className={secondaryButton}
+            disabled={busy}
+            onClick={() => setConfirmingFreshReplay(true)}
+          >
+            {freshReplay.label}
           </button>
         )}
         {reexport && (

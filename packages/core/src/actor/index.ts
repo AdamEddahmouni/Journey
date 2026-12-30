@@ -118,6 +118,8 @@ export class Actor {
   private activeStep: { index: number; step: JourneyStep } | null = null;
   /** True once input may have reached the page for the active step. */
   private dispatchUncertain = false;
+  /** Completed interactions that may have changed application state. */
+  private completedInteractions = 0;
   /**
    * The last completed step that may have changed the page (click, select,
    * type). A later target that no longer resolves is reported against it
@@ -153,6 +155,16 @@ export class Actor {
    */
   get hasUncertainDispatch(): boolean {
     return this.dispatchUncertain;
+  }
+
+  /**
+   * True when an earlier completed step could have changed application state
+   * (click, type, select, or a navigation after the first step). Starting a
+   * new recording from step 1 repeats those steps, so callers must warn the
+   * user instead of treating the retry as risk-free.
+   */
+  get hasCompletedInteractions(): boolean {
+    return this.completedInteractions > 0;
   }
 
   async run(steps: JourneyStep[]): Promise<void> {
@@ -203,6 +215,14 @@ export class Actor {
 
       this.assertApprovedPage();
       this.options.onStepComplete?.(step);
+      if (
+        step.action === 'click' ||
+        step.action === 'type' ||
+        step.action === 'select' ||
+        (step.action === 'navigate' && index > 0)
+      ) {
+        this.completedInteractions += 1;
+      }
 
       // Track the step a later failure can be attributed to. A navigation
       // re-establishes the context, so the previous page's state change is
@@ -586,8 +606,11 @@ export class Actor {
       // to match, with a clear assertion message instead of a raw timeout.
       const content = await locator.textContent({ timeout: 2_000 }).catch(() => null);
       if (content !== null && !content.includes(text)) {
+        // Never copy page text into the error: failure diagnostics are stored
+        // in the manifest and shown in Studio, and page content can contain
+        // private account data.
         throw new Error(
-          `Assertion failed: expected "${text}" in ${describeTarget(target)}, got "${content.slice(0, 200)}".`,
+          `Assertion failed: expected "${text}" in ${describeTarget(target)}, but the page text did not match.`,
         );
       }
     }

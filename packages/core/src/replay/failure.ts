@@ -62,6 +62,13 @@ export const runFailureSchema = z.object({
   dispatchUncertain: z.boolean(),
   /** True when the target matched several controls and needed a human choice. */
   ambiguous: z.boolean(),
+  /**
+   * True when a completed earlier step may have changed application state
+   * (click, type, select, or a later navigation). A fresh replay from step 1
+   * repeats those steps, so it needs an explicit user confirmation. Older
+   * manifests omit this field; recovery treats a missing value as uncertain.
+   */
+  priorInteractions: z.boolean().optional(),
   /** The step that was executing when the failure happened, when known. */
   step: runFailureStepSchema.optional(),
   /** Short candidate descriptions for an ambiguous target; never HTML. */
@@ -77,6 +84,8 @@ export interface RunFailureContext {
   dispatchUncertain?: boolean | undefined;
   /** True when the run was cancelled by the user or the caller's signal. */
   cancelled?: boolean | undefined;
+  /** True when a completed earlier step may have changed application state. */
+  priorInteractions?: boolean | undefined;
 }
 
 /**
@@ -99,6 +108,61 @@ const RETRYABLE: Record<RunFailureCode, boolean> = {
   UNKNOWN: true,
 };
 
+/** Placeholder used when a diagnostic value is removed. */
+const REDACTED = 'redacted';
+
+/**
+ * Remove secrets and private values from failure diagnostics before they are
+ * stored in a manifest or shown in Studio. This is for shareable diagnostic
+ * text, not for the local project file: URLs keep origin and path but lose
+ * credentials, query values and fragments; emails, tokens, long numbers,
+ * local absolute paths and embedded markup are replaced.
+ */
+export function redactDiagnosticText(value: string): string {
+  let out = value.replace(/<[^<>]{1,500}>/g, ' ');
+  out = out.replace(/\bhttps?:\/\/[^\s<>"')\]]+/gi, (raw) => {
+    let candidate = raw;
+    let trailing = '';
+    const punctuation = /[.,;:!?]+$/.exec(candidate);
+    if (punctuation) {
+      trailing = punctuation[0];
+      candidate = candidate.slice(0, -trailing.length);
+    }
+    try {
+      const url = new URL(candidate);
+      url.username = '';
+      url.password = '';
+      const keys = [...new Set(url.searchParams.keys())];
+      url.search =
+        keys.length > 0
+          ? `?${keys.map((key) => `${encodeURIComponent(key)}=${REDACTED}`).join('&')}`
+          : '';
+      url.hash = '';
+      return `${url.toString()}${trailing}`;
+    } catch {
+      return `${REDACTED}-url${trailing}`;
+    }
+  });
+  out = out.replace(/\bfile:\/\/[^\s<>"')\]]+/gi, '[local-path]');
+  out = out.replace(/\bBearer\s+[A-Za-z0-9._~+/=-]{4,}/gi, 'Bearer [redacted]');
+  out = out.replace(
+    /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}\b/g,
+    '[redacted]',
+  );
+  out = out.replace(
+    /\b(?:sk|pk|rk|ghp|gho|ghu|ghs|ghr|github_pat|xox[baprs]|AKIA)[_-]?[A-Za-z0-9_=-]{6,}\b/g,
+    '[redacted]',
+  );
+  out = out.replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[redacted-email]');
+  out = out.replace(/(?:[A-Za-z]:\\|\\\\)[^\s"'<>|]+/g, '[local-path]');
+  out = out.replace(
+    /(^|[\s"'(=:,])\/(?:[A-Za-z0-9._-]+\/)+[A-Za-z0-9._-]+/g,
+    (_match, prefix: string) => `${prefix}[local-path]`,
+  );
+  out = out.replace(/\b\d{6,}\b/g, '[redacted-number]');
+  return out;
+}
+
 /** Strip control characters, collapse whitespace and bound the length. */
 function cleanText(value: string, limit: number): string {
   // Unicode category Cc is exactly the control characters (including DEL).
@@ -112,7 +176,7 @@ function cleanText(value: string, limit: number): string {
 function sanitizeCandidates(candidates: readonly string[]): string[] {
   return candidates
     .slice(0, MAX_FAILURE_CANDIDATES)
-    .map((candidate) => cleanText(candidate, MAX_FAILURE_DETAIL))
+    .map((candidate) => cleanText(redactDiagnosticText(candidate), MAX_FAILURE_DETAIL))
     .filter((candidate) => candidate.length > 0);
 }
 
@@ -134,7 +198,7 @@ function describeFailureStep(
     id: id.length > 0 ? id : `step-${step.index + 1}`,
     action: step.step.action.slice(0, 40),
     ...(target !== undefined && target.length > 0
-      ? { target: cleanText(target, MAX_FAILURE_DETAIL) }
+      ? { target: cleanText(redactDiagnosticText(target), MAX_FAILURE_DETAIL) }
       : {}),
   };
 }
@@ -187,26 +251,39 @@ export function describeRunFailure(error: unknown, context: RunFailureContext): 
   }
 
   // Only a capture or guard failure can have dispatched input; setup and
-  // export failures never touch the page.
+  // export failures never touch the page. Earlier completed interactions are
+  // also tracked: repeating them from step 1 can repeat an application change.
   const dispatchUncertain =
     (stage === 'capture' || stage === 'guard') && context.dispatchUncertain === true;
-  const retryable = RETRYABLE[code] && !dispatchUncertain;
+  const priorInteractions = context.priorInteractions === true;
+  const repeatRisk = priorInteractions && (stage === 'capture' || stage === 'guard');
+  const retryable = RETRYABLE[code] && !dispatchUncertain && !repeatRisk;
   const step = describeFailureStep(context.step);
 
   return {
     code,
     stage,
-    message: cleanText(message.length > 0 ? message : code, MAX_FAILURE_MESSAGE),
+    message: cleanText(
+      redactDiagnosticText(message.length > 0 ? message : code),
+      MAX_FAILURE_MESSAGE,
+    ),
     retryable,
     dispatchUncertain,
     ambiguous,
+    priorInteractions,
     ...(step === undefined ? {} : { step }),
     ...(candidates === undefined || candidates.length === 0 ? {} : { candidates }),
   };
 }
 
 export type RecoveryAction =
-  'retry' | 're-export' | 'select-target' | 'edit-step' | 'replan' | 'open-project';
+  | 'retry'
+  | 'fresh-replay'
+  | 're-export'
+  | 'select-target'
+  | 'edit-step'
+  | 'replan'
+  | 'open-project';
 
 export interface RecoveryOption {
   action: RecoveryAction;
@@ -236,9 +313,14 @@ export interface RecoveryPlan {
  *
  * Safety invariants:
  * - an ambiguous target is never executed automatically: `select-target`
- *   requires an explicit user choice, and `retry` is blocked;
+ *   requires an explicit user choice, and retry/fresh replay are blocked;
  * - an uncertain dispatch is never repeated: when `dispatchUncertain` is true,
- *   `retry` is blocked and only editing or re-planning is offered.
+ *   retry/fresh replay are blocked and only editing or re-planning is offered;
+ * - a genuinely safe `retry` is offered only when no earlier completed step
+ *   could have changed application state (`priorInteractions === false`);
+ * - when earlier interactions exist, or an older failure record does not say,
+ *   only an explicit `fresh-replay` is offered (user confirmation required).
+ *   Checkpoint continuation is not supported; recovery never resumes mid-run.
  */
 export function planRunRecovery(failure: RunFailure): RecoveryPlan {
   const options: RecoveryOption[] = [];
@@ -295,12 +377,30 @@ export function planRunRecovery(failure: RunFailure): RecoveryPlan {
       action: 'retry',
       reason: 'The run reached its time limit; shorten the project before running again.',
     });
+  } else if (
+    (failure.stage === 'capture' || failure.stage === 'guard') &&
+    failure.priorInteractions !== false
+  ) {
+    // Earlier steps already interacted with the application, or an older
+    // record does not prove that they did not. A plain retry is not safe.
+    blocked.push({
+      action: 'retry',
+      reason:
+        'Earlier completed steps may have changed the application, so a plain retry is not safe. Start a fresh replay only if you confirm that repeating those steps is safe.',
+    });
+    options.push({
+      action: 'fresh-replay',
+      label: 'Start fresh replay from step 1',
+      reason:
+        'Earlier completed steps interacted with the application. This starts a new recording from step 1 and will run those steps again; confirm that repeating them is safe for the application.',
+      requiresUserChoice: true,
+    });
   } else if (failure.retryable) {
     options.push({
       action: 'retry',
       label: 'Retry from step 1',
       reason:
-        'Starts a new recording of the same project from the first step in a new run directory; the failed run stays saved.',
+        'No earlier interaction ran. Starts a new recording of the same project from step 1 in a new run directory; the failed run stays saved.',
       requiresUserChoice: false,
     });
   } else {

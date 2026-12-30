@@ -151,17 +151,60 @@ describe('structured run failures', () => {
     expect(failure.candidates?.[0]?.length).toBeLessThanOrEqual(301);
     // A manifest must never carry raw markup from the page.
     const html = new AmbiguousTargetError('Run stopped: <button onclick="x">Save</button>', []);
-    expect(describeRunFailure(html, { stage: 'capture' }).message).toContain('<button');
+    const cleaned = describeRunFailure(html, { stage: 'capture' }).message;
+    expect(cleaned).not.toContain('<button');
+    expect(cleaned).not.toContain('</button>');
+    expect(cleaned).toContain('Save');
     expect(runFailureSchema.safeParse({ code: 'NOT_A_CODE' }).success).toBe(false);
+  });
+
+  it('redacts credentials, query values, tokens, emails and local paths from diagnostics', () => {
+    const rawUrl =
+      'https://alice:TOP_SECRET_PASSWORD@example.test/callback?access_token=CANARY_TOKEN_123&account=CANARY_ACCOUNT_9#CANARY_FRAGMENT';
+    const navigateStep = {
+      id: 'step-001',
+      action: 'navigate',
+      url: rawUrl,
+    } as const satisfies JourneyStep;
+    const message = `page.goto failed for ${rawUrl} with Bearer CANARY_BEARER_TOKEN and sk-CANARY1234567890, user alice@example.test at /home/alice/private/notes.txt, key=ACC-123456789`;
+    const failure = describeRunFailure(new Error(message), {
+      stage: 'capture',
+      step: { index: 0, step: navigateStep },
+    });
+    const serialized = JSON.stringify(failure);
+    for (const secret of [
+      'TOP_SECRET_PASSWORD',
+      'alice',
+      'CANARY_TOKEN_123',
+      'CANARY_ACCOUNT_9',
+      'CANARY_FRAGMENT',
+      'CANARY_BEARER_TOKEN',
+      'sk-CANARY1234567890',
+      'alice@example.test',
+      '/home/alice/private/notes.txt',
+      '123456789',
+    ]) {
+      expect(serialized).not.toContain(secret);
+    }
+    expect(failure.step?.target).toContain('https://example.test/callback');
+    expect(failure.step?.target).toContain('access_token=redacted');
+    expect(failure.step?.target).toContain('account=redacted');
+    expect(failure.message).toContain('Bearer [redacted]');
+    expect(failure.message).toContain('[local-path]');
+    expect(runFailureSchema.parse(failure)).toEqual(failure);
   });
 });
 
 describe('recovery plans', () => {
-  const failureFor = (error: unknown, options: { dispatchUncertain?: boolean } = {}): RunFailure =>
+  const failureFor = (
+    error: unknown,
+    options: { dispatchUncertain?: boolean; priorInteractions?: boolean } = {},
+  ): RunFailure =>
     describeRunFailure(error, {
       stage: 'capture',
       step: stepContext,
       dispatchUncertain: options.dispatchUncertain,
+      priorInteractions: options.priorInteractions,
     });
 
   it('offers retry only for a safe, non-ambiguous, non-uncertain failure', () => {
@@ -178,7 +221,45 @@ describe('recovery plans', () => {
     expect(retry?.requiresUserChoice).toBe(false);
     // Retry always starts a fresh recording; the label must say so plainly.
     expect(retry?.label).toBe('Retry from step 1');
-    expect(retry?.reason).toMatch(/from the first step/);
+    expect(retry?.reason).toMatch(/from step 1/);
+  });
+
+  it('offers only an explicit fresh replay when earlier interactions completed', () => {
+    const timeout = Object.assign(new Error('Timeout 5000ms exceeded.'), { name: 'TimeoutError' });
+    const failure = failureFor(timeout, { priorInteractions: true });
+    expect(failure).toMatchObject({
+      code: 'TARGET_NOT_FOUND',
+      retryable: false,
+      dispatchUncertain: false,
+      priorInteractions: true,
+    });
+    const plan = planRunRecovery(failure);
+    expect(plan.options.map((option) => option.action)).not.toContain('retry');
+    const replay = plan.options.find((option) => option.action === 'fresh-replay');
+    expect(replay).toMatchObject({
+      label: 'Start fresh replay from step 1',
+      requiresUserChoice: true,
+    });
+    expect(replay?.reason).toMatch(/Earlier completed steps interacted/);
+    expect(plan.blocked.find((block) => block.action === 'retry')?.reason).toMatch(
+      /Earlier completed steps may have changed/,
+    );
+  });
+
+  it('treats an older failure record without priorInteractions as needing confirmation', () => {
+    const older: RunFailure = {
+      code: 'TARGET_NOT_FOUND',
+      stage: 'capture',
+      message: 'Timeout 5s exceeded.',
+      retryable: true,
+      dispatchUncertain: false,
+      ambiguous: false,
+    };
+    const plan = planRunRecovery(older);
+    expect(plan.options.map((option) => option.action)).not.toContain('retry');
+    expect(plan.options.find((option) => option.action === 'fresh-replay')).toMatchObject({
+      requiresUserChoice: true,
+    });
   });
 
   it('never offers retry for an ambiguous target and surfaces the choices', () => {
@@ -256,6 +337,7 @@ describe('recovery plans', () => {
     const exportFailure = describeRunFailure(new Error('FFmpeg exited with code 1'), {
       stage: 'export',
       step: null,
+      priorInteractions: true,
     });
     const plan = planRunRecovery(exportFailure);
     expect(plan.options.map((option) => option.action)).toEqual(['re-export', 'open-project']);

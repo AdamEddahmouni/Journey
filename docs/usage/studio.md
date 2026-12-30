@@ -206,16 +206,30 @@ rename a scene across every step that uses it, clear it, or auto-segment the pro
   video player streams the produced file.
 - Re-export a run as MP4, WebM or GIF from the runs panel.
 - A failed run shows a structured failure: the code, the failed step, the reason and, for an
-  ambiguous target, the matching controls. The runs panel offers only safe next actions. **Retry
-  from step 1** starts a new recording of the stored project from its first step in a new run
-  directory; the failed run stays saved. It appears only when the failure record allows it. Retry
-  is blocked, with the reason shown, when the target matched several controls (choose the
-  intended control by editing the step), when the failed action may already have reached the page,
-  or when the safety policy, the no-side-effects guard or the time limit stopped the run. **Edit
-  step** opens the stored project and selects the failed step; **Re-plan from the URL** starts a new
-  plan; **Open project** loads the stored project without running it; **Re-export video** rebuilds
-  the video from stored frames after an export failure. The server enforces the same rule, so a
-  retry request for a blocked failure is refused.
+  ambiguous target, the matching controls. Failure diagnostics are redacted before they are stored
+  or shown: URL credentials, tokens, sensitive query values, email addresses, long numeric
+  identifiers, local file paths and HTML markup are removed. Page text is never copied into an
+  assertion failure; only the target and the expected text are kept.
+- The runs panel offers only the actions the failure record supports:
+  - **Re-export video** rebuilds the video from stored frames after an export failure. It never
+    re-runs actions.
+  - **Open project** loads the stored project without running it; **Edit step** opens it and
+    selects the failed step; **Re-plan from the URL** starts a new plan.
+  - **Retry from step 1** is a genuinely safe retry. The server offers it only when no earlier
+    interaction completed and the failed action could not have reached the page. It starts a new
+    recording in a new run directory; the failed run stays saved.
+  - **Start fresh replay from step 1** is a complete replay that repeats earlier interactions.
+    Studio asks for an explicit confirmation first, because earlier steps may have changed the
+    application state. The API equivalent is `POST /api/runs/:id/retry` with
+    `{ "confirmFreshReplay": true }`; without it the server returns `409` with
+    `requiresConfirmation: true` and starts no job.
+  - No checkpoint continuation is supported. Retry and fresh replay always start from step 1.
+- Plain retry is blocked, with the reason shown, when the target matched several controls (choose
+  the intended control by editing the step), when the failed action may already have reached the
+  page, when the safety policy, the no-side-effects guard or the time limit stopped the run, when
+  earlier interactions completed or may have completed, or when an older failure record has no
+  record of earlier interactions. The server enforces the same rules, so a plain retry request for
+  a blocked or unconfirmed failure is refused.
 - For a desktop run opened with Open in Studio, saving the editor writes the edited project back into that run and
   rebuilds the run's `timeline.json` and `frames.json` timing from the edited steps, so Export re-renders the saved
   edits from the stored frames. The saved project remembers the run link (`runId`). Saving never re-runs desktop actions.

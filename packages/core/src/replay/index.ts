@@ -226,12 +226,17 @@ export async function recordProject(
     stage: RunFailureStage,
     cancelled = false,
   ): void => {
-    target.failure = describeRunFailure(error, {
+    const failure = describeRunFailure(error, {
       stage,
       step: actor?.failureStep ?? null,
       dispatchUncertain: actor?.hasUncertainDispatch ?? false,
+      priorInteractions: actor?.hasCompletedInteractions ?? false,
       cancelled,
     });
+    target.failure = failure;
+    // The legacy `error` field is a diagnostic too: store its bounded, redacted
+    // form instead of the raw exception text.
+    target.error = failure.message;
   };
 
   options.onProgress?.('Launching browser');

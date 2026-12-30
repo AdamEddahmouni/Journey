@@ -134,6 +134,11 @@ const exportSchema = z.object({
   fps: z.number().int().min(1).max(120).optional(),
 });
 
+const retryRequestSchema = z.object({
+  /** Explicit user confirmation for a fresh replay that repeats earlier interactions. */
+  confirmFreshReplay: z.boolean().optional(),
+});
+
 /** A save-directory name: no separators, no traversal, no leading dot. */
 const RUN_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
 
@@ -403,15 +408,33 @@ export async function createStudioServer(
             'This run has no structured failure record. Open the project and edit it before running again.',
         });
       }
-      // Safety gate enforced by the server, not only hidden in the UI: retry is
-      // offered only when the failure record proves the last action is safe to
-      // repeat (never an ambiguous target, never an uncertain dispatch).
+      // Safety gate enforced by the server, not only hidden in the UI: safe
+      // retry is offered only when no earlier interaction and no uncertain
+      // dispatch can be repeated. A fresh replay that repeats earlier
+      // interactions needs an explicit confirmation in the request.
+      const requestBody = retryRequestSchema.safeParse(request.body ?? {});
+      if (!requestBody.success) {
+        return reply.code(400).send({ error: 'Invalid request body.' });
+      }
       const recovery = planRunRecovery(failure);
-      if (!recovery.options.some((option) => option.action === 'retry')) {
-        const reason =
-          recovery.blocked.find((entry) => entry.action === 'retry')?.reason ??
-          'This failure is not safe to retry.';
-        return reply.code(409).send({ error: reason, failure, recovery });
+      const safeRetry = recovery.options.some((option) => option.action === 'retry');
+      const freshReplay = recovery.options.some((option) => option.action === 'fresh-replay');
+      if (!safeRetry) {
+        if (freshReplay && requestBody.data.confirmFreshReplay !== true) {
+          return reply.code(409).send({
+            error:
+              'Earlier steps may have changed the application. Confirm the fresh replay before starting it.',
+            failure,
+            recovery,
+            requiresConfirmation: true,
+          });
+        }
+        if (!freshReplay) {
+          const reason =
+            recovery.blocked.find((entry) => entry.action === 'retry')?.reason ??
+            'This failure is not safe to retry.';
+          return reply.code(409).send({ error: reason, failure, recovery });
+        }
       }
       const stored = readStoredBrowserProject(runsDir, manifest.id);
       if ('error' in stored) return reply.code(409).send({ error: stored.error });
@@ -646,17 +669,16 @@ export async function createStudioServer(
 
   const sessionSummary = (id: string): SessionSummary | null => {
     if (!RUN_ID_PATTERN.test(id)) return null;
-    const runDir = resolve(runsDir, id);
-    const sessionPath = join(runDir, 'session.json');
-    if (!existsSync(sessionPath)) return null;
+    const sessionPath = containedRunFile(runsDir, id, 'session.json');
+    if (sessionPath === null) return null;
     try {
       if (statSync(sessionPath).size > MAX_SESSION_BYTES) return null;
       const session = parseAgentSession(JSON.parse(readFileSync(sessionPath, 'utf8')));
-      const projectPath = join(runDir, 'demo.journey.json');
+      const projectPath = containedRunFile(runsDir, id, 'demo.journey.json');
       let projected = false;
       let steps = 0;
       let redactedEntries = 0;
-      if (existsSync(projectPath) && statSync(projectPath).size <= MAX_SESSION_BYTES) {
+      if (projectPath !== null && statSync(projectPath).size <= MAX_SESSION_BYTES) {
         const parsed = desktopProjectSchema.safeParse(
           JSON.parse(readFileSync(projectPath, 'utf8')),
         );
@@ -669,8 +691,8 @@ export async function createStudioServer(
       const manifest = listRuns(runsDir).find((run) => run.id === id);
       let frames = manifest?.frames ?? 0;
       if (!projected) {
-        const recordingPath = join(runDir, 'recording.json');
-        if (existsSync(recordingPath) && statSync(recordingPath).size <= MAX_SESSION_BYTES) {
+        const recordingPath = containedRunFile(runsDir, id, 'recording.json');
+        if (recordingPath !== null && statSync(recordingPath).size <= MAX_SESSION_BYTES) {
           const recording = JSON.parse(readFileSync(recordingPath, 'utf8')) as { frames?: unknown };
           if (typeof recording.frames === 'number' && Number.isInteger(recording.frames)) {
             frames = recording.frames;
@@ -713,11 +735,13 @@ export async function createStudioServer(
     const id = request.params.id;
     if (!RUN_ID_PATTERN.test(id)) return reply.code(400).send({ error: 'Invalid session id.' });
     const runDir = resolve(runsDir, id);
-    const sessionPath = join(runDir, 'session.json');
-    if (!existsSync(sessionPath)) return reply.code(404).send({ error: 'Session not found.' });
+    // Session files can be symlinks or junctions too: resolve them through the
+    // same containment check as stored browser projects.
+    const sessionPath = containedRunFile(runsDir, id, 'session.json');
+    if (sessionPath === null) return reply.code(404).send({ error: 'Session not found.' });
     try {
-      const projectPath = join(runDir, 'demo.journey.json');
-      if (existsSync(projectPath)) {
+      const projectPath = containedRunFile(runsDir, id, 'demo.journey.json');
+      if (projectPath !== null) {
         const parsed = anyProjectSchema.safeParse(JSON.parse(readFileSync(projectPath, 'utf8')));
         if (!parsed.success) {
           return reply.code(422).send({ error: 'The projected project file is invalid.' });
@@ -1006,6 +1030,24 @@ const SERVED_MEDIA_EXTENSIONS = new Set(['.mp4', '.webm', '.gif']);
  * retry. Only a schema-valid browser schemaVersion 1 project is returned:
  * desktop projections are playback data and are never re-run.
  */
+function containedRunFile(runsDir: string, id: string, name: string): string | null {
+  if (!RUN_ID_PATTERN.test(id)) return null;
+  const runDir = resolve(runsDir, id);
+  try {
+    const realRunsDir = realpathSync(runsDir);
+    if (!lstatSync(runDir).isDirectory()) return null;
+    const realRunDir = realpathSync(runDir);
+    if (relative(realRunsDir, realRunDir) !== id) return null;
+    const candidate = join(runDir, name);
+    if (!lstatSync(candidate).isFile()) return null;
+    const realFile = realpathSync(candidate);
+    if (relative(realRunDir, realFile) !== name) return null;
+    return realFile;
+  } catch {
+    return null;
+  }
+}
+
 function readStoredBrowserProject(
   runsDir: string,
   id: string,

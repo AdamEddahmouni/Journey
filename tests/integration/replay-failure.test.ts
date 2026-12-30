@@ -29,6 +29,11 @@ const html =
 beforeAll(async () => {
   const started = await startRouteServer({
     '/ambiguous': html('<button>View report</button><button>View invoice</button>'),
+    '/secret': html('<div id="result">CANARY_PRIVATE_PAGE_CONTENT</div>'),
+    // Drops the connection on the approved origin so navigation fails fast.
+    '/abort': (_request, response) => {
+      response.destroy();
+    },
     // Accepts the navigation request and never answers: the navigation was
     // already sent, so the step must be marked as an uncertain dispatch.
     '/hang': (_request, response) => {
@@ -110,8 +115,56 @@ describe('structured recording failures', () => {
         stage: 'capture',
         dispatchUncertain: true,
         retryable: false,
+        priorInteractions: false,
         step: { index: 0, id: 'step-001', action: 'navigate', target: `${origin}/hang` },
       });
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  it('redacts credentials, query values and page text from failure manifests', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'journey-record-privacy-'));
+    try {
+      const secretUrl = `${origin}/abort?access_token=CANARY_ACCESS_TOKEN&account=CANARY_ACCOUNT_9`;
+      const navigationProject = projectFor('/secret', [
+        { id: 'step-001', action: 'navigate', url: secretUrl },
+      ]);
+      await recordProject(navigationProject, {
+        outputDir: directory,
+        skipExport: true,
+      }).catch((cause: unknown) => cause);
+      const navigation = listRuns(directory)[0];
+      expect(navigation?.failure).toBeDefined();
+      expect(navigation?.failure?.step?.target).toContain('/abort');
+      expect(navigation?.failure?.step?.target).toContain('access_token=redacted');
+      expect(navigation?.failure?.step?.target).toContain('account=redacted');
+      expect(navigation?.failure?.step?.target).not.toContain('CANARY');
+      expect(navigation?.failure?.message).not.toContain('CANARY');
+      expect(navigation?.error).toBe(navigation?.failure?.message);
+      const navigationRaw = readFileSync(join(directory, navigation!.id, 'run.json'), 'utf8');
+      expect(navigationRaw).not.toContain('CANARY_ACCESS_TOKEN');
+      expect(navigationRaw).not.toContain('CANARY_ACCOUNT_9');
+
+      const assertionProject = projectFor('/secret', [
+        { id: 'step-001', action: 'navigate', url: `${origin}/secret` },
+        {
+          id: 'step-002',
+          action: 'assert',
+          target: { strategy: 'css', selector: '#result' },
+          text: 'Expected public text',
+        },
+      ]);
+      await recordProject(assertionProject, {
+        outputDir: directory,
+        skipExport: true,
+      }).catch((cause: unknown) => cause);
+      const assertion = listRuns(directory).find((run) => run.failure?.code === 'ASSERTION_FAILED');
+      expect(assertion?.failure).toBeDefined();
+      expect(assertion?.failure?.message).toContain('Assertion failed');
+      expect(assertion?.failure?.message).not.toContain('CANARY_PRIVATE_PAGE_CONTENT');
+      const assertionRaw = readFileSync(join(directory, assertion!.id, 'run.json'), 'utf8');
+      expect(assertionRaw).not.toContain('CANARY_PRIVATE_PAGE_CONTENT');
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }

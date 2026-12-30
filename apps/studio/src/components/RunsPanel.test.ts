@@ -25,6 +25,7 @@ const uncertain: RunFailure = {
   retryable: false,
   dispatchUncertain: true,
   ambiguous: false,
+  priorInteractions: false,
   step,
 };
 
@@ -35,6 +36,18 @@ const retryable: RunFailure = {
   retryable: true,
   dispatchUncertain: false,
   ambiguous: false,
+  priorInteractions: false,
+  step,
+};
+
+const freshReplay: RunFailure = {
+  code: 'TARGET_NOT_FOUND',
+  stage: 'capture',
+  message: 'Timeout 5s exceeded: could not resolve button "Save" for "click".',
+  retryable: false,
+  dispatchUncertain: false,
+  ambiguous: false,
+  priorInteractions: true,
   step,
 };
 
@@ -99,6 +112,19 @@ describe('RunsPanel failure recovery', () => {
     const markup = render([runFor('retryable', retryable)]);
     expect(markup).toContain('aria-label="Retry run retryable"');
     expect(markup).not.toContain('Retry is off:');
+  });
+
+  it('offers an explicit confirmed fresh replay when earlier interactions ran', () => {
+    const markup = render([runFor('prior', freshReplay)]);
+    expect(markup).toContain('aria-label="Start fresh replay of run prior"');
+    expect(markup).toContain('Start fresh replay from step 1');
+    expect(markup).toContain('Earlier completed steps may have changed the application');
+    expect(markup).toContain('Retry is off:');
+    expect(markup).toContain(
+      'Earlier completed steps may have changed the application, so a plain retry is not safe',
+    );
+    expect(markup).not.toContain('aria-label="Retry run prior"');
+    expect(markup).not.toContain('Confirm fresh replay of run prior');
   });
 
   it('offers re-export for an export failure and leaves normal runs unchanged', () => {

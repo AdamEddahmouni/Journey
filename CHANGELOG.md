@@ -80,9 +80,17 @@ Release candidate for the integrated browser product; untagged and unpublished. 
   run/video paths and guaranteed server cleanup. `journey demo --serve` keeps the serving-only
   mode; `--ci` is supported for the recording mode and refused for `--serve`.
 - Structured replay failure reporting and safe recovery: failed runs store a typed failure record
-  (code, stage, step, dispatch certainty, bounded candidates), and Studio and the CLI offer only
-  safe recovery actions. Retry is clearly labelled `Retry from step 1` because it starts a fresh
-  recording; ambiguous targets and uncertain dispatches block retry and keep the failed run.
+  (code, stage, step, dispatch certainty, earlier-interaction record, bounded candidates), and
+  Studio and the CLI offer only safe recovery actions. Re-export, open/repair project, genuinely
+  safe retry, and explicit confirmed fresh replay are distinguished. A plain retry appears only
+  when no earlier interaction completed and the failed action did not reach the page; when earlier
+  interactions ran (or an older record cannot prove they did not), Studio requires explicit
+  confirmation for a complete fresh replay from step 1. Ambiguous targets and uncertain dispatches
+  block plain retry and keep the failed run. No checkpoint continuation is supported.
+- Shareable failure diagnostics are redacted before storage and display: URL credentials, tokens,
+  sensitive query values, email addresses, long numeric identifiers, local file paths and HTML
+  markup are removed, and assertion failures never copy page text. Session listing and open routes
+  reject symlinked or junctioned run folders and files outside the runs root.
 - Studio batch export API (`/api/batches`): jobs name existing runs by id, export into a contained
   batch folder, support list/get/cancel/resume, and serve only completed outputs that pass strict
   path-shape, canonical real-path and manifest-consistency checks. The run video, project and
