@@ -33,10 +33,12 @@ import {
 import { isSafeFrameFileName, MAX_FRAME_TIME_MS } from '../capture/frames.js';
 import {
   composeVideo,
+  renderComposedFrame,
   THEMES,
   videoFormatFromPath,
   type ComposeResult,
   type ExportQuality,
+  type RenderedCompositionFrame,
   type StageAppearance,
   type ThemeName,
   type VideoFormat,
@@ -837,6 +839,65 @@ export function resolveExportPresentation(
     ...(source?.sceneTransition ? { sceneTransition: source.sceneTransition } : {}),
     ...(source?.pacing ? { pacing: source.pacing } : {}),
   };
+}
+
+/**
+ * Options for rendering one composed preview frame. They mirror the export
+ * options Studio sends on re-export, so the preview shows the same result.
+ */
+export interface ExportPreviewFrameOptions {
+  /** Run-clock time to draw, in milliseconds. */
+  tMs: number;
+  presentation?: Presentation | undefined;
+  theme?: ThemeName | undefined;
+  pace?: Pace | undefined;
+  /** Longest side of the encoded preview; defaults to 960 px. */
+  previewMaxSide?: number | undefined;
+}
+
+/**
+ * Render one frame of an existing run with the same presentation resolution,
+ * layout, motion plan, transition, overlays and brand drawing as a re-export.
+ * This is the single-frame preview behind Studio's in-editor playback preview;
+ * it reads run artifacts only and never starts a browser or an encoder.
+ */
+export async function renderExportPreviewFrame(
+  runDirInput: string,
+  options: ExportPreviewFrameOptions,
+): Promise<RenderedCompositionFrame> {
+  if (!Number.isFinite(options.tMs) || options.tMs < 0 || options.tMs > MAX_FRAME_TIME_MS) {
+    throw new Error('Preview time is outside the run bound.');
+  }
+  const runDir = resolve(runDirInput);
+  const timelinePath = join(runDir, 'timeline.json');
+  const framesPath = join(runDir, 'frames.json');
+  if (!existsSync(timelinePath) || !existsSync(framesPath)) {
+    throw new Error('This run has no recorded timeline or frames to preview.');
+  }
+  const timeline = JSON.parse(readFileSync(timelinePath, 'utf8')) as Timeline;
+  timelineSchema.parse(timeline);
+  const frames = parseFrameList(JSON.parse(readFileSync(framesPath, 'utf8')));
+  const stored = readStoredPresentation(runDir);
+  const resolved = resolveExportPresentation(stored, {
+    ...(options.presentation === undefined ? {} : { presentation: options.presentation }),
+    ...(options.theme === undefined ? {} : { theme: options.theme }),
+  });
+  const { theme, motion, stage, appearance, elements, brand, sceneTransition, pacing } = resolved;
+  assertSupportedStage(stage);
+  return renderComposedFrame({
+    runDir,
+    frames,
+    timeline,
+    tMs: options.tMs,
+    theme,
+    stage,
+    appearance,
+    ...(elements ? { elements } : {}),
+    ...(brand ? { brand } : {}),
+    ...(sceneTransition ? { transition: sceneTransition } : {}),
+    ...(options.previewMaxSide === undefined ? {} : { previewMaxSide: options.previewMaxSide }),
+    profile: motionProfileForMode(options.pace ?? 'normal', motion, pacing),
+  });
 }
 
 /** Re-compose an existing run from its stored frames and timeline. */

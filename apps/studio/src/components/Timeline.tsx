@@ -2,6 +2,7 @@ import {
   clampKeyframesToSpan,
   resolvePresentationElements,
   type JourneyStep,
+  type Presentation,
   type PresentationElement,
 } from '@journey/protocol';
 import {
@@ -43,6 +44,9 @@ const sceneControlButton =
 export function Timeline({
   steps,
   elements,
+  presentation,
+  previewTheme,
+  previewPace,
   runId = null,
   onChange,
   selectedIndex,
@@ -51,6 +55,12 @@ export function Timeline({
   steps: JourneyStep[];
   /** Presentation overlays, shown as a second lane against the same clock. */
   elements?: PresentationElement[] | undefined;
+  /** Current presentation applied to the composed playback preview. */
+  presentation?: Presentation | undefined;
+  /** Output theme override, matching the Studio re-export request. */
+  previewTheme?: 'light' | 'dark' | undefined;
+  /** Demonstration pace override, matching the Studio re-export request. */
+  previewPace?: 'fast' | 'normal' | 'slow' | undefined;
   /** Linked recorded run whose frames supply the preview and thumbnails. */
   runId?: string | null | undefined;
   onChange: (steps: JourneyStep[]) => void;
@@ -406,6 +416,10 @@ export function Timeline({
       {steps.length > 0 && scenes.length > 0 && (
         <ScenePreview
           runId={runId}
+          presentation={presentation}
+          theme={previewTheme}
+          pace={previewPace}
+          playing={playing}
           scenes={scenes}
           selectedSceneIndex={previewSceneIndex}
           playheadSceneIndex={Math.max(0, playheadSceneIndex)}

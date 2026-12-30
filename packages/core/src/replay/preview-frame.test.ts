@@ -1,0 +1,335 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createCanvas, loadImage } from '@napi-rs/canvas';
+import type { Presentation } from '@journey/protocol';
+import { afterAll, describe, expect, it } from 'vitest';
+import { makeRun, TEST_PRESENTATION } from '../drift/test-helpers.js';
+import { renderExportPreviewFrame } from './index.js';
+
+const workspace = mkdtempSync(join(tmpdir(), 'journey-preview-frame-'));
+afterAll(() => {
+  rmSync(workspace, { recursive: true, force: true });
+});
+
+const JPEG_SIGNATURE = [0xff, 0xd8];
+
+async function decode(image: Buffer) {
+  const loaded = await loadImage(image);
+  const canvas = createCanvas(loaded.width, loaded.height);
+  const context = canvas.getContext('2d');
+  context.drawImage(loaded, 0, 0);
+  return {
+    width: loaded.width,
+    height: loaded.height,
+    data: context.getImageData(0, 0, loaded.width, loaded.height).data,
+  };
+}
+
+function meanAbsDiff(a: Uint8ClampedArray, b: Uint8ClampedArray): number {
+  let sum = 0;
+  for (let index = 0; index < Math.min(a.length, b.length); index += 4) {
+    sum +=
+      (Math.abs(a[index]! - b[index]!) +
+        Math.abs(a[index + 1]! - b[index + 1]!) +
+        Math.abs(a[index + 2]! - b[index + 2]!)) /
+      3;
+  }
+  return sum / (Math.min(a.length, b.length) / 4);
+}
+
+const basePresentation: Presentation = {
+  ...TEST_PRESENTATION,
+  width: 640,
+  height: 360,
+};
+
+function previewRun(name: string, overrides: Parameters<typeof makeRun>[1]): string {
+  const runDir = join(workspace, name);
+  makeRun(runDir, {
+    width: 640,
+    height: 360,
+    presentation: TEST_PRESENTATION,
+    ...overrides,
+  });
+  return runDir;
+}
+
+describe('renderExportPreviewFrame', () => {
+  it('renders the current caption and scene transition with metadata', async () => {
+    const runDir = previewRun('transition', {
+      steps: [
+        { id: 'step-001', action: 'navigate', url: 'http://app.test/' },
+        { id: 'step-002', action: 'wait', durationMs: 500, scene: 'Details' },
+      ],
+      events: [
+        { type: 'navigate', tMs: 100, url: 'http://app.test/', scene: 'Intro' },
+        { type: 'wait', tMs: 800, durationMs: 400, scene: 'Details' },
+      ],
+      endedAtMs: 1_200,
+      frames: [
+        { file: '001.png', tMs: 100, paint: [20, 40, 200] },
+        { file: '002.png', tMs: 800, paint: [220, 40, 20] },
+      ],
+    });
+    const caption = {
+      id: 'cap-1',
+      kind: 'caption' as const,
+      text: 'Hello preview',
+      fromMs: 700,
+      durationMs: 800,
+    };
+    const fade: Presentation = {
+      ...basePresentation,
+      sceneTransition: { kind: 'fade', durationMs: 400 },
+      elements: [caption],
+    };
+    const composed = await renderExportPreviewFrame(runDir, { tMs: 1_000, presentation: fade });
+    expect(composed.contentType).toBe('image/jpeg');
+    expect([...composed.image.subarray(0, 2)]).toEqual(JPEG_SIGNATURE);
+    expect(composed.width).toBe(640);
+    expect(composed.height).toBe(360);
+    expect(composed.durationMs).toBe(2_400);
+    expect(composed.tMs).toBe(1_000);
+    expect(composed.transition).toEqual({ kind: 'fade', progress: 0.5 });
+    expect(composed.elements).toEqual([{ id: 'cap-1', kind: 'caption', text: 'Hello preview' }]);
+
+    const cut = await renderExportPreviewFrame(runDir, {
+      tMs: 1_000,
+      presentation: { ...basePresentation, elements: [caption] },
+    });
+    expect(cut.transition).toBeNull();
+    const fadePixels = await decode(composed.image);
+    const cutPixels = await decode(cut.image);
+    const center = (Math.floor(360 / 2) * 640 + Math.floor(640 / 2)) * 4;
+    // The fade blends the blue previous scene over the red incoming scene.
+    expect(cutPixels.data[center]! - fadePixels.data[center]!).toBeGreaterThan(40);
+    expect(fadePixels.data[center + 2]! - cutPixels.data[center + 2]!).toBeGreaterThan(30);
+
+    const withoutCaption = await renderExportPreviewFrame(runDir, {
+      tMs: 1_000,
+      presentation: { ...basePresentation, sceneTransition: { kind: 'fade', durationMs: 400 } },
+    });
+    const plainPixels = await decode(withoutCaption.image);
+    // Compare the caption band so a small overlay is not diluted by the page.
+    let captionDiff = 0;
+    let captionPixels = 0;
+    for (let y = Math.floor(360 * 0.75); y < Math.floor(360 * 0.95); y += 1) {
+      for (let x = Math.floor(640 * 0.25); x < Math.floor(640 * 0.75); x += 1) {
+        const index = (y * 640 + x) * 4;
+        captionDiff +=
+          (Math.abs(fadePixels.data[index]! - plainPixels.data[index]!) +
+            Math.abs(fadePixels.data[index + 1]! - plainPixels.data[index + 1]!) +
+            Math.abs(fadePixels.data[index + 2]! - plainPixels.data[index + 2]!)) /
+          3;
+        captionPixels += 1;
+      }
+    }
+    expect(captionDiff / captionPixels).toBeGreaterThan(1);
+
+    const beforeCaption = await renderExportPreviewFrame(runDir, {
+      tMs: 400,
+      presentation: fade,
+    });
+    expect(beforeCaption.elements).toEqual([]);
+    expect(beforeCaption.transition).toBeNull();
+  });
+
+  it('does not claim a caption at a time outside its window', async () => {
+    const runDir = previewRun('captions', {
+      steps: [{ id: 'step-001', action: 'navigate', url: 'http://app.test/' }],
+      events: [{ type: 'navigate', tMs: 100, url: 'http://app.test/', scene: 'Intro' }],
+      endedAtMs: 1_000,
+      frames: [{ file: '001.png', tMs: 100, paint: [30, 60, 90] }],
+    });
+    const withCaption = await renderExportPreviewFrame(runDir, {
+      tMs: 1_500,
+      presentation: {
+        ...basePresentation,
+        elements: [
+          { id: 'cap', kind: 'caption', text: 'Visible later', fromMs: 1_400, durationMs: 500 },
+        ],
+      },
+    });
+    expect(withCaption.elements.map((element) => element.id)).toEqual(['cap']);
+    const after = await renderExportPreviewFrame(runDir, {
+      tMs: 2_200,
+      presentation: {
+        ...basePresentation,
+        elements: [
+          { id: 'cap', kind: 'caption', text: 'Visible later', fromMs: 1_400, durationMs: 500 },
+        ],
+      },
+    });
+    expect(after.elements).toEqual([]);
+  });
+
+  it('applies camera framing pacing and keeps reduced motion authoritative', async () => {
+    const runDir = previewRun('camera', {
+      steps: [
+        { id: 'step-001', action: 'navigate', url: 'http://app.test/' },
+        { id: 'step-002', action: 'click', scene: 'Intro' },
+      ],
+      events: [
+        { type: 'navigate', tMs: 0, url: 'http://app.test/', scene: 'Intro' },
+        {
+          type: 'click',
+          tMs: 900,
+          x: 320,
+          y: 160,
+          box: { x: 260, y: 130, width: 120, height: 60 },
+          label: 'Go',
+          scene: 'Intro',
+        },
+      ],
+      endedAtMs: 1_400,
+      frames: [
+        {
+          file: '001.png',
+          tMs: 100,
+          paint: (x, y, width, height) => [
+            Math.round((x / width) * 255),
+            Math.round((y / height) * 255),
+            (x + y) % 2 === 0 ? 210 : 40,
+          ],
+        },
+      ],
+    });
+    const at = async (presentation: Presentation) =>
+      renderExportPreviewFrame(runDir, { tMs: 900, presentation });
+
+    const subject = await at({ ...basePresentation, pacing: { camera: 'subject' } });
+    const adaptive = await at({ ...basePresentation, pacing: { camera: 'adaptive' } });
+    const wide = await at({ ...basePresentation, pacing: { camera: 'wide' } });
+    const reduced = await at({
+      ...basePresentation,
+      motion: 'none',
+      pacing: { camera: 'subject' },
+    });
+    expect(subject.camera.zoom).toBeCloseTo(1.8, 5);
+    expect(adaptive.camera.zoom).toBeCloseTo(1.5, 5);
+    expect(wide.camera.zoom).toBeCloseTo(1.3, 5);
+    expect(reduced.camera.zoom).toBeCloseTo(1, 5);
+    // The framing change is rasterized, not only reported as metadata.
+    const subjectPixels = await decode(subject.image);
+    const widePixels = await decode(wide.image);
+    expect(meanAbsDiff(subjectPixels.data, widePixels.data)).toBeGreaterThan(2);
+  });
+
+  it('applies cursor pacing to the preview cursor position', async () => {
+    const runDir = previewRun('cursor', {
+      steps: [
+        { id: 'step-001', action: 'navigate', url: 'http://app.test/' },
+        { id: 'step-002', action: 'click' },
+        { id: 'step-003', action: 'click' },
+      ],
+      events: [
+        { type: 'navigate', tMs: 0, url: 'http://app.test/', scene: 'Intro' },
+        {
+          type: 'click',
+          tMs: 400,
+          x: 80,
+          y: 80,
+          box: { x: 60, y: 60, width: 40, height: 40 },
+          label: 'First',
+          scene: 'Intro',
+        },
+        {
+          type: 'click',
+          tMs: 1_400,
+          x: 560,
+          y: 300,
+          box: { x: 540, y: 280, width: 40, height: 40 },
+          label: 'Second',
+          scene: 'Intro',
+        },
+      ],
+      endedAtMs: 1_800,
+      frames: [{ file: '001.png', tMs: 100, paint: [30, 60, 90] }],
+    });
+    const at = async (cursor: 'snappy' | 'natural' | 'deliberate') =>
+      renderExportPreviewFrame(runDir, {
+        tMs: 950,
+        presentation: { ...basePresentation, pacing: { cursor } },
+      });
+    const snappy = await at('snappy');
+    const natural = await at('natural');
+    const deliberate = await at('deliberate');
+    expect(snappy.cursor.x).toBeLessThan(natural.cursor.x);
+    expect(natural.cursor.x).toBeLessThan(deliberate.cursor.x);
+    expect(snappy.cursor.opacity).toBe(1);
+  });
+
+  it('downscales large stages while keeping the composition size', async () => {
+    const runDir = previewRun('downscale', {
+      steps: [{ id: 'step-001', action: 'navigate', url: 'http://app.test/' }],
+      events: [{ type: 'navigate', tMs: 100, url: 'http://app.test/', scene: 'Intro' }],
+      endedAtMs: 600,
+      frames: [{ file: '001.png', tMs: 100, paint: [30, 60, 90] }],
+    });
+    const frame = await renderExportPreviewFrame(runDir, {
+      tMs: 300,
+      presentation: { ...basePresentation, width: 1_920, height: 1_080 },
+    });
+    expect(frame.stage).toEqual({ width: 1_920, height: 1_080 });
+    expect(frame.width).toBe(960);
+    expect(frame.height).toBe(540);
+    const decoded = await decode(frame.image);
+    expect(decoded.width).toBe(960);
+    expect(decoded.height).toBe(540);
+  });
+
+  it('uses the stored presentation when no override is supplied', async () => {
+    const runDir = previewRun('stored', {
+      steps: [{ id: 'step-001', action: 'navigate', url: 'http://app.test/' }],
+      events: [{ type: 'navigate', tMs: 100, url: 'http://app.test/', scene: 'Intro' }],
+      endedAtMs: 1_000,
+      frames: [{ file: '001.png', tMs: 100, paint: [30, 60, 90] }],
+    });
+    const projectPath = join(runDir, 'demo.journey.json');
+    const stored = JSON.parse(readFileSync(projectPath, 'utf8')) as {
+      presentation: Presentation;
+    };
+    stored.presentation = {
+      ...stored.presentation,
+      elements: [
+        { id: 'stored-cap', kind: 'caption', text: 'Stored caption', fromMs: 300, durationMs: 600 },
+      ],
+    };
+    writeFileSync(projectPath, JSON.stringify(stored));
+    const storedFrame = await renderExportPreviewFrame(runDir, { tMs: 500 });
+    expect(storedFrame.elements.map((element) => element.id)).toEqual(['stored-cap']);
+    const overrideFrame = await renderExportPreviewFrame(runDir, {
+      tMs: 500,
+      presentation: basePresentation,
+    });
+    expect(overrideFrame.elements).toEqual([]);
+  });
+
+  it('rejects invalid overrides, times, stages and missing run files', async () => {
+    const runDir = previewRun('invalid', {
+      steps: [{ id: 'step-001', action: 'navigate', url: 'http://app.test/' }],
+      events: [{ type: 'navigate', tMs: 100, url: 'http://app.test/', scene: 'Intro' }],
+      endedAtMs: 600,
+      frames: [{ file: '001.png', tMs: 100, paint: [30, 60, 90] }],
+    });
+    await expect(
+      renderExportPreviewFrame(runDir, {
+        tMs: 300,
+        presentation: { ...basePresentation, sceneTransition: { kind: 'spin' } } as never,
+      }),
+    ).rejects.toThrow(/Presentation override is invalid/);
+    await expect(renderExportPreviewFrame(runDir, { tMs: -1 })).rejects.toThrow(
+      /outside the run bound/,
+    );
+    await expect(
+      renderExportPreviewFrame(runDir, {
+        tMs: 300,
+        presentation: { ...basePresentation, width: 641, height: 360 },
+      }),
+    ).rejects.toThrow(/even/);
+    await expect(
+      renderExportPreviewFrame(join(workspace, 'missing-run'), { tMs: 300 }),
+    ).rejects.toThrow(/no recorded timeline or frames/);
+  });
+});

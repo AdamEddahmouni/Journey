@@ -207,7 +207,7 @@ describe.skipIf(!hasUi)('Studio UI', () => {
     await poll(() => page.getByLabel('Presentation width').inputValue()).toBe('1920');
   }, 120_000);
 
-  it('previews recorded scene frames while scrubbing and edits captions, transitions and pacing', async () => {
+  it('previews composed transitions, captions and pacing while editing before re-export', async () => {
     const runId = 'run-preview-scenes';
     const runDir = join(directory, 'runs', runId);
     mkdirSync(join(runDir, 'frames'), { recursive: true });
@@ -220,8 +220,8 @@ describe.skipIf(!hasUi)('Studio UI', () => {
     writeFileSync(
       join(runDir, 'frames.json'),
       JSON.stringify([
-        { file: '001.png', tMs: 100, presentedAtMs: 100 },
-        { file: '002.png', tMs: 1_900, presentedAtMs: 1_900 },
+        { file: '001.png', tMs: 0, presentedAtMs: 0 },
+        { file: '002.png', tMs: 1_000, presentedAtMs: 1_000 },
       ]),
     );
     const previewProject = {
@@ -238,7 +238,23 @@ describe.skipIf(!hasUi)('Studio UI', () => {
     writeFileSync(join(runDir, 'demo.journey.json'), JSON.stringify(previewProject));
     writeFileSync(
       join(runDir, 'timeline.json'),
-      JSON.stringify({ viewport: { width: 1920, height: 1080 }, endedAtMs: 2_000, events: [] }),
+      JSON.stringify({
+        viewport: { width: 1920, height: 1080 },
+        endedAtMs: 1_900,
+        events: [
+          { type: 'navigate', tMs: 0, url: 'http://localhost:3000', scene: 'Intro' },
+          {
+            type: 'click',
+            tMs: 1_000,
+            x: 700,
+            y: 400,
+            box: { x: 650, y: 370, width: 100, height: 60 },
+            label: 'Details action',
+            scene: 'Details',
+          },
+          { type: 'wait', tMs: 1_800, durationMs: 100, scene: 'Details' },
+        ],
+      }),
     );
     writeFileSync(
       join(runDir, 'run.json'),
@@ -249,7 +265,7 @@ describe.skipIf(!hasUi)('Studio UI', () => {
         status: 'completed',
         project: 'demo.journey.json',
         video: null,
-        durationMs: 2_000,
+        durationMs: 2_400,
         frames: 2,
         viewport: { width: 1920, height: 1080 },
       }),
@@ -262,16 +278,28 @@ describe.skipIf(!hasUi)('Studio UI', () => {
     await page.getByRole('button', { name: `Open project of run ${runId}` }).click();
     await poll(() => page.getByLabel('Project name').inputValue()).toBe('Preview project');
 
-    // Real recorded frames back the playhead preview and the two scene thumbnails.
-    await poll(() => page.getByLabel('Playhead preview frame').count()).toBe(1);
+    // The composed preview (export compositor, current edits) and the scene
+    // thumbnails (raw recorded frames) both come from the linked run.
+    const previewImage = () => page.getByLabel('Playhead preview frame');
+    const composedImage = () =>
+      page.locator('img[aria-label="Playhead preview frame"][data-preview-kind="composed"]');
+    const editsSummary = () => page.getByLabel('Applied edits');
+    const previewText = async () => (await page.getByLabel('Playback preview').textContent()) ?? '';
+    const summaryText = async () => (await editsSummary().textContent()) ?? '';
+    await poll(() => composedImage().count()).toBe(1);
     await poll(() =>
-      page.getByLabel('Playhead preview frame').evaluate((node) => {
+      composedImage().evaluate((node) => {
         const img = node as HTMLImageElement;
         return img.complete && img.naturalWidth > 0;
       }),
     ).toBe(true);
-    const firstSrc = await page.getByLabel('Playhead preview frame').getAttribute('src');
-    expect(firstSrc).toContain(`/api/runs/${runId}/frames/001.png`);
+    const firstSrc = await previewImage().getAttribute('src');
+    expect(firstSrc).toMatch(/^data:image\/jpeg;base64,/);
+    await poll(previewText).toContain('Composed preview: current edits applied.');
+    expect(await summaryText()).toContain('Transition: Cut');
+    expect(await summaryText()).toContain('Captions: None');
+    expect(await summaryText()).toContain('Camera: Adaptive');
+    expect(await summaryText()).toContain('Cursor: Natural');
     expect(await page.locator('ol[aria-label="Story segment thumbnails"] li').count()).toBe(2);
     await poll(() => page.locator('ol[aria-label="Story segment thumbnails"] img').count()).toBe(2);
     await poll(() =>
@@ -283,24 +311,26 @@ describe.skipIf(!hasUi)('Studio UI', () => {
           return img.complete && img.naturalWidth > 0;
         }),
     ).toBe(true);
+    const thumbnailSrc = await page
+      .locator('ol[aria-label="Story segment thumbnails"] img')
+      .first()
+      .getAttribute('src');
+    expect(thumbnailSrc).toContain(`/api/runs/${runId}/frames/001.png`);
 
-    // Scrubbing the transport updates the preview to the later recorded frame.
+    // Scrubbing the transport re-renders the composed preview.
     const range = page.getByLabel('Timeline position');
     await range.scrollIntoViewIfNeeded();
     const bounds = await range.boundingBox();
     if (!bounds) throw new Error('Timeline position is not visible.');
     await page.mouse.click(bounds.x + bounds.width * 0.9, bounds.y + bounds.height / 2);
-    await poll(() => page.getByLabel('Playhead preview frame').getAttribute('src')).toContain(
-      '/frames/002.png',
-    );
-    expect(await page.getByLabel('Playhead preview frame').getAttribute('src')).not.toBe(firstSrc);
+    await poll(async () => Number(await range.inputValue())).toBeGreaterThan(2_000);
+    await poll(() => previewImage().getAttribute('src')).not.toBe(firstSrc);
+    await poll(() => composedImage().count()).toBe(1);
 
     // A thumbnail seeks the playhead and selects that segment.
     await page.getByRole('button', { name: 'Thumbnail Intro: seek to 0:00.0' }).click();
     await poll(() => page.getByLabel('Timeline position').inputValue()).toBe('0');
-    await poll(() => page.getByLabel('Playhead preview frame').getAttribute('src')).toContain(
-      '/frames/001.png',
-    );
+    await poll(() => previewImage().getAttribute('src')).toBe(firstSrc);
 
     // With a step still selected, scrubbing into another scene moves the
     // preview badge and pressed thumbnail with the playhead, not the selection.
@@ -311,9 +341,6 @@ describe.skipIf(!hasUi)('Studio UI', () => {
       position: { x: Math.round(scrubBox.width * 0.85), y: Math.round(scrubBox.height / 2) },
     });
     await poll(async () => Number(await range.inputValue())).toBeGreaterThan(1_600);
-    await poll(() => page.getByLabel('Playhead preview frame').getAttribute('src')).toContain(
-      '/frames/002.png',
-    );
     await poll(() =>
       page
         .getByRole('button', { name: 'Thumbnail Details: seek to 0:01.6' })
@@ -325,6 +352,9 @@ describe.skipIf(!hasUi)('Studio UI', () => {
         .getAttribute('aria-pressed'),
     ).toBe('false');
     await poll(() => page.getByLabel('Preview segment: Details').count()).toBe(1);
+    await poll(async () =>
+      Number(await composedImage().getAttribute('data-preview-t')),
+    ).toBeGreaterThan(1_500);
 
     // Caption-list editing: add, edit, duplicate and remove rows.
     await page.getByRole('button', { name: 'Add caption' }).click();
@@ -337,13 +367,48 @@ describe.skipIf(!hasUi)('Studio UI', () => {
     await page.getByRole('button', { name: 'Remove caption 2' }).click();
     await poll(() => page.getByLabel('Caption 2 text').count()).toBe(0);
 
-    // Clip transition and subject-aware pacing settings.
+    // Transition and subject-aware pacing edits appear in the preview.
     await page.getByLabel('Transition style').selectOption('fade');
     await poll(() => page.getByLabel('Transition duration (ms)').count()).toBe(1);
     await page.getByLabel('Transition duration (ms)').fill('750');
     await page.getByLabel('Transition duration (ms)').press('Enter');
     await page.getByLabel('Camera framing').selectOption('subject');
     await page.getByLabel('Cursor pacing').selectOption('deliberate');
+    await page.getByRole('button', { name: 'Thumbnail Details: seek to 0:01.6' }).click();
+    await poll(() => range.inputValue()).toBe('1600');
+    await poll(summaryText).toContain('Fade · 750 ms');
+    await poll(summaryText).toContain('Subject focus · 1.80×');
+    await poll(summaryText).toContain('Deliberate');
+    await poll(summaryText).toContain('Welcome to the demo');
+    const boundarySrc = await previewImage().getAttribute('src');
+
+    // Scrubbing into the fade shows a partial blend and keeps the caption.
+    // Set the range value directly so a narrow transport cannot place the
+    // click inside the thumb's hit area.
+    await range.evaluate((node, next) => {
+      const input = node as HTMLInputElement;
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+      setter?.call(input, String(next));
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    }, 1_800);
+    await poll(async () => Number(await range.inputValue())).toBeGreaterThan(1_700);
+    expect(Number(await range.inputValue())).toBeLessThan(1_900);
+    await poll(() => previewImage().getAttribute('src')).not.toBe(boundarySrc);
+    await poll(summaryText).toMatch(/Fade · 750 ms · [1-9]\d?%/);
+    await poll(summaryText).toContain('Welcome to the demo');
+    await poll(summaryText).toContain('Subject focus');
+    await poll(summaryText).toContain('Deliberate');
+
+    // Playback keeps rendering composed frames; pausing settles the preview.
+    const beforePlaySrc = await previewImage().getAttribute('src');
+    const beforePlayValue = Number(await range.inputValue());
+    await page.getByRole('button', { name: 'Play timeline' }).click();
+    await poll(async () => Number(await range.inputValue())).toBeGreaterThan(beforePlayValue + 150);
+    await page.getByRole('button', { name: 'Pause timeline' }).click();
+    await poll(() => previewImage().getAttribute('src')).not.toBe(beforePlaySrc);
+    await poll(previewText).toContain('Composed preview: current edits applied.');
+    await poll(() => composedImage().count()).toBe(1);
 
     const downloadPromise = page.waitForEvent('download');
     await page.getByRole('button', { name: 'Export JSON' }).click();
@@ -363,5 +428,83 @@ describe.skipIf(!hasUi)('Studio UI', () => {
       fromMs: 500,
       durationMs: 1500,
     });
+  }, 120_000);
+
+  it('falls back to the recorded frame when the run cannot be composed', async () => {
+    const runId = 'run-preview-fallback';
+    const runDir = join(directory, 'runs', runId);
+    mkdirSync(join(runDir, 'frames'), { recursive: true });
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAABHNCSVQICAgIfAhkiAAAAAFzUkdCAK7OHOkAAAANSURBVAiZY/jPwPAfAAUAAf+rzjaJAAAAAElFTkSuQmCC',
+      'base64',
+    );
+    writeFileSync(join(runDir, 'frames', '001.png'), png);
+    writeFileSync(join(runDir, 'frames.json'), JSON.stringify([{ file: '001.png', tMs: 0 }]));
+    writeFileSync(
+      join(runDir, 'demo.journey.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        name: 'Fallback preview project',
+        target: { url: 'http://localhost:3000' },
+        presentation: { width: 1920, height: 1080, fps: 30, theme: 'dark', motion: 'smooth' },
+        steps: [
+          { id: 'step-001', action: 'navigate', url: 'http://localhost:3000', scene: 'Intro' },
+        ],
+      }),
+    );
+    writeFileSync(
+      join(runDir, 'run.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        id: runId,
+        createdAt: '2026-12-30T00:00:00.000Z',
+        status: 'completed',
+        project: 'demo.journey.json',
+        video: null,
+        durationMs: 1_000,
+        frames: 1,
+        viewport: { width: 1920, height: 1080 },
+      }),
+    );
+
+    await page.goto(baseUrl);
+    await poll(() =>
+      page.getByRole('button', { name: `Open project of run ${runId}` }).count(),
+    ).toBe(1);
+    await page.getByRole('button', { name: `Open project of run ${runId}` }).click();
+    await poll(() => page.getByLabel('Project name').inputValue()).toBe('Fallback preview project');
+    const recorded = page.locator(
+      'img[aria-label="Playhead preview frame"][data-preview-kind="recorded"]',
+    );
+    await poll(() => recorded.count()).toBe(1);
+    expect(await recorded.getAttribute('src')).toContain(`/api/runs/${runId}/frames/001.png`);
+    await poll(
+      async () => (await page.getByLabel('Playback preview').textContent()) ?? '',
+    ).toContain('Composed preview unavailable. Showing the recorded frame.');
+    await poll(
+      async () => (await page.getByLabel('Playback preview').textContent()) ?? '',
+    ).toContain('no recorded timeline or frames');
+    expect(await recorded.count()).toBe(1);
+
+    // A paused failure retries twice; when the run becomes composable the
+    // preview recovers without a seek or edit.
+    writeFileSync(
+      join(runDir, 'timeline.json'),
+      JSON.stringify({ viewport: { width: 1920, height: 1080 }, endedAtMs: 1_000, events: [] }),
+    );
+    const composed = page.locator(
+      'img[aria-label="Playhead preview frame"][data-preview-kind="composed"]',
+    );
+    await poll(() => composed.count()).toBe(1);
+    await poll(async () =>
+      composed.evaluate((node) => {
+        const img = node as HTMLImageElement;
+        return img.complete && img.naturalWidth > 0;
+      }),
+    ).toBe(true);
+    await poll(
+      async () => (await page.getByLabel('Playback preview').textContent()) ?? '',
+    ).toContain('Composed preview: current edits applied.');
+    await poll(() => page.getByLabel('Applied edits').count()).toBe(1);
   }, 120_000);
 });
