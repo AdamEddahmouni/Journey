@@ -252,6 +252,59 @@ describe('run directories', () => {
     expect(runs[0]?.error).toContain('Run stopped');
   });
 
+  it('reads a recording option snapshot and ignores a malformed one', () => {
+    const runsDir = join(directory, 'runs-recording');
+    const base = {
+      schemaVersion: 1,
+      project: 'demo.journey.json',
+      video: null,
+      durationMs: null,
+      frames: 0,
+      viewport: { width: 1_920, height: 1_080 },
+    };
+    const recording = {
+      schemaVersion: 1,
+      theme: 'light',
+      pace: 'fast',
+      headed: false,
+      viewport: { width: 1_280, height: 720 },
+      deviceScaleFactor: 1.5,
+      guard: { noSideEffects: true },
+      output: { skipExport: true, format: 'mp4' },
+      sensitivePermissions: {
+        allowConsequentialActions: false,
+        allowRequests: false,
+        storageState: false,
+      },
+    };
+    mkdirSync(join(runsDir, 'with-snapshot'), { recursive: true });
+    writeFileSync(
+      join(runsDir, 'with-snapshot', 'run.json'),
+      JSON.stringify({
+        ...base,
+        id: 'with-snapshot',
+        createdAt: '2026-01-08T00:00:00.000Z',
+        status: 'completed',
+        recording,
+      }),
+    );
+    mkdirSync(join(runsDir, 'bad-snapshot'), { recursive: true });
+    writeFileSync(
+      join(runsDir, 'bad-snapshot', 'run.json'),
+      JSON.stringify({
+        ...base,
+        id: 'bad-snapshot',
+        createdAt: '2026-01-09T00:00:00.000Z',
+        status: 'completed',
+        recording: { ...recording, output: { ...recording.output, path: '../escape.mp4' } },
+      }),
+    );
+    const runs = listRuns(runsDir);
+    expect(runs.map((run) => run.id)).toEqual(['bad-snapshot', 'with-snapshot']);
+    expect(runs.find((run) => run.id === 'with-snapshot')?.recording).toEqual(recording);
+    expect(runs.find((run) => run.id === 'bad-snapshot')?.recording).toBeUndefined();
+  });
+
   it('returns an empty list for a missing output directory', () => {
     expect(listRuns(join(directory, 'missing'))).toEqual([]);
   });

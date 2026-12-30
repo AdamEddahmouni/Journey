@@ -21,13 +21,16 @@ import {
   describeAiEndpoint,
   discover,
   exportRun,
+  FreshReplayPermissionError,
   listRuns,
   plan,
   planRunRecovery,
   previewProject,
   recordProject,
+  resolveFreshReplayOptions,
   validateProject,
   writeDesktopProjection,
+  type RecordingViewport,
   type RunManifest,
 } from '@journey/core';
 import {
@@ -61,6 +64,7 @@ import {
   StudioBatchNotFoundError,
   StudioBatchValidationError,
 } from './batches.js';
+import { registerDriftRoutes } from './drift.js';
 import { JobManager, type Job } from './jobs.js';
 import { ProjectStore } from './projects.js';
 
@@ -71,6 +75,8 @@ export interface StudioServerOptions {
   runsDir?: string | undefined;
   /** Directory for saved Studio projects (default: ./artifacts/projects). */
   projectsDir?: string | undefined;
+  /** Directory for drift baselines, repaired projects and regeneration links. */
+  driftDir?: string | undefined;
   /** Built Studio UI directory. */
   uiDir?: string | undefined;
   logger?: boolean | undefined;
@@ -136,6 +142,13 @@ const exportSchema = z.object({
 const retryRequestSchema = z.object({
   /** Explicit user confirmation for a fresh replay that repeats earlier interactions. */
   confirmFreshReplay: z.boolean().optional(),
+  /**
+   * Renewed grant for consequential actions in this fresh replay. Never
+   * inherited from the failed run; requires confirmRenewedPermissions too.
+   */
+  allowConsequentialActions: z.boolean().optional(),
+  /** Explicit confirmation for a renewed permission grant on this replay. */
+  confirmRenewedPermissions: z.boolean().optional(),
 });
 
 /** A save-directory name: no separators, no traversal, no leading dot. */
@@ -153,6 +166,7 @@ export async function createStudioServer(
 ): Promise<FastifyInstance> {
   const runsDir = options.runsDir ?? join(process.cwd(), 'artifacts', 'runs');
   const projectsDir = options.projectsDir ?? join(process.cwd(), 'artifacts', 'projects');
+  const driftDir = options.driftDir ?? join(process.cwd(), 'artifacts', 'drift');
   const uiDir = options.uiDir ?? fileURLToPath(new URL('../../dist', import.meta.url));
 
   const app = Fastify({ logger: options.logger ?? false });
@@ -364,6 +378,7 @@ export async function createStudioServer(
         durationMs: manifest.durationMs,
         frames: manifest.frames,
         ...(manifest.source === undefined ? {} : { source: manifest.source }),
+        ...(manifest.recording === undefined ? {} : { recording: manifest.recording }),
         recoverable: manifest.status === 'captured' || manifest.failureStage === 'export',
         ...(failure === undefined ? {} : { failure, recovery: planRunRecovery(failure) }),
       };
@@ -441,10 +456,39 @@ export async function createStudioServer(
       if (errors.length > 0) {
         return reply.code(400).send({ error: errors.map((issue) => issue.message).join(' ') });
       }
+      // Safe options from the original run are preserved; sensitive permissions
+      // are reset unless this request explicitly renews them with confirmation.
+      let replayOptions;
+      try {
+        replayOptions = resolveFreshReplayOptions(manifest.recording, requestBody.data);
+      } catch (error) {
+        if (error instanceof FreshReplayPermissionError) {
+          return reply.code(error.code === 'PERMISSION_CONFIRMATION_REQUIRED' ? 409 : 400).send({
+            error: error.message,
+            code: error.code,
+            ...(error.code === 'PERMISSION_CONFIRMATION_REQUIRED'
+              ? { requiresPermissionConfirmation: true }
+              : {}),
+          });
+        }
+        throw error;
+      }
+      const replayRequest: ExecuteRunRequest = {
+        project: stored.project,
+        kind: 'record',
+        ...(replayOptions.theme === undefined ? {} : { theme: replayOptions.theme }),
+        ...(replayOptions.pace === undefined ? {} : { pace: replayOptions.pace }),
+        headed: replayOptions.headed,
+        noSideEffects: replayOptions.noSideEffects,
+        skipExport: replayOptions.skipExport,
+        viewport: replayOptions.viewport,
+        deviceScaleFactor: replayOptions.deviceScaleFactor,
+        allowConsequentialActions: replayOptions.allowConsequentialActions,
+      };
       const job = jobs.create('record');
       jobs.track(
         job,
-        executeRun(job, { project: stored.project, kind: 'record' }, stored.project, {
+        executeRun(job, replayRequest, stored.project, {
           jobs,
           runsDir,
         }),
@@ -829,6 +873,15 @@ export async function createStudioServer(
     return reply.code(204).send();
   });
 
+  registerDriftRoutes(app, {
+    runsDir,
+    projectsDir,
+    driftDir,
+    jobs,
+    projects,
+    fileRouteRateLimit,
+  });
+
   if (existsSync(uiDir)) {
     await app.register(fastifyStatic, { root: uiDir, wildcard: false });
     app.setNotFoundHandler((request, reply) => {
@@ -955,9 +1008,21 @@ interface RunContext {
   runsDir: string;
 }
 
+/**
+ * Internal run request. Public `/api/runs` accepts CreateRunRequest fields;
+ * replay adds the safe recording options from the failed run's snapshot.
+ */
+interface ExecuteRunRequest extends CreateRunRequest {
+  headed?: boolean | undefined;
+  noSideEffects?: boolean | undefined;
+  skipExport?: boolean | undefined;
+  viewport?: RecordingViewport | undefined;
+  deviceScaleFactor?: number | undefined;
+}
+
 async function executeRun(
   job: Job,
-  request: CreateRunRequest,
+  request: ExecuteRunRequest,
   project: JourneyProject,
   context: RunContext,
 ): Promise<void> {
@@ -979,6 +1044,13 @@ async function executeRun(
       outputDir: context.runsDir,
       theme: request.theme,
       pace: request.pace,
+      ...(request.headed === undefined ? {} : { headed: request.headed }),
+      ...(request.noSideEffects === undefined ? {} : { noSideEffects: request.noSideEffects }),
+      ...(request.skipExport === undefined ? {} : { skipExport: request.skipExport }),
+      ...(request.viewport === undefined ? {} : { viewport: request.viewport }),
+      ...(request.deviceScaleFactor === undefined
+        ? {}
+        : { deviceScaleFactor: request.deviceScaleFactor }),
       allowConsequentialActions: request.allowConsequentialActions,
       signal: job.controller.signal,
       onProgress: (message, progress) =>

@@ -21,6 +21,31 @@ function item(id: string): BatchItem {
 }
 
 describe('batch config', () => {
+  it('resolves drift baseline and source run paths against the config directory', () => {
+    const root = tempDir();
+    const configPath = join(root, 'batch.json');
+    writeFileSync(
+      configPath,
+      JSON.stringify({
+        schemaVersion: 1,
+        projects: [
+          {
+            id: 'demo',
+            project: 'projects/demo.journey.json',
+            baseline: 'baselines/demo',
+            sourceRun: 'runs/2026-12-30-demo',
+          },
+        ],
+      }),
+    );
+    const loaded = loadBatchConfig(configPath);
+    expect(loaded.items[0]).toMatchObject({
+      id: 'demo',
+      baselineDir: join(root, 'baselines/demo'),
+      sourceRunDir: join(root, 'runs/2026-12-30-demo'),
+    });
+  });
+
   it('resolves relative project and runs paths against the config directory', () => {
     const root = tempDir();
     const nested = join(root, 'configs');
@@ -32,6 +57,7 @@ describe('batch config', () => {
         schemaVersion: 1,
         concurrency: 2,
         out: 'runs',
+        watchPaths: ['../app/index.html', 'styles'],
         projects: [
           { project: '../projects/onboarding.journey.json' },
           { id: 'checkout', project: '/abs/checkout.journey.json', out: '/abs/out' },
@@ -52,6 +78,7 @@ describe('batch config', () => {
         outputDir: '/abs/out',
       },
     ]);
+    expect(loaded.watchPaths).toEqual([join(root, 'app/index.html'), join(nested, 'styles')]);
   });
 
   it('defaults concurrency to 1 and the runs directory to artifacts/runs', () => {
@@ -68,6 +95,7 @@ describe('batch config', () => {
       projectPath: join(root, 'demo.journey.json'),
       outputDir: join(root, 'artifacts/runs'),
     });
+    expect(loaded.watchPaths).toEqual([]);
   });
 
   it('reports invalid JSON, schema errors and duplicate ids', () => {

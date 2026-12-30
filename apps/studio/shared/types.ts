@@ -1,5 +1,22 @@
 /** API contract shared by the Studio server and the Studio UI. */
-import type { PlanTimings, RecoveryPlan, RunFailure } from '@journey/core';
+import type {
+  BaselineReviewRecord,
+  DriftBaseline,
+  DriftComparison,
+  DriftMask,
+  DriftRepairCandidates,
+  DriftRepairHistoryRecord,
+  DriftRepairProposal,
+  DriftRepairRevalidation,
+  PlanTimings,
+  RecordingOptionsSnapshot,
+  RecoveryPlan,
+  RegenerationPlan,
+  RegenerationRecord,
+  RegenerationTimings,
+  RunFailure,
+  VisualComparison,
+} from '@journey/core';
 import type { AnyJourneyProject, JourneyProject } from '@journey/protocol';
 
 export interface CapabilityStatus {
@@ -31,7 +48,7 @@ export interface SessionResponse {
   token: string;
 }
 
-export type JobKind = 'plan' | 'preview' | 'record' | 'export';
+export type JobKind = 'plan' | 'preview' | 'record' | 'export' | 'regenerate';
 export type JobStatus = 'running' | 'completed' | 'failed' | 'cancelled';
 export type Pace = 'fast' | 'normal' | 'slow';
 
@@ -84,6 +101,8 @@ export interface RunSummary {
   failure?: RunFailure | undefined;
   /** Safe recovery options and blocked actions for that failure. */
   recovery?: RecoveryPlan | undefined;
+  /** Effective safe recording options stored by the original run, when present. */
+  recording?: RecordingOptionsSnapshot | undefined;
 }
 
 export interface SessionSummary {
@@ -154,6 +173,18 @@ export interface CreateRunResponse {
   jobId: string;
 }
 
+/**
+ * Retry request body. Fresh replay keeps safe recording options from the run
+ * snapshot, but never inherits consequential-action permission: renewing it
+ * requires both fields explicitly, and the server refuses a grant without
+ * confirmation.
+ */
+export interface RetryRunRequest {
+  confirmFreshReplay?: boolean | undefined;
+  allowConsequentialActions?: boolean | undefined;
+  confirmRenewedPermissions?: boolean | undefined;
+}
+
 export interface ExportRequest {
   theme?: 'light' | 'dark' | undefined;
   pace?: Pace | undefined;
@@ -168,4 +199,226 @@ export interface ExportResponse {
 
 export interface ApiError {
   error: string;
+}
+
+export interface DriftBaselineSummary {
+  id: string;
+  createdAt: string;
+  sourceRunId: string | null;
+  digest: string;
+  stepCount: number;
+  maskedAreaRatio: number;
+  appRevision: string | null;
+  browserVersion: string | null;
+  presentation: DriftBaseline['metadata']['presentation'];
+  reviewCount: number;
+  lastReviewedAt: string | null;
+  canRollback: boolean;
+}
+
+export interface DriftBaselineCreateRequest {
+  baselineId: string;
+  runId: string;
+  masks?: DriftMask[] | undefined;
+}
+
+export interface DriftBaselineListResponse {
+  baselines: DriftBaselineSummary[];
+}
+
+export interface DriftRepairHistoryEntry {
+  outputId: string;
+  projectName: string | null;
+  repairs: DriftRepairHistoryRecord[];
+}
+
+export interface DriftBaselineDetailResponse {
+  baseline: DriftBaseline;
+  summary: DriftBaselineSummary;
+  history: BaselineReviewRecord[];
+  canRollback: boolean;
+  repairs: DriftRepairHistoryEntry[];
+}
+
+export interface DriftCompareRequest {
+  runId: string;
+  masks?: DriftMask[] | undefined;
+}
+
+export interface DriftStepVisual {
+  stepId: string;
+  candidateStepId: string | null;
+  beforeUrl: string | null;
+  afterUrl: string | null;
+  width: number | null;
+  height: number | null;
+  visual: VisualComparison | null;
+  error: string | null;
+}
+
+export interface DriftCompareResponse {
+  baselineId: string;
+  runId: string;
+  comparison: DriftComparison;
+  visuals: DriftStepVisual[];
+}
+
+export interface DriftRepairPreviewRequest {
+  runId: string;
+  /** Step id in the candidate run's project. */
+  stepId: string;
+  /** Baseline step id, for observed-failure lookup when ids differ. */
+  baselineStepId?: string | undefined;
+  target?: unknown;
+  url?: string | undefined;
+  reason?: string | undefined;
+}
+
+export interface DriftRepairPreviewResponse {
+  proposal: DriftRepairProposal;
+}
+
+export interface DriftRepairApplyRequest {
+  runId: string;
+  proposal: DriftRepairProposal;
+  reviewer?: string | undefined;
+  confirmApply?: boolean | undefined;
+}
+
+export interface DriftRepairApplyResponse {
+  outputId: string;
+  projectName: string;
+  project: JourneyProject;
+  proposal: DriftRepairProposal;
+  backupFile: string | null;
+  historyRecord: DriftRepairHistoryRecord;
+  repairCount: number;
+  /** Present when a candidate proposal was revalidated immediately before apply. */
+  revalidation?: DriftRepairRevalidation | undefined;
+}
+
+export interface DriftRepairDiscoverRequest {
+  runId: string;
+  stepId: string;
+  baselineStepId?: string | undefined;
+  /** Optional bounded, sanitized page snapshot; omitted for live discovery. */
+  snapshot?: unknown;
+}
+
+export interface DriftRepairDiscoverResponse {
+  discovery: DriftRepairCandidates;
+  source: 'live' | 'snapshot';
+}
+
+export interface DriftRepairCandidatePreviewRequest {
+  runId: string;
+  stepId: string;
+  baselineStepId?: string | undefined;
+  discovery: DriftRepairCandidates;
+  candidateId: string;
+  confirmAmbiguous?: boolean | undefined;
+  reason?: string | undefined;
+}
+
+export interface DriftRepairCandidatePreviewResponse {
+  proposal: DriftRepairProposal;
+}
+
+export interface DriftRepairCandidateApplyRequest {
+  runId: string;
+  stepId: string;
+  baselineStepId?: string | undefined;
+  proposal: DriftRepairProposal;
+  reviewer?: string | undefined;
+  confirmApply?: boolean | undefined;
+}
+
+export interface DriftRepairUndoRequest {
+  confirmUndo?: boolean | undefined;
+  reviewer?: string | undefined;
+  reason?: string | undefined;
+}
+
+export interface DriftRepairUndoResponse {
+  outputId: string;
+  projectName: string;
+  project: JourneyProject;
+  historyRecord: DriftRepairHistoryRecord;
+  undoneRecord: DriftRepairHistoryRecord;
+  repairCount: number;
+}
+
+export interface DriftRepairListResponse {
+  repairs: DriftRepairHistoryEntry[];
+}
+
+export interface DriftAcceptRequest {
+  runId: string;
+  reviewer: string;
+  note?: string | undefined;
+  confirmReplace?: boolean | undefined;
+  allowEnvironmentMismatch?: boolean | undefined;
+  masks?: DriftMask[] | undefined;
+}
+
+export interface DriftAcceptResponse {
+  summary: DriftBaselineSummary;
+  review: BaselineReviewRecord;
+  classification: DriftComparison['classification'];
+  code: DriftComparison['code'];
+  mismatches: DriftComparison['environment']['mismatches'];
+}
+
+export interface DriftRollbackRequest {
+  reviewer?: string | undefined;
+  note?: string | undefined;
+  confirmRollback?: boolean | undefined;
+}
+
+export interface DriftRollbackResponse {
+  summary: DriftBaselineSummary;
+  review: BaselineReviewRecord;
+}
+
+export interface DriftRegenerateRequest {
+  sourceRunId: string;
+  projectId?: string | undefined;
+  project?: JourneyProject | undefined;
+  stepIds?: string[] | undefined;
+  sessionState?: boolean | undefined;
+  appRevision?: string | undefined;
+  confirmRegenerate?: boolean | undefined;
+}
+
+export interface DriftRegenerateResponse {
+  jobId: string;
+}
+
+export interface DriftRegenerationSummary {
+  runId: string;
+  baselineId: string;
+  sourceRunId: string | null;
+  createdAt: string;
+  projectName: string | null;
+  mode: RegenerationRecord['mode'];
+  reusedSceneIds: string[];
+  recapturedSceneIds: string[];
+  reasons: string[];
+  timings: RegenerationTimings;
+  fallbackReason: string | null;
+  videoUrl: string | null;
+  durationMs: number | null;
+  frames: number;
+  status: string | null;
+  repaired: boolean;
+}
+
+export interface DriftRegenerationResponse {
+  regeneration: DriftRegenerationSummary;
+  plan: RegenerationPlan;
+  record: RegenerationRecord;
+}
+
+export interface DriftRegenerationListResponse {
+  regenerations: DriftRegenerationSummary[];
 }

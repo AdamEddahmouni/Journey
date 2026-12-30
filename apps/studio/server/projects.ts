@@ -8,6 +8,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
+import { safeChild, safeRoot } from '@journey/core';
 import { anyProjectSchema, slug, type AnyJourneyProject } from '@journey/protocol';
 import type { StoredProjectSummary } from '../shared/types.js';
 
@@ -27,8 +28,11 @@ interface StoredFile {
  * Each project is one human-readable JSON file: `<id>.journey.json`.
  */
 export class ProjectStore {
-  constructor(private readonly directory: string) {
-    mkdirSync(directory, { recursive: true });
+  private readonly directory: string;
+
+  constructor(directory: string) {
+    this.directory = safeRoot(directory);
+    mkdirSync(this.directory, { recursive: true });
   }
 
   list(): StoredProjectSummary[] {
@@ -100,7 +104,7 @@ export class ProjectStore {
   }
 
   private readFile(name: string): StoredFile {
-    const path = join(this.directory, name);
+    const path = safeChild(this.directory, name);
     const size = statSync(path).size;
     if (size > MAX_STORED_PROJECT_BYTES) {
       throw new Error(`Stored project ${name} is too large (${size} bytes).`);

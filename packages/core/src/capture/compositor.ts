@@ -770,9 +770,9 @@ export function drawStage(ctx: SKRSContext2D, state: DrawState): void {
   ctx.font = `500 ${layout.captionFontPx}px "Segoe UI", system-ui, sans-serif`;
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
-  ctx.fillText(state.caption, page.x, layout.captionY);
+  ctx.fillText(state.caption, layout.captionLeft, layout.captionY);
   ctx.textAlign = 'right';
-  ctx.fillText('Made with Journey', page.x + page.width, layout.captionY);
+  ctx.fillText('Made with Journey', layout.captionRight, layout.captionY);
   ctx.textAlign = 'left';
 }
 
@@ -1074,6 +1074,18 @@ function scrim(
   ctx.fill();
 }
 
+/**
+ * Safe placement rectangle for overlay elements. Vertical stages (portrait and
+ * square) keep text and controls inside the 80% title-safe area; landscape
+ * keeps the original full-stage placement for backward-compatible output.
+ */
+function overlayBounds(state: DrawState): Box {
+  const { stage, orientation, titleSafeArea } = state.layout;
+  return orientation === 'landscape'
+    ? { x: 0, y: 0, width: stage.width, height: stage.height }
+    : titleSafeArea;
+}
+
 function drawPresentationElements(
   ctx: SKRSContext2D,
   state: DrawState,
@@ -1100,13 +1112,14 @@ function drawPresentationElement(
   element: ResolvedPresentationElement,
   transform: StageTransform,
 ): void {
-  const { stage, scale } = state.layout;
+  const { stage, scale, orientation } = state.layout;
+  const bounds = overlayBounds(state);
   switch (element.kind) {
     case 'title':
     case 'end': {
       ctx.fillStyle = isDarkStage(state) ? 'rgba(3, 7, 12, 0.82)' : 'rgba(248, 250, 252, 0.92)';
       ctx.fillRect(0, 0, stage.width, stage.height);
-      const maxWidth = stage.width * 0.86;
+      const maxWidth = orientation === 'landscape' ? stage.width * 0.86 : bounds.width;
       ctx.font = elementFont(state, 46, 700);
       // Two lines instead of one truncation: a portrait stage is narrow, and a
       // title that loses half its words is worse than a slightly taller card.
@@ -1124,13 +1137,22 @@ function drawPresentationElement(
         ...headingLines.map((line) => ctx.measureText(line).width),
         subtitle ? ctx.measureText(subtitle).width : 0,
       );
+      const fitPadding = Math.min(widest / 2 + 24 * scale, bounds.width / 2);
       const cx = clamp(
         stage.width * (element.x ?? 0.5),
-        widest / 2 + 24 * scale,
-        stage.width - widest / 2 - 24 * scale,
+        bounds.x + fitPadding,
+        bounds.x + bounds.width - fitPadding,
       );
       const blockHeight = headingLines.length * lineHeight + (subtitle ? 34 * scale : 0);
-      const top = stage.height * (element.y ?? 0.5) - blockHeight / 2;
+      const preferredTop = stage.height * (element.y ?? 0.5) - blockHeight / 2;
+      const top =
+        orientation === 'landscape'
+          ? preferredTop
+          : clamp(
+              preferredTop,
+              bounds.y,
+              Math.max(bounds.y, bounds.y + bounds.height - blockHeight),
+            );
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = accentOf(state);
@@ -1151,11 +1173,22 @@ function drawPresentationElement(
     }
     case 'chapter': {
       ctx.font = elementFont(state, 15, 600);
-      const text = truncateText(ctx, element.text, stage.width * 0.5);
+      const maxTextWidth =
+        orientation === 'landscape' ? stage.width * 0.5 : bounds.width - 34 * scale;
+      const text = truncateText(ctx, element.text, maxTextWidth);
       const height = 30 * scale;
       const width = ctx.measureText(text).width + 34 * scale;
-      const x = clamp(stage.width * (element.x ?? 0.04), 0, stage.width - width);
-      const y = clamp(stage.height * (element.y ?? 0.06), 0, stage.height - height);
+      const x = clamp(
+        stage.width * (element.x ?? (orientation === 'landscape' ? 0.04 : bounds.x / stage.width)),
+        bounds.x,
+        Math.max(bounds.x, bounds.x + bounds.width - width),
+      );
+      const y = clamp(
+        stage.height *
+          (element.y ?? (orientation === 'landscape' ? 0.06 : bounds.y / stage.height)),
+        bounds.y,
+        Math.max(bounds.y, bounds.y + bounds.height - height),
+      );
       scrim(ctx, state, x, y, width, height, 6 * scale, 0.68);
       ctx.fillStyle = accentOf(state);
       ctx.fillRect(x, y, 3 * scale, height);
@@ -1169,17 +1202,27 @@ function drawPresentationElement(
       ctx.font = elementFont(state, 18, 500);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      const text = truncateText(ctx, element.text, stage.width * 0.86 - 30 * scale);
-      const width = Math.min(stage.width * 0.86, ctx.measureText(text).width + 30 * scale);
-      const cx = clamp(stage.width * (element.x ?? 0.5), width / 2, stage.width - width / 2);
-      const y = clamp(stage.height * (element.y ?? 0.87), 17 * scale, stage.height - 17 * scale);
+      const maxWidth = Math.min(stage.width * 0.86, bounds.width);
+      const text = truncateText(ctx, element.text, maxWidth - 30 * scale);
+      const width = Math.min(maxWidth, ctx.measureText(text).width + 30 * scale);
+      const cx = clamp(
+        stage.width * (element.x ?? 0.5),
+        bounds.x + width / 2,
+        bounds.x + bounds.width - width / 2,
+      );
+      const y = clamp(
+        stage.height * (element.y ?? (orientation === 'portrait' ? 0.82 : 0.87)),
+        bounds.y + 17 * scale,
+        bounds.y + bounds.height - 17 * scale,
+      );
       scrim(ctx, state, cx - width / 2, y - 17 * scale, width, 34 * scale, 8 * scale, 0.66);
       ctx.fillStyle = inkOf(state);
       ctx.fillText(text, cx, y);
       break;
     }
     case 'lower-third': {
-      const maxTextWidth = stage.width * 0.5 - 34 * scale;
+      const maxTextWidth =
+        (orientation === 'landscape' ? stage.width * 0.5 : bounds.width * 0.7) - 34 * scale;
       ctx.font = elementFont(state, 20, 700);
       const title = truncateText(ctx, element.text, maxTextWidth);
       const titleWidth = ctx.measureText(title).width;
@@ -1190,8 +1233,16 @@ function drawPresentationElement(
       const subtitleWidth = subtitle ? ctx.measureText(subtitle).width : 0;
       const width = Math.max(titleWidth, subtitleWidth) + 34 * scale;
       const height = (subtitle ? 58 : 42) * scale;
-      const x = clamp(stage.width * (element.x ?? 0.05), 0, stage.width - width);
-      const y = clamp(stage.height * (element.y ?? 0.78), 0, stage.height - height);
+      const x = clamp(
+        stage.width * (element.x ?? (orientation === 'landscape' ? 0.05 : bounds.x / stage.width)),
+        bounds.x,
+        Math.max(bounds.x, bounds.x + bounds.width - width),
+      );
+      const y = clamp(
+        stage.height * (element.y ?? (orientation === 'landscape' ? 0.78 : 0.72)),
+        bounds.y,
+        Math.max(bounds.y, bounds.y + bounds.height - height),
+      );
       scrim(ctx, state, x, y, width, height, 5 * scale, 0.72);
       ctx.fillStyle = accentOf(state);
       ctx.fillRect(x, y, 4 * scale, height);
@@ -1209,11 +1260,23 @@ function drawPresentationElement(
     }
     case 'callout': {
       ctx.font = elementFont(state, 15, 500);
-      const text = truncateText(ctx, element.text, stage.width * 0.4);
+      const text = truncateText(
+        ctx,
+        element.text,
+        orientation === 'landscape' ? stage.width * 0.4 : bounds.width * 0.6,
+      );
       const width = ctx.measureText(text).width + 26 * scale;
       const height = 30 * scale;
-      const x = clamp(stage.width * (element.x ?? 0.5), 0, stage.width - width);
-      const y = clamp(stage.height * (element.y ?? 0.3), 0, stage.height - height);
+      const x = clamp(
+        stage.width * (element.x ?? 0.5),
+        bounds.x,
+        Math.max(bounds.x, bounds.x + bounds.width - width),
+      );
+      const y = clamp(
+        stage.height * (element.y ?? 0.3),
+        bounds.y,
+        Math.max(bounds.y, bounds.y + bounds.height - height),
+      );
       scrim(ctx, state, x, y, width, height, 6 * scale, 0.85);
       ctx.strokeStyle = accentOf(state);
       ctx.lineWidth = Math.max(1, scale);
@@ -1266,8 +1329,16 @@ function drawPresentationElement(
     }
     case 'step': {
       const radius = 16 * scale;
-      const x = clamp(stage.width * (element.x ?? 0.5), radius, stage.width - radius);
-      const y = clamp(stage.height * (element.y ?? 0.5), radius, stage.height - radius);
+      const x = clamp(
+        stage.width * (element.x ?? 0.5),
+        bounds.x + radius,
+        Math.max(bounds.x + radius, bounds.x + bounds.width - radius),
+      );
+      const y = clamp(
+        stage.height * (element.y ?? 0.5),
+        bounds.y + radius,
+        Math.max(bounds.y + radius, bounds.y + bounds.height - radius),
+      );
       ctx.beginPath();
       ctx.arc(x, y, radius, 0, Math.PI * 2);
       ctx.fillStyle = accentOf(state);
@@ -1312,11 +1383,18 @@ function drawBrandMark(ctx: SKRSContext2D, state: DrawState): void {
   const text = brand?.logo?.text ?? (image ? undefined : brand?.name);
   if (!text && !image) return;
   const position = brand?.logo?.position ?? 'top-right';
-  const { stage, scale } = state.layout;
-  const pad = 22 * scale;
+  const { stage, scale, orientation, safeArea } = state.layout;
+  const padX = orientation === 'landscape' ? 22 * scale : safeArea.x;
+  const padY = orientation === 'landscape' ? 22 * scale : safeArea.y;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  const y = position.startsWith('top') ? pad + 6 * scale : stage.height - pad;
+  const y = position.startsWith('top')
+    ? orientation === 'landscape'
+      ? padY + 6 * scale
+      : padY + 20 * scale
+    : orientation === 'landscape'
+      ? stage.height - padY
+      : stage.height - padY - 20 * scale;
 
   let imageWidth = 0;
   let imageHeight = 0;
@@ -1332,7 +1410,12 @@ function drawBrandMark(ctx: SKRSContext2D, state: DrawState): void {
   }
   const gap = image && text ? 8 * scale : 0;
   const totalWidth = imageWidth + gap + textWidth;
-  const x = position.endsWith('left') ? pad : stage.width - totalWidth - pad;
+  // A text-only mark draws its accent dot just left of the text; keep that
+  // dot inside the left safe edge too.
+  const dotPad = !image && text ? 9 * scale : 0;
+  const x = position.endsWith('left')
+    ? padX + dotPad
+    : Math.max(padX, stage.width - totalWidth - padX);
   if (image) {
     ctx.drawImage(image, x, y - imageHeight / 2, imageWidth, imageHeight);
   }

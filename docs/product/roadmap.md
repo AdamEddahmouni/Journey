@@ -9,10 +9,14 @@ defines when a milestone becomes a tagged release.
 
 ## Current state on `main`
 
-- **Source version:** `0.3.0`, a qualified milestone. It is not tagged, published as a GitHub
-  Release or distributed as a package.
+- **Source version:** `0.4.0`, an integrated release candidate merged to `main` as `2cec7d79`
+  (tree identical to candidate `7a3ffdb`). It is not tagged, published as a GitHub Release or
+  distributed as a package; publication and tag creation require separate authorization.
 - **Only tagged release:** `v0.1.0`.
-- **Unreleased work:** the experimental desktop agent program, after the v0.3.0 cut.
+- **Unreleased work:** the experimental desktop agent program and the next-milestone development
+  foundation open for review on PR #268 (Studio drift workspace, intelligent repair, selective
+  regeneration benchmarks, watch-mode workflow, planning corpus expansion, public SDK and
+  provider architecture). It is not merged to `main`.
 
 ### Browser demonstrations (v0.3.0)
 
@@ -113,6 +117,14 @@ release; no GitHub Release or package has been published. Changes since the v0.3
 
 Tracked in the issue tracker; nothing below is scheduled or promised.
 
+- Next-milestone integration review (PR #268): Studio drift maintenance workspace with visual
+  comparison and reviewed masks, deterministic intelligent repair candidates, paired selective
+  regeneration benchmarks, drift-aware watch workflow, expanded development/held-out planning
+  corpus, public `@journey/sdk` with an external consumer example, and consolidated provider
+  adapters. Keep the model-free engine usable and keep provider adapters fixture-tested only
+  until separately authorized live qualification runs.
+- Professional media editing around the native landscape, portrait and square presets: opening
+  titles, end cards, transitions, timeline editing and output presets.
 - Cross-run export caching and incremental compositing.
 - Multi-clip composition (#9): experimental `journey compose` exists; ADR 0006 is proposed and
   Studio has no composition surface.

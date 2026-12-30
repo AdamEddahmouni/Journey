@@ -9,6 +9,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { listRuns } from '@journey/core';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { RunSummary } from '../shared/types.js';
@@ -87,6 +88,22 @@ const exportFailure = {
   ambiguous: false,
 };
 
+const recordingSnapshot = {
+  schemaVersion: 1,
+  theme: 'light',
+  pace: 'fast',
+  headed: false,
+  viewport: { width: 1_280, height: 720 },
+  deviceScaleFactor: 1.5,
+  guard: { noSideEffects: true },
+  output: { skipExport: true, format: 'mp4' },
+  sensitivePermissions: {
+    allowConsequentialActions: true,
+    allowRequests: true,
+    storageState: true,
+  },
+};
+
 describe('run failure recovery', () => {
   let app: FastifyInstance;
   let directory: string;
@@ -96,7 +113,13 @@ describe('run failure recovery', () => {
   const createRun = (
     id: string,
     createdAt: string,
-    options: { failure?: unknown; project?: unknown; projectFile?: boolean; failureStage?: string },
+    options: {
+      failure?: unknown;
+      project?: unknown;
+      projectFile?: boolean;
+      failureStage?: string;
+      recording?: unknown;
+    },
   ): void => {
     const runDir = join(runsDir, id);
     mkdirSync(runDir, { recursive: true });
@@ -114,6 +137,7 @@ describe('run failure recovery', () => {
         viewport: { width: 1_920, height: 1_080 },
         failureStage: options.failureStage ?? 'capture',
         error: 'failed',
+        ...(options.recording === undefined ? {} : { recording: options.recording }),
         ...(options.failure === undefined ? {} : { failure: options.failure }),
       }),
     );
@@ -146,6 +170,10 @@ describe('run failure recovery', () => {
     });
     createRun('prior-interactions', '2026-01-11T00:00:00.000Z', {
       failure: priorInteractionFailure,
+    });
+    createRun('replay-options', '2026-01-12T00:00:00.000Z', {
+      failure: priorInteractionFailure,
+      recording: recordingSnapshot,
     });
     // A shared or crafted run folder that links its project to a file outside
     // the run must never expose that file through Studio.
@@ -380,5 +408,111 @@ describe('run failure recovery', () => {
         { timeout: 20_000 },
       )
       .not.toBe('running');
+  }, 60_000);
+
+  const waitForJob = async (jobId: string): Promise<void> => {
+    await expect
+      .poll(
+        async () => {
+          const job = await app.inject({
+            method: 'GET',
+            url: `/api/jobs/${jobId}`,
+            headers: host,
+          });
+          return (job.json() as { status: string }).status;
+        },
+        { timeout: 20_000 },
+      )
+      .not.toBe('running');
+  };
+
+  const jobCount = async (): Promise<number> => {
+    const jobs = await app.inject({ method: 'GET', url: '/api/jobs', headers: host });
+    return (jobs.json() as { jobs: unknown[] }).jobs.length;
+  };
+
+  it('exposes the stored safe recording options on the run summary', async () => {
+    const runs = await listedRuns();
+    expect(runs.find((run) => run.id === 'replay-options')?.recording).toEqual(recordingSnapshot);
+  });
+
+  it('preserves safe recording options and resets sensitive permissions on confirmed fresh replay', async () => {
+    const beforeRuns = new Set(listRuns(runsDir).map((run) => run.id));
+    const beforeJobs = await jobCount();
+    const response = await retry('replay-options', true, { confirmFreshReplay: true });
+    expect(response.statusCode).toBe(202);
+    const { jobId } = response.json() as { jobId: string };
+    await waitForJob(jobId);
+    expect(await jobCount()).toBe(beforeJobs + 1);
+
+    const created = listRuns(runsDir).filter((run) => !beforeRuns.has(run.id));
+    expect(created).toHaveLength(1);
+    expect(created[0]?.recording).toEqual({
+      schemaVersion: 1,
+      theme: 'light',
+      pace: 'fast',
+      headed: false,
+      viewport: { width: 1_280, height: 720 },
+      deviceScaleFactor: 1.5,
+      guard: { noSideEffects: true },
+      output: { skipExport: true, format: 'mp4' },
+      sensitivePermissions: {
+        allowConsequentialActions: false,
+        allowRequests: false,
+        storageState: false,
+      },
+    });
+  }, 60_000);
+
+  it('requires renewed confirmation before granting consequential actions on retry', async () => {
+    const beforeRuns = new Set(listRuns(runsDir).map((run) => run.id));
+    const beforeJobs = await jobCount();
+    const unconfirmed = await retry('replay-options', true, {
+      confirmFreshReplay: true,
+      allowConsequentialActions: true,
+    });
+    expect(unconfirmed.statusCode).toBe(409);
+    expect(unconfirmed.json()).toMatchObject({
+      code: 'PERMISSION_CONFIRMATION_REQUIRED',
+      requiresPermissionConfirmation: true,
+    });
+    expect((unconfirmed.json() as { error: string }).error).toMatch(
+      /renewed explicit confirmation/,
+    );
+    const malformed = await retry('replay-options', true, {
+      confirmFreshReplay: true,
+      confirmRenewedPermissions: true,
+    });
+    expect(malformed.statusCode).toBe(400);
+    expect(malformed.json()).toMatchObject({ code: 'INVALID_PERMISSION_RENEWAL' });
+    expect(await jobCount()).toBe(beforeJobs);
+    expect(listRuns(runsDir).filter((run) => !beforeRuns.has(run.id))).toHaveLength(0);
+
+    const renewed = await retry('replay-options', true, {
+      confirmFreshReplay: true,
+      allowConsequentialActions: true,
+      confirmRenewedPermissions: true,
+    });
+    expect(renewed.statusCode).toBe(202);
+    const { jobId } = renewed.json() as { jobId: string };
+    await waitForJob(jobId);
+    expect(await jobCount()).toBe(beforeJobs + 1);
+    const created = listRuns(runsDir).filter((run) => !beforeRuns.has(run.id));
+    expect(created).toHaveLength(1);
+    expect(created[0]?.recording).toEqual({
+      schemaVersion: 1,
+      theme: 'light',
+      pace: 'fast',
+      headed: false,
+      viewport: { width: 1_280, height: 720 },
+      deviceScaleFactor: 1.5,
+      guard: { noSideEffects: true },
+      output: { skipExport: true, format: 'mp4' },
+      sensitivePermissions: {
+        allowConsequentialActions: true,
+        allowRequests: false,
+        storageState: false,
+      },
+    });
   }, 60_000);
 });

@@ -8,6 +8,7 @@ const kindLabel: Record<JobSummary['kind'], string> = {
   preview: 'Preview',
   record: 'Recording',
   export: 'Export',
+  regenerate: 'Regeneration',
 };
 
 /**

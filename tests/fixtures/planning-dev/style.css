@@ -1,0 +1,55 @@
+body {
+  font-family: system-ui, sans-serif;
+  margin: 0;
+  color: #1b1f24;
+}
+header {
+  border-bottom: 1px solid #d6dbe1;
+  padding: 0.75rem 2rem;
+}
+nav a {
+  margin-right: 1rem;
+  color: #12496f;
+}
+main {
+  padding: 1.5rem 2rem;
+  max-width: 64rem;
+}
+[hidden] {
+  display: none !important;
+}
+.row {
+  display: flex;
+  gap: 0.75rem;
+  align-items: end;
+  margin: 0.5rem 0;
+  flex-wrap: wrap;
+}
+.muted {
+  color: #5b6672;
+}
+table {
+  border-collapse: collapse;
+  margin-top: 0.75rem;
+}
+td,
+th {
+  border: 1px solid #d6dbe1;
+  padding: 0.3rem 0.7rem;
+}
+dialog {
+  border: 1px solid #d6dbe1;
+  border-radius: 8px;
+  padding: 1rem;
+}
+menu {
+  border: 1px solid #d6dbe1;
+  padding: 0.5rem;
+  width: 14rem;
+}
+menu button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  margin: 0.25rem 0;
+}

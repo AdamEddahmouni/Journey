@@ -4,6 +4,139 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-30
+
+### Security
+
+- Remediated GHSA-p9q2-3w37-w9wr by forcing `minimatch` 11.0.25 through a narrow
+  `pnpm-workspace.yaml` override covering the vulnerable `>=11.0.0 <11.0.25` range. Both the
+  production Studio `@fastify/static` → `glob` chain and the development ESLint and
+  TypeScript-ESLint chains resolve the fixed version; the full-lockfile OSV scan has no findings.
+
+### Added
+
+- Confirmed fresh replay preserves safe recording options (`theme`, `pace`, viewport, device scale
+  factor, visible-browser preference, no-side-effects guard and capture-only output preference) from
+  an optional manifest snapshot. Sensitive permissions are reset: consequential actions require an
+  explicit renewed grant and confirmation, and request allowlists or session-state files are never
+  inherited; output paths always come from a fresh contained run directory. An unchecked renewed-
+  permission checkbox is available for safe retries as well as confirmed fresh replays.
+- Native portrait and square browser capture: `presentation.captureViewport` and the `PRESENTATION_PRESETS`
+  (`landscape` 1920x1080, `portrait` 1080x1920, `square` 1080x1080) pair the output stage with a matching
+  browser viewport. `journey record`, `journey demo`, `journey preview` and `journey generate` accept
+  `--preset`, and Studio presets set the matching capture viewport for browser projects. Portrait and
+  square layouts use a readable vertical design scale, keep the project caption, watermark, captions
+  and overlay text inside the 80% title-safe area, and keep brand marks inside the 90% action-safe
+  area. Existing projects without a capture viewport keep the 1920x1080 scaled layout.
+- Batch watch mode: `journey batch <config> --watch` records once, then watches the config and
+  referenced project files, debounces bursts by 300 ms, coalesces changes during a run into one
+  pending rerun, reloads project lists on config edits and ignores unrelated files. Extra
+  application files or non-recursive directories can be watched with the config's `watchPaths` array
+  or repeatable `--watch-path <path>` flags. Core exports `watchBatchFiles`. Ctrl+C aborts the active
+  cycle, closes the watchers and waits for recording cleanup. `--watch` cannot be combined with
+  `--plan` or `--ci`.
+- Drift-aware watch workflow: `journey batch <config> --watch --drift` compares fresh recordings
+  with existing baselines, records drift for review without auto-accepting baselines, and uses
+  selective regeneration (with full-replay fallback) on project-only edits. `--drift-once` provides
+  a deterministic CI-compatible single pass with an atomic `journey.watch-drift.report`; output,
+  baseline and report paths are ignored to prevent feedback loops, pending change paths are capped,
+  items run serially, and config items can name `baseline` and `sourceRun` paths. Core exports
+  `runWatchDriftCycle`, `runWatchDriftOnce`, `watchDriftBatch` and `writeWatchDriftReport`.
+- Director explanations now name the deterministic `decisionRule` that selected each ranked
+  interaction, give a `rejectionReason` for every rejected alternative, cover dynamic menu and
+  prerequisite interactions, and list excluded, sensitive, disabled, hidden, duplicate and
+  already-satisfied controls under `diagnostics.excludedInteractions`. Scene, decision, goal and
+  prerequisite URLs are redacted like interaction explanations. Added real-browser end-to-end
+  fixtures that align every explanation with the planned step.
+- Demo drift and reviewed repair: `journey drift baseline|compare|accept|rollback|repair` with
+  content-stable baseline identity, automatic run environment metadata (browser version, fonts,
+  viewport, device scale factor, recording options, capture metadata, project identity), semantic
+  step alignment, target-identity and goal-outcome differences, added-step failure, reviewed masks,
+  redacted outcomes, CSP-safe HTML reports, explicit environment-mismatch overrides, and atomic
+  project repair with diff preview, backup and history. Browser runs now record environment
+  metadata in `run.json`; existing projects and runs remain compatible.
+- Selective drift regeneration: `journey drift regenerate <run> --project <repaired> --out <dir>`
+  plans scene dependencies from the source run, reuses unchanged recorded frames when starting
+  state is proven independent, recaptures only affected scenes with real browser capture, and
+  re-composes the video with separate capture and export timings. Uncertain dependencies fall back
+  to a full replay; output is staged atomically with cancellation cleanup, and `--plan-only`
+  exposes the deterministic reuse/recapture plan. Changed scroll offsets, presentation/capture
+  settings and scene regrouping are detected explicitly; regenerated runs record fresh provenance
+  and accept `--app-revision` instead of copying the source run's revision.
+- Intelligent drift repair: `journey drift repair --discover` inspects the current application
+  state in Chromium (or `--snapshot <file>` ranks a saved bounded snapshot) and proposes ranked
+  replacement candidates with reasons from accessible roles and names, related wording, stable
+  attributes, landmarks, heading, relative position, structure, previous interactions and expected
+  outcomes. Results are classified `high-confidence`, `ambiguous` or `unsupported`; hidden,
+  disabled and covered controls are excluded, present or hidden original targets, wrong-outcome
+  failures and targetless actions are blocked, and ambiguous candidates require explicit
+  `--candidate` selection with `--confirm-ambiguous`. Chosen targets are revalidated against the
+  observed snapshot, proposals record candidate provenance, and `journey drift repair-undo` plus
+  `journey drift repair-history` restore and list repair records with stale-undo protection.
+  Paired application-version fixtures measure 5/5 correct high-confidence recoveries and zero false
+  recoveries across nine scenarios; see
+  [repair candidate evaluation](docs/engineering/repair-candidate-evaluation.md).
+- Corrected fixture-tested AI provider adapters for the next milestone: Anthropic Messages now
+  sends `x-api-key` with `anthropic-version: 2023-06-01` instead of a Bearer token, and the default
+  endpoints for xAI, Perplexity and Together now match their documented OpenAI-compatible URLs.
+  Providers remain fixture-tested only, not live-qualified.
+- Selective regeneration benchmarks: `pnpm benchmark:selective` runs paired
+  selective-vs-full-replay workloads with real Chromium and FFmpeg, verifies frame, timeline,
+  semantic outcome, provenance, cache identity and decode invariants, and writes JSON plus
+  Markdown evidence. Added repeated paired cases for small and multiple independent scene changes,
+  a scenario sweep (all-scene change set, navigation and scroll changes, presentation, viewport,
+  session and reorder full-replay fallbacks, cancellation, missing artifacts and cache
+  invalidation) and native portrait/square selective cases. Measured results and limits are
+  recorded in `docs/engineering/selective-regeneration-benchmarks.md`.
+- Public `@journey/sdk` programmatic interface: model-free validation, deterministic and manual
+  planning, recording, export, redacted failure diagnostics and recovery plans, drift baselines,
+  comparison, reviewed repair, regeneration plans, selective regeneration, batch runs, watch
+  workflows, typed progress events, cancellation and capability discovery. State-changing baseline
+  replacement, rollback, repair and replacement regeneration require explicit confirmations.
+  Includes an independent external consumer example (`examples/sdk-consumer`), a packed-consumer
+  verification script with a headless GitHub Actions workflow, and SDK/automation documentation.
+
+- Studio drift workspace: a dedicated workspace and reusable loopback APIs for creating and
+  reviewing baselines, comparing a fresh run with side-by-side, overlay and difference frame
+  views, changed-region bounding boxes, semantic target and objective differences, environment
+  mismatches, reviewed mask editing and region-derived mask proposals, confirmed repair
+  preview/apply on a contained copy, confirmed baseline accept/rollback with history, and
+  background selective regeneration with progress, cancellation, video review and result
+  inspection. New runs appear in Recent runs; server paths remain contained and internal
+  directories are not returned.
+- Studio candidate repair workspace: the drift workspace now discovers ranked replacement
+  candidates for a changed step with confidence and ambiguity labels, evidence and reasons,
+  original versus proposed targets, explicit candidate selection, refusal for ambiguous or
+  unsupported candidates, fresh revalidation before apply, stale-proposal rejection, confirmed
+  apply, repair history and undo, followed by replay and selective regeneration. Added reusable
+  loopback APIs and real-browser tests for recovery, ambiguity, stale rejection, undo and
+  regeneration; paths remain contained and diagnostics redacted.
+- Hardened public `@journey/sdk` consumer contracts: structured validation and cancellation
+  errors, strict option and provider-isolation validation, typed operation results, an export
+  boundary and declaration check, standalone strict TypeScript consumer verification, and a
+  documented decision to keep the package `private` as an explicit publish guard. The SDK remains
+  unpublished and the model-free default is unchanged.
+- Fresh sealed planning evaluation corpus: 13 Northstar fixtures covering overview, dashboard,
+  settings with hidden prerequisites, forms, a three-page workflow, menus, dialogs, auth boundary,
+  search/filter, dynamic content and a negative destructive-control case, evaluated once without
+  tuning. The single qualification run executed 12/12 with 95.8% planned coverage, 87.5% observed
+  coverage, 18/18 objective fulfillment and zero safety, redundancy or execution violations;
+  honest gaps are recorded. A general multi-page workflow transition fix moved `heldout-workflow`
+  from 0% to 100%, taking held-out to 95% planned / 85% observed / 16/16 objective; because that
+  corpus was used to diagnose the fix it is no longer described as untouched for future tuning.
+  See `docs/engineering/held-out-planner-comparison.md`.
+- Expanded planning evaluation corpus with separate development (`tests/fixtures/planning-dev`,
+  10 Harbor cases) and held-out (`tests/fixtures/planning-heldout`, 10 Beacon cases) fixtures
+  covering settings, dashboards, search/filtering, forms, multi-page workflows, menus, dialogs,
+  auth boundaries, hidden prerequisites and dynamic content. Added deterministic planner
+  improvements (stemmed goal matching, navigation-chrome filtering, page-local control matching,
+  objective view budgets, dialog completion, delayed-content settle wait and explicit ARIA roles
+  for hidden menu items) while preserving the original Atlas hard benchmark (8/8 executed,
+  observed/planned coverage 0.875, objective 6/6, zero violations). Pre-fix results (development
+  10/10 executed, 100% planned / 95% observed, 15/15 objective; held-out 10/10 executed, 85%
+  planned / 75% observed, 14/16 objective, zero violations) are preserved in the engineering
+  record alongside the post-fix and sealed results.
+
 ## [0.4.0] - 2026-12-30
 
 Release candidate for the integrated browser product; untagged and unpublished. Desktop agent work remains experimental and is not part of the qualified browser surface. See [docs/release/v0.4.0.md](docs/release/v0.4.0.md).

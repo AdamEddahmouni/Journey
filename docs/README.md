@@ -46,6 +46,7 @@ Changes since the last release are in [CHANGELOG.md](../CHANGELOG.md).
 
 | Version | Date       | State                                                | Notes                              | Evidence                                        |
 | ------- | ---------- | ---------------------------------------------------- | ---------------------------------- | ----------------------------------------------- |
+| `0.5.0` | 2026-12-30 | Release candidate; untagged; unpublished             | [Release notes](release/v0.5.0.md) | -                                               |
 | `0.4.0` | 2026-12-30 | Release candidate; untagged; unpublished             | [Release notes](release/v0.4.0.md) | -                                               |
 | `0.3.0` | 2026-12-18 | Qualified milestone; untagged; npm package published | [Release notes](release/v0.3.0.md) | [Evidence](engineering/v0.3.0-checkpoint-5.md)  |
 | `0.2.0` | 2026-12-15 | Qualified milestone; untagged; unpublished           | [Release notes](release/v0.2.0.md) | [Evidence](release/v0.2.0-approval-register.md) |
@@ -98,11 +99,13 @@ the usage guides.
 | Document                                            | Status  |
 | --------------------------------------------------- | ------- |
 | [Desktop agent (`journey agent`)](usage/agent.md)   | current |
+| [AI providers and API keys](usage/ai-providers.md)  | current |
 | [Public API and package entry points](usage/api.md) | current |
 | [CLI reference](usage/cli-reference.md)             | current |
 | [MCP adapter](usage/mcp.md)                         | current |
 | [Project format](usage/project-format.md)           | current |
 | [Quick start](usage/quick-start.md)                 | current |
+| [SDK and automation guide](usage/sdk.md)            | current |
 | [Studio guide](usage/studio.md)                     | current |
 | [Troubleshooting](usage/troubleshooting.md)         | current |
 
@@ -138,6 +141,7 @@ the usage guides.
 | [0008 - Second capture method for desktop perception](decisions/0008-desktop-capture-method.md)           | current  |
 | [0009 - Desktop project schema version 2](decisions/0009-desktop-project-schema.md)                       | current  |
 | [0010 - Electron desktop shell](decisions/0010-electron-desktop-shell.md)                                 | current  |
+| [0012 - Cloud AI provider adapters and credential handling](decisions/0012-cloud-ai-providers.md)         | current  |
 | [Decision records](decisions/README.md)                                                                   | current  |
 | [NNNN - Short decision title](decisions/template.md)                                                      | template |
 
@@ -145,24 +149,27 @@ the usage guides.
 
 #### Engineering policy
 
-| Document                                                                           | Status  |
-| ---------------------------------------------------------------------------------- | ------- |
-| [AI contribution policy](engineering/ai-contribution-policy.md)                    | current |
-| [Capture cadence benchmark](engineering/capture-benchmark.md)                      | current |
-| [Contributor progression](engineering/contributor-progression.md)                  | current |
-| [Deprecation policy](engineering/deprecation-policy.md)                            | current |
-| [Development workflow](engineering/development-workflow.md)                        | current |
-| [Journey Engineering Standard](engineering/engineering-standard.md)                | current |
-| [OSPS Baseline self-assessment](engineering/osps-baseline-assessment.md)           | current |
-| [Development procedures](engineering/procedures.md)                                | current |
-| [Quality and validation](engineering/quality-and-validation.md)                    | current |
-| [Engineering](engineering/README.md)                                               | current |
-| [Release and maintenance](engineering/release-and-maintenance.md)                  | current |
-| [Development and verification resource profiles](engineering/resource-profiles.md) | current |
-| [RFC and ADR process](engineering/rfc-and-adr-process.md)                          | current |
-| [Repository status](engineering/status.md)                                         | current |
-| [Task coordination and ownership](engineering/task-coordination.md)                | current |
-| [Tooling](engineering/tooling.md)                                                  | current |
+| Document                                                                              | Status  |
+| ------------------------------------------------------------------------------------- | ------- |
+| [AI contribution policy](engineering/ai-contribution-policy.md)                       | current |
+| [Capture cadence benchmark](engineering/capture-benchmark.md)                         | current |
+| [Contributor progression](engineering/contributor-progression.md)                     | current |
+| [Deprecation policy](engineering/deprecation-policy.md)                               | current |
+| [Development workflow](engineering/development-workflow.md)                           | current |
+| [Journey Engineering Standard](engineering/engineering-standard.md)                   | current |
+| [Held-out planner comparison](engineering/held-out-planner-comparison.md)             | current |
+| [OSPS Baseline self-assessment](engineering/osps-baseline-assessment.md)              | current |
+| [Development procedures](engineering/procedures.md)                                   | current |
+| [Quality and validation](engineering/quality-and-validation.md)                       | current |
+| [Engineering](engineering/README.md)                                                  | current |
+| [Release and maintenance](engineering/release-and-maintenance.md)                     | current |
+| [Repair candidate evaluation](engineering/repair-candidate-evaluation.md)             | current |
+| [Development and verification resource profiles](engineering/resource-profiles.md)    | current |
+| [RFC and ADR process](engineering/rfc-and-adr-process.md)                             | current |
+| [Selective regeneration benchmarks](engineering/selective-regeneration-benchmarks.md) | current |
+| [Repository status](engineering/status.md)                                            | current |
+| [Task coordination and ownership](engineering/task-coordination.md)                   | current |
+| [Tooling](engineering/tooling.md)                                                     | current |
 
 #### Active engineering work
 
@@ -225,6 +232,7 @@ the usage guides.
 | [Conventional commit release history](release/conventional-history.md)                             | current  |
 | [Journey v0.3.0 - Instrumented demonstrations](release/v0.3.0.md)                                  | snapshot |
 | [Journey v0.4.0 - Studio first-run, appearance, recovery and contained batches](release/v0.4.0.md) | snapshot |
+| [Journey v0.5.0 - demonstration maintenance development foundation](release/v0.5.0.md)             | snapshot |
 
 #### Release history
 
@@ -255,9 +263,10 @@ the usage guides.
 | [Journey motion identity](../brand/motion-identity.md)                             | current    |
 | [Brand review package (v0.2.0)](../brand/review.md)                                | historical |
 | [Journey examples](../examples/README.md)                                          | current    |
+| [Journey SDK consumer example](../examples/sdk-consumer/README.md)                 | current    |
 | [Independent showcase: Grafana Analytics](../examples/showcases/grafana/README.md) | current    |
 | [Example demonstration videos](../examples/videos/README.md)                       | current    |
 | [Tests](../tests/README.md)                                                        | current    |
 
-_114 documents listed, generated from [manifest.json](manifest.json). See that file for the 7 explicit exemptions._
+_122 documents listed, generated from [manifest.json](manifest.json). See that file for the 7 explicit exemptions._
 <!-- docs-catalog:end -->

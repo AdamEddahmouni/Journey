@@ -6,10 +6,12 @@
  * final video. Also re-exports an existing run without touching the browser.
  */
 
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import {
+  captureViewportForPresentation,
   desktopProjectSchema,
   projectSchema,
   slug,
@@ -56,8 +58,24 @@ import {
   type RunFailure,
   type RunFailureStage,
 } from './failure.js';
+import {
+  createRecordingOptionsSnapshot,
+  DEFAULT_RECORDING_DEVICE_SCALE_FACTOR,
+  MAX_RECORDING_DEVICE_SCALE_FACTOR,
+  MAX_RECORDING_VIEWPORT_HEIGHT,
+  MAX_RECORDING_VIEWPORT_WIDTH,
+  MIN_RECORDING_DEVICE_SCALE_FACTOR,
+  MIN_RECORDING_VIEWPORT_HEIGHT,
+  MIN_RECORDING_VIEWPORT_WIDTH,
+  recordingDeviceScaleFactorSchema,
+  recordingOptionsSnapshotSchema,
+  recordingViewportSchema,
+  type RecordingOptionsSnapshot,
+  type RecordingViewport,
+} from './options.js';
 
 export * from './failure.js';
+export * from './options.js';
 
 export interface RecordOptions {
   /** Directory that receives one subdirectory per run. */
@@ -66,6 +84,10 @@ export interface RecordOptions {
   theme?: ThemeName | undefined;
   /** Demonstration pacing: fast, normal or slow. */
   pace?: Pace | undefined;
+  /** Browser viewport for capture; defaults to the 1920x1080 application viewport. */
+  viewport?: RecordingViewport | undefined;
+  /** Capture device scale factor; defaults to 2 for crisp rendering. */
+  deviceScaleFactor?: number | undefined;
   allowConsequentialActions?: boolean | undefined;
   /** Opt-in no-side-effects guard: block state-changing requests and stop. */
   noSideEffects?: boolean | undefined;
@@ -77,6 +99,33 @@ export interface RecordOptions {
   onProgress?: ((message: string, fraction?: number) => void) | undefined;
   /** Capture only; skip composition and encoding. */
   skipExport?: boolean | undefined;
+  /** Application revision the demonstration targets, when the caller knows it. */
+  appRevision?: string | undefined;
+  /** Synthetic fixture seed, when the application uses deterministic data. */
+  fixtureSeed?: string | undefined;
+}
+
+export interface RunEnvironment {
+  engine: string | null;
+  browserVersion: string | null;
+  deviceScaleFactor: number | null;
+  fonts: string[] | null;
+  appRevision: string | null;
+  fixtureSeed: string | null;
+  recording: {
+    theme: string | null;
+    pace: string | null;
+    headed: boolean | null;
+    skipExport: boolean | null;
+  } | null;
+  capture: {
+    width: number | null;
+    height: number | null;
+    deviceScaleFactor: number | null;
+    fps: number | null;
+    format: string | null;
+    quality: string | null;
+  } | null;
 }
 
 export interface RecordResult {
@@ -160,6 +209,8 @@ export interface RunManifest {
           | undefined;
       }
     | undefined;
+  /** Recording environment captured for deterministic replay and drift. */
+  environment?: RunEnvironment | undefined;
   /** Conservative target recoveries the Actor made, reported for inspection. */
   recoveries?:
     | Array<{
@@ -169,6 +220,12 @@ export interface RunManifest {
         recovered: string;
       }>
     | undefined;
+  /**
+   * Effective safe recording options, stored so a later replay keeps the same
+   * presentation settings. Sensitive permissions are boolean markers only and
+   * are never inherited automatically. Absent on older manifests.
+   */
+  recording?: RecordingOptionsSnapshot | undefined;
 }
 
 export const CAPTURE_VIEWPORT = APPLICATION_VIEWPORT;
@@ -185,6 +242,39 @@ export async function recordProject(
   parseRequestAllowlist(options.allowRequests ?? []);
   // Fail before a browser starts if the requested output cannot be produced.
   assertSupportedStage({ width: project.presentation.width, height: project.presentation.height });
+  const parsedViewport = recordingViewportSchema.safeParse(
+    options.viewport ?? captureViewportForPresentation(project.presentation),
+  );
+  if (!parsedViewport.success) {
+    throw new Error(
+      `Capture viewport must be integers from ${MIN_RECORDING_VIEWPORT_WIDTH}×${MIN_RECORDING_VIEWPORT_HEIGHT} to ${MAX_RECORDING_VIEWPORT_WIDTH}×${MAX_RECORDING_VIEWPORT_HEIGHT}.`,
+    );
+  }
+  const parsedDeviceScale = recordingDeviceScaleFactorSchema.safeParse(
+    options.deviceScaleFactor ?? DEFAULT_RECORDING_DEVICE_SCALE_FACTOR,
+  );
+  if (!parsedDeviceScale.success) {
+    throw new Error(
+      `Device scale factor must be a finite number between ${MIN_RECORDING_DEVICE_SCALE_FACTOR} and ${MAX_RECORDING_DEVICE_SCALE_FACTOR}.`,
+    );
+  }
+  const captureViewport = parsedViewport.data;
+  const deviceScaleFactor = parsedDeviceScale.data;
+  const presentationTheme = options.theme ?? project.presentation.theme;
+  const recording = createRecordingOptionsSnapshot(
+    {
+      ...(options.pace === undefined ? {} : { pace: options.pace }),
+      headed: options.headed,
+      viewport: captureViewport,
+      deviceScaleFactor,
+      noSideEffects: options.noSideEffects,
+      ...(options.allowRequests === undefined ? {} : { allowRequests: options.allowRequests }),
+      allowConsequentialActions: options.allowConsequentialActions,
+      ...(options.storageState === undefined ? {} : { storageState: options.storageState }),
+      skipExport: options.skipExport,
+    },
+    presentationTheme,
+  );
 
   // One run directory per run, never shared: a same-millisecond pair of runs
   // gets a numeric suffix instead of overwriting frames and manifests.
@@ -197,6 +287,8 @@ export async function recordProject(
   mkdirSync(framesDir);
   writeFileSync(join(runDir, 'demo.journey.json'), `${JSON.stringify(project, null, 2)}\n`);
 
+  const requestedTheme = options.theme ?? project.presentation.theme;
+  const requestedPace = options.pace ?? 'normal';
   // One monotonic clock for interactions and browser frames (see clock.ts).
   // It starts with the capture below, not with process or browser setup.
   const manifest: RunManifest = {
@@ -208,7 +300,34 @@ export async function recordProject(
     video: null,
     durationMs: null,
     frames: 0,
-    viewport: CAPTURE_VIEWPORT,
+    viewport: captureViewport,
+    recording,
+    environment: {
+      engine: null,
+      browserVersion: null,
+      deviceScaleFactor,
+      fonts: collectSystemFonts(),
+      appRevision:
+        normalizeEnvironmentString(options.appRevision) ??
+        normalizeEnvironmentString(process.env['JOURNEY_APP_REVISION']),
+      fixtureSeed:
+        normalizeEnvironmentString(options.fixtureSeed) ??
+        normalizeEnvironmentString(process.env['JOURNEY_FIXTURE_SEED']),
+      recording: {
+        theme: requestedTheme,
+        pace: requestedPace,
+        headed: Boolean(options.headed),
+        skipExport: Boolean(options.skipExport),
+      },
+      capture: {
+        width: captureViewport.width,
+        height: captureViewport.height,
+        deviceScaleFactor,
+        fps: project.presentation.fps,
+        format: options.skipExport ? null : 'mp4',
+        quality: 'balanced',
+      },
+    },
   };
   let manifestWritten = false;
   let guard: RequestGuardHandle | undefined;
@@ -252,14 +371,22 @@ export async function recordProject(
   });
   const captureStartedAt = performance.now();
   manifest.timings = { launchMs: elapsedMs(launchStartedAt) };
+  const browserVersion = browser.version();
+  if (manifest.environment !== undefined) {
+    manifest.environment = {
+      ...manifest.environment,
+      browserVersion,
+      engine: `chromium ${browserVersion}`,
+    };
+  }
 
   try {
     const policy = createSafetyPolicy(project.target.url, {
       allowConsequentialActions: options.allowConsequentialActions,
     });
     const context = await newJourneyContext(browser, {
-      viewport: CAPTURE_VIEWPORT,
-      deviceScaleFactor: 2,
+      viewport: captureViewport,
+      deviceScaleFactor,
       storageState: options.storageState,
       guard: {
         approvedOrigins: policy.approvedOrigins,
@@ -274,7 +401,6 @@ export async function recordProject(
       guard !== undefined && options.signal !== undefined
         ? AbortSignal.any([options.signal, guard.signal])
         : (guard?.signal ?? options.signal);
-    const presentationTheme = options.theme ?? project.presentation.theme;
     // The browser paints a white default canvas before the application's own
     // styles load. Seed every document with the stage backdrop so the opening
     // is an intentional neutral transition instead of a white flash. This is
@@ -376,7 +502,7 @@ export async function recordProject(
     const endedAtMs = Math.round(now());
     if (actorInstance.recoveries.length > 0) manifest.recoveries = [...actorInstance.recoveries];
     const timeline: Timeline = {
-      viewport: CAPTURE_VIEWPORT,
+      viewport: captureViewport,
       endedAtMs,
       events: [...actorInstance.recordedEvents],
     };
@@ -545,6 +671,7 @@ export async function previewProject(
   });
   parseRequestAllowlist(options.allowRequests ?? []);
   const clock = createRunClock();
+  const captureViewport = captureViewportForPresentation(project.presentation);
   const policy = createSafetyPolicy(project.target.url, {
     allowConsequentialActions: options.allowConsequentialActions,
   });
@@ -552,7 +679,7 @@ export async function previewProject(
 
   try {
     const context = await newJourneyContext(browser, {
-      viewport: CAPTURE_VIEWPORT,
+      viewport: captureViewport,
       storageState: options.storageState,
       guard: {
         approvedOrigins: policy.approvedOrigins,
@@ -845,6 +972,9 @@ const runManifestSchema = z.object({
   framesBytes: z.number().int().nonnegative().optional(),
   frames: z.number(),
   viewport: z.object({ width: z.number(), height: z.number() }),
+  // An invalid/malformed snapshot is ignored (legacy defaults apply) instead
+  // of hiding the whole run or trusting partial values.
+  recording: recordingOptionsSnapshotSchema.optional().catch(undefined),
   output: z
     .object({
       width: z.number().int().positive(),
@@ -892,6 +1022,34 @@ const runManifestSchema = z.object({
       allowlistedRequests: z.array(
         z.object({ method: z.string(), origin: z.string(), path: z.string() }),
       ),
+    })
+    .optional(),
+  environment: z
+    .object({
+      engine: z.string().nullable(),
+      browserVersion: z.string().nullable(),
+      deviceScaleFactor: z.number().positive().nullable(),
+      fonts: z.array(z.string()).nullable(),
+      appRevision: z.string().nullable(),
+      fixtureSeed: z.string().nullable(),
+      recording: z
+        .object({
+          theme: z.string().nullable(),
+          pace: z.string().nullable(),
+          headed: z.boolean().nullable(),
+          skipExport: z.boolean().nullable(),
+        })
+        .nullable(),
+      capture: z
+        .object({
+          width: z.number().positive().nullable(),
+          height: z.number().positive().nullable(),
+          deviceScaleFactor: z.number().positive().nullable(),
+          fps: z.number().positive().nullable(),
+          format: z.string().nullable(),
+          quality: z.string().nullable(),
+        })
+        .nullable(),
     })
     .optional(),
   recoveries: z
@@ -984,6 +1142,58 @@ function readManifest(path: string): RunManifest | null {
   } catch {
     return null;
   }
+}
+
+function normalizeEnvironmentString(value: string | undefined): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed === '' ? null : trimmed;
+}
+
+/**
+ * Capture the installed font families when fontconfig is available. The
+ * command is fixed, has a short timeout and never fails a recording when the
+ * platform has no fc-list binary. Null means "not recorded", not "no fonts".
+ */
+function collectSystemFonts(): string[] | null {
+  const override = process.env['JOURNEY_FONTS'];
+  if (typeof override === 'string') {
+    const parts = override
+      .split(',')
+      .map((part) => part.trim())
+      .filter((part) => part !== '');
+    return [...new Set(parts)].sort((a, b) => a.localeCompare(b));
+  }
+  const candidates = ['fc-list'];
+  const fontConfigPath = process.env['FONTCONFIG_PATH'];
+  if (typeof fontConfigPath === 'string' && fontConfigPath.trim() !== '') {
+    // A relocatable user-local sysroot sets FONTCONFIG_PATH to <root>/etc/fonts.
+    const root = dirname(dirname(resolve(fontConfigPath)));
+    const sibling = join(root, 'usr', 'bin', 'fc-list');
+    if (existsSync(sibling)) candidates.push(sibling);
+  }
+  if (existsSync('/usr/bin/fc-list')) candidates.push('/usr/bin/fc-list');
+  for (const binary of candidates) {
+    try {
+      const output = execFileSync(binary, ['--format=%{family}\n'], {
+        encoding: 'utf8',
+        timeout: 2_000,
+        maxBuffer: 1024 * 1024,
+        stdio: ['ignore', 'pipe', 'ignore'],
+      });
+      const families = new Set<string>();
+      for (const line of output.split(/\r?\n/)) {
+        for (const family of line.split(',')) {
+          const trimmed = family.trim();
+          if (trimmed !== '') families.add(trimmed);
+        }
+      }
+      if (families.size > 0) return [...families].sort((a, b) => a.localeCompare(b));
+    } catch {
+      // Try the next known location; a missing fontconfig binary means unknown.
+    }
+  }
+  return null;
 }
 
 /**

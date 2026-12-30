@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Harbor - Request form</title>
+    <link rel="stylesheet" href="/planning-dev/style.css" />
+  </head>
+  <body>
+    <header>
+      <nav aria-label="Primary">
+        <a href="/planning-dev/dashboard.html">Dashboard</a>
+        <a href="/planning-dev/settings.html">Settings</a>
+        <a href="/planning-dev/forms.html">Request form</a>
+        <a href="/planning-dev/onboarding.html">Onboarding</a>
+        <a href="/planning-dev/menus.html">Actions and sharing</a>
+        <a href="/planning-dev/signin.html">Sign in</a>
+        <a href="/planning-dev/live.html">Live updates</a>
+      </nav>
+    </header>
+    <main>
+      <h1>New request form</h1>
+      <p class="muted">Describe the work so the team can triage it.</p>
+      <form>
+        <div class="row">
+          <label for="full-name">Full name</label>
+          <input id="full-name" type="text" />
+        </div>
+        <div class="row">
+          <label for="work-email">Work email</label>
+          <input id="work-email" type="email" />
+        </div>
+        <div class="row">
+          <label for="request-type">Request type</label>
+          <select id="request-type">
+            <option value="bug">Bug report</option>
+            <option value="feature">Feature request</option>
+            <option value="question">Billing question</option>
+          </select>
+        </div>
+        <div class="row">
+          <input id="include-examples" type="checkbox" />
+          <label for="include-examples">Include examples</label>
+        </div>
+        <div class="row">
+          <label for="project-notes">Project notes</label>
+          <textarea id="project-notes" rows="3" cols="50"></textarea>
+        </div>
+        <div class="row">
+          <button type="submit">Send request</button>
+          <button type="button">Save draft</button>
+        </div>
+      </form>
+    </main>
+  </body>
+</html>

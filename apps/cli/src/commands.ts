@@ -5,10 +5,20 @@ import { createInterface } from 'node:readline/promises';
 import {
   agentPlatform,
   aiEndpointIssue,
+  aiProviderConfigProblem,
+  aiProviderFromEnv,
+  aiProviderName,
   loadBatchConfig,
   MAX_BATCH_CONCURRENCY,
   runBatch,
-  aiProviderFromEnv,
+  runWatchDriftOnce,
+  watchBatchFiles,
+  watchDriftBatch,
+  type BatchReport,
+  type BatchWatcher,
+  type LoadedBatchConfig,
+  type WatchDriftBatchHandle,
+  type WatchDriftCycleReport,
   checkChromium,
   createDesktopRuntime,
   createModelPlanner,
@@ -56,12 +66,14 @@ import {
 } from '@journey/core';
 import {
   DEFAULT_PRESENTATION,
+  PRESENTATION_PRESETS,
   describeTarget,
   parseAgentSession,
   parseProject,
   projectSchema,
   serializeProjectJsonSchema,
   stepSchema,
+  type PresentationPreset,
   type ProjectSchemaVersion,
   type AgentAction,
   type JourneyProject,
@@ -77,6 +89,7 @@ import {
 } from './completions.js';
 import { buildDemoProject, loadDemoTemplate, openInBrowser, startDemoServer } from './demo.js';
 import { runMcpServer } from './mcp.js';
+import { registerDriftCommands } from './drift.js';
 import { registerVerifyCommands } from './verify.js';
 
 /**
@@ -118,6 +131,7 @@ export function registerCommands(program: Command): void {
     .option('-o, --out <dir>', 'runs directory', 'artifacts/runs')
     .option('--pace <pace>', 'fast | normal | slow', 'fast')
     .option('--theme <theme>', 'light | dark')
+    .option('--preset <preset>', 'landscape | portrait | square native capture and stage')
     .option('--headed', 'show the browser while recording')
     .option('--no-export', 'capture only; do not compose a video')
     .option('--port <port>', 'local port for the sample app (default: a free port)')
@@ -128,6 +142,7 @@ export function registerCommands(program: Command): void {
         out: string;
         pace?: string;
         theme?: string;
+        preset?: string;
         headed?: boolean;
         export?: boolean;
         port?: string;
@@ -136,6 +151,7 @@ export function registerCommands(program: Command): void {
       }) => {
         // Parse every option before starting the server so a bad value fails fast.
         const port = options.port === undefined ? 0 : parsePort(options.port);
+        const preset = parsePreset(options.preset);
         if (options.serve) {
           // A long-running server never reaches the single CI document.
           if (runtime.ci) {
@@ -168,7 +184,7 @@ export function registerCommands(program: Command): void {
         }
         const server = await startDemoServer({ port });
         try {
-          const project = buildDemoProject(template, server.url);
+          const project = applyPresentationPreset(buildDemoProject(template, server.url), preset);
           runtime.info(`Serving the bundled Signal sample at ${server.url}`);
           const run = await recordFromOptions(
             runtime,
@@ -427,6 +443,7 @@ export function registerCommands(program: Command): void {
       .command('preview <file>')
       .description('Execute a visible preview')
       .option('--headless', 'run without a visible browser')
+      .option('--preset <preset>', 'landscape | portrait | square native capture viewport')
       .option('--allow-consequential-actions', 'permit clicks the safety policy blocks by default')
       .option(
         '--storage-state <file>',
@@ -437,11 +454,12 @@ export function registerCommands(program: Command): void {
       file: string,
       options: SideEffectOptions & {
         headless?: boolean;
+        preset?: string;
         allowConsequentialActions?: boolean;
         storageState?: string;
       },
     ) => {
-      const project = readProject(file);
+      const project = applyPresentationPreset(readProject(file), parsePreset(options.preset));
       const sideEffects = sideEffectSettings(options);
       runtime.progress(`Previewing ${project.name}`);
       const result = await withInterruptCancellation((signal) =>
@@ -476,11 +494,16 @@ export function registerCommands(program: Command): void {
           .option('--no-export', 'capture only; do not compose a video'),
       ),
     ),
-  ).action(async (file: string, options: RecordOptions & { out: string; export?: boolean }) => {
-    const project = readProject(file);
-    const run = await recordFromOptions(runtime, project, options, options.export === false);
-    runtime.report('record', { ok: true, result: run });
-  });
+  ).action(
+    async (
+      file: string,
+      options: RecordOptions & { out: string; export?: boolean; preset?: string },
+    ) => {
+      const project = readProject(file);
+      const run = await recordFromOptions(runtime, project, options, options.export === false);
+      runtime.report('record', { ok: true, result: run });
+    },
+  );
 
   program
     .command('batch <config>')
@@ -489,10 +512,35 @@ export function registerCommands(program: Command): void {
     .option('--report <file>', 'write the JSON batch report')
     .option('--no-export', 'capture only; do not compose videos')
     .option('--plan', 'print the resolved batch plan without recording')
+    .option('--watch', 'watch config and project files; re-record after debounced changes')
+    .option(
+      '--drift',
+      'use drift-aware comparison and selective regeneration (with --watch or --drift-once)',
+    )
+    .option(
+      '--drift-once',
+      'run one deterministic drift-aware cycle and exit (CI-compatible single pass)',
+    )
+    .option('--full-replay', 'force a full recording instead of selective project regeneration')
+    .option(
+      '--watch-path <path>',
+      'extra application file or directory to watch (repeatable; requires --watch)',
+      (value: string, previous: string[] = []) => [...previous, value],
+    )
     .action(
       async (
         config: string,
-        options: { concurrency?: string; report?: string; export?: boolean; plan?: boolean },
+        options: {
+          concurrency?: string;
+          report?: string;
+          export?: boolean;
+          plan?: boolean;
+          watch?: boolean;
+          drift?: boolean;
+          driftOnce?: boolean;
+          fullReplay?: boolean;
+          watchPath?: string[];
+        },
       ) => {
         const configPath = resolve(config);
         if (!existsSync(configPath)) fail(`Batch config not found: ${configPath}.`);
@@ -503,6 +551,28 @@ export function registerCommands(program: Command): void {
           return fail(error instanceof Error ? error.message : String(error));
         }
         const concurrency = parseBatchConcurrency(options.concurrency, loaded.concurrency);
+        const driftMode = options.drift === true || options.driftOnce === true;
+        if (options.plan && (options.watch || driftMode)) {
+          fail('--plan cannot be combined with --watch or drift mode.');
+        }
+        if (options.watch && options.driftOnce) {
+          fail('--drift-once cannot be combined with --watch.');
+        }
+        if (!options.watch && (options.watchPath?.length ?? 0) > 0) {
+          fail('--watch-path requires --watch.');
+        }
+        if (options.watch && runtime.ci) {
+          fail('--watch cannot be combined with --ci; run it in a terminal.');
+        }
+        if (options.fullReplay && !driftMode) {
+          fail('--full-replay requires --drift or --drift-once.');
+        }
+        if (driftMode && options.export === false) {
+          fail('--no-export cannot be combined with --drift or --drift-once.');
+        }
+        if (options.drift && !options.watch && !options.driftOnce) {
+          fail('--drift requires --watch or --drift-once.');
+        }
         if (options.plan) {
           runtime.info(
             `Batch plan: ${loaded.items.length} project(s), concurrency ${concurrency}.`,
@@ -516,43 +586,38 @@ export function registerCommands(program: Command): void {
           });
           return;
         }
+        if (options.driftOnce) {
+          await runBatchDriftOnce(runtime, loaded, options);
+          return;
+        }
+        if (options.watch) {
+          if (options.drift) {
+            await runBatchDriftWatch(runtime, configPath, options);
+            return;
+          }
+          await runBatchWatch(
+            runtime,
+            configPath,
+            options,
+            options.concurrency === undefined ? undefined : concurrency,
+          );
+          return;
+        }
         runtime.info(
           `Recording ${loaded.items.length} project(s) with concurrency ${concurrency}.`,
         );
         const report = await withInterruptCancellation((signal) =>
-          runBatch(
-            loaded.items,
-            (item, context) => {
-              const project = readProject(item.projectPath);
-              return recordProject(project, {
-                outputDir: item.outputDir,
-                skipExport: options.export === false,
-                signal: context.signal,
-                onProgress: (message) => runtime.info(`[${item.id}] ${message}`),
-              });
-            },
-            {
-              concurrency,
-              signal,
-              onEvent: (event) => {
-                if (event.type === 'complete') {
-                  runtime.info(
-                    `Completed ${event.id} in ${(event.elapsedMs / 1_000).toFixed(1)} s`,
-                  );
-                } else if (event.type === 'fail') {
-                  runtime.info(`Failed ${event.id}: ${event.error}`);
-                } else if (event.type === 'skip') {
-                  runtime.info(`Skipped ${event.id}: ${event.error}`);
-                }
-              },
-            },
-          ),
+          executeBatch({
+            loaded,
+            concurrency,
+            skipExport: options.export === false,
+            reportFile: options.report,
+            signal,
+            info: (message) => runtime.info(message),
+          }),
         );
         if (options.report !== undefined) {
-          const reportPath = resolve(options.report);
-          mkdirSync(dirname(reportPath), { recursive: true });
-          writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`);
-          runtime.info(`Wrote batch report to ${reportPath}`);
+          runtime.info(`Wrote batch report to ${resolve(options.report)}`);
         }
         runtime.info(
           `\nBatch complete: ${report.completed} completed, ${report.failed} failed, ${report.skipped} skipped in ${(report.elapsedMs / 1_000).toFixed(1)} s.`,
@@ -725,7 +790,8 @@ export function registerCommands(program: Command): void {
   ).action(
     async (
       url: string,
-      options: PlanOptions & RecordOptions & { name: string; out: string; yes?: boolean },
+      options: PlanOptions &
+        RecordOptions & { name: string; out: string; yes?: boolean; preset?: string },
     ) => {
       runtime.progress(`Planning demonstration for ${url}`);
       const result = await planFromOptions(runtime, url, options);
@@ -944,6 +1010,7 @@ export function registerCommands(program: Command): void {
     .action((project?: string) => runDoctor(runtime, project));
 
   registerVerifyCommands(program, runtime);
+  registerDriftCommands(program, runtime);
 
   const session = program
     .command('session')
@@ -1176,6 +1243,7 @@ function addRecordingOptions(command: Command): Command {
   return command
     .option('--theme <theme>', 'light | dark')
     .option('--pace <pace>', 'fast | normal | slow')
+    .option('--preset <preset>', 'landscape | portrait | square native capture and stage')
     .option('--headed', 'show the browser while recording')
     .option('--allow-consequential-actions', 'permit clicks the safety policy blocks by default');
 }
@@ -1261,10 +1329,11 @@ function readManualSteps(file: string): JourneyStep[] {
 
 async function recordFromOptions(
   runtime: CliRuntime,
-  project: JourneyProject,
-  options: RecordOptions & { out: string },
+  projectInput: JourneyProject,
+  options: RecordOptions & { out: string; preset?: string },
   skipExport = false,
 ): Promise<RecordResult> {
+  const project = applyPresentationPreset(projectInput, parsePreset(options.preset));
   const sideEffects = sideEffectSettings(options);
   const run = await withInterruptCancellation((signal) =>
     recordProject(project, {
@@ -1392,6 +1461,276 @@ function parsePlannerMode(value: string): PlannerMode {
   return fail(`Unknown planner "${value}". Use automatic, ai or manual.`);
 }
 
+interface ExecuteBatchOptions {
+  loaded: LoadedBatchConfig;
+  concurrency: number;
+  skipExport: boolean;
+  reportFile: string | undefined;
+  signal: AbortSignal;
+  info: (message: string) => void;
+}
+
+/**
+ * Record every item of a loaded batch config and optionally write the JSON
+ * report. The direct and watch commands share this worker, progress logging
+ * and report writing so their recording behavior cannot diverge.
+ */
+async function executeBatch(options: ExecuteBatchOptions): Promise<BatchReport<RecordResult>> {
+  const { loaded, concurrency, skipExport, reportFile, signal, info } = options;
+  const report = await runBatch(
+    loaded.items,
+    (item, context) => {
+      const project = readProject(item.projectPath);
+      return recordProject(project, {
+        outputDir: item.outputDir,
+        skipExport,
+        signal: context.signal,
+        onProgress: (message) => info(`[${item.id}] ${message}`),
+      });
+    },
+    {
+      concurrency,
+      signal,
+      onEvent: (event) => {
+        if (event.type === 'complete') {
+          info(`Completed ${event.id} in ${(event.elapsedMs / 1_000).toFixed(1)} s`);
+        } else if (event.type === 'fail') {
+          info(`Failed ${event.id}: ${event.error}`);
+        } else if (event.type === 'skip') {
+          info(`Skipped ${event.id}: ${event.error}`);
+        }
+      },
+    },
+  );
+  if (reportFile !== undefined) {
+    const reportPath = resolve(reportFile);
+    mkdirSync(dirname(reportPath), { recursive: true });
+    writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`);
+  }
+  return report;
+}
+
+/**
+ * Watch a batch config and its referenced projects. Each debounced change
+ * runs one recording cycle at a time through the same executeBatch worker as
+ * the direct command. Ctrl+C aborts the active cycle and waits for its
+ * browser/encoder cleanup before the command returns.
+ */
+async function runBatchDriftOnce(
+  runtime: CliRuntime,
+  loaded: LoadedBatchConfig,
+  options: { report?: string; export?: boolean; fullReplay?: boolean },
+): Promise<void> {
+  const report = await withInterruptCancellation((signal) =>
+    runWatchDriftOnce({
+      items: loaded.items,
+      skipExport: options.export === false,
+      forceFullReplay: options.fullReplay === true,
+      signal,
+      ...(options.report === undefined ? {} : { reportPath: resolve(options.report) }),
+      onProgress: (message) => runtime.info(message),
+    }),
+  );
+  if (options.report !== undefined) {
+    runtime.info(`Wrote drift cycle report to ${resolve(options.report)}`);
+  }
+  runtime.info(
+    `Drift cycle: ${report.completed} completed, ${report.failed} failed, ${report.skipped} skipped, ${report.driftDetected} requiring review in ${(report.elapsedMs / 1_000).toFixed(1)} s.`,
+  );
+  for (const item of report.items) {
+    if (item.status === 'failed') {
+      runtime.info(`[${item.id}] failed: ${item.error ?? 'unknown error'}`);
+    } else if (item.status === 'completed') {
+      const detail =
+        item.outcome === 'drift-detected'
+          ? `drift requires review (${item.drift?.classification ?? 'changed'})`
+          : item.outcome;
+      runtime.info(`[${item.id}] ${item.action}: ${detail}`);
+    }
+  }
+  const ok =
+    report.failed === 0 && report.driftDetected === 0 && report.skipped === 0 && !report.cancelled;
+  if (!ok) {
+    runtime.report('batch', {
+      ok: false,
+      error: new Error(
+        report.cancelled
+          ? 'Drift cycle was cancelled.'
+          : `Drift cycle finished with ${report.failed} failed, ${report.skipped} skipped and ${report.driftDetected} item(s) requiring review.`,
+      ),
+      result: report,
+    });
+  } else {
+    runtime.report('batch', { ok: true, result: report });
+  }
+}
+
+/**
+ * Drift-aware watch: observe changes, debounce, compare against existing
+ * baselines and regenerate affected media. Baselines are never accepted here;
+ * use `journey drift accept` after review.
+ */
+async function runBatchDriftWatch(
+  runtime: CliRuntime,
+  configPath: string,
+  options: { report?: string; export?: boolean; fullReplay?: boolean; watchPath?: string[] },
+): Promise<void> {
+  const abort = new AbortController();
+  let stopped = false;
+  let resolveStop: (() => void) | undefined;
+  const stopPromise = new Promise<void>((resolve) => {
+    resolveStop = resolve;
+  });
+  let handle: WatchDriftBatchHandle | undefined;
+  const stop = (): void => {
+    if (stopped) return;
+    stopped = true;
+    abort.abort();
+    handle?.close();
+    resolveStop?.();
+  };
+  process.once('SIGINT', stop);
+  process.once('SIGTERM', stop);
+  try {
+    handle = watchDriftBatch({
+      configPath,
+      loadItems: () => loadBatchConfig(configPath).items,
+      loadWatchPaths: () => loadBatchConfig(configPath).watchPaths,
+      extraWatchPaths: (options.watchPath ?? []).map((watchPath) => resolve(watchPath)),
+      skipExport: options.export === false,
+      forceFullReplay: options.fullReplay === true,
+      signal: abort.signal,
+      ...(options.report === undefined ? {} : { reportPath: resolve(options.report) }),
+      debounceMs: 300,
+      onProgress: (message) => runtime.info(`[watch] ${message}`),
+      onCycle: (report: WatchDriftCycleReport) => {
+        const review = report.driftDetected > 0 ? `, ${report.driftDetected} requiring review` : '';
+        const failure = report.error === undefined ? '' : `: ${report.error}`;
+        runtime.info(
+          `[watch] drift cycle ${report.cycle}: ${report.completed} completed, ${report.failed} failed, ${report.skipped} skipped${review} in ${(report.elapsedMs / 1_000).toFixed(1)} s${failure}`,
+        );
+        for (const item of report.items) {
+          if (item.status === 'failed') {
+            runtime.info(`[watch] ${item.id}: failed: ${item.error ?? 'unknown error'}`);
+          } else if (item.status === 'completed' && item.action !== 'none') {
+            const drift =
+              item.outcome === 'drift-detected'
+                ? ` (${item.drift?.classification ?? 'changed'}; review needed)`
+                : '';
+            runtime.info(`[watch] ${item.id}: ${item.action} ${item.outcome}${drift}`);
+          }
+        }
+      },
+      onError: (error) =>
+        runtime.info(`[watch] ${error instanceof Error ? error.message : String(error)}`),
+    });
+    const watched = handle.watchedDirectories().length;
+    runtime.info(
+      `[watch] Watching ${watched} director${watched === 1 ? 'y' : 'ies'} with drift checks. Press Ctrl+C to stop.`,
+    );
+    await stopPromise;
+  } finally {
+    handle?.close();
+    process.off('SIGINT', stop);
+    process.off('SIGTERM', stop);
+    // Wait for browser, encoder and regeneration cleanup of an interrupted cycle.
+    await handle?.idle().catch(() => {});
+  }
+}
+
+async function runBatchWatch(
+  runtime: CliRuntime,
+  configPath: string,
+  options: { report?: string; export?: boolean; watchPath?: string[] },
+  concurrencyOverride: number | undefined,
+): Promise<void> {
+  const abort = new AbortController();
+  let stopped = false;
+  let resolveStop: (() => void) | undefined;
+  const stopPromise = new Promise<void>((resolve) => {
+    resolveStop = resolve;
+  });
+  let watcher: BatchWatcher | undefined;
+  let activeCycle: Promise<void> | undefined;
+  const stop = (): void => {
+    if (stopped) return;
+    stopped = true;
+    abort.abort();
+    watcher?.close();
+    resolveStop?.();
+  };
+  process.once('SIGINT', stop);
+  process.once('SIGTERM', stop);
+  const cycle = async (label: string): Promise<void> => {
+    if (stopped) return;
+    let current: LoadedBatchConfig;
+    try {
+      current = loadBatchConfig(configPath);
+    } catch (error) {
+      runtime.info(`[watch] ${error instanceof Error ? error.message : String(error)}`);
+      return;
+    }
+    const concurrency = concurrencyOverride ?? current.concurrency;
+    runtime.info(
+      `[watch] ${label}: recording ${current.items.length} project(s) with concurrency ${concurrency}.`,
+    );
+    const report = await executeBatch({
+      loaded: current,
+      concurrency,
+      skipExport: options.export === false,
+      reportFile: options.report,
+      signal: abort.signal,
+      info: (message) => runtime.info(message),
+    });
+    runtime.info(
+      `[watch] batch complete: ${report.completed} completed, ${report.failed} failed, ${report.skipped} skipped in ${(report.elapsedMs / 1_000).toFixed(1)} s.`,
+    );
+  };
+  const runCycle = (label: string): Promise<void> => {
+    const current = cycle(label);
+    const tracked = current.finally(() => {
+      if (activeCycle === tracked) activeCycle = undefined;
+    });
+    activeCycle = tracked;
+    return tracked;
+  };
+  try {
+    watcher = watchBatchFiles({
+      configPath,
+      loadProjects: () => loadBatchConfig(configPath).items.map((item) => item.projectPath),
+      loadWatchPaths: () => {
+        const current = loadBatchConfig(configPath);
+        const cliPaths = (options.watchPath ?? []).map((watchPath) => resolve(watchPath));
+        return [...current.watchPaths, ...cliPaths];
+      },
+      debounceMs: 300,
+      initialRun: () => runCycle('initial recording'),
+      onChange: async (change) => {
+        if (stopped) return;
+        const changedParts: string[] = [];
+        if (change.configChanged) changedParts.push('config');
+        if (change.projectPaths.length > 0) changedParts.push('project');
+        if (change.watchPaths.length > 0) changedParts.push('application');
+        const reason = `${changedParts.length > 0 ? changedParts.join('/') : 'watched'} changed`;
+        await runCycle(`${reason} (${change.paths.length} path(s))`);
+      },
+      onError: (error) =>
+        runtime.info(`[watch] ${error instanceof Error ? error.message : String(error)}`),
+    });
+    const watched = watcher.watchedDirectories().length;
+    runtime.info(
+      `[watch] Watching ${watched} director${watched === 1 ? 'y' : 'ies'}. Press Ctrl+C to stop.`,
+    );
+    await stopPromise;
+  } finally {
+    watcher?.close();
+    process.off('SIGINT', stop);
+    process.off('SIGTERM', stop);
+    // Wait for browser and encoder cleanup of an interrupted cycle.
+    await activeCycle?.catch(() => {});
+  }
+}
+
 function parseBatchConcurrency(value: string | undefined, fallback: number): number {
   if (value === undefined) return fallback;
   const parsed = Number(value);
@@ -1419,6 +1758,30 @@ function parsePace(value: string | undefined): Pace | undefined {
   if (value === undefined) return undefined;
   if (value === 'fast' || value === 'normal' || value === 'slow') return value;
   return fail(`Unknown pace "${value}". Use fast, normal or slow.`);
+}
+
+function parsePreset(value: string | undefined): PresentationPreset | undefined {
+  if (value === undefined) return undefined;
+  if (value === 'landscape' || value === 'portrait' || value === 'square') return value;
+  return fail(`Unknown preset "${value}". Use landscape, portrait or square.`);
+}
+
+/** Apply a native stage + capture viewport preset without changing other settings. */
+function applyPresentationPreset(
+  project: JourneyProject,
+  preset: PresentationPreset | undefined,
+): JourneyProject {
+  if (preset === undefined) return project;
+  const selected = PRESENTATION_PRESETS[preset];
+  return projectSchema.parse({
+    ...project,
+    presentation: {
+      ...project.presentation,
+      width: selected.width,
+      height: selected.height,
+      captureViewport: { ...selected.captureViewport },
+    },
+  });
 }
 
 function parseVideoFormat(value: string | undefined): VideoFormat | undefined {
@@ -1508,6 +1871,11 @@ function discloseAi(
   disclosure: AiDisclosure = PLANNER_DISCLOSURE,
 ): void {
   if (!ai) {
+    const problem = aiProviderConfigProblem();
+    if (problem) {
+      runtime.info(`${disclosure.flow}: ${problem}`);
+      return;
+    }
     runtime.info(`${disclosure.flow}: no provider configured; using deterministic planning.`);
     return;
   }
@@ -1524,7 +1892,7 @@ function discloseAi(
     return;
   }
   runtime.info(
-    `${disclosure.flow}: sending ${disclosure.payload} to ${origin} (${local ? 'local model endpoint' : 'remote AI provider'}).`,
+    `${disclosure.flow}: sending ${disclosure.payload} to ${origin} (${local ? 'local model endpoint' : 'remote AI provider'}; ${aiProviderName(ai)}).`,
   );
   // The API key travels in the same request: say so when it is not encrypted.
   if (!local && origin.startsWith('http://')) {
@@ -1560,17 +1928,25 @@ function runDoctor(runtime: CliRuntime, projectFile?: string): void {
     hint: chromium.hint,
   });
 
-  // Optional AI configuration: unset is fine, a malformed or insecure endpoint is not.
+  // Optional AI configuration: unset is fine, a malformed or incomplete one is not.
   const ai = aiProviderFromEnv();
   if (ai) {
     const { origin } = describeAiEndpoint(ai.baseUrl);
     const issue = aiEndpointIssue(ai.baseUrl);
     checks.push({
-      name: `AI planner endpoint ${origin ?? `(invalid URL: ${ai.baseUrl})`}`,
+      name: `AI planner endpoint ${origin ?? `(invalid URL: ${ai.baseUrl})`} (${aiProviderName(ai)})`,
       ok: origin !== null && issue === null,
-      hint:
-        issue ?? 'Set JOURNEY_AI_BASE_URL to a valid http(s) endpoint, or unset the AI variables.',
+      hint: issue ?? 'Set the provider endpoint to a valid http(s) URL, or unset the AI variables.',
     });
+  } else {
+    const problem = aiProviderConfigProblem();
+    if (problem) {
+      checks.push({
+        name: 'AI planner configuration',
+        ok: false,
+        hint: problem,
+      });
+    }
   }
 
   if (projectFile) {
@@ -1719,8 +2095,11 @@ export async function runAgentCommand(
   } else {
     const ai = aiProviderFromEnv();
     if (!ai) {
+      const problem = aiProviderConfigProblem();
       fail(
-        'The agent needs a model. Configure an OpenAI-compatible endpoint (JOURNEY_AI_*) or pass --script.',
+        problem
+          ? `The agent needs a model: ${problem}`
+          : 'The agent needs a model. Configure an AI provider (JOURNEY_AI_PROVIDER or JOURNEY_AI_*) or pass --script.',
       );
     }
     discloseAi(runtime, ai, AGENT_DISCLOSURE);

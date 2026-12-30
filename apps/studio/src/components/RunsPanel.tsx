@@ -1,11 +1,9 @@
 import type { RecoveryAction } from '@journey/core';
-import type { RunSummary } from '@shared/types';
+import type { RetryRunRequest, RunSummary } from '@shared/types';
 import { useState } from 'react';
 
 const secondaryButton =
   'inline-flex min-h-7 items-center rounded border border-line-strong px-2 py-0.5 text-xs hover:border-line-hover disabled:opacity-40';
-
-type RetryOptions = { confirmFreshReplay?: boolean };
 
 /**
  * Recorded runs: play an existing video, re-export it in the currently
@@ -32,7 +30,7 @@ export function RunsPanel({
   onRefresh: () => void;
   onPlay: (run: RunSummary) => void;
   onExport: (runId: string) => void;
-  onRetry: (runId: string, options?: RetryOptions) => void;
+  onRetry: (runId: string, options?: RetryRunRequest) => void;
   onOpenProject: (runId: string, stepIndex?: number) => void;
   onReplan: (runId: string) => void;
 }) {
@@ -133,7 +131,7 @@ function RunFailureDetails({
 }: {
   run: RunSummary;
   busy: boolean;
-  onRetry: (runId: string, options?: RetryOptions) => void;
+  onRetry: (runId: string, options?: RetryRunRequest) => void;
   onExport: (runId: string) => void;
   onOpenProject: (runId: string, stepIndex?: number) => void;
   onReplan: (runId: string) => void;
@@ -141,6 +139,7 @@ function RunFailureDetails({
   const failure = run.failure;
   const recovery = run.recovery;
   const [confirmingFreshReplay, setConfirmingFreshReplay] = useState(false);
+  const [renewConsequential, setRenewConsequential] = useState(false);
   if (!failure || !recovery) return null;
   const option = (action: RecoveryAction) =>
     recovery.options.find((candidate) => candidate.action === action);
@@ -152,6 +151,7 @@ function RunFailureDetails({
   const replan = option('replan');
   const openProject = option('open-project');
   const retryBlocked = recovery.blocked.find((block) => block.action === 'retry');
+  const recording = run.recording;
   return (
     <div
       role="group"
@@ -175,6 +175,25 @@ function RunFailureDetails({
           running again.
         </p>
       )}
+      {recording?.sensitivePermissions.allowConsequentialActions && !confirmingFreshReplay && (
+        <div className="grid gap-1">
+          <p className="text-warning">
+            Consequential-action permission is not inherited. Enable it again only with an explicit
+            renewed confirmation.
+          </p>
+          {retry && (
+            <label className="flex items-center gap-2 text-xs text-ink">
+              <input
+                type="checkbox"
+                checked={renewConsequential}
+                onChange={(event) => setRenewConsequential(event.target.checked)}
+                aria-label={`Renew consequential action permission for run ${run.id}`}
+              />
+              Allow purchase/delete actions for this replay
+            </label>
+          )}
+        </div>
+      )}
       {freshReplay && !confirmingFreshReplay && (
         <p className="text-warning">
           Earlier completed steps may have changed the application. A fresh replay will run those
@@ -188,6 +207,41 @@ function RunFailureDetails({
           className="grid gap-1 rounded border border-warning-border bg-warning-soft px-2 py-1.5"
         >
           <p className="text-warning">{freshReplay.reason}</p>
+          {recording && (
+            <p className="text-muted">
+              Keeps theme {recording.theme}, pace {recording.pace}, {recording.viewport.width}×
+              {recording.viewport.height} at {recording.deviceScaleFactor}x scale, and{' '}
+              {recording.output.skipExport ? 'capture-only output' : 'video export'}.
+            </p>
+          )}
+          {recording?.sensitivePermissions.allowConsequentialActions && (
+            <>
+              <p className="text-warning">
+                Consequential actions stay off unless you renew permission for this replay.
+              </p>
+              <label className="flex items-center gap-2 text-xs text-ink">
+                <input
+                  type="checkbox"
+                  checked={renewConsequential}
+                  onChange={(event) => setRenewConsequential(event.target.checked)}
+                  aria-label={`Renew consequential action permission for run ${run.id}`}
+                />
+                Allow purchase/delete actions for this replay
+              </label>
+            </>
+          )}
+          {recording?.sensitivePermissions.allowRequests && (
+            <p className="text-warning">
+              The original request allowlist is not carried forward. Re-record if those requests are
+              still needed.
+            </p>
+          )}
+          {recording?.sensitivePermissions.storageState && (
+            <p className="text-warning">
+              The original saved session state is not carried forward. Sign in or provide session
+              state again.
+            </p>
+          )}
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
@@ -196,7 +250,13 @@ function RunFailureDetails({
               disabled={busy}
               onClick={() => {
                 setConfirmingFreshReplay(false);
-                onRetry(run.id, { confirmFreshReplay: true });
+                setRenewConsequential(false);
+                onRetry(run.id, {
+                  confirmFreshReplay: true,
+                  ...(renewConsequential
+                    ? { allowConsequentialActions: true, confirmRenewedPermissions: true }
+                    : {}),
+                });
               }}
             >
               Confirm fresh replay
@@ -205,7 +265,10 @@ function RunFailureDetails({
               type="button"
               aria-label={`Cancel fresh replay of run ${run.id}`}
               className={secondaryButton}
-              onClick={() => setConfirmingFreshReplay(false)}
+              onClick={() => {
+                setConfirmingFreshReplay(false);
+                setRenewConsequential(false);
+              }}
             >
               Cancel
             </button>
@@ -234,7 +297,16 @@ function RunFailureDetails({
             aria-label={`Retry run ${run.id}`}
             className={secondaryButton}
             disabled={busy}
-            onClick={() => onRetry(run.id)}
+            onClick={() => {
+              const renew = renewConsequential;
+              setRenewConsequential(false);
+              onRetry(
+                run.id,
+                renew
+                  ? { allowConsequentialActions: true, confirmRenewedPermissions: true }
+                  : undefined,
+              );
+            }}
           >
             {retry.label}
           </button>

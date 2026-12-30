@@ -53,8 +53,9 @@ recording of a signed-in app can contain personal data in its frames.
 
 ### What AI-assisted planning sends
 
-AI planning is opt-in (`JOURNEY_AI_*` plus `--planner ai`, or the Studio AI mode). It sends one
-request to the OpenAI-compatible endpoint you configure, containing:
+AI planning is opt-in (`JOURNEY_AI_PROVIDER` or legacy `JOURNEY_AI_*` variables plus `--planner ai`,
+or the Studio AI mode). It sends one request to the local or cloud endpoint you configure,
+containing:
 
 - the demonstration objective, as you typed it (up to 500 characters), with URLs inside it
   redacted like the map below;
@@ -110,8 +111,15 @@ Journey has no AI service of its own. The endpoint is whichever provider you con
   reports "remote AI provider". That provider processes the request under its own terms and may
   log or retain it; Journey can neither inspect nor delete what the provider keeps.
 
-The API key is sent only in the `Authorization` header of each AI request. It is not written to
-logs, project files, run artifacts or Studio health output.
+The API key is sent only in the selected provider's authentication header(s) on each AI request:
+for example `Authorization: Bearer` for OpenAI-compatible, OpenAI, Anthropic and Cohere endpoints,
+`x-goog-api-key` for Google Gemini, `api-key` for Azure OpenAI, and the provider's documented
+header for other adapters. It is not written to logs, project files, run artifacts or
+Studio health output. `JOURNEY_AI_PROVIDER` selects a named cloud adapter explicitly; cloud keys
+present in the environment never select or enable a remote provider on their own. Existing
+OpenAI-compatible setups without `JOURNEY_AI_PROVIDER` keep using `JOURNEY_AI_BASE_URL`,
+`JOURNEY_AI_API_KEY` and `JOURNEY_AI_MODEL`. See [AI providers and API keys](../usage/ai-providers.md)
+for the full variable and endpoint list.
 
 Remote endpoints must use HTTPS. Plaintext HTTP is accepted only for loopback endpoints, or when
 `JOURNEY_AI_ALLOW_INSECURE_HTTP=1` is set explicitly - then the objective, the application map

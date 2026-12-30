@@ -7,8 +7,10 @@
  * browser and lets tests check the ranking rules directly.
  */
 
+import type { JourneyStep } from '@journey/protocol';
 import type { DiscoveredElement } from '../explorer/index.js';
 import { elementKey } from '../identity.js';
+import { looksSensitiveValue, redactTextForAi, redactUrlForAi } from '../privacy.js';
 
 /** The four documented dimensions behind a candidate's score. */
 export interface CandidateDimensions {
@@ -158,4 +160,165 @@ export function rankCandidates<T extends RankedCandidate>(entries: readonly T[])
 /** The winning candidate under `compareCandidateOrder`, if any. */
 export function bestCandidate<T extends RankedCandidate>(entries: readonly T[]): T | undefined {
   return rankCandidates(entries)[0];
+}
+
+/**
+ * Human-readable identity of one candidate target. Explanations can be shared
+ * or exported, so emails, tokens and other secret-looking text in the
+ * accessible name are masked; ordinary labels stay readable.
+ */
+export function describeElement(element: DiscoveredElement): string {
+  const redacted = redactTextForAi(element.name);
+  const name = looksSensitiveValue(redacted) ? '[redacted]' : redacted;
+  return `${element.role} "${name}"`;
+}
+
+/** The deterministic rule that placed the chosen interaction first. */
+export type InteractionDecisionRule =
+  | 'objective-order'
+  | 'highest-score'
+  | 'document-order'
+  | 'alphabetical-name'
+  | 'discovery-order'
+  | 'only-candidate'
+  | 'prerequisite'
+  | 'dialog-dismissal'
+  | 'page-transition';
+
+/** One side of a ranked interaction choice: what it is, its score and why. */
+export interface InteractionOutcome {
+  /** Control description, or a page URL when the choice was a page transition. */
+  target: string;
+  score: number;
+  reasons: string[];
+  /** Why this outcome lost to the chosen one; present on alternatives only. */
+  rejectionReason?: string;
+}
+
+/** Why a control was left out of the planned interactions. */
+export type ExcludedInteractionReason =
+  | 'viewer-excluded'
+  | 'sensitive'
+  | 'disabled'
+  | 'hidden-without-prerequisite'
+  | 'ambiguous-duplicate'
+  | 'truncated-name'
+  | 'not-targetable'
+  | 'already-satisfied';
+
+/** One discovered control the planner deliberately did not target, and why. */
+export interface ExcludedInteraction {
+  pageUrl: string;
+  /** Redacted control description. */
+  target: string;
+  reasons: ExcludedInteractionReason[];
+  /** How many discovered controls share this page, target and exclusion reasons. */
+  count: number;
+}
+
+/** Why one ranked interaction won, what it beat and what counts as success. */
+export interface InteractionExplanation {
+  pageUrl: string;
+  /** Id of the step the chosen interaction produced. */
+  stepId: string;
+  action: JourneyStep['action'];
+  chosen: InteractionOutcome;
+  /** The deterministic tie-breaking rule that selected the winner. */
+  decisionRule: InteractionDecisionRule;
+  /** Other ranked candidates, strongest first; page transitions record considered pages. */
+  alternatives: InteractionOutcome[];
+  successCondition: string;
+  /**
+   * Planning only predicts that the success condition will hold. It has not
+   * been verified on the application; runtime outcomes belong to a run.
+   */
+  successConditionStatus: 'predicted';
+}
+
+interface ComparisonCandidate {
+  element: Pick<DiscoveredElement, 'top' | 'name'>;
+  score: number;
+  rank?: number | undefined;
+}
+
+/** The deterministic ordering rule that placed `chosen` before `runnerUp`. */
+export function decisionRuleFor(
+  chosen: ComparisonCandidate,
+  runnerUp: ComparisonCandidate | undefined,
+): InteractionDecisionRule {
+  if (!runnerUp) return 'only-candidate';
+  if ((chosen.rank ?? 0) !== (runnerUp.rank ?? 0)) return 'objective-order';
+  if (chosen.score !== runnerUp.score) return 'highest-score';
+  if (chosen.element.top !== runnerUp.element.top) return 'document-order';
+  if (chosen.element.name.localeCompare(runnerUp.element.name) !== 0) {
+    return 'alphabetical-name';
+  }
+  return 'discovery-order';
+}
+
+/** Plain-language reason an alternative lost to the chosen candidate. */
+export function rejectionReasonFor(
+  chosen: ComparisonCandidate,
+  alternative: ComparisonCandidate,
+): string {
+  switch (decisionRuleFor(chosen, alternative)) {
+    case 'objective-order':
+      return 'later objective clause';
+    case 'highest-score':
+      return 'lower score';
+    case 'document-order':
+      return 'later in document order';
+    case 'alphabetical-name':
+      return 'alphabetical tie-break';
+    case 'discovery-order':
+      return 'later discovery order';
+    case 'only-candidate':
+      return 'not selected';
+    default:
+      return 'not selected';
+  }
+}
+
+/** Plain-language success condition for a planned step on one control. */
+export function successConditionFor(
+  element: DiscoveredElement,
+  action: JourneyStep['action'],
+): string {
+  const target = describeElement(element);
+  switch (action) {
+    case 'type':
+      return `The field ${target} contains the entered value.`;
+    case 'select':
+      return `The control ${target} selects its planned option.`;
+    case 'click':
+      if (element.role === 'menuitem') {
+        return `The menu item ${target} activates its command.`;
+      }
+      if (element.role === 'menuitemcheckbox' || element.role === 'menuitemradio') {
+        return `The menu item ${target} changes to its selected state.`;
+      }
+      if (['checkbox', 'radio', 'switch'].includes(element.role)) {
+        return `The control ${target} changes to its selected state.`;
+      }
+      if (isViewSwitch(element)) return `The view controlled by ${target} becomes visible.`;
+      if (isToggle(element)) return `The disclosure ${target} opens.`;
+      if (element.role === 'link') {
+        return element.href
+          ? `The page at ${redactUrlForAi(element.href)} opens.`
+          : `The link ${target} opens its target.`;
+      }
+      return `The action of ${target} completes.`;
+    case 'scroll':
+      return `The section ${target} is in view.`;
+    case 'hover':
+      return `The control ${target} shows its hover state.`;
+    case 'focus':
+      return `The control ${target} has focus.`;
+    case 'navigate':
+      return 'The planned page is open.';
+    case 'wait':
+      return 'The wait completes.';
+    case 'assert':
+      return `The target ${target} matches the asserted state.`;
+  }
 }

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Northstar - Operations stream</title>
+    <link rel="stylesheet" href="/planning-sealed/style.css" />
+  </head>
+  <body>
+    <header>
+      <nav aria-label="Primary">
+        <a href="/planning-sealed/dashboard.html">Pulse dashboard</a>
+        <a href="/planning-sealed/settings.html">Workspace settings</a>
+        <a href="/planning-sealed/intake.html">Access request</a>
+        <a href="/planning-sealed/workflow-start.html">Provisioning workflow</a>
+        <a href="/planning-sealed/menus.html">Workspace actions</a>
+        <a href="/planning-sealed/directory.html">Policy directory</a>
+        <a href="/planning-sealed/signin.html">Sign in</a>
+        <a href="/planning-sealed/live.html">Operations stream</a>
+      </nav>
+    </header>
+    <main>
+      <h1>Operations stream</h1>
+      <p class="muted">The newest deployment events appear after a short delay.</p>
+      <div style="height: 900px"></div>
+      <div id="stream"></div>
+    </main>
+    <script>
+      setTimeout(() => {
+        document.getElementById('stream').innerHTML = `
+          <section aria-labelledby="stream-heading">
+            <h2 id="stream-heading">Live operations stream</h2>
+            <p>One deployment completed and one change awaits approval.</p>
+            <div class="row">
+              <label for="sampling-interval">Sampling interval</label>
+              <input id="sampling-interval" type="number" />
+            </div>
+          </section>`;
+      }, 650);
+    </script>
+  </body>
+</html>

@@ -15,6 +15,7 @@ import type {
   JobSummary,
   OpenSessionResponse,
   PlanJobResponse,
+  RetryRunRequest,
   RunSummary,
   SignalDemoResponse,
   StoredProjectSummary,
@@ -23,6 +24,7 @@ import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'reac
 import { JobPanel } from '@/components/JobPanel';
 import { ApplicationMap } from '@/components/ApplicationMap';
 import { DesktopProjectEditor } from '@/components/DesktopProjectEditor';
+import { DriftWorkspace } from '@/components/DriftWorkspace';
 import { SessionsPanel } from '@/components/SessionsPanel';
 import { ProjectsPanel } from '@/components/ProjectsPanel';
 import { Logo } from '@/components/Logo';
@@ -63,6 +65,7 @@ export default function App() {
     timeoutSeconds: '60',
   });
   const [exportFormat, setExportFormat] = useState<'mp4' | 'webm' | 'gif'>('mp4');
+  const [view, setView] = useState<'studio' | 'drift'>('studio');
   /** Mirrors the CLI's --allow-consequential-actions, off by default. */
   const [allowConsequential, setAllowConsequential] = useState(false);
 
@@ -388,13 +391,17 @@ export default function App() {
     }
   };
 
-  const retryRun = async (runId: string, options?: { confirmFreshReplay?: boolean }) => {
+  const retryRun = async (runId: string, options?: RetryRunRequest) => {
     setError(null);
     setViewedRunId(null);
     try {
+      const payload: RetryRunRequest = {};
+      if (options?.confirmFreshReplay === true) payload.confirmFreshReplay = true;
+      if (options?.allowConsequentialActions === true) payload.allowConsequentialActions = true;
+      if (options?.confirmRenewedPermissions === true) payload.confirmRenewedPermissions = true;
       const response = await postJson<CreateRunResponse>(
         `/api/runs/${encodeURIComponent(runId)}/retry`,
-        options?.confirmFreshReplay === true ? { confirmFreshReplay: true } : {},
+        payload,
       );
       startJob('record', response.jobId);
     } catch (cause) {
@@ -690,6 +697,24 @@ export default function App() {
             </h1>
           </div>
           <div className="flex flex-wrap items-center justify-end gap-2">
+            <nav aria-label="Workspace view" className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                aria-pressed={view === 'studio'}
+                className={view === 'studio' ? primaryButton : secondaryButton}
+                onClick={() => setView('studio')}
+              >
+                Studio
+              </button>
+              <button
+                type="button"
+                aria-pressed={view === 'drift'}
+                className={view === 'drift' ? primaryButton : secondaryButton}
+                onClick={() => setView('drift')}
+              >
+                Drift workspace
+              </button>
+            </nav>
             <ThemeToggle preference={themePreference} onChoose={chooseTheme} />
             <span className="rounded-full border border-line px-3 py-1 text-xs text-muted">
               local-first · no account required
@@ -714,7 +739,9 @@ export default function App() {
           onChange={(event) => void importProject(event)}
         />
 
-        {desktopProject ? (
+        {view === 'drift' ? (
+          <DriftWorkspace runs={runs} onRunsChanged={refreshRuns} />
+        ) : desktopProject ? (
           <DesktopProjectEditor
             project={desktopProject}
             onChange={updateDesktopProject}
@@ -898,12 +925,14 @@ export default function App() {
           />
         )}
 
-        <SessionsPanel
-          refreshKey={projectRefresh}
-          busy={jobRunning}
-          onOpen={openSession}
-          onError={setError}
-        />
+        {view === 'studio' && (
+          <SessionsPanel
+            refreshKey={projectRefresh}
+            busy={jobRunning}
+            onOpen={openSession}
+            onError={setError}
+          />
+        )}
 
         <div
           className={`grid grid-cols-1 items-start gap-6 ${activeProject ? 'lg:grid-cols-2' : ''}`}

@@ -169,30 +169,42 @@ projects. See the [Studio guide](studio.md).
 
 ## Optional AI planning (experimental)
 
-Set an OpenAI-compatible provider before planning with `--planner ai` or the AI planner in Studio.
-The provider integration, plan validation, one repair attempt and deterministic fallback are
-qualified. Plan quality with a real model is qualified only for Qwen2.5 7B on one fixture app;
-other models and applications are not qualified. See
-[AI qualification](../engineering/ai-qualification.md).
+Set an OpenAI-compatible endpoint or a named cloud provider before planning with `--planner ai`
+or the AI planner in Studio. See [AI providers and API keys](ai-providers.md) for the supported
+provider ids, standard API key variables, endpoints, limits and privacy rules. The provider
+integration, plan validation, one repair attempt and deterministic fallback are qualified. Plan
+quality with a real model is qualified only for Qwen2.5 7B on one fixture app; other models and
+applications are not qualified. See [AI qualification](../engineering/ai-qualification.md).
 
 ```sh
-# POSIX shell (bash/zsh, including WSL2)
-export JOURNEY_AI_BASE_URL=https://api.openai.com/v1
+# POSIX shell (bash/zsh, including WSL2), generic OpenAI-compatible endpoint
+export JOURNEY_AI_BASE_URL=https://api.example.com/v1
 export JOURNEY_AI_API_KEY=...
-export JOURNEY_AI_MODEL=gpt-4o-mini
+export JOURNEY_AI_MODEL=model-name
+
+# Named cloud provider: standard key variable plus model
+export JOURNEY_AI_PROVIDER=openai
+export OPENAI_API_KEY=...
+export JOURNEY_AI_MODEL=gpt-6.3-astra
 ```
 
 ```powershell
 # Windows PowerShell
-$env:JOURNEY_AI_BASE_URL = 'https://api.openai.com/v1'
+$env:JOURNEY_AI_BASE_URL = 'https://api.example.com/v1'
 $env:JOURNEY_AI_API_KEY = '...'
-$env:JOURNEY_AI_MODEL = 'gpt-4o-mini'
+$env:JOURNEY_AI_MODEL = 'model-name'
+
+# Named cloud provider: standard key variable plus model
+$env:JOURNEY_AI_PROVIDER = 'openai'
+$env:OPENAI_API_KEY = '...'
+$env:JOURNEY_AI_MODEL = 'gpt-6.3-astra'
 ```
 
 A remote endpoint must use HTTPS; plaintext HTTP is allowed only for a loopback endpoint (or with
-the explicit `JOURNEY_AI_ALLOW_INSECURE_HTTP=1` override). Two optional variables tune slow local
-models: `JOURNEY_AI_TIMEOUT_MS` (request timeout, default 30000) and `JOURNEY_AI_MAX_TOKENS`
-(maximum generated tokens, default 2000).
+the explicit `JOURNEY_AI_ALLOW_INSECURE_HTTP=1` override). A cloud API key in your environment
+does not select a provider unless `JOURNEY_AI_PROVIDER` names one. Two optional variables tune
+slow models: `JOURNEY_AI_TIMEOUT_MS` (request timeout, default 30000) and
+`JOURNEY_AI_MAX_TOKENS` (maximum generated tokens, default 2000).
 
 Without these variables, Journey uses the deterministic planner and says so. AI proposals go
 through the same schema validation as everything else - the model never touches the browser.

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Order summary v1</title>
+    <link rel="stylesheet" href="../style.css" />
+  </head>
+  <body>
+    <header>
+      <strong>Orbit Ops</strong>
+      <nav aria-label="Primary">
+        <a href="/overview">Overview</a>
+        <a href="/orders">Orders</a>
+      </nav>
+    </header>
+    <main aria-label="Order summary">
+      <h1>Order summary</h1>
+      <section aria-label="Summary actions">
+        <h2>Summary</h2>
+        <p>Review the latest order totals before sharing them.</p>
+        <button id="show-summary">Show summary</button>
+        <p id="summary-state" role="status" aria-live="polite">Waiting</p>
+      </section>
+    </main>
+    <script>
+      document.getElementById('show-summary').addEventListener('click', () => {
+        document.getElementById('summary-state').textContent = 'Summary ready';
+      });
+    </script>
+  </body>
+</html>

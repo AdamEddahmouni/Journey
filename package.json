@@ -1,6 +1,6 @@
 {
   "name": "journey",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "description": "An intelligent, local-first presentation engine that transforms real websites and web applications into cinematic, repeatable product demonstrations.",
   "license": "Apache-2.0",
@@ -26,6 +26,7 @@
     "replay:fidelity": "node scripts/run-replay-fidelity.mjs",
     "replay:fidelity:keep": "node scripts/run-replay-fidelity.mjs --keep",
     "benchmark:capture": "node scripts/benchmark-capture.mjs",
+    "benchmark:selective": "node scripts/benchmark-selective-regeneration.mjs",
     "check:links": "node scripts/check-links.mjs",
     "check:site": "node scripts/check-site.mjs",
     "check:docs": "node scripts/docs.mjs check",
@@ -36,6 +37,7 @@
     "release:cut": "node scripts/release.mjs cut",
     "package:local": "node scripts/package-local.mjs",
     "package:verify": "node scripts/verify-package-local.mjs",
+    "sdk:consumer": "node scripts/check-sdk-consumer.mjs",
     "hooks:install": "git config core.hooksPath .githooks",
     "verify": "pnpm build && pnpm lint && pnpm format:check && pnpm check:docs && pnpm typecheck && pnpm test",
     "preflight": "node scripts/preflight.mjs",

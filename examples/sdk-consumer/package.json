@@ -1,0 +1,15 @@
+{
+  "name": "journey-sdk-consumer-example",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Independent consumer of the packed @journey/sdk (see README.md).",
+  "packageManager": "pnpm@11.9.0",
+  "scripts": {
+    "start": "node index.mjs",
+    "record": "node headless.mjs"
+  },
+  "dependencies": {
+    "@journey/sdk": "file:./vendor/journey-sdk-0.5.0.tgz"
+  }
+}

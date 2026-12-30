@@ -64,6 +64,8 @@ interface RawLandmark extends LandmarkIdentitySource {
 interface RawElement {
   index: number;
   tag: string;
+  /** Explicit ARIA role attribute, if the author declared one. */
+  role: string | null;
   inputType: string | null;
   text: string;
   /** Visible text content, independent of the accessible name. */
@@ -220,6 +222,7 @@ export async function extractPage(page: Page, budget: DiscoveryBudget): Promise<
         return {
           index,
           tag: el.tagName.toLowerCase(),
+          role: el.getAttribute('role'),
           inputType: input ? input.type : null,
           text:
             clean(el.getAttribute('aria-label')) ||
@@ -445,7 +448,7 @@ async function inferHiddenIdentity(
   page: Page,
   raw: RawElement,
 ): Promise<{ role: string; name: string } | null> {
-  const role = ((): string | null => {
+  const inferredRole = ((): string | null => {
     if (raw.tag === 'button') return 'button';
     if (raw.tag === 'a') return 'link';
     if (raw.tag === 'select') return 'combobox';
@@ -469,13 +472,29 @@ async function inferHiddenIdentity(
     }
     return null;
   })();
+  // An explicit ARIA role wins over tag inference: a hidden `<button
+  // role="menuitem">` resolves as a menuitem, not as a plain button, so the
+  // Actor can click it once its menu is open.
+  const candidates = [raw.role, inferredRole].filter(
+    (value): value is string =>
+      typeof value === 'string' &&
+      value.trim() !== '' &&
+      !['generic', 'none', 'presentation'].includes(value.trim()),
+  );
   const name = raw.labelText || raw.text;
-  if (!role || !name) return null;
-  const matches = await page
-    .getByRole(role as Parameters<Page['getByRole']>[0], { name, exact: true, includeHidden: true })
-    .count()
-    .catch(() => 0);
-  return matches === 1 ? { role, name } : null;
+  if (candidates.length === 0 || !name) return null;
+  for (const role of [...new Set(candidates)]) {
+    const matches = await page
+      .getByRole(role as Parameters<Page['getByRole']>[0], {
+        name,
+        exact: true,
+        includeHidden: true,
+      })
+      .count()
+      .catch(() => 0);
+    if (matches === 1) return { role, name };
+  }
+  return null;
 }
 
 function toDiscoveredElement(

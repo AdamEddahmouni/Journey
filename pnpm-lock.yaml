@@ -167,6 +167,19 @@ importers:
         specifier: ^4.5.3
         version: 4.11.1
 
+  packages/sdk:
+    dependencies:
+      '@journey/core':
+        specifier: workspace:*
+        version: link:../core
+      '@journey/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.12
+        version: 26.6.12
+
 packages:
 
   '@babel/code-frame@7.29.17':

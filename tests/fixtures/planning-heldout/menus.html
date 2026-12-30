@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Beacon - Toolbar and reviewer access</title>
+    <link rel="stylesheet" href="/planning-heldout/style.css" />
+  </head>
+  <body>
+    <header>
+      <nav aria-label="Primary">
+        <a href="/planning-heldout/analytics.html">Analytics</a>
+        <a href="/planning-heldout/preferences.html">Preferences</a>
+        <a href="/planning-heldout/intake.html">Intake form</a>
+        <a href="/planning-heldout/directory.html">Directory</a>
+        <a href="/planning-heldout/workflow-start.html">Setup workflow</a>
+        <a href="/planning-heldout/menus.html">Toolbar and access</a>
+        <a href="/planning-heldout/gate.html">Sign in</a>
+        <a href="/planning-heldout/feed.html">Activity feed</a>
+      </nav>
+    </header>
+    <main>
+      <h1>Toolbar and reviewer access</h1>
+      <div class="row">
+        <button
+          id="more-options"
+          aria-haspopup="menu"
+          aria-controls="toolbar-menu"
+          aria-expanded="false"
+        >
+          More options
+        </button>
+        <button id="invite-reviewer" aria-controls="reviewer-dialog" aria-expanded="false">
+          Invite reviewer
+        </button>
+      </div>
+      <menu id="toolbar-menu" aria-label="More options menu" hidden>
+        <button role="menuitem">Copy summary</button>
+        <button role="menuitem">Move to archive</button>
+        <button role="menuitem">Delete workspace</button>
+      </menu>
+      <section aria-labelledby="advanced-access-heading">
+        <h2 id="advanced-access-heading">Advanced access settings</h2>
+        <details>
+          <summary>Advanced access</summary>
+          <div class="row">
+            <label for="allowed-domains">Allowed domains</label>
+            <input id="allowed-domains" type="text" />
+          </div>
+        </details>
+      </section>
+      <dialog id="reviewer-dialog" aria-label="Invite reviewer">
+        <h2>Invite reviewer</h2>
+        <form method="dialog">
+          <div class="row">
+            <label for="reviewer-email">Reviewer email</label>
+            <input id="reviewer-email" type="email" />
+          </div>
+          <div class="row">
+            <label for="reviewer-role">Reviewer role</label>
+            <select id="reviewer-role">
+              <option value="reviewer">Reviewer</option>
+              <option value="approver">Approver</option>
+              <option value="observer">Observer</option>
+            </select>
+          </div>
+          <div class="row">
+            <input id="notify-reviewer" type="checkbox" />
+            <label for="notify-reviewer">Notify reviewer</label>
+          </div>
+          <div class="row">
+            <button type="submit">Send invitation</button>
+            <button type="button" id="reviewer-cancel">Cancel</button>
+          </div>
+        </form>
+      </dialog>
+    </main>
+    <script>
+      const moreButton = document.getElementById('more-options');
+      const toolbarMenu = document.getElementById('toolbar-menu');
+      moreButton.addEventListener('click', () => {
+        const open = moreButton.getAttribute('aria-expanded') === 'true';
+        moreButton.setAttribute('aria-expanded', String(!open));
+        toolbarMenu.hidden = open;
+      });
+      const inviteButton = document.getElementById('invite-reviewer');
+      const reviewerDialog = document.getElementById('reviewer-dialog');
+      inviteButton.addEventListener('click', () => {
+        inviteButton.setAttribute('aria-expanded', 'true');
+        reviewerDialog.showModal();
+      });
+      document.getElementById('reviewer-cancel').addEventListener('click', () => {
+        inviteButton.setAttribute('aria-expanded', 'false');
+        reviewerDialog.close();
+      });
+    </script>
+  </body>
+</html>

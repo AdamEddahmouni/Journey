@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Beacon - Directory and policies</title>
+    <link rel="stylesheet" href="/planning-heldout/style.css" />
+  </head>
+  <body>
+    <header>
+      <nav aria-label="Primary">
+        <a href="/planning-heldout/analytics.html">Analytics</a>
+        <a href="/planning-heldout/preferences.html">Preferences</a>
+        <a href="/planning-heldout/intake.html">Intake form</a>
+        <a href="/planning-heldout/directory.html">Directory</a>
+        <a href="/planning-heldout/workflow-start.html">Setup workflow</a>
+        <a href="/planning-heldout/menus.html">Toolbar and access</a>
+        <a href="/planning-heldout/gate.html">Sign in</a>
+        <a href="/planning-heldout/feed.html">Activity feed</a>
+      </nav>
+    </header>
+    <main>
+      <h1>Directory and policies</h1>
+      <p class="muted">Search people, teams and operational policies.</p>
+      <div class="row">
+        <label for="directory-search">Search directory</label>
+        <input id="directory-search" type="search" />
+      </div>
+      <div class="row">
+        <label for="department-select">Department</label>
+        <select id="department-select">
+          <option value="all">All departments</option>
+          <option value="operations">Operations</option>
+          <option value="support">Support</option>
+        </select>
+      </div>
+      <div style="height: 900px"></div>
+      <section aria-labelledby="policy-heading">
+        <h2 id="policy-heading">Retention policy</h2>
+        <p>Operational records stay available for the configured retention window.</p>
+      </section>
+    </main>
+  </body>
+</html>

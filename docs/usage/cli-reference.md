@@ -27,31 +27,38 @@ show whether a flag is active by default.
 
 ## Commands at a glance
 
-| Command                     | Purpose                                                           |
-| --------------------------- | ----------------------------------------------------------------- |
-| `init`                      | Write a minimal draft project                                     |
-| `demo`                      | Record and export the bundled Signal sample (`--serve` serves it) |
-| `discover <url>`            | Inspect an application and print its map                          |
-| `plan <url>`                | Generate a demonstration sequence into a project file             |
-| `validate <file>`           | Validate a project against the protocol and semantic rules        |
-| `preview <file>`            | Execute a project in a visible browser without recording          |
-| `record <file>`             | Execute, capture and export a demonstration                       |
-| `batch <config>`            | Record several projects from a JSON batch config                  |
-| `export <run>`              | Re-compose an existing run into MP4, WebM or GIF                  |
-| `verify <file>`             | Decode a finished video and verify its shape and timing           |
-| `schema`                    | Print the JSON Schema for a project format                        |
-| `captions <input>`          | Export SRT or WebVTT captions from a run or composition           |
-| `completions <shell>`       | Print or write a bash, zsh or fish completion script              |
-| `compose <file>`            | Render a multi-clip composition document (experimental)           |
-| `generate <url>`            | Plan, confirm, then record in one step                            |
-| `present <file>`            | Present a project step by step in a real browser                  |
-| `mcp`                       | Serve bounded Journey operations over MCP stdio                   |
-| `studio`                    | Launch Studio                                                     |
-| `agent <instruction>`       | Run a bounded desktop agent session (experimental)                |
-| `doctor [project]`          | Diagnose dependencies and optionally validate a project           |
-| `session save <url>`        | Sign in and save authorized browser session state                 |
-| `session clear <file>`      | Delete a saved session file (does not sign out the app)           |
-| `session project <session>` | Project a recorded desktop session into a v2 project/run          |
+| Command                          | Purpose                                                           |
+| -------------------------------- | ----------------------------------------------------------------- |
+| `init`                           | Write a minimal draft project                                     |
+| `demo`                           | Record and export the bundled Signal sample (`--serve` serves it) |
+| `discover <url>`                 | Inspect an application and print its map                          |
+| `plan <url>`                     | Generate a demonstration sequence into a project file             |
+| `validate <file>`                | Validate a project against the protocol and semantic rules        |
+| `preview <file>`                 | Execute a project in a visible browser without recording          |
+| `record <file>`                  | Execute, capture and export a demonstration                       |
+| `batch <config>`                 | Record several projects from a JSON batch config                  |
+| `drift baseline <run>`           | Create a content-stable drift baseline from a run                 |
+| `drift compare <run>`            | Compare a run with a baseline; write JSON and an HTML report      |
+| `drift accept <run>`             | Accept a reviewed run as the new baseline (keeps a rollback copy) |
+| `drift rollback`                 | Restore the previous baseline preserved by the last acceptance    |
+| `drift repair <project>`         | Preview or apply a reviewed replacement target for a step         |
+| `drift repair-undo <project>`    | Undo the last applied repair and append an undo record            |
+| `drift repair-history <project>` | Show recorded apply and undo history for a project                |
+| `export <run>`                   | Re-compose an existing run into MP4, WebM or GIF                  |
+| `verify <file>`                  | Decode a finished video and verify its shape and timing           |
+| `schema`                         | Print the JSON Schema for a project format                        |
+| `captions <input>`               | Export SRT or WebVTT captions from a run or composition           |
+| `completions <shell>`            | Print or write a bash, zsh or fish completion script              |
+| `compose <file>`                 | Render a multi-clip composition document (experimental)           |
+| `generate <url>`                 | Plan, confirm, then record in one step                            |
+| `present <file>`                 | Present a project step by step in a real browser                  |
+| `mcp`                            | Serve bounded Journey operations over MCP stdio                   |
+| `studio`                         | Launch Studio                                                     |
+| `agent <instruction>`            | Run a bounded desktop agent session (experimental)                |
+| `doctor [project]`               | Diagnose dependencies and optionally validate a project           |
+| `session save <url>`             | Sign in and save authorized browser session state                 |
+| `session clear <file>`           | Delete a saved session file (does not sign out the app)           |
+| `session project <session>`      | Project a recorded desktop session into a v2 project/run          |
 
 The project commands `init`, `plan`, `generate`, `validate`, `preview`, `record`, `present` and
 `doctor [project]` read or write browser schema version 1 only. `session project` writes desktop
@@ -124,28 +131,28 @@ it under `result`:
 
 Result payloads:
 
-| Command           | `result`                                                                                          |
-| ----------------- | ------------------------------------------------------------------------------------------------- |
-| `init`            | `out`, `name`, `steps`                                                                            |
-| `discover`        | The discovery result (`startUrl`, `pages`)                                                        |
-| `plan`            | `out`, `planner`, `steps`, `notes`                                                                |
-| `validate`        | `valid`, `issues`, `project` summary                                                              |
-| `preview`         | `events` (count), `recoveries`, `guard` (when enabled)                                            |
-| `record`          | `runDir`, `videoPath`, `durationMs`, `frameCount`, `output`, `recoveries`, `guard` (when enabled) |
-| `demo`            | The `record` result plus `demo` (`fixture`, `url`, `port`)                                        |
-| `batch`           | `plan`, `concurrency`, `total` with `--plan`; otherwise the full batch report                     |
-| `export`          | `output`                                                                                          |
-| `verify`          | The verification report (see `verify <file>`)                                                     |
-| `schema`          | `output` (with `--out`), `version`, `bytes`                                                       |
-| `captions`        | `output`, `format`, `cues` (count)                                                                |
-| `completions`     | `output` (with `--out`), `shell`, `bytes`                                                         |
-| `compose`         | `outputPath`, `frames`, `durationMs`                                                              |
-| `generate`        | `plan`, `run` (`null` when nothing was recorded)                                                  |
-| `present`         | `completed`, `executed`, `total`, `stopped`, `failure`                                            |
-| `agent`           | `session` (the `agent.session` document), `out`                                                   |
-| `doctor`          | `ok`, `checks`                                                                                    |
-| `session clear`   | `removed`                                                                                         |
-| `session project` | `runDir`, `project`, `steps`, `frames`, `redaction`, `warnings`                                   |
+| Command           | `result`                                                                                              |
+| ----------------- | ----------------------------------------------------------------------------------------------------- |
+| `init`            | `out`, `name`, `steps`                                                                                |
+| `discover`        | The discovery result (`startUrl`, `pages`)                                                            |
+| `plan`            | `out`, `planner`, `steps`, `notes`                                                                    |
+| `validate`        | `valid`, `issues`, `project` summary                                                                  |
+| `preview`         | `events` (count), `recoveries`, `guard` (when enabled)                                                |
+| `record`          | `runDir`, `videoPath`, `durationMs`, `frameCount`, `output`, `recoveries`, `guard` (when enabled)     |
+| `demo`            | The `record` result plus `demo` (`fixture`, `url`, `port`)                                            |
+| `batch`           | `plan`, `concurrency`, `total` with `--plan`; batch report; or drift cycle report with `--drift-once` |
+| `export`          | `output`                                                                                              |
+| `verify`          | The verification report (see `verify <file>`)                                                         |
+| `schema`          | `output` (with `--out`), `version`, `bytes`                                                           |
+| `captions`        | `output`, `format`, `cues` (count)                                                                    |
+| `completions`     | `output` (with `--out`), `shell`, `bytes`                                                             |
+| `compose`         | `outputPath`, `frames`, `durationMs`                                                                  |
+| `generate`        | `plan`, `run` (`null` when nothing was recorded)                                                      |
+| `present`         | `completed`, `executed`, `total`, `stopped`, `failure`                                                |
+| `agent`           | `session` (the `agent.session` document), `out`                                                       |
+| `doctor`          | `ok`, `checks`                                                                                        |
+| `session clear`   | `removed`                                                                                             |
+| `session project` | `runDir`, `project`, `steps`, `frames`, `redaction`, `warnings`                                       |
 
 Artifact paths (`out`, `runDir`, `videoPath`, `output`, the agent's `out` and `removed`) are
 absolute paths on the machine that ran the command, so an upload step can consume them without
@@ -186,16 +193,17 @@ project points at the loopback URL of the temporary server; the command prints t
 `journey demo --serve --port <port>` command that brings the sample back on the same URL for a
 later re-record.
 
-| Option            | Default          | Meaning                                                  |
-| ----------------- | ---------------- | -------------------------------------------------------- |
-| `-o, --out <dir>` | `artifacts/runs` | Runs directory that receives the recorded run            |
-| `--pace <pace>`   | `fast`           | `fast`, `normal` or `slow`                               |
-| `--theme <theme>` | project theme    | `light` or `dark`                                        |
-| `--headed`        | off              | Show the browser while recording                         |
-| `--no-export`     | off              | Capture only; do not compose a video                     |
-| `--port <port>`   | a free port      | Local port for the sample (0-65535; 0 picks a free port) |
-| `--serve`         | off              | Serve the sample only and keep running until Ctrl+C      |
-| `--no-open`       | off              | With `--serve`, do not open the browser                  |
+| Option              | Default          | Meaning                                                   |
+| ------------------- | ---------------- | --------------------------------------------------------- |
+| `-o, --out <dir>`   | `artifacts/runs` | Runs directory that receives the recorded run             |
+| `--pace <pace>`     | `fast`           | `fast`, `normal` or `slow`                                |
+| `--theme <theme>`   | project theme    | `light` or `dark`                                         |
+| `--preset <preset>` | project stage    | `landscape`, `portrait` or `square` native capture preset |
+| `--headed`          | off              | Show the browser while recording                          |
+| `--no-export`       | off              | Capture only; do not compose a video                      |
+| `--port <port>`     | a free port      | Local port for the sample (0-65535; 0 picks a free port)  |
+| `--serve`           | off              | Serve the sample only and keep running until Ctrl+C       |
+| `--no-open`         | off              | With `--serve`, do not open the browser                   |
 
 `demo --serve --ci` is refused with exit code 2 because the serve mode is long-running.
 
@@ -267,13 +275,22 @@ Planning modes:
   content. It has no minimum length. Candidate controls are scored on visibility, novelty, content
   value and risk, with stable tie breaks by objective clause, document position and accessible
   name. The narrative is exposed as structured scenes and scoring decisions
-  (`planNarrativeDeterministic`, or `journey plan --json`). With a goal,
+  (`planNarrativeDeterministic`, or `journey plan --json`); each ranked interaction records why
+  it won, the deterministic `decisionRule` that selected it, the alternatives it beat (each with
+  a `rejectionReason`), and its predicted success condition
+  (`successConditionStatus: "predicted"`); runtime outcomes are not claimed.
+  `narrative.diagnostics.excludedInteractions` lists controls the planner left out (viewer
+  exclusions, sensitive, disabled, hidden without a prerequisite, ambiguous duplicates,
+  truncated or non-targetable names, and already-satisfied controls) with reasons and a count.
+  Sensitive-looking names and URL secrets are redacted from interactions, decisions, scenes,
+  goals, prerequisite chains and excluded interactions. With a goal,
   `narrative.diagnostics.goals` lists each matched goal control as `satisfied-before`,
   `executed`, `excluded` or `not-planned`; executed goals name their `stepIds`, and
   `prerequisiteChains` lists the ordered prerequisite steps activated before a target.
-- **ai** (experimental) - one bounded request to an OpenAI-compatible provider, validated through
-  the same plan boundary, with at most one repair request and a deterministic fallback. The CLI
-  prints what leaves the machine before planning. Requires `JOURNEY_AI_*` (see below). The
+- **ai** (experimental) - one bounded request to the configured local or cloud provider,
+  validated through the same plan boundary, with at most one repair request and a deterministic
+  fallback. The CLI prints what leaves the machine before planning. Requires a configured
+  provider (see [AI providers and API keys](ai-providers.md) and the variables below). The
   integration, validation, repair and fallback are qualified. Plan quality with a real model is
   qualified only for Qwen2.5 7B on one fixture app; see
   [AI qualification](../engineering/ai-qualification.md).
@@ -313,13 +330,14 @@ Executes the project in a browser without capturing anything.
 
 | Option                          | Meaning |
 | ------------------------------- | ------- |
-| Option                          | Default | Meaning                                              |
-| ------------------------------- | ------- | ---------------------------------------------------- |
-| `--headless`                    | off     | Run without a visible browser                        |
-| `--allow-consequential-actions` | off     | Permit clicks the safety policy blocks by default    |
-| `--storage-state <file>`        | none    | Authorized session state for a signed-in application |
-| `--no-side-effects`             | off     | Block state-changing requests and stop fail-closed   |
-| `--allow-request <entry>`       | none    | Allow one state-changing request (repeatable)        |
+| Option                          | Default | Meaning                                                                     |
+| ------------------------------- | ------- | ----------------------------------------------------                        |
+| `--headless`                    | off     | Run without a visible browser                                               |
+| `--preset <preset>`             | none    | Use a native `landscape`, `portrait` or `square` capture viewport and stage |
+| `--allow-consequential-actions` | off     | Permit clicks the safety policy blocks by default                           |
+| `--storage-state <file>`        | none    | Authorized session state for a signed-in application                        |
+| `--no-side-effects`             | off     | Block state-changing requests and stop fail-closed                          |
+| `--allow-request <entry>`       | none    | Allow one state-changing request (repeatable)                               |
 
 An invalid project is refused before a browser starts. With `--no-side-effects`, a blocked
 request exits with code 3 (`error.kind: "safety"`); a successful preview's JSON `result` includes
@@ -333,20 +351,24 @@ journey record [options] <file>
 
 Executes the project, captures frames and the interaction timeline, and composes a video.
 
-| Option                          | Default          | Meaning                                               |
-| ------------------------------- | ---------------- | ----------------------------------------------------- |
-| `-o, --out <dir>`               | `artifacts/runs` | Runs directory                                        |
-| `--no-export`                   | off              | Capture only; export stays on by default              |
-| `--theme <theme>`               | project theme    | `light` or `dark`                                     |
-| `--pace <pace>`                 | `normal`         | `fast`, `normal` or `slow`                            |
-| `--headed`                      | off              | Show the browser while recording (otherwise headless) |
-| `--allow-consequential-actions` | off              | Permit clicks the safety policy blocks by default     |
-| `--storage-state <file>`        | none             | Authorized session state for a signed-in app          |
-| `--no-side-effects`             | off              | Block state-changing requests and stop fail-closed    |
-| `--allow-request <entry>`       | none             | Allow one state-changing request (repeatable)         |
+| Option                          | Default          | Meaning                                                   |
+| ------------------------------- | ---------------- | --------------------------------------------------------- |
+| `-o, --out <dir>`               | `artifacts/runs` | Runs directory                                            |
+| `--no-export`                   | off              | Capture only; export stays on by default                  |
+| `--theme <theme>`               | project theme    | `light` or `dark`                                         |
+| `--pace <pace>`                 | `normal`         | `fast`, `normal` or `slow`                                |
+| `--preset <preset>`             | project stage    | `landscape`, `portrait` or `square` native capture preset |
+| `--headed`                      | off              | Show the browser while recording (otherwise headless)     |
+| `--allow-consequential-actions` | off              | Permit clicks the safety policy blocks by default         |
+| `--storage-state <file>`        | none             | Authorized session state for a signed-in app              |
+| `--no-side-effects`             | off              | Block state-changing requests and stop fail-closed        |
+| `--allow-request <entry>`       | none             | Allow one state-changing request (repeatable)             |
 
-The command prints the run directory, video path, a local timing line and every target recovery it
-made. A blocked request ends the run fail-closed: the manifest records `status: "failed"`, `failureStage:
+`--preset portrait` records a native 1080x1920 browser viewport and stage; `--preset square`
+records 1080x1080; `--preset landscape` records the 1920x1080 reference. Without a preset the
+project's `presentation.captureViewport` is used when present, otherwise the legacy 1920x1080
+viewport is scaled into the stage. The command prints the run directory, video path, a local
+timing line and every target recovery it made. A blocked request ends the run fail-closed: the manifest records `status: "failed"`, `failureStage:
 "guard"` and the redacted `guard` report, and the command exits with code 3. Ctrl+C
 cancels through the engine's normal path: the browser closes, the encoder stops, and the run
 manifest records `cancelled` instead of leaving a half-written run.
@@ -431,35 +453,331 @@ rest; each item gets its own run directory, and the final summary counts complet
 skipped projects. Ctrl+C aborts running recordings and skips items not yet started. Relative paths
 in the config resolve against the config file's directory.
 
+With `--watch`, the command records once, then watches the config and every referenced project file.
+Additional application files or directories can be watched with the config's `watchPaths` array or
+repeatable `--watch-path <path>` flags, so changing a local app's source triggers a fresh recording.
+Directories are watched non-recursively; do not point watch paths at recording output or report
+directories. Unrelated files in the config and project directories are ignored. Bursts of changes
+are debounced by 300 ms, and changes that arrive while a recording cycle is running accumulate into
+one pending rerun after that cycle finishes. An invalid config or project edit is reported and
+leaves the watcher active; the next valid change records normally. `--report` is rewritten after
+each cycle. Ctrl+C aborts the active cycle, closes the watchers and waits for browser and encoder
+cleanup before the command exits. `--watch` cannot be combined with `--plan` or `--ci` (CI mode
+expects one JSON document per invocation).
+
+With `--watch --drift`, each cycle inspects the affected projects, compares a fresh recording with
+the configured reviewed baseline and regenerates media. Application or config changes force a full
+recording (affected steps are unknown until the application is replayed). Project-only edits use
+the deterministic selective-regeneration plan: proven independent scenes are reused, affected
+scenes are recaptured, and uncertain dependencies fall back to a full replay. A project event
+without a content change is skipped. Generated output directories, baseline directories and the
+report file are ignored to prevent feedback loops; items run serially and at most 100 watch paths
+are accepted. Baselines are never created, accepted or rolled back by watch mode: use
+`journey drift accept` after review. `--drift-once` runs exactly one deterministic cycle for CI
+(compatible with `--ci`) and writes a `journey.watch-drift.report` document with per-item action,
+outcome, run, drift summary, regeneration details, error and `baselineAccepted: false`. The command
+exits non-zero when an item failed, was skipped/cancelled, or drift requires review.
+`--no-export` cannot be combined with drift mode, because baselines compare export capture
+metadata. In `--drift-once`, a project edit uses selective regeneration; if application files changed
+in the same pass, add `--full-replay` because a single pass cannot infer external app changes.
+
 ```json
 {
   "schemaVersion": 1,
   "concurrency": 2,
   "out": "artifacts/runs",
+  "watchPaths": ["app", "content/index.html"],
   "projects": [
-    { "id": "onboarding", "project": "projects/onboarding.journey.json" },
-    { "project": "projects/checkout.journey.json", "out": "runs/checkout" }
+    {
+      "id": "onboarding",
+      "project": "projects/onboarding.journey.json",
+      "baseline": "baselines/onboarding"
+    },
+    {
+      "project": "projects/checkout.journey.json",
+      "out": "runs/checkout",
+      "baseline": "baselines/checkout",
+      "sourceRun": "runs/checkout/2026-12-30T00-00-00-000-checkout"
+    }
   ]
 }
 ```
 
 Projects are browser v1 projects. `id` is optional (defaults to `project-1`, `project-2`, ...),
 must be unique, and uses letters, digits, `-` and `_`. `out` may be set at config and item level;
-item values win. The config accepts at most 100 projects.
+item values win. `baseline` points to an existing drift baseline directory created with
+`journey drift baseline`; `sourceRun` optionally names the run used for selective regeneration (it
+defaults to the output directory entry matching the baseline's `sourceRunId`). The config accepts
+at most 100 projects.
 
-| Option              | Default             | Meaning                                             |
-| ------------------- | ------------------- | --------------------------------------------------- |
-| `--concurrency <n>` | config value or `1` | Maximum parallel recordings (integer from 1 to 16)  |
-| `--report <file>`   | none                | Write the JSON batch report (parents created)       |
-| `--no-export`       | off                 | Capture only; do not compose videos                 |
-| `--plan`            | off                 | Print the resolved plan and paths without recording |
+| Option                | Default             | Meaning                                                                        |
+| --------------------- | ------------------- | ------------------------------------------------------------------------------ |
+| `--concurrency <n>`   | config value or `1` | Maximum parallel recordings (integer from 1 to 16)                             |
+| `--report <file>`     | none                | Write the JSON report: batch report, or latest drift cycle report              |
+| `--no-export`         | off                 | Capture only; do not compose videos                                            |
+| `--plan`              | off                 | Print the resolved plan and paths without recording                            |
+| `--watch`             | off                 | Watch config and project files; re-record after a 300 ms debounce              |
+| `--drift`             | off                 | Use drift-aware comparison and regeneration (with `--watch` or `--drift-once`) |
+| `--drift-once`        | off                 | Run one deterministic drift-aware cycle and exit (CI-compatible)               |
+| `--full-replay`       | off                 | Force a full recording instead of selective project regeneration               |
+| `--watch-path <path>` | none                | Extra app file or directory to watch in watch mode (repeatable)                |
 
-The report is deterministic input order, not completion order: `schemaVersion`, `createdAt`,
+The batch report is deterministic input order, not completion order: `schemaVersion`, `createdAt`,
 `finishedAt`, `elapsedMs`, `concurrency`, `total`, `completed`, `failed`, `skipped`, and
 `items` (each with `index`, `id`, `projectPath`, `outputDir`, `status`,
 `elapsedMs`, the recording result as `value`, and `error` when failed or skipped). The command
 exits with a runtime failure (1) when any item failed or was skipped, and still writes the report
-and CI result payload.
+and CI result payload. Drift cycles return a `journey.watch-drift.report` result with `cycle`,
+`trigger`, `ok`, counts (`completed`, `failed`, `skipped`, `driftDetected`), `cancelled` and per-item
+`action`, `outcome`, `run`, `regeneration`, `drift`, `requiresReview`, `baselineAccepted: false`,
+`notes` and `error`.
+
+## `drift`
+
+Stable drift comparison, reviewed repair and baseline lifecycle. Drift reads the run's stored
+project, timeline, frames, outcomes and `run.json` environment metadata (browser version,
+viewport, device scale factor, font environment, presentation, recording options, capture
+metadata, application revision, seed and normalized project identity). A failed replay outcome
+is derived from the run manifest, and a failed run or assertion needs no separate sidecar.
+
+```sh
+journey drift baseline artifacts/runs/<run> --out drift-baseline
+journey drift compare artifacts/runs/<candidate> --baseline drift-baseline \
+  --report artifacts/drift-report --result artifacts/drift-compare.json
+journey drift repair demo.journey.json --step step-002 --run artifacts/runs/<failed> \
+  --role button --name "View result" --apply --out repaired.journey.json \
+  --reviewer "Reviewer name"
+journey drift repair demo.journey.json --step step-002 --run artifacts/runs/<failed> \
+  --discover --apply --out repaired.journey.json --reviewer "Reviewer name"
+journey drift repair demo.journey.json --step step-002 --snapshot snapshot.json --json
+journey drift repair-undo repaired.journey.json --reviewer "Reviewer name"
+journey drift repair-history repaired.journey.json --json
+journey drift accept artifacts/runs/<regenerated> --baseline drift-baseline \
+  --reviewer "Reviewer name" --note "Reviewed changed target"
+journey drift rollback --baseline drift-baseline --reviewer "Reviewer name"
+journey drift regenerate artifacts/runs/<source> --project repaired.journey.json \
+  --out artifacts/runs/regenerated --plan-only --json
+journey drift regenerate artifacts/runs/<source> --project repaired.journey.json \
+  --out artifacts/runs/regenerated
+```
+
+- **Baseline identity** is content-stable: `createdAt` and `sourceRunId` are provenance and do
+  not change the digest. Creating the same baseline from another run directory or time keeps
+  the same digest.
+- **Environment mismatches** (viewport, fonts, engine, browser version, device scale factor,
+  frame rate, presentation, recording theme/pace/export choices, capture format/quality, seed)
+  fail the comparison as `environmental-mismatch`. `journey drift accept` refuses them unless
+  `--allow-environment-mismatch` is given; the override and its mismatches are recorded in
+  `review.json`.
+- **Semantic alignment** matches steps by id, then semantic identity (so a renamed step id still
+  aligns), then action/order (so a changed target is reported as `alignment.target-changed`
+  instead of missing plus added). Added steps never pass silently: they classify the overall
+  comparison as `wrong-outcome` and appear in `reasons`.
+- **Masks** are reviewed rectangles with a required reason, capped at 20% of the frame. Pixel
+  comparison excludes them and reports the exact union area.
+- **Reports** are local static HTML with a restrictive Content-Security-Policy, escaped dynamic
+  values and no scripts or remote requests. Outcome and failure text is redacted before it enters
+  comparison results, baseline steps or reports.
+- **Repair** never edits a project implicitly. `journey drift repair` prints a structured proposal
+  and unified diff; `--apply` writes the validated browser project atomically, keeps a
+  `.pre-repair-<timestamp>.bak` copy when updating in place, and appends a repair history record
+  next to the project. `--run` attaches the observed failed outcome with redacted text. `--target`
+  accepts a JSON target, or use one shorthand (`--role` with `--name`, `--label`, `--heading`,
+  `--selector`, `--text` or `--test-id`); navigate steps take `--url`.
+- **Intelligent repair candidates**: `--discover` opens the current application in Chromium, runs
+  the steps before the affected step through the validated Actor under the safety policy (the
+  failed step is not executed), and captures a bounded snapshot. `--snapshot <file>` runs the same
+  deterministic ranking from a saved snapshot without a browser; `--original-snapshot <file>` adds
+  landmark, heading, structural and position context from the previous application state;
+  `--snapshot-out <file>` writes the sanitized snapshot. Ranked candidates explain matches on
+  accessible role and name, related wording, stable attributes, landmark and heading context,
+  relative position, structure, previous interactions and expected outcomes. Results are
+  `high-confidence` (unique, well-supported, clear margin), `ambiguous` (needs reviewer choice) or
+  `unsupported` (no identity anchor, hidden or disabled controls, present target, wrong-outcome
+  failure, or an action without a target). Only a high-confidence candidate is proposed
+  automatically. An ambiguous choice requires `--candidate <id>` with `--confirm-ambiguous`; a
+  candidate without a unique protocol-valid locator is never selectable. Every chosen target is
+  revalidated against the observed snapshot as exactly one visible, actionable match before a
+  proposal or write. `--allow-consequential-actions` is explicit for prior discovery steps;
+  discovery never inherits consequential permissions or bypasses containment.
+- **Repair history and undo**: `journey drift repair-undo <project>` restores the previous project
+  content and digest, using the pre-repair backup when one exists or reversing the recorded changes
+  otherwise, refuses stale projects with newer edits, and appends an undo record.
+  `journey drift repair-history <project>` lists apply and undo records. A second undo refuses
+  until another repair is applied. After applying a repair, `journey drift regenerate` performs a
+  safe fresh replay that reuses only proven-independent scenes and falls back to full replay.
+- **Selective regeneration**: `journey drift regenerate <source> --project <repaired>` splits the
+  project into scenes from `step.scene` labels (or navigation boundaries when labels are absent).
+  A scene may be reused or recaptured only when it starts with an explicit `navigate` step, no
+  earlier state-changing interaction precedes it, and no session state was supplied; otherwise the
+  planner requires a full replay. Changed capture-affecting step fields (including scroll offsets),
+  project presentation/capture settings and scene regrouping are detected and force full replay
+  when reuse is not provably safe; missing source scene boundaries also fall back. `--plan-only`
+  prints the dependency plan and reused/recaptured ranges without recording. `--step <id>` flags
+  an affected step (changed steps are also detected from the source project). Safe affected scenes
+  are recaptured with real Chromium capture while unchanged scene frames and timeline events are
+  reused, then the video is re-composed. Regenerated runs rebuild provenance from the fresh
+  recapture; use `--app-revision <value>` to record the repaired application revision rather than
+  copying the source run's revision. The run
+  directory is written in a staging directory and committed atomically; `--replace` swaps an
+  existing output with rollback on failure, and cancellation removes staging without a partial run.
+  `--session-state` forces the full-replay fallback. `regeneration.json` records the plan, media
+  cache identity, reuse counts and separate capture/export/render/encode timings.
+- **Containment**: run, baseline, frame and report paths reject symbolic links and path
+  traversal. `--result <file>` writes the structured JSON result atomically.
+- Metadata overrides for baseline, compare and accept: `--app-revision`, `--fonts`, `--engine`,
+  `--browser-version`, `--device-scale-factor`, `--viewport`, `--seed`, `--theme`, `--pace`.
+  Stored run metadata is used automatically; overrides are for older runs or controlled
+  reproduction.
+
+### `drift baseline <run>`
+
+Create a content-stable baseline from a completed run. Environment metadata comes from the run
+manifest; overrides are for older runs or controlled reproduction.
+
+| Option                           | Default          | Meaning                                                         |
+| -------------------------------- | ---------------- | --------------------------------------------------------------- |
+| `--out <dir>`                    | `drift-baseline` | baseline directory to create                                    |
+| `--app-revision <value>`         | stored run value | application revision the run demonstrated                       |
+| `--fonts <list>`                 | stored run value | comma-separated fonts used for the run                          |
+| `--engine <name>`                | stored run value | browser or engine identity, e.g. `chromium 161`                 |
+| `--browser-version <version>`    | stored run value | exact browser version reported by the engine                    |
+| `--device-scale-factor <number>` | stored run value | device scale factor used for capture                            |
+| `--viewport <WxH>`               | stored run value | application viewport used for capture, e.g. `1920x1080`         |
+| `--seed <value>`                 | stored run value | synthetic fixture seed the run used                             |
+| `--theme <light or dark>`        | stored run value | recording theme override                                        |
+| `--pace <fast or slow>`          | stored run value | recording pace override (`fast`, `normal`, `slow`)              |
+| `--mask <spec>`                  | none             | reviewed mask `id:reason:x,y,width,height[:ratio]` (repeatable) |
+| `--result <file>`                | none             | write the structured result JSON to this file                   |
+| `--json`                         | off              | print the baseline result as JSON                               |
+
+### `drift compare <run>`
+
+Compare a candidate run with a reviewed baseline and optionally write JSON and an HTML report.
+
+| Option                           | Default          | Meaning                                           |
+| -------------------------------- | ---------------- | ------------------------------------------------- |
+| `--baseline <dir>`               | `drift-baseline` | baseline directory to compare against             |
+| `--report <dir>`                 | none             | write the static HTML report directory            |
+| `--outcomes <file>`              | run manifest     | optional explicit outcomes sidecar                |
+| `--app-revision <value>`         | stored run value | application revision override                     |
+| `--fonts <list>`                 | stored run value | comma-separated font override                     |
+| `--engine <name>`                | stored run value | engine identity override                          |
+| `--browser-version <version>`    | stored run value | exact browser version override                    |
+| `--device-scale-factor <number>` | stored run value | device scale factor override                      |
+| `--viewport <WxH>`               | stored run value | viewport override                                 |
+| `--seed <value>`                 | stored run value | fixture seed override                             |
+| `--theme <light or dark>`        | stored run value | recording theme override                          |
+| `--pace <fast or slow>`          | stored run value | recording pace override                           |
+| `--mask <spec>`                  | none             | additional reviewed mask (repeatable)             |
+| `--cosmetic <ratio>`             | policy default   | maximum cosmetic pixel ratio                      |
+| `--wrong-outcome <ratio>`        | policy default   | maximum wrong-outcome ratio                       |
+| `--result <file>`                | none             | write the structured comparison JSON to this file |
+| `--json`                         | off              | print the comparison result as JSON               |
+
+### `drift accept <run>`
+
+Accept a reviewed candidate run as the new baseline, keeping a rollback copy.
+
+| Option                           | Default            | Meaning                                           |
+| -------------------------------- | ------------------ | ------------------------------------------------- |
+| `--baseline <dir>`               | `drift-baseline`   | baseline directory to update                      |
+| `--reviewer <name>`              | required by policy | reviewer name recorded in the review record       |
+| `--note <text>`                  | none               | review note                                       |
+| `--report <dir>`                 | none               | write the acceptance report directory             |
+| `--app-revision <value>`         | stored run value   | application revision override                     |
+| `--fonts <list>`                 | stored run value   | comma-separated font override                     |
+| `--engine <name>`                | stored run value   | engine identity override                          |
+| `--browser-version <version>`    | stored run value   | exact browser version override                    |
+| `--device-scale-factor <number>` | stored run value   | device scale factor override                      |
+| `--viewport <WxH>`               | stored run value   | viewport override                                 |
+| `--seed <value>`                 | stored run value   | fixture seed override                             |
+| `--theme <light or dark>`        | stored run value   | recording theme override                          |
+| `--pace <fast or slow>`          | stored run value   | recording pace override                           |
+| `--allow-environment-mismatch`   | off                | accept despite recorded environment mismatches    |
+| `--mask <spec>`                  | none               | reviewed mask (repeatable)                        |
+| `--result <file>`                | none               | write the structured acceptance JSON to this file |
+| `--json`                         | off                | print the acceptance result as JSON               |
+
+### `drift rollback`
+
+Restore the previous baseline preserved by the last acceptance.
+
+| Option              | Default            | Meaning                                         |
+| ------------------- | ------------------ | ----------------------------------------------- |
+| `--baseline <dir>`  | `drift-baseline`   | baseline directory to roll back                 |
+| `--reviewer <name>` | required by policy | reviewer name recording the rollback            |
+| `--note <text>`     | none               | review note recorded with the rollback          |
+| `--result <file>`   | none               | write the structured rollback JSON to this file |
+| `--json`            | off                | print the rollback result as JSON               |
+
+### `drift repair <project>`
+
+Preview or apply a reviewed replacement target for an affected project step.
+
+| Option                          | Default       | Meaning                                                                  |
+| ------------------------------- | ------------- | ------------------------------------------------------------------------ |
+| `--step <id>`                   | detected      | affected project step id                                                 |
+| `--target <json>`               | none          | replacement target as a JSON object                                      |
+| `--role <role>`                 | none          | shorthand target role, with `--name`                                     |
+| `--name <name>`                 | none          | accessible name for `--role`, `--label` or `--heading`                   |
+| `--label <name>`                | none          | shorthand label target                                                   |
+| `--heading <name>`              | none          | shorthand heading target                                                 |
+| `--selector <css>`              | none          | shorthand CSS selector target                                            |
+| `--text <text>`                 | none          | shorthand text target                                                    |
+| `--test-id <value>`             | none          | shorthand test id target                                                 |
+| `--url <url>`                   | none          | replacement URL for a navigate step                                      |
+| `--reason <text>`               | none          | reason for the repair                                                    |
+| `--run <candidateRun>`          | none          | failed candidate run whose observed outcome explains the repair          |
+| `--discover`                    | off           | inspect the current application state in Chromium for ranked candidates  |
+| `--snapshot <file>`             | none          | discover ranked candidates from a saved repair snapshot JSON file        |
+| `--original-snapshot <file>`    | none          | previous application snapshot used for context                           |
+| `--snapshot-out <file>`         | none          | write the bounded sanitized repair snapshot used for discovery           |
+| `--candidate <id>`              | none          | select a discovered candidate explicitly                                 |
+| `--confirm-ambiguous`           | off           | confirm explicit selection of an ambiguous or lower-confidence candidate |
+| `--allow-consequential-actions` | off           | allow prior discovery steps to perform consequential actions             |
+| `--apply`                       | off           | write the repaired project and repair history                            |
+| `--out <file>`                  | input project | output project path for `--apply`                                        |
+| `--reviewer <name>`             | none          | reviewer name recorded in repair history                                 |
+| `--result <file>`               | none          | write the structured repair result JSON to this file                     |
+| `--json`                        | off           | print the repair result as JSON                                          |
+
+### `drift repair-undo <project>`
+
+Undo the most recently applied repair in place and append an undo record. Refuses stale projects
+where newer edits happened after the repair.
+
+| Option              | Default | Meaning                                         |
+| ------------------- | ------- | ----------------------------------------------- |
+| `--reviewer <name>` | none    | reviewer name recorded in repair history        |
+| `--reason <text>`   | none    | reason for the undo                             |
+| `--result <file>`   | none    | write the structured undo result JSON to a file |
+| `--json`            | off     | print the undo result as JSON                   |
+
+### `drift repair-history <project>`
+
+Show the recorded apply and undo history for a project.
+
+| Option   | Default | Meaning                          |
+| -------- | ------- | -------------------------------- |
+| `--json` | off     | print the repair history as JSON |
+
+### `drift regenerate <run>`
+
+Regenerate a repaired project, reusing unchanged scene frames when safe and falling back to full
+replay when reuse cannot be proven safe.
+
+| Option                   | Default  | Meaning                                                    |
+| ------------------------ | -------- | ---------------------------------------------------------- |
+| `--project <file>`       | required | repaired project file to regenerate                        |
+| `--out <dir>`            | required | exact output run directory                                 |
+| `--step <id>`            | none     | affected step id (repeatable)                              |
+| `--session-state`        | off      | source run depends on session state; force a full replay   |
+| `--app-revision <value>` | none     | application revision of the regenerated demonstration      |
+| `--replace`              | off      | atomically replace an existing output directory            |
+| `--plan-only`            | off      | print the dependency and reuse plan without recording      |
+| `--result <file>`        | none     | write the structured regeneration result JSON to this file |
+| `--json`                 | off      | print the regeneration result as JSON                      |
 
 ## `export <run>`
 
@@ -642,6 +960,7 @@ Plans a demonstration, prints it, asks for confirmation, then records it.
 | `--storage-state <file>`        | none                      | Authorized session state for a signed-in application         |
 | `--theme <theme>`               | project theme             | `light` or `dark`                                            |
 | `--pace <pace>`                 | `normal`                  | `fast`, `normal` or `slow`                                   |
+| `--preset <preset>`             | project stage             | `landscape`, `portrait` or `square` native capture preset    |
 | `--headed`                      | off                       | Show the browser while recording (otherwise headless)        |
 | `--allow-consequential-actions` | off                       | Permit clicks the safety policy blocks by default            |
 | `--name <name>`                 | `Generated demonstration` | Project name                                                 |
@@ -724,8 +1043,9 @@ anything happens; consequential actions ask for confirmation, and an unattended 
 | `--out <file>`      | -       | Write the `agent.session` journal                     |
 | `--json`            | off     | Print the session document instead of a summary       |
 
-Without `--script`, the session needs a model: the same `JOURNEY_AI_*` OpenAI-compatible endpoint
-the planner uses. Unless `--no-frames` is passed, each proposal sends a screenshot of the desktop.
+Without `--script`, the session needs a model: the same configured provider the planner uses (see
+[AI providers and API keys](ai-providers.md)). Unless `--no-frames` is passed, each proposal sends
+a screenshot of the desktop.
 That model also locates an element in an extra screenshot when accessibility grounding cannot
 resolve it; `--no-frames` disables that fallback too. A screenshot shows whatever is on screen and
 leaves the machine; a click that no accessibility tree verifies needs confirmation and is denied
@@ -744,7 +1064,8 @@ Checks the environment and prints `PASS` or `FAIL` for each item, with a fix hin
 - FFmpeg on `PATH`.
 - `ffprobe` on `PATH`.
 - Chromium for Playwright.
-- The configured AI endpoint, when `JOURNEY_AI_*` is set (a malformed URL fails).
+- The configured AI provider and endpoint, when one is selected (a malformed URL or an
+  incomplete named provider fails with a fix hint; no key is printed).
 - When a project path is given, the project's schema and semantic validation.
 
 The command exits with code 1 if any check fails.
@@ -805,22 +1126,27 @@ it, frames are not stored.
 
 ## Environment variables
 
-| Variable                         | Meaning                                                       |
-| -------------------------------- | ------------------------------------------------------------- |
-| `JOURNEY_AI_BASE_URL`            | OpenAI-compatible base URL, e.g. `https://api.openai.com/v1`  |
-| `JOURNEY_AI_API_KEY`             | Provider API key                                              |
-| `JOURNEY_AI_MODEL`               | Model name, e.g. `gpt-4o-mini`                                |
-| `JOURNEY_AI_ALLOW_INSECURE_HTTP` | Set to `1` to allow plaintext HTTP to a non-loopback endpoint |
-| `JOURNEY_AI_TIMEOUT_MS`          | Request timeout in milliseconds (default `30000`)             |
-| `JOURNEY_AI_MAX_TOKENS`          | Maximum generated tokens (default `2000`)                     |
+| Variable                         | Meaning                                                                                         |
+| -------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `JOURNEY_AI_PROVIDER`            | Named provider id (`openai-compatible` or a cloud adapter; see [AI providers](ai-providers.md)) |
+| `JOURNEY_AI_BASE_URL`            | Endpoint base URL override, e.g. `https://api.example.com/v1`                                   |
+| `JOURNEY_AI_API_KEY`             | Provider API key override; otherwise the selected provider's standard key variable is used      |
+| `JOURNEY_AI_MODEL`               | Model id (or Azure deployment name), required for every provider                                |
+| `JOURNEY_AI_ALLOW_INSECURE_HTTP` | Set to `1` to allow plaintext HTTP to a non-loopback endpoint                                   |
+| `JOURNEY_AI_TIMEOUT_MS`          | Request timeout in milliseconds (default `30000`)                                               |
+| `JOURNEY_AI_MAX_TOKENS`          | Maximum generated tokens (default `2000`)                                                       |
 
-All three of `BASE_URL`, `API_KEY` and `MODEL` must be set for AI planning. Otherwise Journey uses
-the deterministic planner and says so. A local endpoint is used the same way; the CLI reports
-whether the endpoint is local or remote. Remote endpoints must use HTTPS - plaintext HTTP is
-accepted only for loopback (`localhost`, `127.0.0.0/8`, `::1`) unless
-`JOURNEY_AI_ALLOW_INSECURE_HTTP=1` is set explicitly; with that override the request and the API
-key are sent unencrypted. AI planning sends the objective and the discovered application map to
-that endpoint - see [Privacy and data handling](../product/privacy.md) for the exact contents.
+Without `JOURNEY_AI_PROVIDER`, all three of `BASE_URL`, `API_KEY` and `MODEL` must be set for the
+generic OpenAI-compatible provider; otherwise Journey uses the deterministic planner and says so.
+A named provider needs `JOURNEY_AI_MODEL`, an endpoint (its default or `JOURNEY_AI_BASE_URL`) and an
+API key (`JOURNEY_AI_API_KEY` or its standard variable). Ambient cloud keys alone never select a
+provider. A local endpoint is used the same way; the CLI reports whether the endpoint is local or
+remote. Remote endpoints must use HTTPS - plaintext HTTP is accepted only for loopback
+(`localhost`, `127.0.0.0/8`, `::1`) unless `JOURNEY_AI_ALLOW_INSECURE_HTTP=1` is set explicitly;
+with that override the request and the API key are sent unencrypted. AI planning sends the
+objective and the discovered application map to that endpoint - see
+[Privacy and data handling](../product/privacy.md) and [AI providers and API keys](ai-providers.md)
+for the exact contents and credential rules.
 
 ## Exit codes
 
@@ -882,5 +1208,6 @@ an earlier valid video.
 
 All exports are silent (no audio). The stage footer carries a small "Made with Journey"
 attribution; no other watermark is added. The stage is the project's
-`presentation` size unless `--size` overrides it; the browser viewport is always 1920x1080 and is
-scaled into the stage.
+`presentation` size unless `--size` overrides it. The browser viewport is the project's
+`presentation.captureViewport` when set (or the matching value from a recording `--preset`),
+otherwise 1920x1080; the captured page is fitted into the stage without stretching.

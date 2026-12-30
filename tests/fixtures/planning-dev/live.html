@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Harbor - Live updates</title>
+    <link rel="stylesheet" href="/planning-dev/style.css" />
+  </head>
+  <body>
+    <header>
+      <nav aria-label="Primary">
+        <a href="/planning-dev/dashboard.html">Dashboard</a>
+        <a href="/planning-dev/settings.html">Settings</a>
+        <a href="/planning-dev/forms.html">Request form</a>
+        <a href="/planning-dev/onboarding.html">Onboarding</a>
+        <a href="/planning-dev/menus.html">Actions and sharing</a>
+        <a href="/planning-dev/signin.html">Sign in</a>
+        <a href="/planning-dev/live.html">Live updates</a>
+      </nav>
+    </header>
+    <main>
+      <h1>Live updates</h1>
+      <p class="muted">Operational telemetry arrives shortly after the page opens.</p>
+      <div style="height: 900px"></div>
+      <div id="telemetry"></div>
+    </main>
+    <script>
+      setTimeout(() => {
+        document.getElementById('telemetry').innerHTML = `
+          <section aria-labelledby="telemetry-heading">
+            <h2 id="telemetry-heading">Live telemetry</h2>
+            <p>Queue depth is stable and the latest job finished cleanly.</p>
+            <div class="row">
+              <label for="alert-threshold">Alert threshold</label>
+              <input id="alert-threshold" type="number" />
+            </div>
+          </section>`;
+      }, 650);
+    </script>
+  </body>
+</html>

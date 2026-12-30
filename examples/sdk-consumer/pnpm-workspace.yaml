@@ -1,0 +1,6 @@
+packages:
+  - .
+
+overrides:
+  '@journey/core': file:./vendor/journey-core-0.5.0.tgz
+  '@journey/protocol': file:./vendor/journey-protocol-0.5.0.tgz

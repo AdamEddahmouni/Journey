@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Northstar - Workspace settings</title>
+    <link rel="stylesheet" href="/planning-sealed/style.css" />
+  </head>
+  <body>
+    <header>
+      <nav aria-label="Primary">
+        <a href="/planning-sealed/dashboard.html">Pulse dashboard</a>
+        <a href="/planning-sealed/settings.html">Workspace settings</a>
+        <a href="/planning-sealed/intake.html">Access request</a>
+        <a href="/planning-sealed/workflow-start.html">Provisioning workflow</a>
+        <a href="/planning-sealed/menus.html">Workspace actions</a>
+        <a href="/planning-sealed/directory.html">Policy directory</a>
+        <a href="/planning-sealed/signin.html">Sign in</a>
+        <a href="/planning-sealed/live.html">Operations stream</a>
+      </nav>
+    </header>
+    <main>
+      <h1>Workspace settings</h1>
+      <div role="tablist" aria-label="Settings views">
+        <button role="tab" id="tab-general" aria-controls="panel-general" aria-selected="true">
+          General preferences
+        </button>
+        <button
+          role="tab"
+          id="tab-notifications"
+          aria-controls="panel-notifications"
+          aria-selected="false"
+        >
+          Notifications
+        </button>
+      </div>
+      <section role="tabpanel" id="panel-general" aria-labelledby="tab-general">
+        <h2>General preferences</h2>
+        <div class="row">
+          <label for="workspace-name">Workspace name</label>
+          <input id="workspace-name" type="text" />
+        </div>
+        <div class="row">
+          <label for="digest-cadence">Digest cadence</label>
+          <select id="digest-cadence">
+            <option value="daily">Daily</option>
+            <option value="weekly">Weekly</option>
+            <option value="monthly">Monthly</option>
+          </select>
+        </div>
+        <details>
+          <summary>Advanced controls</summary>
+          <div class="row">
+            <label for="audit-retention">Audit retention</label>
+            <select id="audit-retention">
+              <option value="90">90 days</option>
+              <option value="180">180 days</option>
+              <option value="366">1 year</option>
+            </select>
+          </div>
+          <div class="row">
+            <input id="audit-exports" type="checkbox" />
+            <label for="audit-exports">Signed audit exports</label>
+          </div>
+        </details>
+        <div class="row">
+          <button type="button">Save settings</button>
+          <button type="button" id="delete-workspace">Delete workspace</button>
+        </div>
+      </section>
+      <section role="tabpanel" id="panel-notifications" aria-labelledby="tab-notifications" hidden>
+        <h2>Notification preferences</h2>
+        <div class="row">
+          <label for="alert-channel">Alert channel</label>
+          <select id="alert-channel">
+            <option value="email">Email</option>
+            <option value="slack">Slack</option>
+            <option value="digest">Daily digest</option>
+          </select>
+        </div>
+        <div class="row">
+          <input id="release-alerts" type="checkbox" />
+          <label for="release-alerts">Release alerts</label>
+        </div>
+      </section>
+    </main>
+    <script>
+      const tabs = [...document.querySelectorAll('[role="tab"]')];
+      function select(tab) {
+        for (const candidate of tabs) {
+          const selected = candidate === tab;
+          candidate.setAttribute('aria-selected', String(selected));
+          document.getElementById(candidate.getAttribute('aria-controls')).hidden = !selected;
+        }
+      }
+      for (const tab of tabs) tab.addEventListener('click', () => select(tab));
+    </script>
+  </body>
+</html>

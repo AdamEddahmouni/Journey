@@ -252,7 +252,11 @@ export function DesktopProjectEditor({
         ))}
       </datalist>
 
-      <PresentationControls presentation={project.presentation} onChange={updatePresentation} />
+      <PresentationControls
+        presentation={project.presentation}
+        onChange={updatePresentation}
+        nativeCapture={false}
+      />
       <PresentationElements
         presentation={project.presentation}
         title={project.name}

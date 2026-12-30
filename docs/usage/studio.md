@@ -90,7 +90,9 @@ Studio theme.
   row can be dragged to reorder it (or its whole selection). Any edit that changes positions
   clears the selection instead of leaving it pointing at different steps.
 - Presentation controls: a preset selector (1080p landscape, 720p landscape, square, portrait
-  9:16, portrait 4:5), width, height, fps and motion. The output theme is a run option in the
+  9:16, portrait 4:5), width, height, fps and motion. Portrait and square presets set a matching
+  native browser capture viewport; 720p landscape and custom sizes keep the 1920x1080 capture
+  scaled into the stage. The output theme is a run option in the
   source panel; `presentation.theme` is not edited in Studio.
 - Presentation elements and branding: add title/end cards, chapters, captions, lower thirds,
   callouts, highlights and numbered steps; edit their text, timing, layer, anchor, position and
@@ -224,6 +226,24 @@ rename a scene across every step that uses it, clear it, or auto-segment the pro
     application state. The API equivalent is `POST /api/runs/:id/retry` with
     `{ "confirmFreshReplay": true }`; without it the server returns `409` with
     `requiresConfirmation: true` and starts no job.
+  - A confirmed fresh replay preserves the safe recording options stored in the failed run's
+    manifest snapshot: theme, pace, browser viewport, device scale factor, visible-browser
+    preference, the no-side-effects guard and capture-only output preference. The stored project
+    keeps its presentation dimensions and FPS. Every replay creates a fresh run directory under the
+    authorized runs root with the engine's fixed `demo.mp4` output name; no output path or file name
+    is read from a manifest or supplied by a retry request.
+  - Sensitive permissions are never inherited. If the failed run allowed consequential actions,
+    Studio warns about it and the replay starts with that permission off. An unchecked renewed-
+    permission checkbox is shown beside **Retry from step 1** as well as inside the confirmed fresh-
+    replay panel. Renewing it requires an explicit grant and confirmation in the request:
+    `"allowConsequentialActions": true` together
+    with `"confirmRenewedPermissions": true`. Without the confirmation the server returns `409` with
+    `code: "PERMISSION_CONFIRMATION_REQUIRED"` and `requiresPermissionConfirmation: true`; a
+    confirmation without a grant is rejected with `400`. Request allowlist entries and saved
+    session-state paths are not stored in the snapshot (only boolean markers) and are not carried
+    forward; re-record with them when the application still needs that access.
+  - Manifests from older versions have no recording snapshot and replay with the engine defaults;
+    a malformed snapshot is ignored rather than partially trusted.
   - No checkpoint continuation is supported. Retry and fresh replay always start from step 1.
 - Plain retry is blocked, with the reason shown, when the target matched several controls (choose
   the intended control by editing the step), when the failed action may already have reached the
@@ -258,6 +278,58 @@ Studio lists recorded desktop sessions under **Agent sessions**:
 See [Project format](project-format.md#desktop-projects-schemaversion-2) for the v2 document and
 [Desktop agent](agent.md) for recording, policy and privacy limits.
 
+## Drift workspace
+
+Select **Drift workspace** in the header to maintain an existing demonstration after the
+application changes. It uses the same loopback server, session token, Host and Origin checks,
+rate limits and path containment as the rest of Studio.
+
+1. **Baselines.** Create a baseline from a completed run. The baseline stores settled frames,
+   semantic step identities, environment metadata and reviewed masks. Inspect its digest, history,
+   retained masks and applied repair copies.
+2. **Compare.** Choose a fresh run as the candidate. The comparison reports semantic target
+   changes, outcome differences, environment mismatches and per-step pixel differences. Select a
+   changed step and inspect the frames side by side, as an overlay, or with a difference blend;
+   changed-region bounding boxes come from the unmasked frame comparison.
+3. **Reviewed masks.** Add a mask by hand or from a changed region. Masks follow the same 20% area
+   cap as the CLI: invalid, duplicate, out-of-bounds or oversized masks are refused instead of
+   ignored, and critical target regions must not be masked to conceal a failure. Added masks apply
+   on the next comparison.
+4. **Candidate repair.** Select a changed step and use **Discover candidates** to inspect the live
+   application state for deterministic ranked replacement candidates. Review confidence,
+   ambiguity, score, evidence, explanations and original versus proposed targets, then select a
+   candidate explicitly. The top-scoring candidate is never selected or applied automatically;
+   ambiguous, non-recommended or non-high-confidence choices need an additional explicit
+   confirmation and an unconfirmed API request is refused. **Preview candidate repair** shows the exact project diff
+   and provenance. **Apply candidate repair** requires a confirmation checkbox and the server
+   always runs fresh live discovery and revalidates the chosen target against the current
+   application immediately before writing (client snapshots are accepted only for discovery and
+   preview); a missing, duplicated, hidden or mismatched target and a changed source project are
+   refused as stale. Applied copies can be undone from **Undo a repaired copy** with confirmation; undo
+   appends to history and refuses if the repaired copy changed afterwards. Repair history stays
+   visible under the baseline.
+5. **Manual repair.** Choose a replacement target (accessible role and name, label, heading, CSS
+   selector, text or test id) or URL. **Preview repair** shows the exact project diff and observed
+   failure; **Apply repair** requires the confirmation checkbox and writes a new repaired copy
+   under the Studio drift directory. The source run project is never overwritten and stale
+   proposals fail.
+6. **Regenerate.** After applying a repair, or after selecting changed steps, confirm and start
+   regeneration. Safe independent scenes recapture with Chromium and reuse unchanged source
+   frames; uncertain dependencies fall back to a full replay. The job runs in the background with
+   progress, cancellation and structured failure reporting, and records its reuse plan, timings
+   and provenance. Review the video, compare the regenerated run and accept the new baseline when
+   it is right.
+7. **Accept and roll back.** Acceptance requires a reviewer name and explicit replacement
+   confirmation. An environment mismatch must be re-run in the baseline environment or explicitly
+   overridden and recorded in review history. Rollback restores the previous baseline with
+   confirmation and appends its own review record.
+
+Baselines, repaired copies and regeneration links live under `artifacts/drift` by default (set
+`driftDir` in `createStudioServer` to override). Paths come only from validated ids inside the
+configured roots; symlinks, junctions and traversal are refused. Regenerated runs are stored in the
+Studio runs directory, so they appear in Recent runs and can be played or exported like any other
+run.
+
 ## API surface
 
 The Studio HTTP API is an internal interface for the bundled UI, not a stable public API. Its routes
@@ -265,15 +337,28 @@ at this revision are: `GET /api/health` (with `capabilities.recording` and `capa
 checks); `GET /api/session`; `GET /api/demo/signal`, `GET /signal` (redirects to `/signal/`),
 `GET /signal/` and `GET /signal/index.html` for the packaged Signal sample; `POST /api/plan`, `POST /api/discover`, `GET /api/runs` (each run
 marks `recoverable` when capture completed without a video or export stopped), `POST /api/runs`,
-`GET /api/runs/:id`, `GET /api/runs/:id/video`, `POST /api/runs/:id/export`, `GET
-/api/runs/:id/project`, `POST /api/runs/:id/retry`; `GET /api/jobs`, `GET /api/jobs/:id`, `POST
+`GET /api/runs/:id`, `GET /api/runs/:id/video`, `GET /api/runs/:id/frames/:file`, `POST
+/api/runs/:id/export`, `GET /api/runs/:id/project`, `POST /api/runs/:id/retry`; `GET /api/jobs`, `GET /api/jobs/:id`, `POST
 /api/jobs/:id/cancel`, `GET /api/jobs/:id/events`; `GET /api/batches`, `POST /api/batches`, `GET
 /api/batches/:id`, `POST /api/batches/:id/cancel`, `POST /api/batches/:id/resume`, `GET
 /api/batches/:id/outputs/:jobId/:outputName`; `GET /api/sessions`, `POST /api/sessions/:id/open`;
-and `GET /api/projects`, `POST /api/projects`, `GET /api/projects/:id`, `PUT /api/projects/:id`,
-`DELETE /api/projects/:id`. New browser run jobs created through `POST /api/runs` accept browser
-schema v1; project storage and open/import accept both schema versions. The run video, project
-and retry routes and every batch route declare a tighter per-route rate limit (120 requests per
-minute by default) in addition to the global Studio limit (600 per minute). The project route
-reads only a regular `demo.journey.json` inside a real run folder; symlinks, junctions and
-traversal are refused.
+`GET /api/projects`, `POST /api/projects`, `GET /api/projects/:id`, `PUT /api/projects/:id`,
+`DELETE /api/projects/:id`; and the drift workspace routes `GET /api/drift/baselines`, `POST
+/api/drift/baselines`, `GET /api/drift/baselines/:id`, `POST /api/drift/baselines/:id/compare`,
+`GET /api/drift/baselines/:id/steps/:stepId/frame`, `POST
+/api/drift/baselines/:id/repair/discover`, `POST
+/api/drift/baselines/:id/repair/candidates/preview`, `POST
+/api/drift/baselines/:id/repair/candidates/apply`, `POST
+/api/drift/baselines/:id/repair/preview`, `GET /api/drift/baselines/:id/repairs`, `POST
+/api/drift/baselines/:id/repairs`, `POST /api/drift/baselines/:id/repairs/:outputId/undo`, `POST
+/api/drift/baselines/:id/accept`, `POST /api/drift/baselines/:id/rollback`, `POST
+/api/drift/baselines/:id/regenerate`, `GET /api/drift/regenerations` and `GET
+/api/drift/regenerations/:runId`. New browser run jobs created
+through `POST /api/runs` accept browser schema v1; project storage and open/import accept both
+schema versions. Drift mutations require explicit confirmation fields for replacement, rollback,
+repair application and regeneration, and baseline/repair paths come only from validated ids
+inside the configured drift and run roots. Regeneration runs as a background `regenerate` job.
+The run video, run frame, project, retry, every batch route and every drift route declare a
+tighter per-route rate limit (120 requests per minute by default) in addition to the global
+Studio limit (600 per minute). The project route reads only a regular `demo.journey.json` inside
+a real run folder; symlinks, junctions and traversal are refused.

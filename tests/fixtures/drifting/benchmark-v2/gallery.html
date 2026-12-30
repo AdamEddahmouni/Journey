@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Benchmark gallery v2</title>
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background: #122033;
+        color: #e8f0fb;
+        font:
+          24px/1.4 system-ui,
+          sans-serif;
+      }
+      main {
+        max-width: 980px;
+        margin: 0 auto;
+        padding: 48px 32px 120px;
+      }
+      h1 {
+        margin: 0 0 16px;
+        font-size: 44px;
+        color: #7dd3fc;
+      }
+      p {
+        margin: 0 0 18px;
+        color: #a9bcd8;
+      }
+      #gallery-list {
+        display: grid;
+        gap: 18px;
+        margin-top: 24px;
+      }
+      .card {
+        min-height: 140px;
+        padding: 24px;
+        border: 1px solid #2d4a6e;
+        border-radius: 14px;
+        background: #19304b;
+      }
+      .card strong {
+        display: block;
+        margin-bottom: 8px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Gallery v2</h1>
+      <p>Updated long scene used to exercise scroll-dependent capture.</p>
+      <section id="gallery-list" aria-label="Gallery items">
+        <article class="card"><strong>Card 01</strong>Analytics overview</article>
+        <article class="card"><strong>Card 02</strong>Audience report</article>
+        <article class="card"><strong>Card 03</strong>Retention chart</article>
+        <article class="card"><strong>Card 04</strong>Campaign timeline</article>
+        <article class="card"><strong>Card 05</strong>Conversion funnel</article>
+        <article class="card"><strong>Card 06</strong>Search trends</article>
+        <article class="card"><strong>Card 07</strong>Export history</article>
+        <article class="card"><strong>Card 08</strong>Team activity</article>
+        <article class="card"><strong>Card 09</strong>Shared boards</article>
+        <article class="card"><strong>Card 10</strong>Release notes</article>
+      </section>
+    </main>
+  </body>
+</html>

@@ -12,6 +12,9 @@ import { dirname, resolve } from 'node:path';
 import { z } from 'zod';
 import { redactDiagnosticText } from '../replay/failure.js';
 
+export * from './watch.js';
+export * from './watch-drift.js';
+
 /** Upper bound for parallel recordings to protect local memory and browsers. */
 export const MAX_BATCH_CONCURRENCY = 16;
 
@@ -40,6 +43,10 @@ const batchItemSchema = z.object({
   project: z.string().min(1).max(1_024),
   /** Runs directory for this item, relative to the batch config or absolute. */
   out: z.string().min(1).max(1_024).optional(),
+  /** Existing reviewed drift baseline directory for drift-aware watch cycles. */
+  baseline: z.string().min(1).max(1_024).optional(),
+  /** Explicit source run directory for selective regeneration. */
+  sourceRun: z.string().min(1).max(1_024).optional(),
 });
 
 export const batchConfigSchema = z
@@ -49,6 +56,12 @@ export const batchConfigSchema = z
     concurrency: z.number().int().min(1).max(MAX_BATCH_CONCURRENCY).optional(),
     /** Default runs directory, relative to the batch config. */
     out: z.string().min(1).max(1_024).optional(),
+    /**
+     * Additional application files or directories that trigger a watch rerun
+     * when they change, relative to the batch config. Directories are watched
+     * non-recursively. Do not point these at recording output directories.
+     */
+    watchPaths: z.array(z.string().min(1).max(1_024)).max(100).optional(),
     projects: z.array(batchItemSchema).min(1).max(100),
   })
   .superRefine((config, context) => {
@@ -74,6 +87,10 @@ export interface BatchItem {
   id: string;
   projectPath: string;
   outputDir: string;
+  /** Resolved existing drift baseline directory, when configured. */
+  baselineDir?: string | undefined;
+  /** Resolved explicit regression source run directory, when configured. */
+  sourceRunDir?: string | undefined;
 }
 
 export interface LoadedBatchConfig {
@@ -81,6 +98,8 @@ export interface LoadedBatchConfig {
   baseDir: string;
   concurrency: number;
   items: BatchItem[];
+  /** Absolute extra files or directories watched by `journey batch --watch`. */
+  watchPaths: string[];
 }
 
 /** Parse untrusted batch config input. */
@@ -117,8 +136,11 @@ export function loadBatchConfig(configPathInput: string): LoadedBatchConfig {
     id: item.id ?? `project-${index + 1}`,
     projectPath: resolve(baseDir, item.project),
     outputDir: resolve(baseDir, item.out ?? defaultOut),
+    ...(item.baseline === undefined ? {} : { baselineDir: resolve(baseDir, item.baseline) }),
+    ...(item.sourceRun === undefined ? {} : { sourceRunDir: resolve(baseDir, item.sourceRun) }),
   }));
-  return { configPath, baseDir, concurrency: config.concurrency ?? 1, items };
+  const watchPaths = (config.watchPaths ?? []).map((watchPath) => resolve(baseDir, watchPath));
+  return { configPath, baseDir, concurrency: config.concurrency ?? 1, items, watchPaths };
 }
 
 export interface BatchItemResult<T = unknown> {
