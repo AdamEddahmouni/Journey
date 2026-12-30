@@ -51,6 +51,16 @@ any local capability warnings:
 Environment warnings come from `GET /api/health` and name the missing Chromium or FFmpeg tools
 with the `journey doctor` hint. Warnings are informative and do not block editing.
 
+## Appearance
+
+The header carries a System, Light and Dark appearance control. System follows the operating
+system colour scheme live; Light and Dark apply immediately and persist across reloads. The
+choice is stored in `localStorage` and applied before the first paint, so a saved theme does not
+flash the other scheme at startup. Studio text and controls meet WCAG AA contrast in both
+themes, and the layout reflows without horizontal overflow at 200% text size. Appearance is a
+Studio-only preference: video exports keep the theme chosen for the run, independent of the
+Studio theme.
+
 ## Workflow
 
 1. **Source.** Enter the application URL and an optional objective, choose the planner
@@ -196,9 +206,10 @@ rename a scene across every step that uses it, clear it, or auto-segment the pro
   video player streams the produced file.
 - Re-export a run as MP4, WebM or GIF from the runs panel.
 - A failed run shows a structured failure: the code, the failed step, the reason and, for an
-  ambiguous target, the matching controls. The runs panel offers only safe next actions. **Retry run**
-  starts a new recording of the stored project and appears only when the failure record allows it.
-  Retry is blocked, with the reason shown, when the target matched several controls (choose the
+  ambiguous target, the matching controls. The runs panel offers only safe next actions. **Retry
+  from step 1** starts a new recording of the stored project from its first step in a new run
+  directory; the failed run stays saved. It appears only when the failure record allows it. Retry
+  is blocked, with the reason shown, when the target matched several controls (choose the
   intended control by editing the step), when the failed action may already have reached the page,
   or when the safety policy, the no-side-effects guard or the time limit stopped the run. **Edit
   step** opens the stored project and selects the failed step; **Re-plan from the URL** starts a new
@@ -239,9 +250,15 @@ at this revision are: `GET /api/health` (with `capabilities.recording` and `capa
 checks); `GET /api/session`; `GET /api/demo/signal`, `GET /signal` (redirects to `/signal/`),
 `GET /signal/` and `GET /signal/index.html` for the packaged Signal sample; `POST /api/plan`, `POST /api/discover`, `GET /api/runs` (each run
 marks `recoverable` when capture completed without a video or export stopped), `POST /api/runs`,
-`GET /api/runs/:id`, `GET /api/runs/:id/video`, `POST /api/runs/:id/export`; `GET /api/jobs`,
-`GET /api/jobs/:id`, `POST /api/jobs/:id/cancel`, `GET /api/jobs/:id/events`; `GET /api/sessions`,
-`POST /api/sessions/:id/open`; and `GET /api/projects`, `POST /api/projects`,
-`GET /api/projects/:id`, `PUT /api/projects/:id`, `DELETE /api/projects/:id`. New browser run jobs
-created through `POST /api/runs` accept browser schema v1; project storage and open/import accept
-both schema versions.
+`GET /api/runs/:id`, `GET /api/runs/:id/video`, `POST /api/runs/:id/export`, `GET
+/api/runs/:id/project`, `POST /api/runs/:id/retry`; `GET /api/jobs`, `GET /api/jobs/:id`, `POST
+/api/jobs/:id/cancel`, `GET /api/jobs/:id/events`; `GET /api/batches`, `POST /api/batches`, `GET
+/api/batches/:id`, `POST /api/batches/:id/cancel`, `POST /api/batches/:id/resume`, `GET
+/api/batches/:id/outputs/:jobId/:outputName`; `GET /api/sessions`, `POST /api/sessions/:id/open`;
+and `GET /api/projects`, `POST /api/projects`, `GET /api/projects/:id`, `PUT /api/projects/:id`,
+`DELETE /api/projects/:id`. New browser run jobs created through `POST /api/runs` accept browser
+schema v1; project storage and open/import accept both schema versions. The run video, project
+and retry routes and every batch route declare a tighter per-route rate limit (120 requests per
+minute by default) in addition to the global Studio limit (600 per minute). The project route
+reads only a regular `demo.journey.json` inside a real run folder; symlinks, junctions and
+traversal are refused.

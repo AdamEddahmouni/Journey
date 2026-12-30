@@ -3,6 +3,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import {
   createReadStream,
   existsSync,
+  lstatSync,
   readFileSync,
   readdirSync,
   realpathSync,
@@ -374,54 +375,62 @@ export async function createStudioServer(
     return manifest;
   });
 
-  app.get<{ Params: { id: string } }>('/api/runs/:id/project', async (request, reply) => {
-    const manifest = findRun(request.params.id);
-    if (!manifest) return reply.code(404).send({ error: 'Run not found.' });
-    const stored = readStoredBrowserProject(runsDir, manifest.id);
-    if ('error' in stored) return reply.code(stored.status).send({ error: stored.error });
-    return { project: stored.project };
-  });
+  app.get<{ Params: { id: string } }>(
+    '/api/runs/:id/project',
+    { config: { rateLimit: fileRouteRateLimit } },
+    async (request, reply) => {
+      const manifest = findRun(request.params.id);
+      if (!manifest) return reply.code(404).send({ error: 'Run not found.' });
+      const stored = readStoredBrowserProject(runsDir, manifest.id);
+      if ('error' in stored) return reply.code(stored.status).send({ error: stored.error });
+      return { project: stored.project };
+    },
+  );
 
-  app.post<{ Params: { id: string } }>('/api/runs/:id/retry', async (request, reply) => {
-    const manifest = findRun(request.params.id);
-    if (!manifest) return reply.code(404).send({ error: 'Run not found.' });
-    // A legacy manifest has no record of which step failed or whether input
-    // reached the page: it cannot prove a retry is safe, so the author edits
-    // the project instead.
-    const failure = manifest.failure;
-    if (failure === undefined) {
-      return reply.code(409).send({
-        error:
-          'This run has no structured failure record. Open the project and edit it before running again.',
-      });
-    }
-    // Safety gate enforced by the server, not only hidden in the UI: retry is
-    // offered only when the failure record proves the last action is safe to
-    // repeat (never an ambiguous target, never an uncertain dispatch).
-    const recovery = planRunRecovery(failure);
-    if (!recovery.options.some((option) => option.action === 'retry')) {
-      const reason =
-        recovery.blocked.find((entry) => entry.action === 'retry')?.reason ??
-        'This failure is not safe to retry.';
-      return reply.code(409).send({ error: reason, failure, recovery });
-    }
-    const stored = readStoredBrowserProject(runsDir, manifest.id);
-    if ('error' in stored) return reply.code(409).send({ error: stored.error });
-    const errors = validateProject(stored.project).filter((issue) => issue.severity === 'error');
-    if (errors.length > 0) {
-      return reply.code(400).send({ error: errors.map((issue) => issue.message).join(' ') });
-    }
-    const job = jobs.create('record');
-    jobs.track(
-      job,
-      executeRun(job, { project: stored.project, kind: 'record' }, stored.project, {
-        jobs,
-        runsDir,
-      }),
-    );
-    const response: CreateRunResponse = { jobId: job.id };
-    return reply.code(202).send(response);
-  });
+  app.post<{ Params: { id: string } }>(
+    '/api/runs/:id/retry',
+    { config: { rateLimit: fileRouteRateLimit } },
+    async (request, reply) => {
+      const manifest = findRun(request.params.id);
+      if (!manifest) return reply.code(404).send({ error: 'Run not found.' });
+      // A legacy manifest has no record of which step failed or whether input
+      // reached the page: it cannot prove a retry is safe, so the author edits
+      // the project instead.
+      const failure = manifest.failure;
+      if (failure === undefined) {
+        return reply.code(409).send({
+          error:
+            'This run has no structured failure record. Open the project and edit it before running again.',
+        });
+      }
+      // Safety gate enforced by the server, not only hidden in the UI: retry is
+      // offered only when the failure record proves the last action is safe to
+      // repeat (never an ambiguous target, never an uncertain dispatch).
+      const recovery = planRunRecovery(failure);
+      if (!recovery.options.some((option) => option.action === 'retry')) {
+        const reason =
+          recovery.blocked.find((entry) => entry.action === 'retry')?.reason ??
+          'This failure is not safe to retry.';
+        return reply.code(409).send({ error: reason, failure, recovery });
+      }
+      const stored = readStoredBrowserProject(runsDir, manifest.id);
+      if ('error' in stored) return reply.code(409).send({ error: stored.error });
+      const errors = validateProject(stored.project).filter((issue) => issue.severity === 'error');
+      if (errors.length > 0) {
+        return reply.code(400).send({ error: errors.map((issue) => issue.message).join(' ') });
+      }
+      const job = jobs.create('record');
+      jobs.track(
+        job,
+        executeRun(job, { project: stored.project, kind: 'record' }, stored.project, {
+          jobs,
+          runsDir,
+        }),
+      );
+      const response: CreateRunResponse = { jobId: job.id };
+      return reply.code(202).send(response);
+    },
+  );
 
   app.get<{ Params: { id: string } }>(
     '/api/runs/:id/video',
@@ -1002,14 +1011,40 @@ function readStoredBrowserProject(
   id: string,
 ): { project: JourneyProject } | { error: string; status: 400 | 404 } {
   if (!RUN_ID_PATTERN.test(id)) return { error: 'Run not found.', status: 404 };
-  const projectPath = join(runsDir, id, 'demo.journey.json');
-  if (!existsSync(projectPath)) return { error: 'This run has no stored project.', status: 404 };
+  // A run is local data, but it can be crafted or shared: the run folder must
+  // be a real directory inside the runs root, and the stored project must be a
+  // regular file inside that folder. Symlinks, junctions and traversal fail.
+  const runDir = resolve(runsDir, id);
+  let realRunDir: string;
+  let realProject: string;
   try {
-    if (statSync(projectPath).size > MAX_SESSION_BYTES) {
+    const realRunsDir = realpathSync(runsDir);
+    if (!lstatSync(runDir).isDirectory()) {
+      return { error: 'This run has no stored project.', status: 404 };
+    }
+    realRunDir = realpathSync(runDir);
+    if (relative(realRunsDir, realRunDir) !== id) {
+      return { error: 'This run has no stored project.', status: 404 };
+    }
+    const candidate = join(runDir, 'demo.journey.json');
+    if (!lstatSync(candidate).isFile()) {
+      return { error: 'This run has no stored project.', status: 404 };
+    }
+    realProject = realpathSync(candidate);
+  } catch {
+    return { error: 'This run has no stored project.', status: 404 };
+  }
+  if (relative(realRunDir, realProject) !== 'demo.journey.json') {
+    return { error: 'This run has no stored project.', status: 404 };
+  }
+  try {
+    const stats = statSync(realProject);
+    if (!stats.isFile()) return { error: 'This run has no stored project.', status: 404 };
+    if (stats.size > MAX_SESSION_BYTES) {
       return { error: 'The stored project is too large to load.', status: 400 };
     }
     const parsed = projectSchema.safeParse(
-      JSON.parse(readFileSync(projectPath, 'utf8')) as unknown,
+      JSON.parse(readFileSync(realProject, 'utf8')) as unknown,
     );
     if (!parsed.success) {
       return {

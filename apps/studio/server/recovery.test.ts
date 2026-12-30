@@ -1,4 +1,12 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
@@ -122,6 +130,27 @@ describe('run failure recovery', () => {
       failure: retryableFailure,
       project: { schemaVersion: 2, kind: 'desktop', name: 'Desktop projection' },
     });
+    // A shared or crafted run folder that links its project to a file outside
+    // the run must never expose that file through Studio.
+    writeFileSync(join(directory, 'outside-project.json'), JSON.stringify(project));
+    createRun('linked-project', '2026-01-09T00:00:00.000Z', { failure: retryableFailure });
+    const linkedProject = join(runsDir, 'linked-project', 'demo.journey.json');
+    unlinkSync(linkedProject);
+    symlinkSync(join(directory, 'outside-project.json'), linkedProject, 'file');
+    createRun('linked-run', '2026-01-10T00:00:00.000Z', { failure: retryableFailure });
+    const outsideRun = join(directory, 'outside-run');
+    mkdirSync(outsideRun, { recursive: true });
+    writeFileSync(
+      join(outsideRun, 'run.json'),
+      readFileSync(join(runsDir, 'linked-run', 'run.json')),
+    );
+    writeFileSync(join(outsideRun, 'demo.journey.json'), JSON.stringify(project));
+    rmSync(join(runsDir, 'linked-run'), { recursive: true, force: true });
+    symlinkSync(
+      outsideRun,
+      join(runsDir, 'linked-run'),
+      process.platform === 'win32' ? 'junction' : 'dir',
+    );
     app = await createStudioServer({
       port: 4317,
       runsDir,
@@ -235,6 +264,26 @@ describe('run failure recovery', () => {
       headers: host,
     });
     expect(desktop.statusCode).toBe(400);
+  });
+
+  it('rejects a stored project reached through a symlink and does not list a linked run folder', async () => {
+    const projectResponse = await app.inject({
+      method: 'GET',
+      url: '/api/runs/linked-project/project',
+      headers: host,
+    });
+    expect(projectResponse.statusCode).toBe(404);
+    expect((await retry('linked-project')).statusCode).toBe(409);
+    const runs = await listedRuns();
+    expect(runs.map((run) => run.id)).not.toContain('linked-run');
+    const linkedRun = await app.inject({
+      method: 'GET',
+      url: '/api/runs/linked-run/project',
+      headers: host,
+    });
+    expect(linkedRun.statusCode).toBe(404);
+    const jobs = await app.inject({ method: 'GET', url: '/api/jobs', headers: host });
+    expect((jobs.json() as { jobs: unknown[] }).jobs).toHaveLength(0);
   });
 
   it('starts a record job for a safe retryable failure and refuses a missing project', async () => {

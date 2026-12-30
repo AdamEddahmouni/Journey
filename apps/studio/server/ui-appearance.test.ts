@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,6 +14,52 @@ import { createStudioServer } from './app.js';
  */
 const uiDir = fileURLToPath(new URL('../dist', import.meta.url));
 const hasUi = existsSync(join(uiDir, 'index.html'));
+
+const failedStep = { index: 1, id: 'step-002', action: 'click', target: 'button "Save"' };
+const failureCases = {
+  'retryable-run': {
+    code: 'TARGET_NOT_FOUND',
+    stage: 'capture',
+    message: 'Timeout 5s exceeded: could not resolve button "Save" for "click".',
+    retryable: true,
+    dispatchUncertain: false,
+    ambiguous: false,
+    step: failedStep,
+  },
+  'blocked-run': {
+    code: 'AMBIGUOUS_TARGET',
+    stage: 'capture',
+    message:
+      'Run stopped: ambiguous target button "Save" resolved to 2 elements; refusing to guess.',
+    retryable: false,
+    dispatchUncertain: false,
+    ambiguous: true,
+    step: failedStep,
+    candidates: ['Save in form: Billing', 'Save in form: Profile'],
+  },
+};
+
+function seedFailedRun(runsDir: string, id: keyof typeof failureCases): void {
+  const runDir = join(runsDir, id);
+  mkdirSync(runDir, { recursive: true });
+  writeFileSync(
+    join(runDir, 'run.json'),
+    JSON.stringify({
+      schemaVersion: 1,
+      id,
+      createdAt: '2026-12-30T00:00:00.000Z',
+      status: 'failed',
+      project: 'demo.journey.json',
+      video: null,
+      durationMs: null,
+      frames: 0,
+      viewport: { width: 1_920, height: 1_080 },
+      failureStage: 'capture',
+      error: 'failed',
+      failure: failureCases[id],
+    }),
+  );
+}
 
 type Rgb = [number, number, number];
 
@@ -257,6 +303,10 @@ describe.skipIf(!hasUi)('Studio appearance', () => {
           ['muted on input', solid('--text-muted'), solid('--input')],
           ['accent ink on accent', solid('--accent-ink'), solid('--accent')],
           ['danger on danger soft', solid('--danger'), soft('--danger-soft', surface)],
+          ['ink on danger soft', solid('--text'), soft('--danger-soft', surface)],
+          ['secondary on danger soft', solid('--text-secondary'), soft('--danger-soft', surface)],
+          ['muted on danger soft', solid('--text-muted'), soft('--danger-soft', surface)],
+          ['warning on danger soft', solid('--warning'), soft('--danger-soft', surface)],
           ['warning on warning soft', solid('--warning'), soft('--warning-soft', surface)],
           ['success on surface', solid('--success'), surface],
           ['info on surface', solid('--info'), surface],
@@ -337,6 +387,36 @@ describe.skipIf(!hasUi)('Studio appearance', () => {
           expect(rect.left).toBeGreaterThanOrEqual(-1);
           expect(rect.right).toBeLessThanOrEqual(reflowed.viewport + 1);
         }
+      }
+    } finally {
+      await context.close();
+    }
+  });
+
+  it('renders safe retry and blocked failure details in both themes', async () => {
+    for (const id of Object.keys(failureCases) as Array<keyof typeof failureCases>) {
+      seedFailedRun(join(directory, 'runs'), id);
+    }
+    const { context, page } = await open({ colorScheme: 'dark' });
+    try {
+      await page.reload();
+      await page.getByRole('group', { name: 'Appearance' }).waitFor();
+      const retryPanel = page.getByRole('group', { name: 'Failure details for run retryable-run' });
+      const blockedPanel = page.getByRole('group', { name: 'Failure details for run blocked-run' });
+      await retryPanel.waitFor({ timeout: 15_000 });
+      await blockedPanel.waitFor({ timeout: 15_000 });
+      for (const choice of ['Light', 'Dark'] as const) {
+        await page.getByRole('button', { name: choice }).click();
+        await expect.poll(async () => (await themeOf(page)).attribute).toBe(choice.toLowerCase());
+        const retry = retryPanel.getByRole('button', { name: 'Retry run retryable-run' });
+        await retry.waitFor();
+        await expect.poll(() => retry.isEnabled()).toBe(true);
+        expect((await retry.textContent())?.trim()).toBe('Retry from step 1');
+        expect(await blockedPanel.getByRole('button', { name: /Retry/ }).count()).toBe(0);
+        const blockedText = await blockedPanel.textContent();
+        expect(blockedText).toContain('Retry is off:');
+        expect(blockedText).toContain('Save in form: Billing');
+        expect(blockedText).toContain('Save in form: Profile');
       }
     } finally {
       await context.close();

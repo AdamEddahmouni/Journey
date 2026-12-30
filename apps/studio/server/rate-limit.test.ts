@@ -59,16 +59,30 @@ describe('Studio request rate limiting', () => {
 
   it('declares an explicit limit on filesystem routes and enforces it', async () => {
     const instance = await server({ max: 2, timeWindow: 60_000 });
-    for (const url of [
-      '/api/runs/valid/video',
-      '/api/batches/batch-test-0001/outputs/run-a/output-1',
-    ]) {
-      const first = await instance.inject({ method: 'GET', url, headers: host });
-      expect(first.headers['x-ratelimit-limit'], url).toBe('2');
-      const second = await instance.inject({ method: 'GET', url, headers: host });
-      expect(second.headers['x-ratelimit-limit'], url).toBe('2');
-      const limited = await instance.inject({ method: 'GET', url, headers: host });
-      expect(limited.statusCode, url).toBe(429);
+    const session = await instance.inject({ method: 'GET', url: '/api/session', headers: host });
+    const token = (session.json() as { token: string }).token;
+    const routes = [
+      { method: 'GET' as const, url: '/api/runs/valid/video', headers: host },
+      { method: 'GET' as const, url: '/api/runs/valid/project', headers: host },
+      {
+        method: 'POST' as const,
+        url: '/api/runs/valid/retry',
+        headers: { ...host, 'x-journey-token': token },
+        payload: {},
+      },
+      {
+        method: 'GET' as const,
+        url: '/api/batches/batch-test-0001/outputs/run-a/output-1',
+        headers: host,
+      },
+    ];
+    for (const route of routes) {
+      const first = await instance.inject(route);
+      expect(first.headers['x-ratelimit-limit'], route.url).toBe('2');
+      const second = await instance.inject(route);
+      expect(second.headers['x-ratelimit-limit'], route.url).toBe('2');
+      const limited = await instance.inject(route);
+      expect(limited.statusCode, route.url).toBe(429);
       expect(limited.json()).toEqual({ error: expect.stringContaining('Rate limit exceeded') });
     }
   });

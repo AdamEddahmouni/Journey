@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
-## [0.4.0] - 2026-12-29
+## [0.4.0] - 2026-12-30
 
 Release candidate for the integrated browser product; untagged and unpublished. Desktop agent work remains experimental and is not part of the qualified browser surface. See [docs/release/v0.4.0.md](docs/release/v0.4.0.md).
 
@@ -85,8 +85,8 @@ Release candidate for the integrated browser product; untagged and unpublished. 
   recording; ambiguous targets and uncertain dispatches block retry and keep the failed run.
 - Studio batch export API (`/api/batches`): jobs name existing runs by id, export into a contained
   batch folder, support list/get/cancel/resume, and serve only completed outputs that pass strict
-  path-shape, canonical real-path and manifest-consistency checks. Filesystem routes declare an
-  explicit per-route rate limit.
+  path-shape, canonical real-path and manifest-consistency checks. The run video, project and
+  retry routes and every batch route declare an explicit per-route rate limit.
 - `pnpm preflight` and `scripts/preflight.mjs` check platform, Node.js, pnpm, FFmpeg, ffprobe,
   launchable Playwright Chromium and canvas font rendering, with actionable fixes and `--json`
   output. `scripts/setup-user-env.sh` stages Chromium libraries, fonts and Playwright in user-local
@@ -96,7 +96,9 @@ Release candidate for the integrated browser product; untagged and unpublished. 
 
 - Studio batch output serving rejects traversal, absolute, drive-letter, UNC and mixed-separator
   paths, symlinked or junctioned roots/folders/outputs, manifest/spec mismatches and completed
-  batches that try to resume; batch output routes and video routes now enforce explicit limits.
+  batches that try to resume; the run project route rejects symlinked or junctioned run folders and
+  project files, and the run video, project, retry and batch routes enforce explicit per-route
+  limits.
 - Ambiguous replay targets now stop with the typed `AmbiguousTargetError` (`code:
 AMBIGUOUS_TARGET`) and a message that starts `Run stopped: ambiguous target ...`. The previous
   `Paused on ambiguous target` and Playwright strict-mode wording are retired because the run is
