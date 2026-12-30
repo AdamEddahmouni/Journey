@@ -14,6 +14,7 @@ import type {
   RunSummary,
 } from '@shared/types';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { CandidateRepairPanel } from '@/components/CandidateRepairPanel';
 import { DriftVisualCompare } from '@/components/DriftVisualCompare';
 import { useJobStream } from '@/hooks/useJobStream';
 import { api, postJson } from '@/lib/api';
@@ -1384,6 +1385,31 @@ export function DriftWorkspace({
                       onMaskRegion={(index) => {
                         if (selectedVisual !== null)
                           maskRegion(selectedDifference.stepId, selectedVisual, index);
+                      }}
+                    />
+
+                    <CandidateRepairPanel
+                      key={`${selectedBaselineId}:${compareResult.runId}:${selectedDifference.stepId}:${selectedDifference.candidateStepId ?? ''}`}
+                      baselineId={selectedBaselineId}
+                      runId={compareResult.runId}
+                      stepId={selectedDifference.candidateStepId ?? selectedDifference.stepId}
+                      baselineStepId={selectedDifference.stepId}
+                      repairs={detail?.repairs ?? []}
+                      onApplied={async (result) => {
+                        setRepaired(result);
+                        await loadDetail(selectedBaselineId);
+                      }}
+                      onUndone={async (result) => {
+                        setRepaired((current) =>
+                          current !== null && current.outputId === result.outputId
+                            ? {
+                                ...current,
+                                project: result.project,
+                                projectName: result.projectName,
+                              }
+                            : current,
+                        );
+                        await loadDetail(selectedBaselineId);
                       }}
                     />
 
