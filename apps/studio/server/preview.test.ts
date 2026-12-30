@@ -1,10 +1,15 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Presentation } from '@journey/protocol';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { PreviewFrameResponse } from '../shared/types.js';
+import type {
+  ExportStateResponse,
+  PreviewFrameResponse,
+  PreviewFramesResponse,
+  RunFramesResponse,
+} from '../shared/types.js';
 import { createStudioServer } from './app.js';
 
 const host = { host: '127.0.0.1:4317' };
@@ -172,6 +177,33 @@ describe('run composed preview frame', () => {
       payload: payload as never,
     });
 
+  const post = (path: string, payload: unknown) =>
+    app.inject({
+      method: 'POST',
+      url: path,
+      headers: { ...host, 'content-type': 'application/json', 'x-journey-token': token },
+      payload: payload as never,
+    });
+
+  const job = async (jobId: string) => {
+    const deadline = Date.now() + 30_000;
+    while (Date.now() < deadline) {
+      const response = await app.inject({
+        method: 'GET',
+        url: `/api/jobs/${encodeURIComponent(jobId)}`,
+        headers: host,
+      });
+      const summary = response.json() as {
+        status: string;
+        error: string | null;
+        result: { clipFile?: string; durationMs?: number } | null;
+      };
+      if (summary.status !== 'running') return summary;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    throw new Error('Job did not finish in time.');
+  };
+
   it('returns a composed JPEG with transition, caption and frame metadata', async () => {
     const response = await preview('editable', {
       tMs: 1_000,
@@ -275,4 +307,190 @@ describe('run composed preview frame', () => {
     expect(missing.statusCode).toBe(422);
     expect((missing.json() as { error: string }).error).toContain('no recorded timeline or frames');
   });
+
+  it('shares the export composition duration with the frame list', async () => {
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/runs/editable/frames',
+      headers: host,
+    });
+    expect(response.statusCode).toBe(200);
+    const frames = response.json() as RunFramesResponse;
+    // Run clock: endedAtMs 1,200 plus the 1,200 ms final hold the compositor uses.
+    expect(frames.durationMs).toBe(2_000);
+    expect(frames.compositionDurationMs).toBe(2_400);
+    // Scene spans end on the composition clock, so the last scene can be
+    // clipped and mapped without a gap before the final hold.
+    expect(frames.scenes).toEqual([
+      { scene: 'Intro', startMs: 0, endMs: 800 },
+      { scene: 'Details', startMs: 800, endMs: 2_400 },
+    ]);
+  });
+
+  it('renders a bounded prefetch batch with caption checks', async () => {
+    const presentation: Presentation = {
+      ...basePresentation,
+      elements: [
+        { id: 'cap', kind: 'caption', text: 'Batch caption', fromMs: 700, durationMs: 1_400 },
+      ],
+    };
+    const response = await post('/api/runs/editable/preview-frames', {
+      timesMs: [600, 1_000],
+      presentation,
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['cache-control']).toBe('no-store');
+    const payload = response.json() as PreviewFramesResponse;
+    expect(payload.frames.map((frame) => frame.tMs)).toEqual([600, 1_000]);
+    expect(payload.frames[0]!.captions).toEqual([]);
+    expect(payload.frames[1]!.captions).toEqual([
+      {
+        id: 'cap',
+        text: 'Batch caption',
+        renderedText: 'Batch caption',
+        fits: true,
+        insideTitleSafe: true,
+      },
+    ]);
+    expect(payload.frames[1]!.image.startsWith('data:image/jpeg;base64,')).toBe(true);
+    const single = await preview('editable', { tMs: 1_000, presentation });
+    const singleFrame = single.json() as PreviewFrameResponse;
+    expect(singleFrame.image).toBe(payload.frames[1]!.image);
+    expect(singleFrame.captions).toEqual(payload.frames[1]!.captions);
+
+    expect(
+      (
+        await post('/api/runs/editable/preview-frames', {
+          timesMs: [],
+          presentation,
+        })
+      ).statusCode,
+    ).toBe(400);
+    expect(
+      (
+        await post('/api/runs/editable/preview-frames', {
+          timesMs: Array.from({ length: 25 }, (_, index) => index * 10),
+          presentation,
+        })
+      ).statusCode,
+    ).toBe(400);
+    expect((await post('/api/runs/absent/preview-frames', { timesMs: [10] })).statusCode).toBe(404);
+  });
+
+  it('reports unexported edits and exports the current scene or transition as a clip', async () => {
+    const before = await post('/api/runs/editable/export-state', {
+      presentation: basePresentation,
+      format: 'mp4',
+    });
+    expect(before.statusCode).toBe(200);
+    expect((before.json() as ExportStateResponse).lastExport).toBeNull();
+
+    const fullExport = await post('/api/runs/editable/export', {
+      presentation: basePresentation,
+      format: 'mp4',
+    });
+    expect(fullExport.statusCode).toBe(202);
+    const fullJob = await job((fullExport.json() as { jobId: string }).jobId);
+    expect(fullJob.status).toBe('completed');
+
+    const same = await post('/api/runs/editable/export-state', {
+      presentation: basePresentation,
+      format: 'mp4',
+    });
+    const sameState = same.json() as ExportStateResponse;
+    expect(sameState.matches).toBe(true);
+    expect(sameState.changes).toEqual([]);
+    expect(sameState.lastExport).toMatchObject({
+      format: 'mp4',
+      theme: 'dark',
+      pace: 'normal',
+      fps: 10,
+      width: 640,
+      height: 360,
+    });
+
+    const changed = await post('/api/runs/editable/export-state', {
+      presentation: {
+        ...basePresentation,
+        sceneTransition: { kind: 'fade', durationMs: 300 },
+        elements: [{ id: 'cap', kind: 'caption', text: 'New caption', fromMs: 0, durationMs: 500 }],
+      },
+      format: 'webm',
+    });
+    const changedState = changed.json() as ExportStateResponse;
+    expect(changedState.matches).toBe(false);
+    expect(changedState.changes).toEqual(
+      expect.arrayContaining(['format', 'transition', 'captions']),
+    );
+
+    const clip = await post('/api/runs/editable/export-clip', {
+      presentation: basePresentation,
+      format: 'mp4',
+      startMs: 700,
+      endMs: 1_300,
+    });
+    expect(clip.statusCode).toBe(202);
+    const clipJob = await job((clip.json() as { jobId: string }).jobId);
+    expect(clipJob.status).toBe('completed');
+    expect(clipJob.error).toBeNull();
+    expect(clipJob.result?.durationMs).toBe(600);
+    const clipFile = clipJob.result?.clipFile ?? '';
+    expect(clipFile).toMatch(/^clip-[A-Za-z0-9._-]+\.mp4$/);
+
+    const manifest = JSON.parse(readFileSync(join(runsDir, 'editable', 'run.json'), 'utf8')) as {
+      video: string | null;
+      lastExport?: { format: string };
+    };
+    expect(manifest.video).toMatch(/^export-.*\.mp4$/);
+    expect(manifest.lastExport?.format).toBe('mp4');
+
+    const clipResponse = await app.inject({
+      method: 'GET',
+      url: `/api/runs/editable/clips/${encodeURIComponent(clipFile)}`,
+      headers: host,
+    });
+    expect(clipResponse.statusCode).toBe(200);
+    expect(clipResponse.headers['content-type']).toBe('video/mp4');
+    expect(clipResponse.rawPayload.length).toBeGreaterThan(0);
+    expect(
+      (
+        await app.inject({
+          method: 'GET',
+          url: '/api/runs/editable/clips/missing.mp4',
+          headers: host,
+        })
+      ).statusCode,
+    ).toBe(404);
+    expect(
+      (
+        await app.inject({
+          method: 'GET',
+          url: '/api/runs/editable/clips/..%2F..%2Fsecret.mp4',
+          headers: host,
+        })
+      ).statusCode,
+    ).toBe(404);
+
+    expect(
+      (
+        await post('/api/runs/editable/export-clip', {
+          presentation: basePresentation,
+          startMs: 1_000,
+          endMs: 1_050,
+        })
+      ).statusCode,
+    ).toBe(400);
+    expect(
+      (
+        await post('/api/runs/editable/export-clip', {
+          presentation: basePresentation,
+          startMs: 0,
+          endMs: 61_000,
+        })
+      ).statusCode,
+    ).toBe(400);
+    expect(
+      (await post('/api/runs/absent/export-clip', { startMs: 0, endMs: 500 })).statusCode,
+    ).toBe(404);
+  }, 60_000);
 });

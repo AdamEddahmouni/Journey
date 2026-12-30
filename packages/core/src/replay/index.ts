@@ -33,7 +33,7 @@ import {
 import { isSafeFrameFileName, MAX_FRAME_TIME_MS } from '../capture/frames.js';
 import {
   composeVideo,
-  renderComposedFrame,
+  renderComposedFrames,
   THEMES,
   videoFormatFromPath,
   type ComposeResult,
@@ -55,7 +55,7 @@ import { newJourneyContext, requestGuardFor } from '../browser.js';
 import { elapsedMs, runTimingsSchema, type ExportTimings, type RunTimings } from '../timings.js';
 import { APPLICATION_VIEWPORT, type Timeline, type TimelineEvent } from '../timeline.js';
 import { assertValidProject } from '../validation/index.js';
-import { ExportCache, exportCacheKey, type ExportCacheOptions } from './cache.js';
+import { ExportCache, exportCacheKey, canonicalJson, type ExportCacheOptions } from './cache.js';
 import {
   describeRunFailure,
   runFailureSchema,
@@ -230,6 +230,55 @@ export interface RunManifest {
    * are never inherited automatically. Absent on older manifests.
    */
   recording?: RecordingOptionsSnapshot | undefined;
+  /**
+   * Settings used for the most recent full export, so Studio can show edits
+   * that are not exported yet and offer a one-click re-export. Absent on runs
+   * from older versions and on capture-only runs.
+   */
+  lastExport?: RunExportRecord | undefined;
+}
+
+/** Parts of an export Studio can name when they differ from the last export. */
+export type ExportSettingArea =
+  | 'format'
+  | 'theme'
+  | 'pace'
+  | 'size'
+  | 'fps'
+  | 'motion'
+  | 'appearance'
+  | 'transition'
+  | 'captions'
+  | 'brand'
+  | 'pacing';
+
+export interface RunExportRecordSignatures {
+  format: string;
+  theme: string;
+  pace: string;
+  size: string;
+  fps: string;
+  motion: string;
+  appearance: string;
+  transition: string;
+  captions: string;
+  brand: string;
+  pacing: string;
+}
+
+/** Resolved settings of the most recent full export of a run. */
+export interface RunExportRecord {
+  exportedAt: string;
+  format: VideoFormat;
+  theme: ThemeName;
+  pace: Pace;
+  fps: number;
+  motion: 'smooth' | 'none';
+  width: number;
+  height: number;
+  signatures: RunExportRecordSignatures;
+  /** Combined signature of every resolved input, for a quick equality check. */
+  signature: string;
 }
 
 export const CAPTURE_VIEWPORT = APPLICATION_VIEWPORT;
@@ -594,6 +643,15 @@ export async function recordProject(
           fps: composed.fps,
           frames: composed.renderedFrames,
         };
+        manifest.lastExport = buildRunExportRecord(
+          resolveExportPresentation(project.presentation, {
+            theme: presentationTheme,
+            fps: project.presentation.fps,
+            stage: { width: project.presentation.width, height: project.presentation.height },
+          }),
+          requestedPace,
+          'mp4',
+        );
         manifest.timings = {
           ...manifest.timings,
           ...(composed.timings ?? {}),
@@ -771,6 +829,12 @@ export interface ExportOptions {
    */
   presentation?: Presentation | undefined;
   /**
+   * Encode only this span of the composition (run clock). A short clip keeps
+   * the same overlays, transitions and pacing as a full export, but never
+   * replaces the run's main video or its export record.
+   */
+  clip?: { startMs: number; endMs: number } | undefined;
+  /**
    * Reuse a verified encoded artifact for identical inputs. `true`/omitted
    * uses the bounded per-run cache; `false` disables it; an object tunes the
    * directory and limits. A cache never changes the produced video.
@@ -841,6 +905,120 @@ export function resolveExportPresentation(
   };
 }
 
+/** Section signatures for one resolved export setting set. */
+function exportSettingSignatures(
+  resolved: ResolvedExportPresentation,
+  pace: Pace,
+  format: VideoFormat,
+): RunExportRecordSignatures {
+  const digest = (value: unknown): string => sha256(canonicalJson(value));
+  return {
+    format: digest(format),
+    theme: digest(resolved.theme),
+    pace: digest(pace),
+    size: digest(resolved.stage),
+    fps: digest(resolved.fps),
+    motion: digest(resolved.motion),
+    appearance: digest(resolved.appearance),
+    transition: digest(resolved.sceneTransition ?? null),
+    captions: digest(resolved.elements ?? []),
+    brand: digest(resolved.brand ?? null),
+    pacing: digest(resolved.pacing ?? null),
+  };
+}
+
+/** Build the manifest record for a completed full export. */
+function buildRunExportRecord(
+  resolved: ResolvedExportPresentation,
+  pace: Pace,
+  format: VideoFormat,
+  exportedAt = new Date().toISOString(),
+): RunExportRecord {
+  const signatures = exportSettingSignatures(resolved, pace, format);
+  return {
+    exportedAt,
+    format,
+    theme: resolved.theme,
+    pace,
+    fps: resolved.fps,
+    motion: resolved.motion,
+    width: resolved.stage.width,
+    height: resolved.stage.height,
+    signatures,
+    signature: sha256(canonicalJson(signatures)),
+  };
+}
+
+/** Summary of the last full export stored in a run manifest. */
+export interface RunExportStateSummary {
+  exportedAt: string;
+  format: VideoFormat;
+  theme: ThemeName;
+  pace: Pace;
+  fps: number;
+  motion: 'smooth' | 'none';
+  width: number;
+  height: number;
+}
+
+/** Whether the current settings match the run's last full export. */
+export interface RunExportSettingsComparison {
+  lastExport: RunExportStateSummary | null;
+  matches: boolean;
+  /** Areas that differ from the last export, in a stable order. */
+  changes: ExportSettingArea[];
+}
+
+const EXPORT_SETTING_AREAS: readonly ExportSettingArea[] = [
+  'format',
+  'theme',
+  'pace',
+  'size',
+  'fps',
+  'motion',
+  'appearance',
+  'transition',
+  'captions',
+  'brand',
+  'pacing',
+];
+
+/**
+ * Compare current Studio export settings with the run's recorded last export.
+ * Uses the same resolution as `exportRun`, so the answer names exactly the
+ * edits that a re-export would apply. Legacy runs without a record report an
+ * unknown state rather than a false match.
+ */
+export function compareRunExportSettings(
+  runDirInput: string,
+  options: Pick<ExportOptions, 'presentation' | 'theme' | 'pace' | 'format'> = {},
+): RunExportSettingsComparison {
+  const runDir = resolve(runDirInput);
+  const manifest = readManifest(join(runDir, 'run.json'));
+  const record = manifest?.lastExport;
+  if (!record) return { lastExport: null, matches: false, changes: [] };
+  const stored = readStoredPresentation(runDir);
+  const resolved = resolveExportPresentation(stored, options);
+  const pace = options.pace ?? 'normal';
+  const format = options.format ?? 'mp4';
+  const current = exportSettingSignatures(resolved, pace, format);
+  const changes = EXPORT_SETTING_AREAS.filter((area) => current[area] !== record.signatures[area]);
+  return {
+    lastExport: {
+      exportedAt: record.exportedAt,
+      format: record.format,
+      theme: record.theme,
+      pace: record.pace,
+      fps: record.fps,
+      motion: record.motion,
+      width: record.width,
+      height: record.height,
+    },
+    matches: changes.length === 0,
+    changes,
+  };
+}
+
 /**
  * Options for rendering one composed preview frame. They mirror the export
  * options Studio sends on re-export, so the preview shows the same result.
@@ -855,19 +1033,22 @@ export interface ExportPreviewFrameOptions {
   previewMaxSide?: number | undefined;
 }
 
-/**
- * Render one frame of an existing run with the same presentation resolution,
- * layout, motion plan, transition, overlays and brand drawing as a re-export.
- * This is the single-frame preview behind Studio's in-editor playback preview;
- * it reads run artifacts only and never starts a browser or an encoder.
- */
-export async function renderExportPreviewFrame(
-  runDirInput: string,
-  options: ExportPreviewFrameOptions,
-): Promise<RenderedCompositionFrame> {
-  if (!Number.isFinite(options.tMs) || options.tMs < 0 || options.tMs > MAX_FRAME_TIME_MS) {
+/** A batch of run-clock times rendered with one shared composition pipeline. */
+export interface ExportPreviewFramesOptions extends Omit<ExportPreviewFrameOptions, 'tMs'> {
+  timesMs: number[];
+}
+
+function assertPreviewTime(tMs: number): void {
+  if (!Number.isFinite(tMs) || tMs < 0 || tMs > MAX_FRAME_TIME_MS) {
     throw new Error('Preview time is outside the run bound.');
   }
+}
+
+/** Load the same inputs and resolved presentation for single and batch previews. */
+function preparePreviewComposition(
+  runDirInput: string,
+  options: Omit<ExportPreviewFrameOptions, 'tMs'>,
+) {
   const runDir = resolve(runDirInput);
   const timelinePath = join(runDir, 'timeline.json');
   const framesPath = join(runDir, 'frames.json');
@@ -882,13 +1063,60 @@ export async function renderExportPreviewFrame(
     ...(options.presentation === undefined ? {} : { presentation: options.presentation }),
     ...(options.theme === undefined ? {} : { theme: options.theme }),
   });
+  assertSupportedStage(resolved.stage);
+  return { runDir, frames, timeline, resolved };
+}
+
+/**
+ * Render one frame of an existing run with the same presentation resolution,
+ * layout, motion plan, transition, overlays and brand drawing as a re-export.
+ * This is the single-frame preview behind Studio's in-editor playback preview;
+ * it reads run artifacts only and never starts a browser or an encoder.
+ */
+export async function renderExportPreviewFrame(
+  runDirInput: string,
+  options: ExportPreviewFrameOptions,
+): Promise<RenderedCompositionFrame> {
+  assertPreviewTime(options.tMs);
+  const { runDir, frames, timeline, resolved } = preparePreviewComposition(runDirInput, options);
   const { theme, motion, stage, appearance, elements, brand, sceneTransition, pacing } = resolved;
-  assertSupportedStage(stage);
-  return renderComposedFrame({
+  const [frame] = await renderComposedFrames({
     runDir,
     frames,
     timeline,
-    tMs: options.tMs,
+    timesMs: [options.tMs],
+    theme,
+    stage,
+    appearance,
+    ...(elements ? { elements } : {}),
+    ...(brand ? { brand } : {}),
+    ...(sceneTransition ? { transition: sceneTransition } : {}),
+    ...(options.previewMaxSide === undefined ? {} : { previewMaxSide: options.previewMaxSide }),
+    profile: motionProfileForMode(options.pace ?? 'normal', motion, pacing),
+  });
+  return frame!;
+}
+
+/**
+ * Render several frames of one run in a single request. Studio prefetches a
+ * short window on the same composition clock for smooth composed playback;
+ * one renderer serves the batch, so decoding and planning happen once.
+ */
+export async function renderExportPreviewFrames(
+  runDirInput: string,
+  options: ExportPreviewFramesOptions,
+): Promise<RenderedCompositionFrame[]> {
+  if (!Array.isArray(options.timesMs) || options.timesMs.length === 0) {
+    throw new Error('At least one preview time is required.');
+  }
+  for (const time of options.timesMs) assertPreviewTime(time);
+  const { runDir, frames, timeline, resolved } = preparePreviewComposition(runDirInput, options);
+  const { theme, motion, stage, appearance, elements, brand, sceneTransition, pacing } = resolved;
+  return renderComposedFrames({
+    runDir,
+    frames,
+    timeline,
+    timesMs: options.timesMs,
     theme,
     stage,
     appearance,
@@ -936,7 +1164,9 @@ export async function exportRun(runDirInput: string, options: ExportOptions = {}
     );
   }
   const format = options.format ?? fromPath ?? 'mp4';
-  const outputPath = options.outputPath ?? join(runDir, `export-${timestampId()}.${format}`);
+  const outputPath =
+    options.outputPath ??
+    join(runDir, `${options.clip ? 'clip' : 'export'}-${timestampId()}.${format}`);
   // Fail before hashing frames or starting an encoder if the requested output
   // cannot be produced at all.
   assertSupportedStage(stage);
@@ -967,6 +1197,7 @@ export async function exportRun(runDirInput: string, options: ExportOptions = {}
     );
     cacheKey = exportCacheKey({
       format,
+      clip: options.clip ?? null,
       quality: options.quality ?? 'balanced',
       gifPalette: options.gifPalette ?? 'auto',
       theme,
@@ -1009,6 +1240,7 @@ export async function exportRun(runDirInput: string, options: ExportOptions = {}
       timeline,
       outputPath,
       format,
+      ...(options.clip ? { clip: options.clip } : {}),
       ...(options.quality ? { quality: options.quality } : {}),
       ...(options.gifPalette ? { gifPalette: options.gifPalette } : {}),
       theme,
@@ -1041,9 +1273,11 @@ export async function exportRun(runDirInput: string, options: ExportOptions = {}
   }
   timings.exportMs = elapsedMs(exportStartedAt);
 
-  if (manifest) {
-    // Record only videos that live inside the run directory: the Studio serves
-    // them from there, and a manifest must never point at arbitrary files.
+  if (manifest && !options.clip) {
+    // A clip is an extra artifact, not the run's main export: keep the run's
+    // video, duration and export record untouched. Record only videos that
+    // live inside the run directory: the Studio serves them from there, and a
+    // manifest must never point at arbitrary files.
     const relativeVideo = relative(runDir, resolve(outputPath));
     const insideRun =
       relativeVideo !== '' && !relativeVideo.startsWith('..') && !isAbsolute(relativeVideo);
@@ -1063,6 +1297,7 @@ export async function exportRun(runDirInput: string, options: ExportOptions = {}
           fps: composed.fps,
           frames: composed.renderedFrames,
         },
+        lastExport: buildRunExportRecord(resolved, pace, format),
         timings: { ...manifest.timings, ...timings },
       };
       if (recovered) {
@@ -1097,6 +1332,33 @@ export function listRuns(outputDir: string): RunManifest[] {
   }
   return runs.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
+
+const runExportSignaturesSchema = z.object({
+  format: z.string(),
+  theme: z.string(),
+  pace: z.string(),
+  size: z.string(),
+  fps: z.string(),
+  motion: z.string(),
+  appearance: z.string(),
+  transition: z.string(),
+  captions: z.string(),
+  brand: z.string(),
+  pacing: z.string(),
+});
+
+const runExportRecordSchema = z.object({
+  exportedAt: z.string(),
+  format: z.enum(['mp4', 'webm', 'gif']),
+  theme: z.enum(['light', 'dark']),
+  pace: z.enum(['fast', 'normal', 'slow']),
+  fps: z.number().positive(),
+  motion: z.enum(['smooth', 'none']),
+  width: z.number().int().positive(),
+  height: z.number().int().positive(),
+  signatures: runExportSignaturesSchema,
+  signature: z.string(),
+});
 
 /** Fields a manifest must provide before any of its paths are used. */
 const runManifestSchema = z.object({
@@ -1202,6 +1464,7 @@ const runManifestSchema = z.object({
     )
     .optional(),
   timings: runTimingsSchema.optional(),
+  lastExport: runExportRecordSchema.optional().catch(undefined),
 });
 
 /**

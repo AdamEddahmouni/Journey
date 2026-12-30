@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -5,7 +6,14 @@ import { createCanvas, loadImage } from '@napi-rs/canvas';
 import type { Presentation } from '@journey/protocol';
 import { afterAll, describe, expect, it } from 'vitest';
 import { makeRun, TEST_PRESENTATION } from '../drift/test-helpers.js';
-import { renderExportPreviewFrame } from './index.js';
+import {
+  compareRunExportSettings,
+  exportRun,
+  renderExportPreviewFrame,
+  renderExportPreviewFrames,
+} from './index.js';
+
+const hasFfmpeg = spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status === 0;
 
 const workspace = mkdtempSync(join(tmpdir(), 'journey-preview-frame-'));
 afterAll(() => {
@@ -331,5 +339,195 @@ describe('renderExportPreviewFrame', () => {
     await expect(
       renderExportPreviewFrame(join(workspace, 'missing-run'), { tMs: 300 }),
     ).rejects.toThrow(/no recorded timeline or frames/);
+  });
+
+  it('renders a prefetch batch with one pipeline and reports caption fit checks', async () => {
+    const runDir = previewRun('caption-checks', {
+      steps: [
+        { id: 'step-001', action: 'navigate', url: 'http://app.test/' },
+        { id: 'step-002', action: 'wait', durationMs: 500 },
+      ],
+      events: [
+        { type: 'navigate', tMs: 100, url: 'http://app.test/', scene: 'Intro' },
+        { type: 'wait', tMs: 800, durationMs: 400, scene: 'Details' },
+      ],
+      endedAtMs: 1_200,
+      frames: [{ file: '001.png', tMs: 100, paint: [20, 40, 200] }],
+    });
+    const longCaption = {
+      id: 'long-cap',
+      kind: 'caption' as const,
+      text: 'A very long caption that cannot fit on one line '.repeat(4).trim(),
+      fromMs: 0,
+      durationMs: 2_000,
+    };
+    const fitsCaption = {
+      id: 'fits-cap',
+      kind: 'caption' as const,
+      text: 'Fits nicely',
+      fromMs: 600,
+      durationMs: 600,
+    };
+    const lowCaption = {
+      id: 'low-cap',
+      kind: 'caption' as const,
+      text: 'Low caption',
+      fromMs: 600,
+      durationMs: 600,
+      y: 0.99,
+    };
+    const presentation: Presentation = {
+      ...basePresentation,
+      elements: [longCaption, fitsCaption, lowCaption],
+    };
+    const batch = await renderExportPreviewFrames(runDir, {
+      timesMs: [400, 1_000],
+      presentation,
+    });
+    expect(batch.map((frame) => frame.tMs)).toEqual([400, 1_000]);
+    expect(batch[0]!.captions.map((caption) => caption.id)).toEqual(['long-cap']);
+    const both = batch[1]!;
+    const single = await renderExportPreviewFrame(runDir, { tMs: 1_000, presentation });
+    expect(both.transition).toEqual(single.transition);
+    expect(both.elements).toEqual(single.elements);
+    expect(both.captions).toEqual(single.captions);
+    const batchPixels = await decode(both.image);
+    const singlePixels = await decode(single.image);
+    expect(meanAbsDiff(batchPixels.data, singlePixels.data)).toBeLessThan(1);
+
+    const longCheck = both.captions.find((caption) => caption.id === 'long-cap');
+    expect(longCheck?.fits).toBe(false);
+    expect(longCheck?.renderedText.endsWith('…')).toBe(true);
+    // A caption that spans the full 86% width reaches past the 80% title-safe area.
+    expect(longCheck?.insideTitleSafe).toBe(false);
+    const fitsCheck = both.captions.find((caption) => caption.id === 'fits-cap');
+    expect(fitsCheck?.fits).toBe(true);
+    expect(fitsCheck?.insideTitleSafe).toBe(true);
+    const lowCheck = both.captions.find((caption) => caption.id === 'low-cap');
+    expect(lowCheck?.fits).toBe(true);
+    expect(lowCheck?.insideTitleSafe).toBe(false);
+  });
+
+  it('rejects empty, oversized and out-of-range prefetch batches', async () => {
+    const runDir = previewRun('invalid-batch', {
+      steps: [{ id: 'step-001', action: 'navigate', url: 'http://app.test/' }],
+      events: [{ type: 'navigate', tMs: 100, url: 'http://app.test/', scene: 'Intro' }],
+      endedAtMs: 600,
+      frames: [{ file: '001.png', tMs: 100, paint: [30, 60, 90] }],
+    });
+    await expect(renderExportPreviewFrames(runDir, { timesMs: [] })).rejects.toThrow(
+      /At least one preview time/,
+    );
+    await expect(
+      renderExportPreviewFrames(runDir, {
+        timesMs: Array.from({ length: 25 }, (_, index) => index * 10),
+      }),
+    ).rejects.toThrow(/At most 24 preview frames/);
+    await expect(renderExportPreviewFrames(runDir, { timesMs: [100, -1] })).rejects.toThrow(
+      /outside the run bound/,
+    );
+    await expect(renderExportPreviewFrames(runDir, { timesMs: [Number.NaN] })).rejects.toThrow(
+      /outside the run bound/,
+    );
+  });
+
+  it.skipIf(!hasFfmpeg)(
+    'exports a clip span without replacing the main export and tracks the last export settings',
+    async () => {
+      const runDir = previewRun('clip-export', {
+        steps: [{ id: 'step-001', action: 'navigate', url: 'http://app.test/' }],
+        events: [{ type: 'navigate', tMs: 100, url: 'http://app.test/', scene: 'Intro' }],
+        endedAtMs: 1_000,
+        frames: [
+          { file: '001.png', tMs: 100, paint: [20, 40, 200] },
+          { file: '002.png', tMs: 800, paint: [200, 40, 20] },
+        ],
+      });
+      const manifestPath = join(runDir, 'run.json');
+      const clipPath = join(runDir, 'clip-test.mp4');
+      await expect(
+        exportRun(runDir, {
+          outputPath: clipPath,
+          format: 'mp4',
+          fps: 10,
+          presentation: basePresentation,
+          clip: { startMs: 1_200, endMs: 1_800 },
+        }),
+      ).resolves.toBe(clipPath);
+      const afterClip = JSON.parse(readFileSync(manifestPath, 'utf8')) as {
+        video: string | null;
+        lastExport?: { format: string };
+      };
+      expect(afterClip.video).toBeNull();
+      expect(afterClip.lastExport).toBeUndefined();
+      // The clip holds only the 0.6 s span at 10 fps, not the full run.
+      const decoded = spawnSync(
+        'ffmpeg',
+        ['-v', 'error', '-i', clipPath, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'],
+        { maxBuffer: 64 * 1024 * 1024 },
+      );
+      expect(decoded.status).toBe(0);
+      const frameCount =
+        decoded.stdout.length / (basePresentation.width * basePresentation.height * 3);
+      expect(frameCount).toBeGreaterThanOrEqual(5);
+      expect(frameCount).toBeLessThanOrEqual(7);
+      expect(
+        compareRunExportSettings(runDir, { presentation: basePresentation, format: 'mp4' }),
+      ).toEqual({ lastExport: null, matches: false, changes: [] });
+
+      await exportRun(runDir, {
+        outputPath: join(runDir, 'demo.mp4'),
+        format: 'mp4',
+        fps: 10,
+        presentation: basePresentation,
+      });
+      const afterFull = JSON.parse(readFileSync(manifestPath, 'utf8')) as {
+        video: string | null;
+        lastExport?: { format: string; signature: string };
+      };
+      expect(afterFull.video).toBe('demo.mp4');
+      expect(afterFull.lastExport?.format).toBe('mp4');
+      expect(afterFull.lastExport?.signature).toMatch(/^[a-f0-9]{64}$/);
+      const same = compareRunExportSettings(runDir, {
+        presentation: basePresentation,
+        format: 'mp4',
+      });
+      expect(same.matches).toBe(true);
+      expect(same.changes).toEqual([]);
+      expect(same.lastExport?.width).toBe(640);
+
+      const changed = compareRunExportSettings(runDir, {
+        presentation: {
+          ...basePresentation,
+          sceneTransition: { kind: 'fade', durationMs: 300 },
+          elements: [{ id: 'cap', kind: 'caption', text: 'Hello', fromMs: 0, durationMs: 500 }],
+        },
+        format: 'webm',
+      });
+      expect(changed.matches).toBe(false);
+      expect(changed.changes).toEqual(expect.arrayContaining(['format', 'transition', 'captions']));
+      expect(changed.changes).not.toContain('size');
+    },
+  );
+
+  it('rejects an invalid clip span before starting an encoder', async () => {
+    const runDir = previewRun('invalid-clip', {
+      steps: [{ id: 'step-001', action: 'navigate', url: 'http://app.test/' }],
+      events: [{ type: 'navigate', tMs: 100, url: 'http://app.test/', scene: 'Intro' }],
+      endedAtMs: 600,
+      frames: [{ file: '001.png', tMs: 100, paint: [30, 60, 90] }],
+    });
+    await expect(
+      exportRun(runDir, {
+        outputPath: join(runDir, 'bad.mp4'),
+        clip: { startMs: 500, endMs: 500 },
+      }),
+    ).rejects.toThrow(/later end/);
+    await expect(
+      exportRun(runDir, {
+        outputPath: join(runDir, 'bad.mp4'),
+        clip: { startMs: 99_000, endMs: 100_000 },
+      }),
+    ).rejects.toThrow(/outside the composition/);
   });
 });

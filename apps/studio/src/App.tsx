@@ -108,6 +108,8 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [runs, setRuns] = useState<RunSummary[]>([]);
   const [projectRefresh, setProjectRefresh] = useState(0);
+  /** Bumped when a full or clip export finishes, so export status re-checks. */
+  const [exportRefresh, setExportRefresh] = useState(0);
   const [aiInfo, setAiInfo] = useState<HealthResponse['ai'] | null>(null);
   const [capabilities, setCapabilities] = useState<HealthCapabilities | null>(null);
   const [resumableJob, setResumableJob] = useState<JobSummary | null>(null);
@@ -244,9 +246,15 @@ export default function App() {
       setViewedRunId(null);
       if (event.result?.runId) {
         if (activeJobKind.current === 'record') setPreviewRunId(event.result.runId);
-        setVideoUrl(`/api/runs/${encodeURIComponent(event.result.runId)}/video?t=${Date.now()}`);
-        setVideoFormat(formatFromPath(event.result.videoPath) ?? 'mp4');
+        const clipFile = event.result.clipFile;
+        setVideoUrl(
+          clipFile
+            ? `/api/runs/${encodeURIComponent(event.result.runId)}/clips/${encodeURIComponent(clipFile)}`
+            : `/api/runs/${encodeURIComponent(event.result.runId)}/video?t=${Date.now()}`,
+        );
+        setVideoFormat(formatFromPath(clipFile ?? event.result.videoPath) ?? 'mp4');
       }
+      if (activeJobKind.current === 'export') setExportRefresh((value) => value + 1);
       void refreshRuns();
     },
     [refreshRuns, refreshResumableJob],
@@ -361,6 +369,27 @@ export default function App() {
           pace: source.pace,
           format: exportFormat,
           ...(includePresentation ? { presentation: project.presentation } : {}),
+        },
+      );
+      startJob('export', response.jobId);
+    } catch (cause) {
+      setError(errorMessage(cause));
+    }
+  };
+
+  const startClipExport = async (clip: { startMs: number; endMs: number }) => {
+    if (!previewRunId || !project) return;
+    setError(null);
+    try {
+      const response = await postJson<ExportResponse>(
+        `/api/runs/${encodeURIComponent(previewRunId)}/export-clip`,
+        {
+          theme: source.theme,
+          pace: source.pace,
+          format: exportFormat,
+          presentation: project.presentation,
+          startMs: clip.startMs,
+          endMs: clip.endMs,
         },
       );
       startJob('export', response.jobId);
@@ -883,6 +912,11 @@ export default function App() {
                   presentation={project.presentation}
                   previewTheme={source.theme}
                   previewPace={source.pace}
+                  exportFormat={exportFormat}
+                  onReExport={(runId) => void startExport(runId)}
+                  onExportClip={(clip) => void startClipExport(clip)}
+                  exporting={jobRunning}
+                  exportStateKey={exportRefresh}
                   runId={previewRunId}
                   onChange={updateSteps}
                   selectedIndex={selectedStep}
@@ -993,7 +1027,9 @@ export default function App() {
                   ? { durationMs: job.result.durationMs, output: job.result.output }
                   : null
             }
-            reExportRunId={viewedRunId ?? job?.result?.runId ?? null}
+            reExportRunId={
+              viewedRunId ?? (job?.result?.clipFile ? null : (job?.result?.runId ?? null))
+            }
             onReExport={(runId) => void startExport(runId)}
           />
         )}

@@ -144,9 +144,32 @@ The timeline above the step list is a working editing surface, not a mockup:
   edits are visible before a re-export. The preview updates as you scrub, edit or play, and the
   row under it lists the applied transition, caption, camera and cursor state. The scene
   thumbnails still show raw recorded frames for seeking. If a composed frame cannot be rendered,
-  the preview falls back to the recorded frame and shows the reason. Preview mapping between the
-  planning clock and the recorded clock is approximate: scenes are matched by recorded scene span
-  when the run carries scene labels, and by overall time otherwise.
+  the preview falls back to the recorded frame and shows the reason.
+- One composition clock: the preview maps the planning playhead onto the same composition length
+  the export compositor uses (the recorded timeline plus the final hold), and the composed time
+  readout shows the exact run-clock time and length of the displayed frame. Scenes are matched by
+  recorded scene span when the run carries scene labels, and by overall time otherwise, so scene
+  boundaries and transitions line up with the export.
+- Smooth composed playback and frame cache: while playing, the preview pre-renders a short window
+  ahead of the playhead in batched requests (one shared server renderer per batch). Rendered
+  frames stay in memory for the run and are cleared only when a run or presentation setting
+  changes, so scrubbing back to a visited time is instant. Paused seeks fetch the exact time.
+- Compare and guides: **Compare with recorded** splits the preview between the raw recorded frame
+  and the composed frame, so an edit can be judged against the original. **Safe-area guides** draws
+  the 90% action-safe and 80% title-safe rectangles over the preview.
+- Caption checks: for each caption visible at the playhead, the preview measures the text with the
+  same layout and font as the export and reports whether it fits without an ellipsis and whether
+  the drawn box stays inside the 80% title-safe area. Warnings name the caption and what to fix.
+- Export status and one-click re-export: the preview compares the current project, theme, pace
+  and export format with the run's last full export using the same resolution as the export. It
+  shows **Matches the last export.** or names the changed areas (for example **Transition** or
+  **Captions and overlays**) with a **Re-export with current edits** button. Runs from older
+  versions without a recorded export say so instead of guessing.
+- Short clip export: **Export scene clip** encodes the current scene, and **Export transition
+  clip** appears while a scene transition is active at the playhead. A clip is a short MP4, WebM
+  or GIF of that run-clock span with the same overlays, pacing and transition as a full export.
+  Spans outside 0.1 s to 60 s are not offered. The clip plays in the video panel, is served from
+  the run directory, and never replaces the run's main video or its export record.
 - Edits are ordinary project edits: they mark the project dirty and are undoable.
 
 ## Application map
@@ -347,7 +370,9 @@ checks); `GET /api/session`; `GET /api/demo/signal`, `GET /signal` (redirects to
 `GET /signal/` and `GET /signal/index.html` for the packaged Signal sample; `POST /api/plan`, `POST /api/discover`, `GET /api/runs` (each run
 marks `recoverable` when capture completed without a video or export stopped), `POST /api/runs`,
 `GET /api/runs/:id`, `GET /api/runs/:id/video`, `GET /api/runs/:id/frames/:file`, `POST
-/api/runs/:id/export`, `GET /api/runs/:id/project`, `POST /api/runs/:id/retry`; `GET /api/jobs`, `GET /api/jobs/:id`, `POST
+/api/runs/:id/export`, `POST /api/runs/:id/export-clip`, `GET /api/runs/:id/clips/:file`, `POST
+/api/runs/:id/export-state`, `POST /api/runs/:id/preview-frame`, `POST /api/runs/:id/preview-frames`,
+`GET /api/runs/:id/project`, `POST /api/runs/:id/retry`; `GET /api/jobs`, `GET /api/jobs/:id`, `POST
 /api/jobs/:id/cancel`, `GET /api/jobs/:id/events`; `GET /api/batches`, `POST /api/batches`, `GET
 /api/batches/:id`, `POST /api/batches/:id/cancel`, `POST /api/batches/:id/resume`, `GET
 /api/batches/:id/outputs/:jobId/:outputName`; `GET /api/sessions`, `POST /api/sessions/:id/open`;
@@ -367,7 +392,9 @@ through `POST /api/runs` accept browser schema v1; project storage and open/impo
 schema versions. Drift mutations require explicit confirmation fields for replacement, rollback,
 repair application and regeneration, and baseline/repair paths come only from validated ids
 inside the configured drift and run roots. Regeneration runs as a background `regenerate` job.
-The run video, run frame, project, retry, every batch route and every drift route declare a
+The run video, run frame, clip, project, retry, every batch route and every drift route declare a
 tighter per-route rate limit (120 requests per minute by default) in addition to the global
-Studio limit (600 per minute). The project route reads only a regular `demo.journey.json` inside
+Studio limit (600 per minute); preview-frame and export-state requests use a separate 1,800 per
+minute budget, and batched preview-frames requests use 300 per minute, so playback is not blocked
+by the global limit. The project route reads only a regular `demo.journey.json` inside
 a real run folder; symlinks, junctions and traversal are refused.

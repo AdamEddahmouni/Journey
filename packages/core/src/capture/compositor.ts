@@ -195,6 +195,26 @@ export interface StageAppearance {
   cursor?: 'arrow' | 'dot' | undefined;
 }
 
+/** Validate an optional clip span against the full composition length. */
+function resolveCompositionClip(
+  clip: { startMs: number; endMs: number } | undefined,
+  durationMs: number,
+): { startMs: number; endMs: number } | null {
+  if (!clip) return null;
+  if (!Number.isFinite(clip.startMs) || !Number.isFinite(clip.endMs)) {
+    throw new Error('Clip range must use finite times.');
+  }
+  if (clip.startMs < 0 || clip.endMs <= clip.startMs) {
+    throw new Error('Clip range must have a non-negative start and a later end.');
+  }
+  if (clip.startMs >= durationMs) {
+    throw new Error(
+      `Clip start ${Math.round(clip.startMs)} ms is outside the composition (${durationMs} ms).`,
+    );
+  }
+  return { startMs: clip.startMs, endMs: Math.min(clip.endMs, durationMs) };
+}
+
 export interface ComposeOptions {
   runDir: string;
   frames: CapturedFrame[];
@@ -223,6 +243,12 @@ export interface ComposeOptions {
   /** Optional visual transition at recorded scene boundaries. */
   transition?: SceneTransition | undefined;
   profile?: MotionProfile | undefined;
+  /**
+   * Encode only a span of the composition on the run clock. Elements,
+   * transitions, camera and cursor still resolve against the full run, so a
+   * clip matches the same moment of a full export. Omitted encodes it all.
+   */
+  clip?: { startMs: number; endMs: number } | undefined;
   onProgress?: ((fraction: number) => void) | undefined;
   signal?: AbortSignal | undefined;
 }
@@ -338,6 +364,8 @@ interface CompositionRenderer {
   planned: { camera: CameraKeyframe[]; cursor: CursorPlan };
   /** Draw the stage at run-clock time `t`; the next call may reuse decoded images. */
   drawFrame(t: number): Promise<RenderedSceneFrame>;
+  /** Caption fit and safe-area checks for the captions visible at `t`. */
+  captionChecks(t: number): CaptionCheck[];
 }
 
 /**
@@ -487,6 +515,37 @@ async function createCompositionRenderer(
           : null,
     };
   };
+  const captionState: ElementDrawState = {
+    layout,
+    theme,
+    ...(options.appearance ? { appearance: options.appearance } : {}),
+    ...(options.brand ? { brand: options.brand } : {}),
+  };
+  const captionChecks = (t: number): CaptionCheck[] => {
+    if (elements.length === 0) return [];
+    const context = canvas.getContext('2d');
+    const safe = layout.titleSafeArea;
+    const checks: CaptionCheck[] = [];
+    for (const element of elements) {
+      if (element.kind !== 'caption') continue;
+      if (elementOpacity(element.startMs, element.endMs, t) <= 0) continue;
+      const box = captionBox(context, captionState, element);
+      const margin = 1;
+      const insideTitleSafe =
+        box.x >= safe.x - margin &&
+        box.y >= safe.y - margin &&
+        box.x + box.width <= safe.x + safe.width + margin &&
+        box.y + box.height <= safe.y + safe.height + margin;
+      checks.push({
+        id: element.id,
+        text: element.text,
+        renderedText: box.text,
+        fits: !box.truncated,
+        insideTitleSafe,
+      });
+    }
+    return checks;
+  };
   return {
     canvas,
     durationMs,
@@ -494,6 +553,7 @@ async function createCompositionRenderer(
     profile,
     planned: { camera: planned.camera, cursor: planned.cursor },
     drawFrame,
+    captionChecks,
   };
 }
 
@@ -536,10 +596,14 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
     ...(options.profile ? { profile: options.profile } : {}),
   });
   const durationMs = renderer.durationMs;
-  const totalFrames = Math.ceil(durationMs / frameMs);
-  if (format === 'gif' && durationMs > GIF_LIMITS.maxDurationMs) {
+  const clip = resolveCompositionClip(options.clip, durationMs);
+  const clipStartMs = clip?.startMs ?? 0;
+  const clipEndMs = clip?.endMs ?? durationMs;
+  const renderDurationMs = clipEndMs - clipStartMs;
+  const totalFrames = Math.ceil(renderDurationMs / frameMs);
+  if (format === 'gif' && renderDurationMs > GIF_LIMITS.maxDurationMs) {
     throw new Error(
-      `GIF export is limited to ${GIF_LIMITS.maxDurationMs / 1_000}s; this run is ${(durationMs / 1_000).toFixed(1)}s. Export MP4 or WebM instead.`,
+      `GIF export is limited to ${GIF_LIMITS.maxDurationMs / 1_000}s; this run is ${(renderDurationMs / 1_000).toFixed(1)}s. Export MP4 or WebM instead.`,
     );
   }
   // FFmpeg writes a partial file that only replaces the real output after a
@@ -641,7 +705,7 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
       for (let frameIndex = 0; frameIndex < totalFrames; frameIndex += 1) {
         if (options.signal?.aborted) throw new Error('Export cancelled.');
         const frameStartedAt = performance.now();
-        const frame = await renderFrame(frameIndex * frameMs);
+        const frame = await renderFrame(clipStartMs + frameIndex * frameMs);
         renderMs += performance.now() - frameStartedAt;
         const writeStartedAt = performance.now();
         await writeToStream(palette.stdin, frame);
@@ -670,7 +734,7 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
       for (let frameIndex = 0; frameIndex < totalFrames; frameIndex += 1) {
         if (options.signal?.aborted) throw new Error('Export cancelled.');
         const frameStartedAt = performance.now();
-        const frame = await renderFrame(frameIndex * frameMs);
+        const frame = await renderFrame(clipStartMs + frameIndex * frameMs);
         renderMs += performance.now() - frameStartedAt;
         const writeStartedAt = performance.now();
         await writeToStream(encoder.stdin, frame);
@@ -694,7 +758,7 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
       for (let frameIndex = 0; frameIndex < totalFrames; frameIndex += 1) {
         if (options.signal?.aborted) throw new Error('Export cancelled.');
         const frameStartedAt = performance.now();
-        const frame = await renderFrame(frameIndex * frameMs);
+        const frame = await renderFrame(clipStartMs + frameIndex * frameMs);
         renderMs += performance.now() - frameStartedAt;
         const writeStartedAt = performance.now();
         await writeToStream(encoder.stdin, frame);
@@ -798,6 +862,28 @@ export interface RenderComposedFrameOptions extends CompositionSceneOptions {
   quality?: number | undefined;
 }
 
+export interface RenderComposedFramesOptions extends CompositionSceneOptions {
+  /** Run-clock times to draw, in milliseconds; each is clamped to the composition. */
+  timesMs: number[];
+  /** Longest side of each encoded preview image; defaults to 960 px. */
+  previewMaxSide?: number | undefined;
+  /** JPEG quality from 1 to 100; defaults to 85. */
+  quality?: number | undefined;
+}
+
+/** Fit and placement checks for one caption visible in a preview frame. */
+export interface CaptionCheck {
+  id: string;
+  /** Full caption text from the presentation. */
+  text: string;
+  /** Text actually drawn; ends with an ellipsis when it does not fit. */
+  renderedText: string;
+  /** True when the full text fits without truncation. */
+  fits: boolean;
+  /** True when the drawn caption box stays inside the 80% title-safe area. */
+  insideTitleSafe: boolean;
+}
+
 export interface RenderedCompositionFrame {
   image: Buffer;
   contentType: 'image/jpeg';
@@ -822,24 +908,23 @@ export interface RenderedCompositionFrame {
   camera: { zoom: number };
   /** Planned cursor at this time, after cursor pacing is applied. */
   cursor: { x: number; y: number; opacity: number };
+  /** Active captions with their measured fit and safe-area checks. */
+  captions: CaptionCheck[];
 }
 
 const DEFAULT_PREVIEW_MAX_SIDE = 960;
 const DEFAULT_PREVIEW_QUALITY = 85;
+/** Bound one batch request so a preview loop cannot hold unbounded memory. */
+export const MAX_PREVIEW_FRAMES_PER_REQUEST = 24;
 
-/**
- * Render one composed frame with the same layout, motion plan, transition,
- * overlay and brand drawing as `composeVideo`. Studio uses this for its
- * in-editor preview, so transitions, captions and pacing can be reviewed
- * before a re-export. The stage is drawn at full size and scaled down for
- * transport, keeping overlay positions proportional to the export.
- */
-export async function renderComposedFrame(
-  options: RenderComposedFrameOptions,
+/** Draw, downscale and encode one frame from an existing composition renderer. */
+async function encodePreviewFrame(
+  renderer: CompositionRenderer,
+  options: { previewMaxSide?: number | undefined; quality?: number | undefined },
+  requestedMs: number,
 ): Promise<RenderedCompositionFrame> {
-  const renderer = await createCompositionRenderer(options);
   const t = clamp(
-    Number.isFinite(options.tMs) ? options.tMs : 0,
+    Number.isFinite(requestedMs) ? requestedMs : 0,
     0,
     Math.max(0, renderer.durationMs - 1),
   );
@@ -888,7 +973,52 @@ export async function renderComposedFrame(
     elements: activeElements,
     camera: { zoom: camera.zoom },
     cursor: { x: cursor.x, y: cursor.y, opacity: cursor.opacity },
+    captions: renderer.captionChecks(t),
   };
+}
+
+/**
+ * Render composed frames with the same layout, motion plan, transition,
+ * overlay and brand drawing as `composeVideo`. One renderer serves every
+ * time in the batch, so decoding, layout and motion planning happen once.
+ * The stage is drawn at full size and scaled down for transport, keeping
+ * overlay positions proportional to the export.
+ */
+export async function renderComposedFrames(
+  options: RenderComposedFramesOptions,
+): Promise<RenderedCompositionFrame[]> {
+  if (!Array.isArray(options.timesMs) || options.timesMs.length === 0) {
+    throw new Error('At least one preview time is required.');
+  }
+  if (options.timesMs.length > MAX_PREVIEW_FRAMES_PER_REQUEST) {
+    throw new Error(
+      `At most ${MAX_PREVIEW_FRAMES_PER_REQUEST} preview frames can be rendered per request.`,
+    );
+  }
+  for (const t of options.timesMs) {
+    if (typeof t !== 'number' || !Number.isFinite(t)) {
+      throw new Error('Preview times must be finite numbers.');
+    }
+  }
+  const renderer = await createCompositionRenderer(options);
+  const frames: RenderedCompositionFrame[] = [];
+  for (const time of options.timesMs) {
+    frames.push(await encodePreviewFrame(renderer, options, time));
+  }
+  return frames;
+}
+
+/**
+ * Render one composed frame with the same layout, motion plan, transition,
+ * overlay and brand drawing as `composeVideo`. Studio uses this for its
+ * in-editor preview, so transitions, captions and pacing can be reviewed
+ * before a re-export.
+ */
+export async function renderComposedFrame(
+  options: RenderComposedFrameOptions,
+): Promise<RenderedCompositionFrame> {
+  const [frame] = await renderComposedFrames({ ...options, timesMs: [options.tMs] });
+  return frame!;
 }
 
 export interface StageTransition {
@@ -1251,7 +1381,14 @@ function drawCursor(
 // Structured presentation elements and branding
 // ---------------------------------------------------------------------------
 
-function elementFont(state: DrawState, sizePx: number, weight = 600): string {
+interface ElementDrawState {
+  layout: StageLayout;
+  theme: Theme;
+  appearance?: StageAppearance | undefined;
+  brand?: Brand | undefined;
+}
+
+function elementFont(state: ElementDrawState, sizePx: number, weight = 600): string {
   const family =
     state.brand?.font === 'serif'
       ? 'Georgia, "Times New Roman", serif'
@@ -1261,7 +1398,7 @@ function elementFont(state: DrawState, sizePx: number, weight = 600): string {
   return `${weight} ${Math.max(8, Math.round(sizePx * state.layout.scale))}px ${family}`;
 }
 
-function accentOf(state: DrawState): string {
+function accentOf(state: ElementDrawState): string {
   return state.brand?.accent ?? state.theme.accent;
 }
 
@@ -1270,18 +1407,18 @@ function accentOf(state: DrawState): string {
  * pin the background independently of the theme, and overlay contrast must
  * follow what is drawn, not what the theme is called.
  */
-function isDarkStage(state: DrawState): boolean {
+function isDarkStage(state: ElementDrawState): boolean {
   const background = state.appearance?.background;
   if (background === 'light') return false;
   if (background === 'dark') return true;
   return state.theme.dark;
 }
 
-function inkOf(state: DrawState): string {
+function inkOf(state: ElementDrawState): string {
   return isDarkStage(state) ? '#f8fafc' : '#0f172a';
 }
 
-function mutedInkOf(state: DrawState): string {
+function mutedInkOf(state: ElementDrawState): string {
   return isDarkStage(state) ? 'rgba(248, 250, 252, 0.72)' : 'rgba(15, 23, 42, 0.7)';
 }
 
@@ -1340,6 +1477,50 @@ export function wrapText(
   });
 }
 
+/**
+ * The drawn caption box: the same truncation, sizing and placement used by
+ * `drawPresentationElement` and by the preview caption checks, so the stated
+ * fit of a caption always matches the pixels. The caller sets the font.
+ */
+function captionBox(
+  ctx: SKRSContext2D,
+  state: ElementDrawState,
+  element: ResolvedPresentationElement,
+): {
+  text: string;
+  width: number;
+  x: number;
+  y: number;
+  height: number;
+  truncated: boolean;
+} {
+  const { stage, scale, orientation } = state.layout;
+  const bounds = overlayBounds(state);
+  ctx.font = elementFont(state, 18, 500);
+  const maxWidth = Math.min(stage.width * 0.86, bounds.width);
+  const sourceText = 'text' in element && typeof element.text === 'string' ? element.text : '';
+  const text = truncateText(ctx, sourceText, maxWidth - 30 * scale);
+  const width = Math.min(maxWidth, ctx.measureText(text).width + 30 * scale);
+  const cx = clamp(
+    stage.width * (element.x ?? 0.5),
+    bounds.x + width / 2,
+    bounds.x + bounds.width - width / 2,
+  );
+  const y = clamp(
+    stage.height * (element.y ?? (orientation === 'portrait' ? 0.82 : 0.87)),
+    bounds.y + 17 * scale,
+    bounds.y + bounds.height - 17 * scale,
+  );
+  return {
+    text,
+    width,
+    x: cx - width / 2,
+    y: y - 17 * scale,
+    height: 34 * scale,
+    truncated: text !== sourceText,
+  };
+}
+
 /** A translucent plate behind text, readable on both themes. */
 function scrim(
   ctx: SKRSContext2D,
@@ -1363,7 +1544,7 @@ function scrim(
  * square) keep text and controls inside the 80% title-safe area; landscape
  * keeps the original full-stage placement for backward-compatible output.
  */
-function overlayBounds(state: DrawState): Box {
+function overlayBounds(state: ElementDrawState): Box {
   const { stage, orientation, titleSafeArea } = state.layout;
   return orientation === 'landscape'
     ? { x: 0, y: 0, width: stage.width, height: stage.height }
@@ -1483,25 +1664,12 @@ function drawPresentationElement(
       break;
     }
     case 'caption': {
-      ctx.font = elementFont(state, 18, 500);
+      const box = captionBox(ctx, state, element);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      const maxWidth = Math.min(stage.width * 0.86, bounds.width);
-      const text = truncateText(ctx, element.text, maxWidth - 30 * scale);
-      const width = Math.min(maxWidth, ctx.measureText(text).width + 30 * scale);
-      const cx = clamp(
-        stage.width * (element.x ?? 0.5),
-        bounds.x + width / 2,
-        bounds.x + bounds.width - width / 2,
-      );
-      const y = clamp(
-        stage.height * (element.y ?? (orientation === 'portrait' ? 0.82 : 0.87)),
-        bounds.y + 17 * scale,
-        bounds.y + bounds.height - 17 * scale,
-      );
-      scrim(ctx, state, cx - width / 2, y - 17 * scale, width, 34 * scale, 8 * scale, 0.66);
+      scrim(ctx, state, box.x, box.y, box.width, box.height, 8 * scale, 0.66);
       ctx.fillStyle = inkOf(state);
-      ctx.fillText(text, cx, y);
+      ctx.fillText(box.text, box.x + box.width / 2, box.y + box.height / 2);
       break;
     }
     case 'lower-third': {

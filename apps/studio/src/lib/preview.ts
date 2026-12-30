@@ -1,7 +1,7 @@
 /** Scene thumbnails, playhead preview and composed preview helpers (pure). */
 
 import type { Presentation } from '@journey/protocol';
-import type { PreviewFrameResponse } from '@shared/types';
+import type { ExportSettingArea, PreviewCaptionCheck, PreviewFrameResponse } from '@shared/types';
 
 export interface PreviewFrame {
   file: string;
@@ -122,6 +122,203 @@ export function scenePreviewFrame(
 /** Contained Studio URL for a recorded run frame. */
 export function previewFrameUrl(runId: string, file: string): string {
   return `/api/runs/${encodeURIComponent(runId)}/frames/${encodeURIComponent(file)}`;
+}
+
+/** Time grid used for pre-rendered playback frames. */
+export const PREVIEW_SLOT_MS = 100;
+/** How far ahead of the playhead composed playback pre-renders. */
+export const PREVIEW_PREFETCH_WINDOW_MS = 1_200;
+/** Frames kept in the per-run preview cache before the oldest are dropped. */
+export const PREVIEW_CACHE_LIMIT = 240;
+/** Times rendered in one prefetch request (the server accepts up to 24). */
+export const PREVIEW_PREFETCH_BATCH = 8;
+/** Short-clip bounds, matching the Studio export-clip request. */
+export const MIN_CLIP_MS = 100;
+export const MAX_CLIP_MS = 60_000;
+
+/**
+ * Run-clock times to pre-render ahead of the playhead for smooth playback.
+ * Times sit on a fixed grid and already-cached times are skipped. The first
+ * missing slot inside the look-ahead window starts a batch that reaches a
+ * batch length further, so steady playback asks for several frames at once
+ * instead of one frame per playhead tick.
+ */
+export function previewPrefetchTimes(
+  playheadMs: number,
+  durationMs: number,
+  cachedTimes: readonly number[],
+  options: { slotMs?: number; windowMs?: number; limit?: number } = {},
+): number[] {
+  const slotMs = options.slotMs ?? PREVIEW_SLOT_MS;
+  const windowMs = options.windowMs ?? PREVIEW_PREFETCH_WINDOW_MS;
+  const limit = options.limit ?? PREVIEW_PREFETCH_BATCH;
+  if (!Number.isFinite(playheadMs) || !Number.isFinite(durationMs) || durationMs <= 0) return [];
+  const maxTime = Math.max(0, durationMs - 1);
+  const start = Math.floor(Math.max(0, playheadMs) / slotMs) * slotMs;
+  const windowEnd = Math.min(maxTime, Math.max(0, playheadMs) + windowMs);
+  const cached = new Set(cachedTimes.map((time) => Math.round(time)));
+  let firstMissing: number | null = null;
+  for (let time = start; time <= windowEnd; time += slotMs) {
+    const rounded = Math.round(time);
+    if (rounded > maxTime) break;
+    if (!cached.has(rounded)) {
+      firstMissing = rounded;
+      break;
+    }
+  }
+  if (firstMissing === null) return [];
+  const horizonEnd = Math.min(
+    maxTime,
+    Math.max(windowEnd, Math.max(0, playheadMs) + windowMs + limit * slotMs),
+  );
+  const times: number[] = [];
+  for (let time = firstMissing; time <= horizonEnd && times.length < limit; time += slotMs) {
+    const rounded = Math.round(time);
+    if (rounded > maxTime) break;
+    if (!cached.has(rounded)) times.push(rounded);
+  }
+  return times;
+}
+
+/**
+ * Where an object contained in a box sits, as percentages of the box. Used to
+ * align preview safe-area guides with the stage image on any aspect ratio.
+ */
+export function containRectPercent(
+  boxAspect: number,
+  stageAspect: number,
+): { left: number; top: number; width: number; height: number } {
+  if (
+    !Number.isFinite(boxAspect) ||
+    !Number.isFinite(stageAspect) ||
+    boxAspect <= 0 ||
+    stageAspect <= 0
+  ) {
+    return { left: 0, top: 0, width: 100, height: 100 };
+  }
+  if (stageAspect > boxAspect) {
+    const height = (boxAspect / stageAspect) * 100;
+    return { left: 0, top: (100 - height) / 2, width: 100, height };
+  }
+  const width = (stageAspect / boxAspect) * 100;
+  return { left: (100 - width) / 2, top: 0, width, height: 100 };
+}
+
+/** Nearest cached frame time, preferring the earlier time on a tie. */
+export function nearestCachedPreviewTime(
+  times: readonly number[],
+  tMs: number,
+  maxDistanceMs = Number.POSITIVE_INFINITY,
+): number | null {
+  let best: number | null = null;
+  let bestDistance = Number.POSITIVE_INFINITY;
+  for (const time of times) {
+    const distance = Math.abs(time - tMs);
+    if (distance < bestDistance || (distance === bestDistance && best !== null && time < best)) {
+      best = time;
+      bestDistance = distance;
+    }
+  }
+  return best !== null && bestDistance <= maxDistanceMs ? best : null;
+}
+
+/**
+ * Run-clock clip range for a Studio scene. Uses the recorded scene span when
+ * the run has one, so the clip starts and ends exactly on the recorded cut;
+ * otherwise it maps the planning bounds onto the shared composition clock.
+ */
+export function clipRangeForScene(
+  scene: PreviewScene | undefined,
+  totalMs: number,
+  durationMs: number,
+): { startMs: number; endMs: number } | null {
+  if (!scene || !Number.isFinite(durationMs) || durationMs <= 0) return null;
+  const span = scene.recordedSpan;
+  let startMs: number;
+  let endMs: number;
+  if (span && span.endMs > span.startMs) {
+    startMs = span.startMs;
+    endMs = span.endMs;
+  } else {
+    startMs = previewTimeForScene(scene.startMs, scene, totalMs, durationMs);
+    endMs = previewTimeForScene(scene.startMs + scene.durationMs, scene, totalMs, durationMs);
+  }
+  startMs = clamp(Math.round(startMs), 0, Math.max(0, durationMs - 1));
+  endMs = clamp(Math.round(endMs), startMs + 1, durationMs);
+  const length = endMs - startMs;
+  return length >= MIN_CLIP_MS && length <= MAX_CLIP_MS ? { startMs, endMs } : null;
+}
+
+/** Run-clock clip range for the transition active in a composed preview frame. */
+export function clipRangeForTransition(
+  frame: Pick<PreviewFrameResponse, 'tMs' | 'transition' | 'durationMs'> | null,
+  transitionDurationMs: number,
+  fallbackDurationMs = 0,
+): { startMs: number; endMs: number } | null {
+  if (!frame?.transition) return null;
+  const duration =
+    Number.isFinite(transitionDurationMs) && transitionDurationMs > 0 ? transitionDurationMs : 500;
+  const total = frame.durationMs > 0 ? frame.durationMs : fallbackDurationMs;
+  if (!(total > 0)) return null;
+  const windowStart = frame.tMs - frame.transition.progress * duration;
+  const startMs = clamp(Math.round(windowStart), 0, Math.max(0, total - 1));
+  const endMs = clamp(Math.round(windowStart + duration), startMs + 1, total);
+  const length = endMs - startMs;
+  return length >= MIN_CLIP_MS && length <= MAX_CLIP_MS ? { startMs, endMs } : null;
+}
+
+const EXPORT_CHANGE_LABELS: Record<ExportSettingArea, string> = {
+  format: 'Format',
+  theme: 'Theme',
+  pace: 'Pace',
+  size: 'Size',
+  fps: 'Frame rate',
+  motion: 'Motion',
+  appearance: 'Stage style',
+  transition: 'Transition',
+  captions: 'Captions and overlays',
+  brand: 'Brand',
+  pacing: 'Camera and cursor',
+};
+
+/** Human labels for the export areas that differ from the last export. */
+export function exportChangeLabels(changes: readonly ExportSettingArea[]): string[] {
+  return changes.map((change) => EXPORT_CHANGE_LABELS[change] ?? change);
+}
+
+/** One caption fit or safe-area check shown under the preview. */
+export interface CaptionCheckMessage {
+  id: string;
+  severity: 'ok' | 'warning';
+  message: string;
+}
+
+/** Turn server-measured caption checks into short review messages. */
+export function captionCheckMessages(
+  captions: readonly PreviewCaptionCheck[],
+): CaptionCheckMessage[] {
+  return captions.map((caption) => {
+    const label = clipCaption(caption.text);
+    if (!caption.fits) {
+      return {
+        id: caption.id,
+        severity: 'warning',
+        message: `Caption cut off in the export: "${label}". Shorten it to fit.`,
+      };
+    }
+    if (!caption.insideTitleSafe) {
+      return {
+        id: caption.id,
+        severity: 'warning',
+        message: `Caption outside the title-safe area: "${label}". Move it inward.`,
+      };
+    }
+    return {
+      id: caption.id,
+      severity: 'ok',
+      message: `Caption fits the title-safe area: "${label}".`,
+    };
+  });
 }
 
 /** One applied edit shown under the preview, with its current value. */

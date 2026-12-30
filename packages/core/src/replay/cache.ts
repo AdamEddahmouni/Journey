@@ -68,6 +68,8 @@ export interface ExportCacheInputs {
   /** Presentation direction overrides; absent fields keep the default look. */
   sceneTransition?: unknown;
   pacing?: unknown;
+  /** Clip range when only a span of the composition is encoded. */
+  clip?: unknown;
   /** Content digests, computed by the caller from the actual inputs. */
   timelineDigest: string;
   framesDigest: string;

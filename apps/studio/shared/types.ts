@@ -8,6 +8,7 @@ import type {
   DriftRepairHistoryRecord,
   DriftRepairProposal,
   DriftRepairRevalidation,
+  ExportSettingArea as CoreExportSettingArea,
   PlanTimings,
   RecordingOptionsSnapshot,
   RecoveryPlan,
@@ -70,6 +71,10 @@ export interface JobResult {
   frames?: number | undefined;
   /** Encoded output properties, when the job produced a video. */
   output?: { width: number; height: number; fps: number; frames: number } | undefined;
+  /** Container file name of an exported clip inside the run directory. */
+  clipFile?: string | undefined;
+  /** Run-clock range of an exported clip. */
+  clip?: { startMs: number; endMs: number } | undefined;
   /** A completed planning job's result, ready to load into the editor. */
   plan?: PlanResponse | undefined;
 }
@@ -212,6 +217,12 @@ export interface RunFramesResponse {
   frames: Array<{ file: string; tMs: number }>;
   /** Recorded scene spans present only when timeline events carry scene labels. */
   scenes?: RecordedSceneSpan[];
+  /**
+   * Planned composition length used by the export compositor and the composed
+   * preview (run clock, including the final hold). Present when the run has a
+   * valid timeline and frames.
+   */
+  compositionDurationMs?: number;
 }
 
 /** One composed preview frame rendered from a run with the current edits. */
@@ -224,6 +235,29 @@ export interface PreviewFrameRequest {
   pace?: Pace | undefined;
   /** Run-clock time to render, in milliseconds. */
   tMs: number;
+}
+
+/** A batch of run-clock times rendered with one shared composition pipeline. */
+export interface PreviewFramesRequest {
+  presentation?: Presentation | undefined;
+  theme?: 'light' | 'dark' | undefined;
+  pace?: Pace | undefined;
+  timesMs: number[];
+}
+
+export interface PreviewFramesResponse {
+  frames: PreviewFrameResponse[];
+}
+
+/** Fit and placement check for one caption visible in a preview frame. */
+export interface PreviewCaptionCheck {
+  id: string;
+  text: string;
+  /** Text actually drawn; ends with an ellipsis when it does not fit. */
+  renderedText: string;
+  fits: boolean;
+  /** True when the drawn caption stays inside the 80% title-safe area. */
+  insideTitleSafe: boolean;
 }
 
 export interface PreviewFrameResponse {
@@ -244,6 +278,43 @@ export interface PreviewFrameResponse {
   camera: { zoom: number };
   /** Planned cursor after cursor pacing is applied. */
   cursor: { x: number; y: number; opacity: number };
+  /** Active captions with measured fit and title-safe placement checks. */
+  captions: PreviewCaptionCheck[];
+}
+
+/** Areas of the export settings that can differ from the last export. */
+export type ExportSettingArea = CoreExportSettingArea;
+
+export interface ExportStateRequest {
+  presentation?: Presentation | undefined;
+  theme?: 'light' | 'dark' | undefined;
+  pace?: Pace | undefined;
+  format?: 'mp4' | 'webm' | 'gif' | undefined;
+}
+
+export interface ExportStateResponse {
+  lastExport: {
+    exportedAt: string;
+    format: 'mp4' | 'webm' | 'gif';
+    theme: 'light' | 'dark';
+    pace: Pace;
+    fps: number;
+    motion: 'smooth' | 'none';
+    width: number;
+    height: number;
+  } | null;
+  matches: boolean;
+  changes: ExportSettingArea[];
+}
+
+export interface ExportClipRequest {
+  presentation?: Presentation | undefined;
+  theme?: 'light' | 'dark' | undefined;
+  pace?: Pace | undefined;
+  format?: 'mp4' | 'webm' | 'gif' | undefined;
+  /** Run-clock clip bounds, in milliseconds. */
+  startMs: number;
+  endMs: number;
 }
 
 export interface ApiError {
