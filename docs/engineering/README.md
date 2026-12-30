@@ -23,6 +23,7 @@ Start with [CONTRIBUTING.md](../../CONTRIBUTING.md) for setup. Agents start with
 | [Deprecation policy](deprecation-policy.md)                            | current |
 | [Development workflow](development-workflow.md)                        | current |
 | [Journey Engineering Standard](engineering-standard.md)                | current |
+| [Held-out planner comparison](held-out-planner-comparison.md)          | current |
 | [OSPS Baseline self-assessment](osps-baseline-assessment.md)           | current |
 | [Development procedures](procedures.md)                                | current |
 | [Quality and validation](quality-and-validation.md)                    | current |

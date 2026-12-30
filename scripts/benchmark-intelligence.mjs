@@ -2,7 +2,11 @@
  * Run a planning benchmark with a reproducible label.
  *
  * Usage: node scripts/benchmark-intelligence.mjs [--suite j015|hard]
- *        [--label <name>] [-- <vitest args>]
+ *        [--label <name>] [--with-model] [-- <vitest args>]
+ *
+ * --with-model (hard suite only) also runs the optional AI planner on the same
+ * held-out tasks; it requires JOURNEY_AI_BASE_URL, JOURNEY_AI_API_KEY and
+ * JOURNEY_AI_MODEL. Without it the comparison leaves the model unmeasured.
  *
  * The benchmark is opt-in measurement, not an acceptance test: it writes a
  * machine-readable benchmark.json plus summary.md under
@@ -10,47 +14,100 @@
  * Compare two runs with scripts/compare-benchmark.mjs.
  */
 import { spawn } from 'node:child_process';
-import { join } from 'node:path';
+import { existsSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const usage = `Usage: node scripts/benchmark-intelligence.mjs [--suite j015|hard] [--label <name>] [--with-model] [-- <vitest args>]
+
+--label names the output folder and accepts letters, digits, dot, underscore
+and hyphen (maximum 80 characters). --with-model is valid only with --suite hard
+and sends requests only to the configured provider endpoint.`;
+
+function fail(message) {
+  console.error(message);
+  process.exit(2);
+}
 
 const args = process.argv.slice(2);
 let label = new Date().toISOString().replace(/[:.]/g, '-');
 let suite = 'j015';
+let withModel = false;
 const passthrough = [];
+
 for (let index = 0; index < args.length; index += 1) {
   const arg = args[index];
-  if (arg === '--label') {
-    label = args[index + 1] ?? label;
+  if (arg === '--help' || arg === '-h') {
+    console.log(usage);
+    process.exit(0);
+  } else if (arg === '--label') {
+    const value = args[index + 1];
+    if (value === undefined || value.startsWith('--') || value.trim() === '') {
+      fail('--label requires a non-empty value.');
+    }
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(value) || value.includes('..')) {
+      fail(
+        '--label must be 1-80 characters of letters, digits, dot, underscore or hyphen, without "..".',
+      );
+    }
+    label = value;
     index += 1;
   } else if (arg === '--suite') {
-    suite = args[index + 1] ?? suite;
+    const value = args[index + 1];
+    if (value === undefined || value.startsWith('--') || value.trim() === '') {
+      fail('--suite requires a value: j015 or hard.');
+    }
+    suite = value;
     index += 1;
+  } else if (arg === '--with-model') {
+    withModel = true;
   } else if (arg === '--') {
     passthrough.push(...args.slice(index + 1));
     break;
+  } else if (arg.startsWith('-')) {
+    fail(`Unknown option "${arg}". Put extra vitest options after "--".`);
   } else {
-    passthrough.push(arg);
+    fail(`Unexpected argument "${arg}". Use --label and --suite for runner options.`);
   }
 }
+
 if (suite !== 'j015' && suite !== 'hard') {
-  console.error(`Unknown suite "${suite}": use j015 or hard.`);
-  process.exit(2);
+  fail(`Unknown suite "${suite}": use j015 or hard.`);
 }
+if (withModel && suite !== 'hard') {
+  fail('--with-model is only supported with --suite hard.');
+}
+
 const testFile =
   suite === 'hard'
     ? 'tests/integration/hard-benchmark.test.ts'
     : 'tests/integration/intelligence-benchmark.test.ts';
 const outputRoot = suite === 'hard' ? 'artifacts/j015-hard' : 'artifacts/j015';
+const vitestEntry = join(repoRoot, 'node_modules', 'vitest', 'vitest.mjs');
+if (!existsSync(vitestEntry)) {
+  fail(`Vitest entry not found at ${vitestEntry}. Run "pnpm install --frozen-lockfile" first.`);
+}
 
-const root = process.cwd();
-const child = spawn(
-  process.execPath,
-  [join(root, 'node_modules', 'vitest', 'vitest.mjs'), 'run', testFile, ...passthrough],
-  {
-    stdio: 'inherit',
-    env: { ...process.env, JOURNEY_BENCH: '1', JOURNEY_BENCH_LABEL: label },
+const child = spawn(process.execPath, [vitestEntry, 'run', testFile, ...passthrough], {
+  cwd: repoRoot,
+  stdio: 'inherit',
+  env: {
+    ...process.env,
+    JOURNEY_BENCH: '1',
+    JOURNEY_BENCH_LABEL: label,
+    ...(withModel ? { JOURNEY_AI_BENCH: '1' } : {}),
   },
-);
-const code = await new Promise((resolve) => child.on('exit', resolve));
+});
+child.on('error', (error) => {
+  console.error(`Could not start the benchmark: ${error.message}`);
+  process.exit(1);
+});
+const code = await new Promise((resolveExit) => {
+  child.on('exit', (exitCode) => {
+    resolveExit(exitCode ?? 1);
+  });
+});
 console.log(`\nBenchmark suite: ${suite}  label: ${label}`);
-console.log(`Report: ${outputRoot}/${label}/benchmark.json`);
+console.log(`Report: ${join(repoRoot, outputRoot, label, 'benchmark.json')}`);
 process.exit(code ?? 0);
