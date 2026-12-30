@@ -498,3 +498,102 @@ function logClear(): void {
   const spy = console.log as unknown as ReturnType<typeof vi.spyOn>;
   spy.mockClear?.();
 }
+
+describe('journey drift regenerate planning CLI', () => {
+  it('prints a selective plan without recording or creating the output directory', async () => {
+    const dir = tempDir();
+    const runDir = join(dir, 'source-run');
+    const projectFile = join(dir, 'repaired.journey.json');
+    const outDir = join(dir, 'regenerated-run');
+    const steps = [
+      { id: 'summary-nav', action: 'navigate', url: 'http://app.test/summary', scene: 'summary' },
+      { id: 'summary-wait', action: 'wait', durationMs: 100, scene: 'summary' },
+      { id: 'detail-nav', action: 'navigate', url: 'http://app.test/detail', scene: 'detail' },
+      {
+        id: 'detail-click',
+        action: 'click',
+        target: { strategy: 'role', role: 'button', name: 'Show result' },
+        scene: 'detail',
+      },
+    ];
+    makeRun(runDir, {
+      steps,
+      events: [
+        { type: 'navigate', tMs: 100, url: 'http://app.test/summary' },
+        { type: 'wait', tMs: 200, durationMs: 100 },
+        { type: 'navigate', tMs: 1_000, url: 'http://app.test/detail' },
+        {
+          type: 'click',
+          tMs: 1_100,
+          x: 10,
+          y: 10,
+          box: null,
+          label: 'Show result',
+        },
+      ],
+      endedAtMs: 1_500,
+      frames: [
+        { file: '001.png', tMs: 120, presentedAtMs: 120, paint: [10, 20, 30] },
+        { file: '002.png', tMs: 1_020, presentedAtMs: 1_020, paint: [30, 40, 50] },
+      ],
+    });
+    const repaired = projectSchema.parse({
+      schemaVersion: 1,
+      name: 'Regeneration CLI fixture',
+      target: { url: 'http://app.test/' },
+      presentation: { width: 640, height: 360, fps: 10, theme: 'dark', motion: 'smooth' },
+      steps: steps.map((step) =>
+        step.id === 'detail-click'
+          ? { ...step, target: { strategy: 'role', role: 'button', name: 'View result' } }
+          : step,
+      ),
+    });
+    writeFileSync(projectFile, `${JSON.stringify(repaired, null, 2)}\n`);
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await run([
+      'drift',
+      'regenerate',
+      runDir,
+      '--project',
+      projectFile,
+      '--out',
+      outDir,
+      '--plan-only',
+      '--json',
+    ]);
+    const result = loggedJson<{
+      mode: string;
+      plan: { scenes: Array<{ sceneId: string; action: string }>; affectedStepIds: string[] };
+      runDir: string | null;
+    }>(log);
+    expect(process.exitCode).toBe(0);
+    expect(result.mode).toBe('selective');
+    expect(result.runDir).toBeNull();
+    expect(result.plan.affectedStepIds).toEqual(['detail-click']);
+    expect(result.plan.scenes.map((scene) => [scene.sceneId, scene.action])).toEqual([
+      ['summary', 'reuse'],
+      ['detail', 'recapture'],
+    ]);
+    expect(existsSync(outDir)).toBe(false);
+
+    log.mockClear();
+    await run([
+      'drift',
+      'regenerate',
+      runDir,
+      '--project',
+      projectFile,
+      '--out',
+      outDir,
+      '--session-state',
+      '--plan-only',
+      '--json',
+    ]);
+    const fallback = loggedJson<{ mode: string; plan: { reasons: string[] } }>(log);
+    expect(fallback.mode).toBe('full-replay');
+    expect(fallback.plan.reasons).toContain('session-state');
+    expect(existsSync(outDir)).toBe(false);
+  });
+});

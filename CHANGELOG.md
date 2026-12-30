@@ -13,6 +13,12 @@ All notable changes to this project are documented here. The format is based on 
   redacted outcomes, CSP-safe HTML reports, explicit environment-mismatch overrides, and atomic
   project repair with diff preview, backup and history. Browser runs now record environment
   metadata in `run.json`; existing projects and runs remain compatible.
+- Selective drift regeneration: `journey drift regenerate <run> --project <repaired> --out <dir>`
+  plans scene dependencies from the source run, reuses unchanged recorded frames when starting
+  state is proven independent, recaptures only affected scenes with real browser capture, and
+  re-composes the video with separate capture and export timings. Uncertain dependencies fall back
+  to a full replay; output is staged atomically with cancellation cleanup, and `--plan-only`
+  exposes the deterministic reuse/recapture plan.
 
 ## [0.4.0] - 2026-12-30
 

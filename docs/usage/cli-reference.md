@@ -484,6 +484,10 @@ journey drift repair demo.journey.json --step step-002 --run artifacts/runs/<fai
 journey drift accept artifacts/runs/<regenerated> --baseline drift-baseline \
   --reviewer "Reviewer name" --note "Reviewed changed target"
 journey drift rollback --baseline drift-baseline --reviewer "Reviewer name"
+journey drift regenerate artifacts/runs/<source> --project repaired.journey.json \
+  --out artifacts/runs/regenerated --plan-only --json
+journey drift regenerate artifacts/runs/<source> --project repaired.journey.json \
+  --out artifacts/runs/regenerated
 ```
 
 - **Baseline identity** is content-stable: `createdAt` and `sourceRunId` are provenance and do
@@ -509,6 +513,18 @@ journey drift rollback --baseline drift-baseline --reviewer "Reviewer name"
   next to the project. `--run` attaches the observed failed outcome with redacted text. `--target`
   accepts a JSON target, or use one shorthand (`--role` with `--name`, `--label`, `--heading`,
   `--selector`, `--text` or `--test-id`); navigate steps take `--url`.
+- **Selective regeneration**: `journey drift regenerate <source> --project <repaired>` splits the
+  project into scenes from `step.scene` labels (or navigation boundaries when labels are absent).
+  A scene may be reused or recaptured only when it starts with an explicit `navigate` step, no
+  earlier state-changing interaction precedes it, and no session state was supplied; otherwise the
+  planner requires a full replay. `--plan-only` prints the dependency plan and reused/recaptured
+  ranges without recording. `--step <id>` flags an affected step (changed steps are also detected
+  from the source project). Safe affected scenes are recaptured with real Chromium capture while
+  unchanged scene frames and timeline events are reused, then the video is re-composed. The run
+  directory is written in a staging directory and committed atomically; `--replace` swaps an
+  existing output with rollback on failure, and cancellation removes staging without a partial run.
+  `--session-state` forces the full-replay fallback. `regeneration.json` records the plan, media
+  cache identity, reuse counts and separate capture/export/render/encode timings.
 - **Containment**: run, baseline, frame and report paths reject symbolic links and path
   traversal. `--result <file>` writes the structured JSON result atomically.
 - Metadata overrides for baseline, compare and accept: `--app-revision`, `--fonts`, `--engine`,

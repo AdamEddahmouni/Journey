@@ -12,6 +12,7 @@ import {
   acceptBaseline,
   applyRepairProposal,
   buildRepairProposal,
+  regenerateSelectively,
   compareRunToBaseline,
   createBaseline,
   DriftError,
@@ -65,6 +66,15 @@ interface RepairOptions extends JsonOption, ResultFileOption {
 
 interface MaskOptions {
   mask?: string[] | undefined;
+}
+
+interface RegenerateOptions extends JsonOption, ResultFileOption {
+  project: string;
+  out: string;
+  step?: string[] | undefined;
+  sessionState?: boolean | undefined;
+  replace?: boolean | undefined;
+  planOnly?: boolean | undefined;
 }
 
 interface JsonOption {
@@ -604,6 +614,47 @@ export function registerDriftCommands(program: Command, runtime: CliRuntime): vo
       runtime.info(proposal.unifiedDiff);
       printJson(runtime, options.json, result);
       runtime.report('drift repair', { ok: true, result });
+    });
+
+  drift
+    .command('regenerate <run>')
+    .description('Regenerate a repaired project, reusing unchanged scene frames when safe')
+    .requiredOption('--project <file>', 'repaired project file to regenerate')
+    .requiredOption('--out <dir>', 'exact output run directory')
+    .option(
+      '--step <id>',
+      'affected step id (repeatable)',
+      (value: string, previous: string[] = []) => [...previous, value],
+      [],
+    )
+    .option('--session-state', 'source run depends on session state; force a full replay')
+    .option('--replace', 'atomically replace an existing output directory')
+    .option('--plan-only', 'print the dependency and reuse plan without recording')
+    .option('--result <file>', 'write the structured regeneration result JSON to this file')
+    .option('--json', 'print the regeneration result as JSON')
+    .action(async (run: string, options: RegenerateOptions) => {
+      const steps = (options.step ?? []).map((step) => step.trim()).filter((step) => step !== '');
+      if ((options.step ?? []).some((step) => step.trim() === '')) {
+        fail('--step must not be empty.');
+      }
+      const result = await regenerateSelectively({
+        sourceRunDir: assertRunDir(run),
+        projectPath: resolve(options.project),
+        outDir: resolve(options.out),
+        ...(steps.length === 0 ? {} : { affectedStepIds: steps }),
+        ...(options.sessionState === true ? { sessionState: true } : {}),
+        ...(options.replace === true ? { replace: true } : {}),
+        ...(options.planOnly === true ? { planOnly: true } : {}),
+        onProgress: (message) => runtime.info(message),
+      });
+      if (options.result !== undefined) writeResultFile(options.result, result);
+      runtime.info(
+        `Regeneration mode: ${result.mode}${result.plan.reasons.length > 0 ? ` (${result.plan.reasons.join(', ')})` : ''}`,
+      );
+      if (result.runDir !== null) runtime.info(`Run: ${result.runDir}`);
+      if (result.videoPath !== null) runtime.info(`Video: ${result.videoPath}`);
+      printJson(runtime, options.json, result);
+      runtime.report('drift regenerate', { ok: true, result });
     });
 }
 
