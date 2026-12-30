@@ -78,4 +78,48 @@ describe('journey batch', () => {
       createProgram().parseAsync(['node', 'journey', 'batch', invalid, '--plan']),
     ).rejects.toThrow(/Batch config .* is invalid/);
   });
+
+  it('rejects watch combined with plan or CI before starting a recording', async () => {
+    const root = tempDir();
+    const config = writeConfig(root, {
+      schemaVersion: 1,
+      projects: [{ project: 'missing.json' }],
+    });
+    await expect(
+      createProgram().parseAsync(['node', 'journey', 'batch', config, '--plan', '--watch']),
+    ).rejects.toThrow(/--plan cannot be combined with --watch/);
+    await expect(
+      createProgram().parseAsync(['node', 'journey', 'batch', config, '--watch', '--ci']),
+    ).rejects.toThrow(/--watch cannot be combined with --ci/);
+  });
+
+  it('reports invalid projects in watch mode and stops cleanly on SIGINT', async () => {
+    const root = tempDir();
+    const config = writeConfig(root, {
+      schemaVersion: 1,
+      projects: [{ project: 'missing.journey.json' }],
+    });
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const output = () => log.mock.calls.flat().join('\n');
+    const running = createProgram().parseAsync([
+      'node',
+      'journey',
+      'batch',
+      config,
+      '--watch',
+      '--no-export',
+    ]);
+    await vi.waitFor(() => expect(output()).toContain('[watch] Watching'));
+    await vi.waitFor(() =>
+      expect(output()).toContain('[watch] batch complete: 0 completed, 1 failed, 0 skipped'),
+    );
+    expect(output()).toContain('Project file not found');
+
+    process.emit('SIGINT');
+    await running;
+    const afterStop = log.mock.calls.length;
+    writeConfig(root, { schemaVersion: 1, projects: [{ project: 'changed.json' }] });
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(log.mock.calls.length).toBe(afterStop);
+  }, 15_000);
 });
