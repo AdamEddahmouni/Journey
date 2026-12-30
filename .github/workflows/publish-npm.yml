@@ -46,10 +46,17 @@ jobs:
           cd artifacts/npm-release
           npm pack ./package --ignore-scripts
           mv journey-demo-*.tgz journey-demo.tgz
+      - name: Scan installed distribution and write SBOM/provenance
+        run: node scripts/npm-artifact.mjs artifacts/npm-release/journey-demo.tgz --commit ${{ github.sha }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: journey-npm-candidate
-          path: artifacts/npm-release/journey-demo.tgz
+          path: |
+            artifacts/npm-release/journey-demo.tgz
+            artifacts/npm-release/sbom.cdx.json
+            artifacts/npm-release/provenance.json
+            artifacts/npm-release/installed-graph.json
+            artifacts/npm-release/SHA256SUMS
           if-no-files-found: error
           retention-days: 7
 
@@ -72,7 +79,8 @@ jobs:
         with:
           name: journey-npm-candidate
           path: artifacts/npm-release
-      - run: node scripts/smoke-npm.mjs artifacts/npm-release/journey-demo.tgz
+      - name: Smoke install, existing consumer install and installed-graph OSV gate
+        run: node scripts/smoke-npm.mjs artifacts/npm-release/journey-demo.tgz
 
   publish:
     if: github.event_name == 'workflow_dispatch' && inputs.confirm == 'publish' && github.ref_type == 'tag'
