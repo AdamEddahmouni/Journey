@@ -350,6 +350,12 @@ describe('AI endpoint transport security', () => {
     expect(aiEndpointIssue('https://user@api.example.com/v1', {})).toMatch(
       /must not include a username or password/,
     );
+    expect(aiEndpointIssue('https://api.example.com/v1?api-version=2024', {})).toMatch(
+      /must not include a query string or fragment/,
+    );
+    expect(aiEndpointIssue('https://api.example.com/v1#secret', {})).toMatch(
+      /must not include a query string or fragment/,
+    );
   });
 
   it('refuses a remote plaintext endpoint before sending any request', async () => {

@@ -75,6 +75,9 @@ export function aiEndpointIssue(
   if (url.username !== '' || url.password !== '') {
     return 'JOURNEY_AI_BASE_URL must not include a username or password.';
   }
+  if (url.search !== '' || url.hash !== '') {
+    return 'JOURNEY_AI_BASE_URL must not include a query string or fragment.';
+  }
   if (url.protocol === 'https:') return null;
   if (isLoopbackHostname(url.hostname)) return null;
   if (env.JOURNEY_AI_ALLOW_INSECURE_HTTP === '1') return null;
