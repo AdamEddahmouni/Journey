@@ -15,6 +15,7 @@ import type {
   JobSummary,
   OpenSessionResponse,
   PlanJobResponse,
+  RetryRunRequest,
   RunSummary,
   SignalDemoResponse,
   StoredProjectSummary,
@@ -388,13 +389,17 @@ export default function App() {
     }
   };
 
-  const retryRun = async (runId: string, options?: { confirmFreshReplay?: boolean }) => {
+  const retryRun = async (runId: string, options?: RetryRunRequest) => {
     setError(null);
     setViewedRunId(null);
     try {
+      const payload: RetryRunRequest = {};
+      if (options?.confirmFreshReplay === true) payload.confirmFreshReplay = true;
+      if (options?.allowConsequentialActions === true) payload.allowConsequentialActions = true;
+      if (options?.confirmRenewedPermissions === true) payload.confirmRenewedPermissions = true;
       const response = await postJson<CreateRunResponse>(
         `/api/runs/${encodeURIComponent(runId)}/retry`,
-        options?.confirmFreshReplay === true ? { confirmFreshReplay: true } : {},
+        payload,
       );
       startJob('record', response.jobId);
     } catch (cause) {

@@ -56,8 +56,24 @@ import {
   type RunFailure,
   type RunFailureStage,
 } from './failure.js';
+import {
+  createRecordingOptionsSnapshot,
+  DEFAULT_RECORDING_DEVICE_SCALE_FACTOR,
+  MAX_RECORDING_DEVICE_SCALE_FACTOR,
+  MAX_RECORDING_VIEWPORT_HEIGHT,
+  MAX_RECORDING_VIEWPORT_WIDTH,
+  MIN_RECORDING_DEVICE_SCALE_FACTOR,
+  MIN_RECORDING_VIEWPORT_HEIGHT,
+  MIN_RECORDING_VIEWPORT_WIDTH,
+  recordingDeviceScaleFactorSchema,
+  recordingOptionsSnapshotSchema,
+  recordingViewportSchema,
+  type RecordingOptionsSnapshot,
+  type RecordingViewport,
+} from './options.js';
 
 export * from './failure.js';
+export * from './options.js';
 
 export interface RecordOptions {
   /** Directory that receives one subdirectory per run. */
@@ -66,6 +82,10 @@ export interface RecordOptions {
   theme?: ThemeName | undefined;
   /** Demonstration pacing: fast, normal or slow. */
   pace?: Pace | undefined;
+  /** Browser viewport for capture; defaults to the 1920x1080 application viewport. */
+  viewport?: RecordingViewport | undefined;
+  /** Capture device scale factor; defaults to 2 for crisp rendering. */
+  deviceScaleFactor?: number | undefined;
   allowConsequentialActions?: boolean | undefined;
   /** Opt-in no-side-effects guard: block state-changing requests and stop. */
   noSideEffects?: boolean | undefined;
@@ -169,6 +189,12 @@ export interface RunManifest {
         recovered: string;
       }>
     | undefined;
+  /**
+   * Effective safe recording options, stored so a later replay keeps the same
+   * presentation settings. Sensitive permissions are boolean markers only and
+   * are never inherited automatically. Absent on older manifests.
+   */
+  recording?: RecordingOptionsSnapshot | undefined;
 }
 
 export const CAPTURE_VIEWPORT = APPLICATION_VIEWPORT;
@@ -185,6 +211,37 @@ export async function recordProject(
   parseRequestAllowlist(options.allowRequests ?? []);
   // Fail before a browser starts if the requested output cannot be produced.
   assertSupportedStage({ width: project.presentation.width, height: project.presentation.height });
+  const parsedViewport = recordingViewportSchema.safeParse(options.viewport ?? CAPTURE_VIEWPORT);
+  if (!parsedViewport.success) {
+    throw new Error(
+      `Capture viewport must be integers from ${MIN_RECORDING_VIEWPORT_WIDTH}×${MIN_RECORDING_VIEWPORT_HEIGHT} to ${MAX_RECORDING_VIEWPORT_WIDTH}×${MAX_RECORDING_VIEWPORT_HEIGHT}.`,
+    );
+  }
+  const parsedDeviceScale = recordingDeviceScaleFactorSchema.safeParse(
+    options.deviceScaleFactor ?? DEFAULT_RECORDING_DEVICE_SCALE_FACTOR,
+  );
+  if (!parsedDeviceScale.success) {
+    throw new Error(
+      `Device scale factor must be a finite number between ${MIN_RECORDING_DEVICE_SCALE_FACTOR} and ${MAX_RECORDING_DEVICE_SCALE_FACTOR}.`,
+    );
+  }
+  const captureViewport = parsedViewport.data;
+  const deviceScaleFactor = parsedDeviceScale.data;
+  const presentationTheme = options.theme ?? project.presentation.theme;
+  const recording = createRecordingOptionsSnapshot(
+    {
+      ...(options.pace === undefined ? {} : { pace: options.pace }),
+      headed: options.headed,
+      viewport: captureViewport,
+      deviceScaleFactor,
+      noSideEffects: options.noSideEffects,
+      ...(options.allowRequests === undefined ? {} : { allowRequests: options.allowRequests }),
+      allowConsequentialActions: options.allowConsequentialActions,
+      ...(options.storageState === undefined ? {} : { storageState: options.storageState }),
+      skipExport: options.skipExport,
+    },
+    presentationTheme,
+  );
 
   // One run directory per run, never shared: a same-millisecond pair of runs
   // gets a numeric suffix instead of overwriting frames and manifests.
@@ -208,7 +265,8 @@ export async function recordProject(
     video: null,
     durationMs: null,
     frames: 0,
-    viewport: CAPTURE_VIEWPORT,
+    viewport: captureViewport,
+    recording,
   };
   let manifestWritten = false;
   let guard: RequestGuardHandle | undefined;
@@ -258,8 +316,8 @@ export async function recordProject(
       allowConsequentialActions: options.allowConsequentialActions,
     });
     const context = await newJourneyContext(browser, {
-      viewport: CAPTURE_VIEWPORT,
-      deviceScaleFactor: 2,
+      viewport: captureViewport,
+      deviceScaleFactor,
       storageState: options.storageState,
       guard: {
         approvedOrigins: policy.approvedOrigins,
@@ -274,7 +332,6 @@ export async function recordProject(
       guard !== undefined && options.signal !== undefined
         ? AbortSignal.any([options.signal, guard.signal])
         : (guard?.signal ?? options.signal);
-    const presentationTheme = options.theme ?? project.presentation.theme;
     // The browser paints a white default canvas before the application's own
     // styles load. Seed every document with the stage backdrop so the opening
     // is an intentional neutral transition instead of a white flash. This is
@@ -376,7 +433,7 @@ export async function recordProject(
     const endedAtMs = Math.round(now());
     if (actorInstance.recoveries.length > 0) manifest.recoveries = [...actorInstance.recoveries];
     const timeline: Timeline = {
-      viewport: CAPTURE_VIEWPORT,
+      viewport: captureViewport,
       endedAtMs,
       events: [...actorInstance.recordedEvents],
     };
@@ -845,6 +902,9 @@ const runManifestSchema = z.object({
   framesBytes: z.number().int().nonnegative().optional(),
   frames: z.number(),
   viewport: z.object({ width: z.number(), height: z.number() }),
+  // An invalid/malformed snapshot is ignored (legacy defaults apply) instead
+  // of hiding the whole run or trusting partial values.
+  recording: recordingOptionsSnapshotSchema.optional().catch(undefined),
   output: z
     .object({
       width: z.number().int().positive(),

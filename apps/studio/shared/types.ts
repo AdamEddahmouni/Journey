@@ -1,5 +1,10 @@
 /** API contract shared by the Studio server and the Studio UI. */
-import type { PlanTimings, RecoveryPlan, RunFailure } from '@journey/core';
+import type {
+  PlanTimings,
+  RecordingOptionsSnapshot,
+  RecoveryPlan,
+  RunFailure,
+} from '@journey/core';
 import type { AnyJourneyProject, JourneyProject } from '@journey/protocol';
 
 export interface CapabilityStatus {
@@ -84,6 +89,8 @@ export interface RunSummary {
   failure?: RunFailure | undefined;
   /** Safe recovery options and blocked actions for that failure. */
   recovery?: RecoveryPlan | undefined;
+  /** Effective safe recording options stored by the original run, when present. */
+  recording?: RecordingOptionsSnapshot | undefined;
 }
 
 export interface SessionSummary {
@@ -152,6 +159,18 @@ export interface CreateRunRequest {
 
 export interface CreateRunResponse {
   jobId: string;
+}
+
+/**
+ * Retry request body. Fresh replay keeps safe recording options from the run
+ * snapshot, but never inherits consequential-action permission: renewing it
+ * requires both fields explicitly, and the server refuses a grant without
+ * confirmation.
+ */
+export interface RetryRunRequest {
+  confirmFreshReplay?: boolean | undefined;
+  allowConsequentialActions?: boolean | undefined;
+  confirmRenewedPermissions?: boolean | undefined;
 }
 
 export interface ExportRequest {
