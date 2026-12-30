@@ -26,6 +26,12 @@ All notable changes to this project are documented here. The format is based on 
   or repeatable `--watch-path <path>` flags. Core exports `watchBatchFiles`. Ctrl+C aborts the active
   cycle, closes the watchers and waits for recording cleanup. `--watch` cannot be combined with
   `--plan` or `--ci`.
+- Director explanations now name the deterministic `decisionRule` that selected each ranked
+  interaction, give a `rejectionReason` for every rejected alternative, cover dynamic menu and
+  prerequisite interactions, and list excluded, sensitive, disabled, hidden, duplicate and
+  already-satisfied controls under `diagnostics.excludedInteractions`. Scene, decision, goal and
+  prerequisite URLs are redacted like interaction explanations. Added real-browser end-to-end
+  fixtures that align every explanation with the planned step.
 
 ## [0.4.0] - 2026-12-30
 
