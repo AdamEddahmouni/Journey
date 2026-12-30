@@ -356,8 +356,26 @@ export class StudioBatchManager {
       if (!spec.success || !manifestParsed.success) continue;
       const manifest = manifestParsed.data;
       if (manifest.id !== entry.name || spec.data.id !== entry.name) continue;
-      if (manifest.jobs.some((job, index) => job.runId !== spec.data.jobs[index]?.runId)) continue;
       if (manifest.jobs.length !== spec.data.jobs.length) continue;
+      // The manifest and spec must describe the same jobs and outputs. A
+      // tampered manifest that renamed or dropped an output is not loaded.
+      const consistent = manifest.jobs.every((job, jobIndex) => {
+        const specJob = spec.data.jobs[jobIndex];
+        if (
+          !specJob ||
+          job.runId !== specJob.runId ||
+          job.outputs.length !== specJob.outputs.length
+        ) {
+          return false;
+        }
+        return job.outputs.every((output, outputIndex) => {
+          const specOutput = specJob.outputs[outputIndex];
+          return Boolean(
+            specOutput && output.name === specOutput.name && output.format === specOutput.format,
+          );
+        });
+      });
+      if (!consistent) continue;
       this.records.set(entry.name, {
         id: entry.name,
         createdAt: manifest.createdAt,
@@ -579,15 +597,23 @@ export class StudioBatchManager {
     this.persistManifest(batchDir, record.manifest);
 
     // Only jobs with unfinished outputs run; a resumed batch skips finished work.
+    const recordOutputFor = (
+      jobRecord: BatchJobRecord,
+      output: NormalizedOutput,
+    ): BatchOutputRecord | undefined =>
+      jobRecord.outputs.find(
+        (candidate) => candidate.name === output.name && candidate.format === output.format,
+      );
     const work = record.spec.jobs
       .map((job, jobIndex) => ({
         job,
         jobIndex,
-        pending: job.outputs.filter(
-          (output) =>
-            record.manifest.jobs[jobIndex]?.outputs.find((o) => o.name === output.name)?.status !==
-            'completed',
-        ),
+        pending: job.outputs.filter((output) => {
+          const existing = record.manifest.jobs[jobIndex]?.outputs.find(
+            (o) => o.name === output.name && o.format === output.format,
+          );
+          return existing?.status !== 'completed';
+        }),
       }))
       .filter((entry) => entry.pending.length > 0);
 
@@ -606,11 +632,13 @@ export class StudioBatchManager {
               const paths = this.rootPaths();
               if (!paths) throw new Error('Batch export folder is not available.');
               const runReal = this.validateRunId(entry.job.runId, paths);
-              const jobRecord = record.manifest.jobs[entry.jobIndex]!;
+              const jobRecord = record.manifest.jobs[entry.jobIndex];
+              if (!jobRecord) throw new Error('Batch job record is missing.');
               for (const output of entry.pending) {
-                const recordOutput = jobRecord.outputs.find(
-                  (candidate) => candidate.name === output.name,
-                )!;
+                const recordOutput = recordOutputFor(jobRecord, output);
+                if (!recordOutput) {
+                  throw new Error(`Batch output record is missing: ${output.name}.`);
+                }
                 if (context.signal.aborted) {
                   recordOutput.status = 'cancelled';
                   recordOutput.error = 'Export cancelled.';
@@ -678,12 +706,11 @@ export class StudioBatchManager {
                 if (event.type === 'fail' || event.type === 'skip') {
                   const entry = work.find((candidate) => candidate.job.runId === event.id);
                   if (!entry) return;
-                  const jobRecord = record.manifest.jobs[entry.jobIndex]!;
+                  const jobRecord = record.manifest.jobs[entry.jobIndex];
+                  if (!jobRecord) return;
                   for (const output of entry.pending) {
-                    const recordOutput = jobRecord.outputs.find(
-                      (candidate) => candidate.name === output.name,
-                    )!;
-                    if (recordOutput.status === 'completed') continue;
+                    const recordOutput = recordOutputFor(jobRecord, output);
+                    if (!recordOutput || recordOutput.status === 'completed') continue;
                     recordOutput.status = controller.signal.aborted ? 'cancelled' : 'failed';
                     recordOutput.error = (event.error || 'Export failed.').slice(0, 2_000);
                   }
@@ -747,6 +774,13 @@ export class StudioBatchManager {
     const record = this.require(id);
     if (record.status === 'running') {
       throw new StudioBatchConflictError('This batch is already running.');
+    }
+    if (
+      record.status !== 'cancelled' &&
+      record.status !== 'failed' &&
+      record.status !== 'interrupted'
+    ) {
+      throw new StudioBatchConflictError('Only stopped or interrupted batches can be resumed.');
     }
     this.execute(record);
     return this.view(record);

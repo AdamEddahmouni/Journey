@@ -260,6 +260,18 @@ describe('Studio batch exporter', () => {
     await waitForSettled(manager, batch.id);
     const batchDir = join(runsDir, '.batch-exports', batch.id);
     writeFileSync(join(batchDir, 'manifest.json'), '{"schemaVersion":1,"id":"other"}');
+    // A manifest whose outputs do not match spec.json is not loaded either.
+    const mismatchDir = seedBatch(runsDir, {
+      id: 'batch-mismatch-0002',
+      runId: 'run-a',
+      outputName: 'output-1',
+      format: 'mp4',
+      content: 'mismatch-video',
+    });
+    tamperManifest(mismatchDir, (manifest) => {
+      manifest.jobs[0]!.outputs[0]!.name = 'renamed';
+      manifest.jobs[0]!.outputs[0]!.outputPath = 'outputs/run-a/renamed.mp4';
+    });
     // A symlinked batch folder is skipped, and a folder with a traversal name is not loaded.
     const outsideBatch = join(directory, 'outside-batch');
     mkdirSync(join(outsideBatch, 'outputs', 'run-a'), { recursive: true });
@@ -277,6 +289,10 @@ describe('Studio batch exporter', () => {
     const reloaded = new StudioBatchManager({ runsDir, exporter: fakeExporter });
     expect(reloaded.list()).toEqual([]);
     expect(() => reloaded.get(batch.id)).toThrow(StudioBatchNotFoundError);
+    expect(() => reloaded.get('batch-mismatch-0002')).toThrow(StudioBatchNotFoundError);
+    expect(() => reloaded.outputFile('batch-mismatch-0002', 'run-a', 'renamed')).toThrow(
+      StudioBatchNotFoundError,
+    );
   });
 
   it('rejects a batch root symlink or junction that leaves the runs folder', async () => {
@@ -467,7 +483,10 @@ describe('Studio batch exporter', () => {
     );
     rmSync(outputDir, { force: true });
 
-    // Symlinked batch folder pointing at a copied batch directory outside.
+    // Restore this batch's own real output, then add a symlinked batch folder
+    // pointing at a copied batch directory outside the runs root.
+    mkdirSync(outputDir, { recursive: true });
+    writeFileSync(output, 'video');
     const copiedBatch = join(outside, 'copied-batch');
     mkdirSync(join(copiedBatch, 'outputs', 'run-a'), { recursive: true });
     writeFileSync(join(copiedBatch, 'outputs', 'run-a', 'output-1.mp4'), 'outside');
@@ -479,16 +498,16 @@ describe('Studio batch exporter', () => {
     const linkedBatchId = 'batch-linked-0002';
     symlinkSync(
       copiedBatch,
-      join(batchDir, '..', linkedBatchId),
+      join(runsDir, '.batch-exports', linkedBatchId),
       process.platform === 'win32' ? 'junction' : 'dir',
     );
-    // On POSIX, symlink the entry name itself so the copy above keeps its id.
-    void linkedBatchId;
     const reloadedBatch = new StudioBatchManager({ runsDir, exporter: fakeExporter });
-    expect(() => reloadedBatch.outputFile(batch.id, 'run-a', 'output-1')).toThrow(
+    // The real batch still works; the symlinked batch is neither listed nor served.
+    expect(reloadedBatch.outputFile(batch.id, 'run-a', 'output-1')).toBe(output);
+    expect(() => reloadedBatch.outputFile(linkedBatchId, 'run-a', 'output-1')).toThrow(
       StudioBatchNotFoundError,
     );
-    expect(reloadedBatch.list().map((view) => view.id)).not.toContain('batch-linked-0002');
+    expect(reloadedBatch.list().map((view) => view.id)).not.toContain(linkedBatchId);
   });
 
   it('re-runs only unfinished outputs on resume and cancels running batches', async () => {
@@ -536,6 +555,7 @@ describe('Studio batch exporter', () => {
     expect(manager.outputFile(batch.id, 'run-a', 'output-2')).toBe(
       join(runsDir, '.batch-exports', batch.id, 'outputs', 'run-a', 'output-2.mp4'),
     );
+    expect(() => manager.resume(batch.id)).toThrow(StudioBatchConflictError);
     expect(() => manager.cancel(batch.id)).toThrow(StudioBatchConflictError);
 
     // Cancelling a running batch marks it cancelled and keeps no partial output.
