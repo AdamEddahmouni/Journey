@@ -157,6 +157,8 @@ export function readShrinkwrapGraph(shrinkwrap) {
  * shrinkwrap graph. A package name absent from the shrinkwrap is uncovered;
  * a version difference is reported separately because a local tarball install
  * has no registry `_hasShrinkwrap` metadata and resolves ranges fresh.
+ * `assertInstalledMatchesPinned` fails closed on either case before metadata
+ * is written, because the SBOM and provenance describe the pinned graph.
  */
 export function compareGraphs(installed, pinned) {
   const pinnedNames = new Set(pinned.map((entry) => entry.name));
@@ -180,6 +182,23 @@ export function compareGraphs(installed, pinned) {
         ].sort(),
       })),
   };
+}
+
+/** Fail when the installed graph is uncovered or differs from the shrinkwrap pins. */
+export function assertInstalledMatchesPinned(comparison) {
+  if (comparison.uncovered.length > 0) {
+    throw new Error(
+      `npm-shrinkwrap.json does not cover installed packages: ${comparison.uncovered.join(', ')}`,
+    );
+  }
+  if (comparison.versionDrift.length > 0) {
+    throw new Error(
+      'Installed packages differ from npm-shrinkwrap.json pins: ' +
+        comparison.versionDrift
+          .map((entry) => `${entry.name}@${entry.installed} (pinned ${entry.pinned.join(', ')})`)
+          .join('; '),
+    );
+  }
 }
 
 /** Stable sha256 over the sorted `name@version` set of a graph. */

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
+  assertInstalledMatchesPinned,
   buildNpmSbom,
   collectInstalledPackages,
   compareGraphs,
@@ -223,8 +224,22 @@ describe('compareGraphs', () => {
 
   it('reports a version drift separately from uncovered names', () => {
     const result = compareGraphs([{ name: 'beta', version: '2.1.0' }], pinned);
+
     expect(result.uncovered).toEqual([]);
     expect(result.versionDrift).toEqual([{ name: 'beta', installed: '2.1.0', pinned: ['2.0.0'] }]);
+  });
+
+  it('fails closed on uncovered packages or version drift', () => {
+    expect(() => assertInstalledMatchesPinned({ uncovered: [], versionDrift: [] })).not.toThrow();
+    expect(() => assertInstalledMatchesPinned({ uncovered: ['extra@1.0.0'], versionDrift: [] })).toThrow(
+      /does not cover installed packages: extra@1.0.0/,
+    );
+    expect(() =>
+      assertInstalledMatchesPinned({
+        uncovered: [],
+        versionDrift: [{ name: 'beta', installed: '2.1.0', pinned: ['2.0.0'] }],
+      }),
+    ).toThrow(/beta@2.1.0 \(pinned 2.0.0\)/);
   });
 });
 

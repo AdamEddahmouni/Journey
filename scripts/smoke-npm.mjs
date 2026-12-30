@@ -14,6 +14,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import {
+  assertInstalledMatchesPinned,
   collectInstalledPackages,
   compareGraphs,
   dedupeFindings,
@@ -95,7 +96,8 @@ async function qualify() {
  * pins every direct dependency and covers every installed production package,
  * and OSV scans of both the pinned registry graph and the locally installed
  * graph. A local tarball install has no registry `_hasShrinkwrap` metadata, so
- * it resolves ranges fresh; both graphs must be clean.
+ * it resolves ranges fresh; both graphs must be clean and the installed
+ * versions must match the shrinkwrap pins.
  */
 async function verifyInstalledDistribution(temp, manifest) {
   const installedDir = join(temp, 'node_modules', 'journey-demo');
@@ -127,11 +129,7 @@ async function verifyInstalledDistribution(temp, manifest) {
     throw new Error('No installed production packages were found');
   }
   const comparison = compareGraphs(installedPackages, graph.packages);
-  if (comparison.uncovered.length > 0) {
-    throw new Error(
-      `npm-shrinkwrap.json does not cover installed packages: ${comparison.uncovered.join(', ')}`,
-    );
-  }
+  assertInstalledMatchesPinned(comparison);
   const findings = dedupeFindings([
     ...(await scanOsv(graph.packages)),
     ...(await scanOsv(installedPackages)),
@@ -139,15 +137,6 @@ async function verifyInstalledDistribution(temp, manifest) {
   if (findings.length > 0) {
     throw new Error(
       `OSV reported vulnerabilities in the npm distribution:\n${formatFindings(findings)}`,
-    );
-  }
-  if (comparison.versionDrift.length > 0) {
-    console.log(
-      'Note: local install resolved versions that differ from the pinned graph for: ' +
-        comparison.versionDrift
-          .map((entry) => `${entry.name} ${entry.installed} (pinned ${entry.pinned.join(', ')})`)
-          .join('; ') +
-        '. Both graphs passed the OSV scan.',
     );
   }
   console.log(

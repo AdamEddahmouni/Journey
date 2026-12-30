@@ -14,7 +14,7 @@
  * - installed-graph.json   pinned and installed package lists for review
  * - SHA256SUMS             digests of the tarball and metadata files
  *
- * Nothing is published. Any vulnerability or a shrinkwrap gap fails the run.
+ * Nothing is published. Any vulnerability, shrinkwrap gap or version drift fails the run.
  */
 import { spawnSync } from 'node:child_process';
 import {
@@ -31,6 +31,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
+  assertInstalledMatchesPinned,
   buildNpmSbom,
   collectInstalledPackages,
   compareGraphs,
@@ -173,11 +174,7 @@ async function main() {
     });
     if (installed.length === 0) throw new Error('No installed production packages were found');
     const comparison = compareGraphs(installed, graph.packages);
-    if (comparison.uncovered.length > 0) {
-      throw new Error(
-        `npm-shrinkwrap.json does not cover installed packages: ${comparison.uncovered.join(', ')}`,
-      );
-    }
+    assertInstalledMatchesPinned(comparison);
 
     const findings = dedupeFindings([
       ...(await scanOsv(graph.packages)),
