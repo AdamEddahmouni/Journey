@@ -41,7 +41,7 @@ import { VideoPanel } from '@/components/VideoPanel';
 import { useJobStream } from '@/hooks/useJobStream';
 import { useTheme } from '@/hooks/useTheme';
 import { api, postJson } from '@/lib/api';
-import { exportPresetPatch, type NamedExportPreset } from '@/lib/export-presets';
+import { exportPresetPatch, type ExportFormat, type NamedExportPreset } from '@/lib/export-presets';
 import type { MapSnapshot } from '@/lib/app-map';
 import { loadSavedPlanning, planningUrlKey, saveSavedPlanning } from '@/lib/planning-store';
 import { stepsChangeKey } from '@/lib/steps';
@@ -55,6 +55,12 @@ const fieldClass =
   'min-h-9 w-full rounded-md border border-line-strong bg-input px-3 py-2 text-sm text-ink placeholder:text-muted focus:border-line-focus focus:outline-none focus-visible:ring-2 focus-visible:ring-line-focus';
 const cardClass = 'grid min-w-0 gap-4 rounded-xl border border-line bg-surface p-4 sm:p-5';
 
+/** One undoable editor snapshot: the project and its paired export container. */
+interface EditorSnapshot {
+  project: JourneyProject;
+  exportFormat: ExportFormat;
+}
+
 export default function App() {
   const [source, setSource] = useState<SourceOptions>({
     url: 'http://localhost:3000',
@@ -66,7 +72,7 @@ export default function App() {
     maxDepth: '2',
     timeoutSeconds: '60',
   });
-  const [exportFormat, setExportFormat] = useState<'mp4' | 'webm' | 'gif'>('mp4');
+  const [exportFormat, setExportFormat] = useState<ExportFormat>('mp4');
   const [view, setView] = useState<'studio' | 'drift'>('studio');
   /** Mirrors the CLI's --allow-consequential-actions, off by default. */
   const [allowConsequential, setAllowConsequential] = useState(false);
@@ -103,8 +109,8 @@ export default function App() {
   const [capabilities, setCapabilities] = useState<HealthCapabilities | null>(null);
   const [resumableJob, setResumableJob] = useState<JobSummary | null>(null);
   const [signalLoading, setSignalLoading] = useState(false);
-  const [undoStack, setUndoStack] = useState<JourneyProject[]>([]);
-  const [redoStack, setRedoStack] = useState<JourneyProject[]>([]);
+  const [undoStack, setUndoStack] = useState<EditorSnapshot[]>([]);
+  const [redoStack, setRedoStack] = useState<EditorSnapshot[]>([]);
   /** The last continuous edit, so its changes share one undo entry. */
   const lastEdit = useRef<{ key: string; at: number } | null>(null);
   const [selectedStep, setSelectedStep] = useState<number | null>(null);
@@ -533,7 +539,11 @@ export default function App() {
    * dragging a keyframe) into one undo entry: a new snapshot is pushed only
    * when the key changes or the previous edit is older than the window.
    */
-  const updateProject = (patch: Partial<JourneyProject>, coalesce?: string | null) => {
+  const updateProject = (
+    patch: Partial<JourneyProject>,
+    coalesce?: string | null,
+    nextExportFormat?: ExportFormat,
+  ) => {
     if (!project) return;
     const now = Date.now();
     const previous = lastEdit.current;
@@ -543,11 +553,12 @@ export default function App() {
       previous !== null &&
       previous.key === coalesce &&
       now - previous.at < 700;
-    if (!continues) setUndoStack((stack) => [...stack.slice(-99), project]);
+    if (!continues) setUndoStack((stack) => [...stack.slice(-99), { project, exportFormat }]);
     lastEdit.current = coalesce ? { key: coalesce, at: now } : null;
     setRedoStack([]);
     editVersion.current += 1;
     setProject({ ...project, ...patch });
+    if (nextExportFormat) setExportFormat(nextExportFormat);
     setDirty(true);
   };
 
@@ -594,19 +605,28 @@ export default function App() {
     return () => window.removeEventListener('beforeunload', handler);
   }, [dirty]);
 
-  const updatePresentation = (patch: Partial<JourneyProject['presentation']>) => {
+  const updatePresentation = (
+    patch: Partial<JourneyProject['presentation']>,
+    coalesce?: string | null,
+  ) => {
     if (!project) return;
     updateProject(
       { presentation: { ...project.presentation, ...patch } },
-      `presentation:${Object.keys(patch).sort().join(',')}`,
+      coalesce === undefined ? `presentation:${Object.keys(patch).sort().join(',')}` : coalesce,
     );
   };
 
-  /** A named export preset updates the undoable stage and the export format together. */
+  /**
+   * A named export preset is one atomic undo entry: the stage shape and the
+   * Studio export format change together, and both are restored by undo/redo.
+   */
   const applyNamedExportPreset = (preset: NamedExportPreset) => {
     if (!project) return;
-    updatePresentation(exportPresetPatch(preset));
-    setExportFormat(preset.format);
+    updateProject(
+      { presentation: { ...project.presentation, ...exportPresetPatch(preset) } },
+      null,
+      preset.format,
+    );
   };
 
   const undo = () => {
@@ -615,8 +635,9 @@ export default function App() {
     lastEdit.current = null;
     editVersion.current += 1;
     setUndoStack(undoStack.slice(0, -1));
-    setRedoStack([...redoStack, project]);
-    setProject(previous);
+    setRedoStack([...redoStack, { project, exportFormat }]);
+    setProject(previous.project);
+    setExportFormat(previous.exportFormat);
     setDirty(true);
   };
 
@@ -626,8 +647,9 @@ export default function App() {
     lastEdit.current = null;
     editVersion.current += 1;
     setRedoStack(redoStack.slice(0, -1));
-    setUndoStack([...undoStack, project]);
-    setProject(next);
+    setUndoStack([...undoStack, { project, exportFormat }]);
+    setProject(next.project);
+    setExportFormat(next.exportFormat);
     setDirty(true);
   };
 
