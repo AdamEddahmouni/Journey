@@ -153,6 +153,7 @@ the usage guides.
 | [Deprecation policy](engineering/deprecation-policy.md)                            | current |
 | [Development workflow](engineering/development-workflow.md)                        | current |
 | [Journey Engineering Standard](engineering/engineering-standard.md)                | current |
+| [Held-out planner comparison](engineering/held-out-planner-comparison.md)          | current |
 | [OSPS Baseline self-assessment](engineering/osps-baseline-assessment.md)           | current |
 | [Development procedures](engineering/procedures.md)                                | current |
 | [Quality and validation](engineering/quality-and-validation.md)                    | current |
@@ -259,5 +260,5 @@ the usage guides.
 | [Example demonstration videos](../examples/videos/README.md)                       | current    |
 | [Tests](../tests/README.md)                                                        | current    |
 
-_114 documents listed, generated from [manifest.json](manifest.json). See that file for the 7 explicit exemptions._
+_115 documents listed, generated from [manifest.json](manifest.json). See that file for the 7 explicit exemptions._
 <!-- docs-catalog:end -->
