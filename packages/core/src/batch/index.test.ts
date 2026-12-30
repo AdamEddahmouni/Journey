@@ -32,6 +32,7 @@ describe('batch config', () => {
         schemaVersion: 1,
         concurrency: 2,
         out: 'runs',
+        watchPaths: ['../app/index.html', 'styles'],
         projects: [
           { project: '../projects/onboarding.journey.json' },
           { id: 'checkout', project: '/abs/checkout.journey.json', out: '/abs/out' },
@@ -52,6 +53,7 @@ describe('batch config', () => {
         outputDir: '/abs/out',
       },
     ]);
+    expect(loaded.watchPaths).toEqual([join(root, 'app/index.html'), join(nested, 'styles')]);
   });
 
   it('defaults concurrency to 1 and the runs directory to artifacts/runs', () => {
@@ -68,6 +70,7 @@ describe('batch config', () => {
       projectPath: join(root, 'demo.journey.json'),
       outputDir: join(root, 'artifacts/runs'),
     });
+    expect(loaded.watchPaths).toEqual([]);
   });
 
   it('reports invalid JSON, schema errors and duplicate ids', () => {

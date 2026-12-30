@@ -8,6 +8,10 @@ import {
   loadBatchConfig,
   MAX_BATCH_CONCURRENCY,
   runBatch,
+  watchBatchFiles,
+  type BatchReport,
+  type BatchWatcher,
+  type LoadedBatchConfig,
   aiProviderFromEnv,
   checkChromium,
   createDesktopRuntime,
@@ -489,10 +493,23 @@ export function registerCommands(program: Command): void {
     .option('--report <file>', 'write the JSON batch report')
     .option('--no-export', 'capture only; do not compose videos')
     .option('--plan', 'print the resolved batch plan without recording')
+    .option('--watch', 'watch config and project files; re-record after debounced changes')
+    .option(
+      '--watch-path <path>',
+      'extra application file or directory to watch (repeatable; requires --watch)',
+      (value: string, previous: string[] = []) => [...previous, value],
+    )
     .action(
       async (
         config: string,
-        options: { concurrency?: string; report?: string; export?: boolean; plan?: boolean },
+        options: {
+          concurrency?: string;
+          report?: string;
+          export?: boolean;
+          plan?: boolean;
+          watch?: boolean;
+          watchPath?: string[];
+        },
       ) => {
         const configPath = resolve(config);
         if (!existsSync(configPath)) fail(`Batch config not found: ${configPath}.`);
@@ -503,6 +520,15 @@ export function registerCommands(program: Command): void {
           return fail(error instanceof Error ? error.message : String(error));
         }
         const concurrency = parseBatchConcurrency(options.concurrency, loaded.concurrency);
+        if (options.plan && options.watch) {
+          fail('--plan cannot be combined with --watch.');
+        }
+        if (!options.watch && (options.watchPath?.length ?? 0) > 0) {
+          fail('--watch-path requires --watch.');
+        }
+        if (options.watch && runtime.ci) {
+          fail('--watch cannot be combined with --ci; run it in a terminal.');
+        }
         if (options.plan) {
           runtime.info(
             `Batch plan: ${loaded.items.length} project(s), concurrency ${concurrency}.`,
@@ -516,43 +542,30 @@ export function registerCommands(program: Command): void {
           });
           return;
         }
+        if (options.watch) {
+          await runBatchWatch(
+            runtime,
+            configPath,
+            options,
+            options.concurrency === undefined ? undefined : concurrency,
+          );
+          return;
+        }
         runtime.info(
           `Recording ${loaded.items.length} project(s) with concurrency ${concurrency}.`,
         );
         const report = await withInterruptCancellation((signal) =>
-          runBatch(
-            loaded.items,
-            (item, context) => {
-              const project = readProject(item.projectPath);
-              return recordProject(project, {
-                outputDir: item.outputDir,
-                skipExport: options.export === false,
-                signal: context.signal,
-                onProgress: (message) => runtime.info(`[${item.id}] ${message}`),
-              });
-            },
-            {
-              concurrency,
-              signal,
-              onEvent: (event) => {
-                if (event.type === 'complete') {
-                  runtime.info(
-                    `Completed ${event.id} in ${(event.elapsedMs / 1_000).toFixed(1)} s`,
-                  );
-                } else if (event.type === 'fail') {
-                  runtime.info(`Failed ${event.id}: ${event.error}`);
-                } else if (event.type === 'skip') {
-                  runtime.info(`Skipped ${event.id}: ${event.error}`);
-                }
-              },
-            },
-          ),
+          executeBatch({
+            loaded,
+            concurrency,
+            skipExport: options.export === false,
+            reportFile: options.report,
+            signal,
+            info: (message) => runtime.info(message),
+          }),
         );
         if (options.report !== undefined) {
-          const reportPath = resolve(options.report);
-          mkdirSync(dirname(reportPath), { recursive: true });
-          writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`);
-          runtime.info(`Wrote batch report to ${reportPath}`);
+          runtime.info(`Wrote batch report to ${resolve(options.report)}`);
         }
         runtime.info(
           `\nBatch complete: ${report.completed} completed, ${report.failed} failed, ${report.skipped} skipped in ${(report.elapsedMs / 1_000).toFixed(1)} s.`,
@@ -1390,6 +1403,154 @@ function assertNever(_value: never): never {
 function parsePlannerMode(value: string): PlannerMode {
   if (value === 'automatic' || value === 'ai' || value === 'manual') return value;
   return fail(`Unknown planner "${value}". Use automatic, ai or manual.`);
+}
+
+interface ExecuteBatchOptions {
+  loaded: LoadedBatchConfig;
+  concurrency: number;
+  skipExport: boolean;
+  reportFile: string | undefined;
+  signal: AbortSignal;
+  info: (message: string) => void;
+}
+
+/**
+ * Record every item of a loaded batch config and optionally write the JSON
+ * report. The direct and watch commands share this worker, progress logging
+ * and report writing so their recording behavior cannot diverge.
+ */
+async function executeBatch(options: ExecuteBatchOptions): Promise<BatchReport<RecordResult>> {
+  const { loaded, concurrency, skipExport, reportFile, signal, info } = options;
+  const report = await runBatch(
+    loaded.items,
+    (item, context) => {
+      const project = readProject(item.projectPath);
+      return recordProject(project, {
+        outputDir: item.outputDir,
+        skipExport,
+        signal: context.signal,
+        onProgress: (message) => info(`[${item.id}] ${message}`),
+      });
+    },
+    {
+      concurrency,
+      signal,
+      onEvent: (event) => {
+        if (event.type === 'complete') {
+          info(`Completed ${event.id} in ${(event.elapsedMs / 1_000).toFixed(1)} s`);
+        } else if (event.type === 'fail') {
+          info(`Failed ${event.id}: ${event.error}`);
+        } else if (event.type === 'skip') {
+          info(`Skipped ${event.id}: ${event.error}`);
+        }
+      },
+    },
+  );
+  if (reportFile !== undefined) {
+    const reportPath = resolve(reportFile);
+    mkdirSync(dirname(reportPath), { recursive: true });
+    writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`);
+  }
+  return report;
+}
+
+/**
+ * Watch a batch config and its referenced projects. Each debounced change
+ * runs one recording cycle at a time through the same executeBatch worker as
+ * the direct command. Ctrl+C aborts the active cycle and waits for its
+ * browser/encoder cleanup before the command returns.
+ */
+async function runBatchWatch(
+  runtime: CliRuntime,
+  configPath: string,
+  options: { report?: string; export?: boolean; watchPath?: string[] },
+  concurrencyOverride: number | undefined,
+): Promise<void> {
+  const abort = new AbortController();
+  let stopped = false;
+  let resolveStop: (() => void) | undefined;
+  const stopPromise = new Promise<void>((resolve) => {
+    resolveStop = resolve;
+  });
+  let watcher: BatchWatcher | undefined;
+  let activeCycle: Promise<void> | undefined;
+  const stop = (): void => {
+    if (stopped) return;
+    stopped = true;
+    abort.abort();
+    watcher?.close();
+    resolveStop?.();
+  };
+  process.once('SIGINT', stop);
+  process.once('SIGTERM', stop);
+  const cycle = async (label: string): Promise<void> => {
+    if (stopped) return;
+    let current: LoadedBatchConfig;
+    try {
+      current = loadBatchConfig(configPath);
+    } catch (error) {
+      runtime.info(`[watch] ${error instanceof Error ? error.message : String(error)}`);
+      return;
+    }
+    const concurrency = concurrencyOverride ?? current.concurrency;
+    runtime.info(
+      `[watch] ${label}: recording ${current.items.length} project(s) with concurrency ${concurrency}.`,
+    );
+    const report = await executeBatch({
+      loaded: current,
+      concurrency,
+      skipExport: options.export === false,
+      reportFile: options.report,
+      signal: abort.signal,
+      info: (message) => runtime.info(message),
+    });
+    runtime.info(
+      `[watch] batch complete: ${report.completed} completed, ${report.failed} failed, ${report.skipped} skipped in ${(report.elapsedMs / 1_000).toFixed(1)} s.`,
+    );
+  };
+  const runCycle = (label: string): Promise<void> => {
+    const current = cycle(label);
+    const tracked = current.finally(() => {
+      if (activeCycle === tracked) activeCycle = undefined;
+    });
+    activeCycle = tracked;
+    return tracked;
+  };
+  try {
+    watcher = watchBatchFiles({
+      configPath,
+      loadProjects: () => loadBatchConfig(configPath).items.map((item) => item.projectPath),
+      loadWatchPaths: () => {
+        const current = loadBatchConfig(configPath);
+        const cliPaths = (options.watchPath ?? []).map((watchPath) => resolve(watchPath));
+        return [...current.watchPaths, ...cliPaths];
+      },
+      debounceMs: 300,
+      initialRun: () => runCycle('initial recording'),
+      onChange: async (change) => {
+        if (stopped) return;
+        const changedParts: string[] = [];
+        if (change.configChanged) changedParts.push('config');
+        if (change.projectPaths.length > 0) changedParts.push('project');
+        if (change.watchPaths.length > 0) changedParts.push('application');
+        const reason = `${changedParts.length > 0 ? changedParts.join('/') : 'watched'} changed`;
+        await runCycle(`${reason} (${change.paths.length} path(s))`);
+      },
+      onError: (error) =>
+        runtime.info(`[watch] ${error instanceof Error ? error.message : String(error)}`),
+    });
+    const watched = watcher.watchedDirectories().length;
+    runtime.info(
+      `[watch] Watching ${watched} director${watched === 1 ? 'y' : 'ies'}. Press Ctrl+C to stop.`,
+    );
+    await stopPromise;
+  } finally {
+    watcher?.close();
+    process.off('SIGINT', stop);
+    process.off('SIGTERM', stop);
+    // Wait for browser and encoder cleanup of an interrupted cycle.
+    await activeCycle?.catch(() => {});
+  }
 }
 
 function parseBatchConcurrency(value: string | undefined, fallback: number): number {
