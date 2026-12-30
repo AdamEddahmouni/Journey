@@ -220,11 +220,11 @@ the usage guides.
 
 #### Release records
 
-| Document                                                                           | Status   |
-| ---------------------------------------------------------------------------------- | -------- |
-| [Conventional commit release history](release/conventional-history.md)             | current  |
-| [Journey v0.3.0 - Instrumented demonstrations](release/v0.3.0.md)                  | snapshot |
-| [Journey v0.4.0 - Studio first-run, verification and hardening](release/v0.4.0.md) | snapshot |
+| Document                                                                                           | Status   |
+| -------------------------------------------------------------------------------------------------- | -------- |
+| [Conventional commit release history](release/conventional-history.md)                             | current  |
+| [Journey v0.3.0 - Instrumented demonstrations](release/v0.3.0.md)                                  | snapshot |
+| [Journey v0.4.0 - Studio first-run, appearance, recovery and contained batches](release/v0.4.0.md) | snapshot |
 
 #### Release history
 
