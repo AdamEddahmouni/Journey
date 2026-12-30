@@ -44,6 +44,7 @@ import { api, postJson } from '@/lib/api';
 import { exportPresetPatch, type ExportFormat, type NamedExportPreset } from '@/lib/export-presets';
 import type { MapSnapshot } from '@/lib/app-map';
 import { loadSavedPlanning, planningUrlKey, saveSavedPlanning } from '@/lib/planning-store';
+import { presentationCoalesceKey, type PresentationChangeOptions } from '@/lib/presentation-edit';
 import { stepsChangeKey } from '@/lib/steps';
 import { errorMessage } from '@/lib/utils';
 
@@ -607,12 +608,12 @@ export default function App() {
 
   const updatePresentation = (
     patch: Partial<JourneyProject['presentation']>,
-    coalesce?: string | null,
+    options?: PresentationChangeOptions,
   ) => {
     if (!project) return;
     updateProject(
       { presentation: { ...project.presentation, ...patch } },
-      coalesce === undefined ? `presentation:${Object.keys(patch).sort().join(',')}` : coalesce,
+      presentationCoalesceKey(patch, options),
     );
   };
 
