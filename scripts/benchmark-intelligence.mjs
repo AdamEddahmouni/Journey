@@ -2,7 +2,7 @@
  * Run a planning benchmark with a reproducible label.
  *
  * Usage: node scripts/benchmark-intelligence.mjs
- *        [--suite j015|hard|planning-dev|planning-heldout]
+ *        [--suite j015|hard|planning-dev|planning-heldout|planning-sealed]
  *        [--label <name>] [--with-model] [-- <vitest args>]
  *
  * --with-model (hard suite only) also runs the optional AI planner on the same
@@ -20,13 +20,14 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const usage = `Usage: node scripts/benchmark-intelligence.mjs [--suite j015|hard|planning-dev|planning-heldout] [--label <name>] [--with-model] [-- <vitest args>]
+const usage = `Usage: node scripts/benchmark-intelligence.mjs [--suite j015|hard|planning-dev|planning-heldout|planning-sealed] [--label <name>] [--with-model] [-- <vitest args>]
 
 --label names the output folder and accepts letters, digits, dot, underscore
 and hyphen (maximum 80 characters). --with-model is valid only with --suite hard
 and sends requests only to the configured provider endpoint. planning-dev uses
 the development fixture corpus for tuning; planning-heldout measures the
-untouched evaluation corpus.`;
+held-out evaluation corpus; planning-sealed measures the fresh single-run
+sealed evaluation corpus.`;
 
 function fail(message) {
   console.error(message);
@@ -59,7 +60,9 @@ for (let index = 0; index < args.length; index += 1) {
   } else if (arg === '--suite') {
     const value = args[index + 1];
     if (value === undefined || value.startsWith('--') || value.trim() === '') {
-      fail('--suite requires a value: j015, hard, planning-dev or planning-heldout.');
+      fail(
+        '--suite requires a value: j015, hard, planning-dev, planning-heldout or planning-sealed.',
+      );
     }
     suite = value;
     index += 1;
@@ -75,14 +78,17 @@ for (let index = 0; index < args.length; index += 1) {
   }
 }
 
-if (!['j015', 'hard', 'planning-dev', 'planning-heldout'].includes(suite)) {
-  fail(`Unknown suite "${suite}": use j015, hard, planning-dev or planning-heldout.`);
+if (!['j015', 'hard', 'planning-dev', 'planning-heldout', 'planning-sealed'].includes(suite)) {
+  fail(
+    `Unknown suite "${suite}": use j015, hard, planning-dev, planning-heldout or planning-sealed.`,
+  );
 }
 if (withModel && suite !== 'hard') {
   fail('--with-model is only supported with --suite hard.');
 }
 
-const corpusSuite = suite === 'planning-heldout' ? 'heldout' : 'development';
+const corpusSuite =
+  suite === 'planning-heldout' ? 'heldout' : suite === 'planning-sealed' ? 'sealed' : 'development';
 const testFile =
   suite === 'hard'
     ? 'tests/integration/hard-benchmark.test.ts'

@@ -25,15 +25,21 @@ import {
 /**
  * Expanded planning corpus benchmark.
  *
- * Opt in with `node scripts/benchmark-intelligence.mjs --suite planning-dev`
- * or `--suite planning-heldout`. Development fixtures guide planner changes;
- * held-out fixtures stay untouched and are measured only for qualification.
+ * Opt in with `node scripts/benchmark-intelligence.mjs --suite planning-dev`,
+ * `--suite planning-heldout` or `--suite planning-sealed`. Development fixtures
+ * guide planner changes; held-out fixtures are measured for qualification after
+ * changes; the sealed split was created after those changes and is evaluated
+ * once without being tuned against.
  * The report separates planned coverage, observed coverage, verified objective
  * fulfillment, execution success, safety, redundancy and runtime efficiency.
  */
 const enabled = process.env.JOURNEY_PLANNING_CORPUS === '1';
 const suite = (
-  process.env.JOURNEY_CORPUS_SUITE === 'heldout' ? 'heldout' : 'development'
+  process.env.JOURNEY_CORPUS_SUITE === 'heldout'
+    ? 'heldout'
+    : process.env.JOURNEY_CORPUS_SUITE === 'sealed'
+      ? 'sealed'
+      : 'development'
 ) satisfies CorpusSuite;
 const label = process.env.JOURNEY_BENCH_LABEL ?? new Date().toISOString().replace(/[:.]/g, '-');
 const discoveryOptions = { maxPages: 16, maxDepth: 3, timeoutMs: 45_000, headless: true };

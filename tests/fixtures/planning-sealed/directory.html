@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Northstar - Policy directory</title>
+    <link rel="stylesheet" href="/planning-sealed/style.css" />
+  </head>
+  <body>
+    <header>
+      <nav aria-label="Primary">
+        <a href="/planning-sealed/dashboard.html">Pulse dashboard</a>
+        <a href="/planning-sealed/settings.html">Workspace settings</a>
+        <a href="/planning-sealed/intake.html">Access request</a>
+        <a href="/planning-sealed/workflow-start.html">Provisioning workflow</a>
+        <a href="/planning-sealed/menus.html">Workspace actions</a>
+        <a href="/planning-sealed/directory.html">Policy directory</a>
+        <a href="/planning-sealed/signin.html">Sign in</a>
+        <a href="/planning-sealed/live.html">Operations stream</a>
+      </nav>
+    </header>
+    <main>
+      <h1>Policy directory</h1>
+      <p class="muted">Search operating policies and review ownership guidance.</p>
+      <div class="row">
+        <label for="policy-search">Search policies</label>
+        <input id="policy-search" type="search" />
+      </div>
+      <div class="row">
+        <label for="policy-category">Category</label>
+        <select id="policy-category">
+          <option value="all">All categories</option>
+          <option value="access">Access</option>
+          <option value="release">Release</option>
+          <option value="retention">Retention</option>
+        </select>
+      </div>
+      <div style="height: 900px"></div>
+      <section aria-labelledby="access-policy-heading">
+        <h2 id="access-policy-heading">Access review policy</h2>
+        <p>Access requests need a named reviewer and a recorded approval decision.</p>
+      </section>
+    </main>
+  </body>
+</html>

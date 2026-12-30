@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Northstar - Provisioning workflow step 2: Access review</title>
+    <link rel="stylesheet" href="/planning-sealed/style.css" />
+  </head>
+  <body>
+    <header>
+      <nav aria-label="Primary">
+        <a href="/planning-sealed/dashboard.html">Pulse dashboard</a>
+        <a href="/planning-sealed/settings.html">Workspace settings</a>
+        <a href="/planning-sealed/intake.html">Access request</a>
+        <a href="/planning-sealed/workflow-start.html">Provisioning workflow</a>
+        <a href="/planning-sealed/menus.html">Workspace actions</a>
+        <a href="/planning-sealed/directory.html">Policy directory</a>
+        <a href="/planning-sealed/signin.html">Sign in</a>
+        <a href="/planning-sealed/live.html">Operations stream</a>
+      </nav>
+    </header>
+    <main>
+      <h1>Provisioning workflow step 2: Access review</h1>
+      <p class="muted">Assign a reviewer group before confirming the final checklist.</p>
+      <div class="row">
+        <label for="reviewer-group">Reviewer group</label>
+        <select id="reviewer-group">
+          <option value="platform">Platform team</option>
+          <option value="security">Security team</option>
+          <option value="operations">Operations team</option>
+        </select>
+      </div>
+      <div class="row">
+        <label for="review-owner">Review owner</label>
+        <input id="review-owner" type="text" />
+      </div>
+      <p><a href="/planning-sealed/workflow-finish.html">Continue to final checklist</a></p>
+    </main>
+  </body>
+</html>

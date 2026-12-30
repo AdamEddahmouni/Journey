@@ -76,21 +76,26 @@ evidence, not a quality score.
 
 ## Running the expanded planning corpus
 
-Two additional opt-in suites separate development fixtures used for tuning from untouched
-held-out evaluation fixtures:
+Three opt-in suites separate development fixtures used for tuning, held-out evaluation fixtures
+and a fresh sealed split:
 
 ```sh
 node scripts/benchmark-intelligence.mjs --suite planning-dev --label my-dev-label
 node scripts/benchmark-intelligence.mjs --suite planning-heldout --label my-heldout-label
+node scripts/benchmark-intelligence.mjs --suite planning-sealed --label my-sealed-label
 ```
 
 They cover settings, dashboard exploration, search/filtering, forms, multi-page workflows, menus,
-dialogs, authentication boundaries, hidden prerequisites, complex state and dynamic content. Reports
-go to `artifacts/planning-corpus/<development|heldout>/<label>/` and keep planned coverage, observed
+dialogs, authentication boundaries, hidden prerequisites, complex state, dynamic content and
+negative objectives with destructive controls. Reports go to
+`artifacts/planning-corpus/<development|heldout|sealed>/<label>/` and keep planned coverage, observed
 coverage, verified objective fulfillment, execution success, safety, redundancy and runtime
 efficiency separate. The fixture split, revision hashes and recorded results are in
 [held-out-planner-comparison.md](held-out-planner-comparison.md). Do not tune the planner against
-the held-out fixtures.
+the held-out fixtures. The sealed fixtures (`tests/fixtures/planning-sealed`) were created after the
+latest planner change, evaluated once for qualification on 2026-12-30, and must not be used for
+further tuning or edited after seeing their results; introduce a new sealed split for the next
+qualification stage.
 
 ## Running the AI benchmark
 
