@@ -293,6 +293,30 @@ function interpretClause(goal: string | undefined, discovery: DiscoveryResult): 
     )
     .map(([url]) => url);
 
+  const controlPages = [...controlsPerPage.keys()].sort(
+    (a, b) =>
+      (pageOrder.get(a) ?? Number.MAX_SAFE_INTEGER) -
+        (pageOrder.get(b) ?? Number.MAX_SAFE_INTEGER) || a.localeCompare(b),
+  );
+  // A workflow that names controls on several pages is entered at the
+  // earliest matching page in discovery order (normally the flow's start),
+  // so its own transition controls can lead the viewer through the sequence.
+  // Opening the highest-scoring later page directly would skip those steps.
+  if (controlPages.length > 1) {
+    const ordered = [...new Set([...controlPages, ...pages])].sort(
+      (a, b) =>
+        (pageOrder.get(a) ?? Number.MAX_SAFE_INTEGER) -
+          (pageOrder.get(b) ?? Number.MAX_SAFE_INTEGER) || a.localeCompare(b),
+    );
+    return {
+      category: 'workflow',
+      explanation:
+        'The goal names controls across several pages; starting at the earliest matching page and following the workflow.',
+      pages: ordered,
+      sections,
+      controls,
+    };
+  }
   if ([...controlsPerPage.values()].some((count) => count >= 2)) {
     return {
       category: 'workflow',
@@ -1546,7 +1570,31 @@ function tourPage(
       ? targets.filter((element) => context.intent.controls.includes(elementKey(element)))
       : [];
   const hasGoalFields = namedGoalControls.some((element) => isDemonstrableField(element));
-  const fieldTargets = defersToGoalPage ? [] : hasGoalFields ? namedGoalControls : targets;
+  // A matched transition link to an unvisited page is the workflow's next
+  // step. Do not let an incidental state-committing field close the page
+  // before that link can be followed.
+  const hasGoalTransitionLink = namedGoalControls.some(
+    (element) =>
+      element.targetable &&
+      !element.sensitive &&
+      element.href !== null &&
+      isReachable(element) &&
+      context.intent.controls.includes(elementKey(element)) &&
+      context.discovery.pages.some(
+        (candidate) =>
+          !context.visited.has(candidate.url) && urlKey(candidate.url) === urlKey(element.href!),
+      ),
+  );
+  const fieldTargets = defersToGoalPage
+    ? []
+    : hasGoalFields
+      ? namedGoalControls
+      : hasGoalTransitionLink
+        ? targets.filter(
+            (element) =>
+              !commitsState(element) || context.intent.controls.includes(elementKey(element)),
+          )
+        : targets;
 
   // 2. Content and controls in document order, so the tour always moves down
   //    the page instead of jumping between distant regions.
@@ -1643,9 +1691,37 @@ function tourPage(
     });
     if (!next) return;
     context.visited.add(next.page.url);
-    if (!push({ action: 'navigate', url: next.page.url })) return;
+    const transitionLink =
+      next.link.targetable &&
+      !next.link.sensitive &&
+      isReachable(next.link) &&
+      context.intent.controls.includes(elementKey(next.link))
+        ? next.link
+        : undefined;
+    if (transitionLink) {
+      const transitioned = push(
+        { action: 'click', target: targetFor(transitionLink) },
+        {
+          pageUrl: page.url,
+          element: transitionLink,
+          chosen: { score: next.score, reasons: [next.reason] },
+          decisionRule: 'page-transition',
+          alternatives: next.considered
+            .filter((entry) => entry.pageUrl !== next.page.url)
+            .slice(0, 5)
+            .map((entry) => ({
+              target: entry.pageUrl,
+              score: entry.score,
+              reasons: [entry.reason],
+              rejectionReason: pageRejectionReason(next.score, entry),
+            })),
+        },
+      );
+      if (!transitioned) return;
+    } else if (!push({ action: 'navigate', url: next.page.url })) return;
     tourPage(context, next.page, push, {
-      allowNavigation: false,
+      allowNavigation:
+        context.intent.category === 'workflow' && context.visited.size < MULTI_PAGE_LIMIT,
       sectionBudget: 1,
       fieldBudget: 1,
     });

@@ -733,6 +733,83 @@ describe('goal interpretation', () => {
     );
     expect(steps[0]).toMatchObject({ action: 'navigate', url: pricing.url });
   });
+
+  it('enters a multi-page workflow at its earliest matching page and follows matched transition links', () => {
+    const start = page({
+      url: 'http://localhost:3000/start',
+      title: 'Provisioning workflow step 1: Choose region',
+      headings: ['Provisioning workflow step 1: Choose region'],
+      headingDetails: [{ text: 'Provisioning workflow step 1: Choose region', level: 1, top: 80 }],
+      elements: [
+        element({
+          role: 'combobox',
+          name: 'Deployment region',
+          tag: 'select',
+          options: ['eu', 'us'],
+          top: 150,
+        }),
+        element({
+          role: 'link',
+          name: 'Continue to access review',
+          tag: 'a',
+          href: 'http://localhost:3000/review',
+          top: 220,
+        }),
+      ],
+      links: ['http://localhost:3000/review'],
+    });
+    const review = page({
+      url: 'http://localhost:3000/review',
+      parentUrl: start.url,
+      depth: 1,
+      title: 'Provisioning workflow step 2: Access review',
+      headings: ['Provisioning workflow step 2: Access review'],
+      headingDetails: [{ text: 'Provisioning workflow step 2: Access review', level: 1, top: 80 }],
+      elements: [
+        element({
+          role: 'combobox',
+          name: 'Reviewer group',
+          tag: 'select',
+          options: ['platform', 'security'],
+          top: 150,
+        }),
+        element({
+          role: 'link',
+          name: 'Continue to final checklist',
+          tag: 'a',
+          href: 'http://localhost:3000/finish',
+          top: 230,
+        }),
+      ],
+      links: ['http://localhost:3000/finish'],
+    });
+    const finish = page({
+      url: 'http://localhost:3000/finish',
+      parentUrl: review.url,
+      depth: 2,
+      title: 'Provisioning workflow step 3: Final checklist',
+      headings: ['Provisioning workflow step 3: Final checklist'],
+      headingDetails: [
+        { text: 'Provisioning workflow step 3: Final checklist', level: 1, top: 80 },
+      ],
+      elements: [element({ role: 'button', name: 'Activate workspace', top: 180 })],
+    });
+    const workflow: DiscoveryResult = { startUrl: start.url, pages: [start, review, finish] };
+    const goal =
+      'Run the provisioning workflow from region through access review to the final checklist.';
+    const intent = interpretGoal(goal, workflow);
+    expect(intent.category).toBe('workflow');
+    expect(intent.pages[0]).toBe(start.url);
+
+    const narrative = planNarrativeDeterministic(workflow, 16, goal);
+    const clicks = narrative.steps
+      .filter((step) => step.action === 'click')
+      .map((step) => ('target' in step && step.target.strategy === 'role' ? step.target.name : ''));
+    expect(clicks).toEqual(
+      expect.arrayContaining(['Continue to access review', 'Continue to final checklist']),
+    );
+    expect(JSON.stringify(narrative.steps)).not.toContain('Activate workspace');
+  });
 });
 
 describe('synthetic demonstration values', () => {
