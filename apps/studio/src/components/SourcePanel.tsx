@@ -151,7 +151,7 @@ export function SourcePanel({
               {aiInfo.local ? 'local model endpoint' : 'remote AI provider'})
             </>
           ) : (
-            'the provider configured in JOURNEY_AI_BASE_URL'
+            'the configured AI provider (JOURNEY_AI_PROVIDER or JOURNEY_AI_BASE_URL)'
           )}
           {aiInfo && !aiInfo.configured
             ? ' - none configured, so deterministic planning will be used'
