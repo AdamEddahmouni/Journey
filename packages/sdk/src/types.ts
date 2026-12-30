@@ -380,6 +380,23 @@ export interface SdkCapabilities {
   };
 }
 
+/** Typed results for the documented SDK operations. */
+export interface SdkOperationResults {
+  capabilities: SdkCapabilities;
+  validation: ProjectValidationResult;
+  plan: SdkPlanResult;
+  record: RecordResult;
+  export: SdkExportResult;
+  batch: SdkBatchResult;
+  driftBaseline: SdkDriftBaselineResult;
+  driftCompare: SdkDriftCompareResult;
+  driftRegenerate: RegenerateSelectivelyResult;
+  recovery: RecoveryPlan;
+}
+
+/** Look up the result type of one SDK operation by name. */
+export type SdkResultFor<K extends keyof SdkOperationResults> = SdkOperationResults[K];
+
 export interface Journey {
   readonly apiVersion: typeof SDK_API_VERSION;
   capabilities(): SdkCapabilities;

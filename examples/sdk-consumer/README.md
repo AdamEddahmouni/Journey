@@ -45,14 +45,15 @@ node headless.mjs
 
 `pnpm-workspace.yaml` maps the packed SDK's workspace dependencies to those
 local tarballs, and `package.json` carries the matching `file:` dependency.
-Update the `0.4.0` tarball names when the workspace version changes.
+The `package.json` dependency and `pnpm-workspace.yaml` overrides use the current workspace version (`0.5.0`); update those tarball names when the version changes. `@journey/sdk` stays `private: true` as a publish guard; packing a local tarball does not publish it. See the [SDK and automation guide](../../docs/usage/sdk.md#distribution-strategy) for the distribution strategy.
 
 ## Expected output
 
 `index.mjs` prints one JSON document with `ok: true`, the API and core
 versions, `modelFree: true`, `aiProviders: false`, closed raw-browser, shell and
-credentials flags, validation results, failure diagnostics and a repair-preview
-diff. `headless.mjs` prints `ok: true` with the completed run status, captured
+credentials flags, validation results, failure diagnostics, a repair-preview
+diff and structured error checks (`SdkValidationError`, `SdkCancelledError`,
+`SdkConfirmationError`, `isSdkError`). `headless.mjs` prints `ok: true` with the completed run status, captured
 frame count and MP4 byte size markers; its video is written under `runs/`
 (gitignored).
 

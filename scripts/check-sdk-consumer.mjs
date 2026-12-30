@@ -184,6 +184,87 @@ export function checkSdkConsumer(options = {}) {
       'The non-http example project must fail validation.',
     );
     assert(staticResult.repairPreview.hasDiff === true, 'Repair preview must include a diff.');
+    assert(
+      staticResult.errors?.validationCode === 'invalid-options' &&
+        staticResult.errors.validationJsonCode === 'invalid-options' &&
+        staticResult.errors.validationIsSdkError === true,
+      'SdkValidationError and toJSON must work from the packed package.',
+    );
+    assert(
+      staticResult.errors.cancelledCode === 'cancelled' &&
+        staticResult.errors.cancelledIsSdkError === true,
+      'SdkCancelledError must be raised for an aborted operation.',
+    );
+    assert(
+      staticResult.errors.confirmationCode === 'confirmation-required',
+      'SdkConfirmationError must protect state-changing operations.',
+    );
+
+    const installedSdk = join(tempDir, 'node_modules', '@journey', 'sdk');
+    for (const file of ['package.json', 'dist/index.js', 'dist/index.d.ts']) {
+      assert(
+        existsSync(join(installedSdk, file)),
+        `Packed @journey/sdk is missing ${file} after installation.`,
+      );
+    }
+    const installedManifest = JSON.parse(readFileSync(join(installedSdk, 'package.json'), 'utf8'));
+    assert(installedManifest.private === true, 'Packed SDK must keep its publish guard.');
+
+    log('Type-checking a standalone consumer against the packed declarations...');
+    const consumerTs = [
+      'import {',
+      '  SdkCancelledError,',
+      '  SdkValidationError,',
+      '  createJourney,',
+      '  isSdkError,',
+      '  type Journey,',
+      '  type SdkEvent,',
+      '  type SdkResultFor,',
+      "} from '@journey/sdk';",
+      '',
+      "const journey: Journey = createJourney({ runsDir: 'runs' });",
+      'const events: SdkEvent[] = [];',
+      'const validation = journey.validateProject({ schemaVersion: 1 });',
+      "const planning: ReturnType<Journey['plan']> = journey.plan({",
+      "  url: 'http://app.test/',",
+      '  signal: new AbortController().signal,',
+      '  onEvent: (event) => events.push(event),',
+      '});',
+      "const result: SdkResultFor<'validation'> = validation;",
+      "const error = new SdkValidationError('config', 'fixture');",
+      'const json: string = JSON.stringify(error.toJSON());',
+      'const cancelled: SdkCancelledError = new SdkCancelledError();',
+      'const known: boolean = isSdkError(error) && isSdkError(cancelled);',
+      'void planning; void result; void json; void known;',
+      '',
+    ].join('\n');
+    writeFileSync(join(tempDir, 'consumer.ts'), consumerTs);
+    const tsc = join(root, 'node_modules', 'typescript', 'bin', 'tsc');
+    assert(existsSync(tsc), 'Workspace TypeScript compiler is missing for declaration validation.');
+    run(
+      process.execPath,
+      [
+        tsc,
+        '--noEmit',
+        '--strict',
+        '--skipLibCheck',
+        'false',
+        '--target',
+        'ES2022',
+        '--lib',
+        'ES2023,DOM,DOM.Iterable',
+        '--module',
+        'NodeNext',
+        '--moduleResolution',
+        'NodeNext',
+        '--types',
+        'node',
+        '--typeRoots',
+        join(root, 'node_modules', '@types'),
+        'consumer.ts',
+      ],
+      tempDir,
+    );
 
     let headlessResult = null;
     if (record) {
@@ -211,6 +292,11 @@ export function checkSdkConsumer(options = {}) {
       nodeVersion: process.version,
       platform: `${process.platform}-${process.arch}`,
       outsideWorkspace: tempDir !== root && !tempDir.startsWith(root + sep),
+      declarations: {
+        installed: true,
+        runtimeExportsVerified: true,
+        consumerTypecheck: true,
+      },
       static: staticResult,
       headless: headlessResult,
     };

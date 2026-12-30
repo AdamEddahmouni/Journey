@@ -8,7 +8,20 @@
  */
 
 export { createJourney } from './client.js';
-export { SdkConfirmationError, SdkError } from './errors.js';
+export {
+  SdkCancelledError,
+  SdkConfirmationError,
+  SdkError,
+  SdkValidationError,
+  isSdkError,
+} from './errors.js';
+export type {
+  SdkErrorCode,
+  SdkErrorDetails,
+  SdkErrorJSON,
+  SdkErrorOptions,
+  SdkValidationErrorCode,
+} from './errors.js';
 export type { SdkEvent, SdkEventListener, SdkOperation } from './events.js';
 export { SDK_API_VERSION } from './types.js';
 export type {
@@ -29,6 +42,7 @@ export type {
   SdkExportOptions,
   SdkExportResult,
   SdkFailureContext,
+  SdkOperationResults,
   SdkPlanRequest,
   SdkPlanResult,
   SdkProjectSchemaIssue,
@@ -36,6 +50,7 @@ export type {
   SdkRegenerateOptions,
   SdkRegenerationPlanOptions,
   SdkRepairApplyOptions,
+  SdkResultFor,
   SdkRepairProposalOptions,
   SdkValidateProjectOptions,
   SdkWatchCycleInfo,

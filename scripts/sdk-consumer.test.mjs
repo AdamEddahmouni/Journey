@@ -23,5 +23,18 @@ describe('packed SDK consumer outside the workspace', () => {
     expect(report.static.validation.valid).toBe(true);
     expect(report.static.invalidProject.valid).toBe(false);
     expect(report.static.repairPreview.hasDiff).toBe(true);
+    expect(report.static.errors).toMatchObject({
+      validationCode: 'invalid-options',
+      validationJsonCode: 'invalid-options',
+      validationIsSdkError: true,
+      cancelledCode: 'cancelled',
+      cancelledIsSdkError: true,
+      confirmationCode: 'confirmation-required',
+    });
+    expect(report.declarations).toEqual({
+      installed: true,
+      runtimeExportsVerified: true,
+      consumerTypecheck: true,
+    });
   }, 120_000);
 });
