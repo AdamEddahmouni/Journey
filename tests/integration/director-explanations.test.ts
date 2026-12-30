@@ -96,33 +96,36 @@ describe('director explanations from real discovery', () => {
       const narrative = planNarrativeDeterministic(discovery, 20, 'export');
       const stepById = new Map(narrative.steps.map((step) => [step.id, step]));
       const chosen = narrative.diagnostics.interactions.find(
-        (entry) => entry.chosen.target === 'button "Open settings"',
+        (entry) => entry.chosen.target === 'button "Actions"',
       );
       expect(chosen).toBeDefined();
       expect(stepById.get(chosen!.stepId)).toMatchObject({
         action: 'click',
-        target: { strategy: 'role', role: 'button', name: 'Open settings' },
+        target: { strategy: 'role', role: 'button', name: 'Actions' },
       });
-      expect(chosen?.decisionRule).toBe('alphabetical-name');
+      expect(chosen?.decisionRule).toBe('highest-score');
+      expect(chosen?.successCondition).toBe('The disclosure button "Actions" opens.');
       expect(chosen?.successConditionStatus).toBe('predicted');
-      const menuAlternative = chosen?.alternatives.find(
-        (alternative) => alternative.target === 'button "Actions"',
+      for (const target of ['button "Open settings"', 'button "Show related"']) {
+        const alternative = chosen?.alternatives.find((entry) => entry.target === target);
+        expect(alternative?.rejectionReason, target).toBe('lower score');
+      }
+      const menuItem = narrative.diagnostics.interactions.find(
+        (entry) => entry.chosen.target === 'menuitem "Export"',
       );
-      expect(menuAlternative?.rejectionReason).toBe('lower score');
-
-      const excluded = narrative.diagnostics.excludedInteractions ?? [];
-      expect(excluded).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({
-            target: 'generic "Export"',
-            reasons: expect.arrayContaining(['not-targetable']),
-          }),
-          expect.objectContaining({
-            target: 'generic "Duplicate"',
-            reasons: expect.arrayContaining(['not-targetable']),
-          }),
-        ]),
+      expect(menuItem).toBeDefined();
+      expect(stepById.get(menuItem!.stepId)).toMatchObject({
+        action: 'click',
+        target: { strategy: 'role', role: 'menuitem', name: 'Export' },
+      });
+      expect(menuItem?.decisionRule).toBe('highest-score');
+      expect(menuItem?.successCondition).toBe(
+        'The menu item menuitem "Export" activates its command.',
       );
+      expect(
+        menuItem?.alternatives.find((entry) => entry.target === 'menuitem "Duplicate"')
+          ?.rejectionReason,
+      ).toBe('lower score');
     } finally {
       await closeServer(server);
     }
@@ -195,12 +198,21 @@ describe('director explanations from real discovery', () => {
             reasons: expect.arrayContaining(['ambiguous-duplicate']),
             count: 2,
           }),
+          expect.objectContaining({
+            target: 'button "Hidden action"',
+            reasons: expect.arrayContaining(['hidden-without-prerequisite']),
+          }),
         ]),
       );
+      const menuItem = narrative.diagnostics.interactions.find(
+        (entry) => entry.chosen.target === 'menuitem "Export"',
+      );
+      expect(menuItem).toBeDefined();
       const transition = narrative.diagnostics.interactions.find(
         (entry) => entry.chosen.target === 'link "Pricing"',
       );
       expect(transition).toBeDefined();
+      expect(transition?.stepId).toBeDefined();
       expect(transition?.successCondition).toContain('access_token=[redacted]');
       expect(transition?.successConditionStatus).toBe('predicted');
       expect(

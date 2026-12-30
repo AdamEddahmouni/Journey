@@ -1369,10 +1369,20 @@ function tourPage(
       ) {
         return true;
       }
-      // A control inside a view that was superseded (closed dialog, switched
-      // tab) is no longer reachable and must not keep the tour wandering.
+      // The control may be behind a view this tour has not opened yet. It is
+      // not complete until that view is opened and the control is shown.
       const element = currentPage.elements.find((candidate) => elementKey(candidate) === key);
-      return element !== undefined && !isReachable(element);
+      if (element === undefined) return true;
+      if (isReachable(element)) return false;
+      const view = (page.views ?? []).find((candidate) => candidate.elements.includes(key));
+      const requirements = [
+        ...(element.requiresChain ?? (element.requires ? [element.requires] : [])),
+        ...(view?.control ? [view.control] : []),
+      ];
+      if (requirements.some((control) => !activated.has(elementKey(control)))) return false;
+      // A control inside a view that was opened and then superseded (closed
+      // dialog, switched tab) must not keep the tour wandering.
+      return true;
     });
   };
 
@@ -1760,7 +1770,10 @@ function tourPage(
   ) {
     usedTargetKeys.add(elementKey(toggle));
     push({ action: 'click', target: targetFor(toggle) }, evidenceFor(rankedToggles, toggleEntry));
-    return;
+    // A menu command activates an item and may close its menu; a related page
+    // transition can still follow. Other disclosures may change what is on
+    // screen, so they end the page's tour.
+    if (!['menuitem', 'menuitemcheckbox', 'menuitemradio'].includes(toggle.role)) return;
   }
 
   // 5. Move to one related page and show its best feature briefly - unless
