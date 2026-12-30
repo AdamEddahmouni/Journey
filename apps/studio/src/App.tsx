@@ -25,6 +25,7 @@ import { JobPanel } from '@/components/JobPanel';
 import { ApplicationMap } from '@/components/ApplicationMap';
 import { DesktopProjectEditor } from '@/components/DesktopProjectEditor';
 import { DriftWorkspace } from '@/components/DriftWorkspace';
+import { ExportPresetPicker } from '@/components/ExportPresetPicker';
 import { SessionsPanel } from '@/components/SessionsPanel';
 import { ProjectsPanel } from '@/components/ProjectsPanel';
 import { Logo } from '@/components/Logo';
@@ -40,6 +41,7 @@ import { VideoPanel } from '@/components/VideoPanel';
 import { useJobStream } from '@/hooks/useJobStream';
 import { useTheme } from '@/hooks/useTheme';
 import { api, postJson } from '@/lib/api';
+import { exportPresetPatch, type NamedExportPreset } from '@/lib/export-presets';
 import type { MapSnapshot } from '@/lib/app-map';
 import { loadSavedPlanning, planningUrlKey, saveSavedPlanning } from '@/lib/planning-store';
 import { stepsChangeKey } from '@/lib/steps';
@@ -600,6 +602,13 @@ export default function App() {
     );
   };
 
+  /** A named export preset updates the undoable stage and the export format together. */
+  const applyNamedExportPreset = (preset: NamedExportPreset) => {
+    if (!project) return;
+    updatePresentation(exportPresetPatch(preset));
+    setExportFormat(preset.format);
+  };
+
   const undo = () => {
     const previous = undoStack[undoStack.length - 1];
     if (!previous || !project) return;
@@ -797,6 +806,11 @@ export default function App() {
                   className={fieldClass}
                   value={project.name}
                   onChange={(event) => updateProject({ name: event.target.value }, 'project:name')}
+                />
+                <ExportPresetPicker
+                  presentation={project.presentation}
+                  format={exportFormat}
+                  onApply={applyNamedExportPreset}
                 />
                 <PresentationControls
                   presentation={project.presentation}
