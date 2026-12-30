@@ -91,6 +91,7 @@ describe('watchBatchFiles', () => {
     expect(changes[0]).toEqual({
       configChanged: false,
       projectPaths: [projectPath],
+      watchPaths: [],
       paths: [projectPath],
     });
     await delay(35);
@@ -135,8 +136,74 @@ describe('watchBatchFiles', () => {
     expect(changes[1]).toEqual({
       configChanged: false,
       projectPaths: [newProject],
+      watchPaths: [],
       paths: [newProject],
     });
+    watcher.close();
+  });
+
+  it('watches extra application files and directories and rewires them with config changes', async () => {
+    const root = tempDir();
+    const projectDir = join(root, 'projects');
+    const appDir = join(root, 'app');
+    const stylesDir = join(root, 'styles');
+    const nextAppDir = join(root, 'next-app');
+    for (const dir of [projectDir, appDir, stylesDir, nextAppDir]) {
+      mkdirSync(dir, { recursive: true });
+    }
+    const configPath = join(root, 'batch.json');
+    const projectPath = join(projectDir, 'demo.journey.json');
+    const appFile = join(appDir, 'index.html');
+    const stylesFile = join(stylesDir, 'theme.css');
+    const nextFile = join(nextAppDir, 'index.html');
+    writeFileSync(configPath, '{}');
+    writeFileSync(projectPath, '{}');
+    writeFileSync(appFile, 'v1');
+    writeFileSync(stylesFile, 'a {}');
+    writeFileSync(nextFile, 'next');
+    const fake = fakeWatch();
+    const changes: BatchWatchChange[] = [];
+    let watchPaths = [appDir, stylesFile];
+    const watcher = watchBatchFiles({
+      configPath,
+      loadProjects: () => [projectPath],
+      loadWatchPaths: () => watchPaths,
+      onChange: (change) => {
+        changes.push(change);
+      },
+      debounceMs: 5,
+      watchFactory: fake.factory,
+    });
+    expect(watcher.watchedDirectories()).toEqual([root, projectDir, appDir, stylesDir].sort());
+
+    fake.emit(appDir, 'index.html');
+    await vi.waitFor(() => expect(changes).toHaveLength(1));
+    expect(changes[0]).toEqual({
+      configChanged: false,
+      projectPaths: [],
+      watchPaths: [appFile],
+      paths: [appFile],
+    });
+
+    fake.emit(stylesDir, 'other.css');
+    await delay(20);
+    expect(changes).toHaveLength(1);
+    fake.emit(stylesDir, 'theme.css');
+    await vi.waitFor(() => expect(changes).toHaveLength(2));
+    expect(changes[1]?.watchPaths).toEqual([stylesFile]);
+
+    watchPaths = [nextAppDir];
+    fake.emit(root, 'batch.json');
+    await vi.waitFor(() => expect(changes).toHaveLength(3));
+    expect(changes[2]?.configChanged).toBe(true);
+    expect(watcher.watchedDirectories()).toEqual([root, projectDir, nextAppDir].sort());
+
+    fake.emit(stylesDir, 'theme.css');
+    await delay(20);
+    expect(changes).toHaveLength(3);
+    fake.emit(nextAppDir, 'index.html');
+    await vi.waitFor(() => expect(changes).toHaveLength(4));
+    expect(changes[3]?.watchPaths).toEqual([nextFile]);
     watcher.close();
   });
 
@@ -325,6 +392,8 @@ describe('watchBatchFiles', () => {
 
   it('survives an invalid config edit and records the next valid revision', async () => {
     const root = tempDir();
+    const appDir = join(root, 'app');
+    mkdirSync(appDir, { recursive: true });
     const configPath = join(root, 'batch.json');
     const projectPath = join(root, 'demo.journey.json');
     writeFileSync(configPath, '{}');
@@ -332,11 +401,16 @@ describe('watchBatchFiles', () => {
     const changes: BatchWatchChange[] = [];
     const errors: string[] = [];
     let valid = true;
+    const watchPaths = [appDir];
     const watcher = watchBatchFiles({
       configPath,
       loadProjects: () => {
         if (!valid) throw new Error('Batch config is invalid: burst load');
         return [projectPath];
+      },
+      loadWatchPaths: () => {
+        if (!valid) throw new Error('Batch config is invalid: burst load');
+        return watchPaths;
       },
       onChange: (change) => {
         changes.push(change);
@@ -345,19 +419,21 @@ describe('watchBatchFiles', () => {
       debounceMs: 5,
       watchFactory: fake.factory,
     });
+    expect(watcher.watchedDirectories()).toEqual([root, appDir].sort());
 
     valid = false;
     fake.emit(root, 'batch.json');
     await vi.waitFor(() => expect(changes).toHaveLength(1));
     expect(errors).toContain('Batch config is invalid: burst load');
     expect(changes[0]?.configChanged).toBe(true);
-    expect(watcher.watchedDirectories()).toEqual([root]);
+    // The invalid edit leaves the previous watchers in place.
+    expect(watcher.watchedDirectories()).toEqual([root, appDir].sort());
 
     valid = true;
     fake.emit(root, 'batch.json');
     await vi.waitFor(() => expect(changes).toHaveLength(2));
     expect(changes[1]?.configChanged).toBe(true);
-    expect(watcher.watchedDirectories()).toEqual([root]);
+    expect(watcher.watchedDirectories()).toEqual([root, ...watchPaths].sort());
     watcher.close();
   });
 

@@ -494,6 +494,11 @@ export function registerCommands(program: Command): void {
     .option('--no-export', 'capture only; do not compose videos')
     .option('--plan', 'print the resolved batch plan without recording')
     .option('--watch', 'watch config and project files; re-record after debounced changes')
+    .option(
+      '--watch-path <path>',
+      'extra application file or directory to watch (repeatable; requires --watch)',
+      (value: string, previous: string[] = []) => [...previous, value],
+    )
     .action(
       async (
         config: string,
@@ -503,6 +508,7 @@ export function registerCommands(program: Command): void {
           export?: boolean;
           plan?: boolean;
           watch?: boolean;
+          watchPath?: string[];
         },
       ) => {
         const configPath = resolve(config);
@@ -516,6 +522,9 @@ export function registerCommands(program: Command): void {
         const concurrency = parseBatchConcurrency(options.concurrency, loaded.concurrency);
         if (options.plan && options.watch) {
           fail('--plan cannot be combined with --watch.');
+        }
+        if (!options.watch && (options.watchPath?.length ?? 0) > 0) {
+          fail('--watch-path requires --watch.');
         }
         if (options.watch && runtime.ci) {
           fail('--watch cannot be combined with --ci; run it in a terminal.');
@@ -1454,7 +1463,7 @@ async function executeBatch(options: ExecuteBatchOptions): Promise<BatchReport<R
 async function runBatchWatch(
   runtime: CliRuntime,
   configPath: string,
-  options: { report?: string; export?: boolean },
+  options: { report?: string; export?: boolean; watchPath?: string[] },
   concurrencyOverride: number | undefined,
 ): Promise<void> {
   const abort = new AbortController();
@@ -1511,11 +1520,20 @@ async function runBatchWatch(
     watcher = watchBatchFiles({
       configPath,
       loadProjects: () => loadBatchConfig(configPath).items.map((item) => item.projectPath),
+      loadWatchPaths: () => {
+        const current = loadBatchConfig(configPath);
+        const cliPaths = (options.watchPath ?? []).map((watchPath) => resolve(watchPath));
+        return [...current.watchPaths, ...cliPaths];
+      },
       debounceMs: 300,
       initialRun: () => runCycle('initial recording'),
       onChange: async (change) => {
         if (stopped) return;
-        const reason = change.configChanged ? 'config changed' : 'project changed';
+        const changedParts: string[] = [];
+        if (change.configChanged) changedParts.push('config');
+        if (change.projectPaths.length > 0) changedParts.push('project');
+        if (change.watchPaths.length > 0) changedParts.push('application');
+        const reason = `${changedParts.length > 0 ? changedParts.join('/') : 'watched'} changed`;
         await runCycle(`${reason} (${change.paths.length} path(s))`);
       },
       onError: (error) =>

@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -91,16 +91,24 @@ describe('journey batch', () => {
     await expect(
       createProgram().parseAsync(['node', 'journey', 'batch', config, '--watch', '--ci']),
     ).rejects.toThrow(/--watch cannot be combined with --ci/);
+    await expect(
+      createProgram().parseAsync(['node', 'journey', 'batch', config, '--watch-path', root]),
+    ).rejects.toThrow(/--watch-path requires --watch/);
   });
 
-  it('reports invalid projects in watch mode and stops cleanly on SIGINT', async () => {
+  it('reports invalid projects in watch mode, watches --watch-path and stops cleanly on SIGINT', async () => {
     const root = tempDir();
+    const appDir = join(root, 'app');
+    mkdirSync(appDir, { recursive: true });
+    const appFile = join(appDir, 'index.html');
+    writeFileSync(appFile, 'v1');
     const config = writeConfig(root, {
       schemaVersion: 1,
       projects: [{ project: 'missing.journey.json' }],
     });
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     const output = () => log.mock.calls.flat().join('\n');
+    const cycleCount = () => (output().match(/batch complete:/g) ?? []).length;
     const running = createProgram().parseAsync([
       'node',
       'journey',
@@ -108,17 +116,24 @@ describe('journey batch', () => {
       config,
       '--watch',
       '--no-export',
+      '--watch-path',
+      appDir,
     ]);
-    await vi.waitFor(() => expect(output()).toContain('[watch] Watching'));
+    await vi.waitFor(() => expect(output()).toContain('[watch] Watching 2 directories'));
     await vi.waitFor(() =>
       expect(output()).toContain('[watch] batch complete: 0 completed, 1 failed, 0 skipped'),
     );
     expect(output()).toContain('Project file not found');
+    const cyclesBeforeEdit = cycleCount();
+    writeFileSync(appFile, 'v2');
+    await vi.waitFor(() => expect(cycleCount()).toBe(cyclesBeforeEdit + 1));
+    expect(output()).toContain('[watch] application changed');
 
     process.emit('SIGINT');
     await running;
     const afterStop = log.mock.calls.length;
     writeConfig(root, { schemaVersion: 1, projects: [{ project: 'changed.json' }] });
+    writeFileSync(appFile, 'v3');
     await new Promise((resolve) => setTimeout(resolve, 400));
     expect(log.mock.calls.length).toBe(afterStop);
   }, 15_000);

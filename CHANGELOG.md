@@ -8,9 +8,11 @@ All notable changes to this project are documented here. The format is based on 
 
 - Batch watch mode: `journey batch <config> --watch` records once, then watches the config and
   referenced project files, debounces bursts by 300 ms, coalesces changes during a run into one
-  pending rerun, reloads project lists on config edits and ignores unrelated files. Core exports
-  `watchBatchFiles`. Ctrl+C aborts the active cycle, closes the watchers and waits for recording
-  cleanup. `--watch` cannot be combined with `--plan` or `--ci`.
+  pending rerun, reloads project lists on config edits and ignores unrelated files. Extra
+  application files or non-recursive directories can be watched with the config's `watchPaths` array
+  or repeatable `--watch-path <path>` flags. Core exports `watchBatchFiles`. Ctrl+C aborts the active
+  cycle, closes the watchers and waits for recording cleanup. `--watch` cannot be combined with
+  `--plan` or `--ci`.
 
 ## [0.4.0] - 2026-12-30
 
