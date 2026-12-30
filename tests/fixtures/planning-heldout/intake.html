@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Beacon - Intake request</title>
+    <link rel="stylesheet" href="/planning-heldout/style.css" />
+  </head>
+  <body>
+    <header>
+      <nav aria-label="Primary">
+        <a href="/planning-heldout/analytics.html">Analytics</a>
+        <a href="/planning-heldout/preferences.html">Preferences</a>
+        <a href="/planning-heldout/intake.html">Intake form</a>
+        <a href="/planning-heldout/directory.html">Directory</a>
+        <a href="/planning-heldout/workflow-start.html">Setup workflow</a>
+        <a href="/planning-heldout/menus.html">Toolbar and access</a>
+        <a href="/planning-heldout/gate.html">Sign in</a>
+        <a href="/planning-heldout/feed.html">Activity feed</a>
+      </nav>
+    </header>
+    <main>
+      <h1>Intake request form</h1>
+      <p class="muted">Capture the details needed to route this request.</p>
+      <form>
+        <div class="row">
+          <label for="requester-name">Requester name</label>
+          <input id="requester-name" type="text" />
+        </div>
+        <div class="row">
+          <label for="requester-email">Requester email</label>
+          <input id="requester-email" type="email" />
+        </div>
+        <div class="row">
+          <label for="request-category">Request category</label>
+          <select id="request-category">
+            <option value="access">Access change</option>
+            <option value="incident">Incident report</option>
+            <option value="question">General question</option>
+          </select>
+        </div>
+        <div class="row">
+          <input id="attach-summary" type="checkbox" />
+          <label for="attach-summary">Attach summary</label>
+        </div>
+        <div class="row">
+          <label for="request-details">Request details</label>
+          <textarea id="request-details" rows="3" cols="50"></textarea>
+        </div>
+        <div class="row">
+          <button type="submit">Submit request</button>
+          <button type="button">Save draft</button>
+        </div>
+      </form>
+    </main>
+  </body>
+</html>

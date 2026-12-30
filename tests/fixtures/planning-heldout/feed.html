@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Beacon - Activity feed</title>
+    <link rel="stylesheet" href="/planning-heldout/style.css" />
+  </head>
+  <body>
+    <header>
+      <nav aria-label="Primary">
+        <a href="/planning-heldout/analytics.html">Analytics</a>
+        <a href="/planning-heldout/preferences.html">Preferences</a>
+        <a href="/planning-heldout/intake.html">Intake form</a>
+        <a href="/planning-heldout/directory.html">Directory</a>
+        <a href="/planning-heldout/workflow-start.html">Setup workflow</a>
+        <a href="/planning-heldout/menus.html">Toolbar and access</a>
+        <a href="/planning-heldout/gate.html">Sign in</a>
+        <a href="/planning-heldout/feed.html">Activity feed</a>
+      </nav>
+    </header>
+    <main>
+      <h1>Activity feed</h1>
+      <p class="muted">The latest operations events load after a short delay.</p>
+      <div style="height: 900px"></div>
+      <div id="activity"></div>
+    </main>
+    <script>
+      setTimeout(() => {
+        document.getElementById('activity').innerHTML = `
+          <section aria-labelledby="activity-feed-heading">
+            <h2 id="activity-feed-heading">Live activity feed</h2>
+            <p>Two operators reviewed the queue and one request was resolved.</p>
+            <div class="row">
+              <label for="refresh-interval">Refresh interval</label>
+              <input id="refresh-interval" type="number" />
+            </div>
+          </section>`;
+      }, 650);
+    </script>
+  </body>
+</html>

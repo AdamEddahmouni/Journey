@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Beacon - Analytics</title>
+    <link rel="stylesheet" href="/planning-heldout/style.css" />
+  </head>
+  <body>
+    <header>
+      <nav aria-label="Primary">
+        <a href="/planning-heldout/analytics.html">Analytics</a>
+        <a href="/planning-heldout/preferences.html">Preferences</a>
+        <a href="/planning-heldout/intake.html">Intake form</a>
+        <a href="/planning-heldout/directory.html">Directory</a>
+        <a href="/planning-heldout/workflow-start.html">Setup workflow</a>
+        <a href="/planning-heldout/menus.html">Toolbar and access</a>
+        <a href="/planning-heldout/gate.html">Sign in</a>
+        <a href="/planning-heldout/feed.html">Activity feed</a>
+      </nav>
+    </header>
+    <main>
+      <h1>Analytics dashboard</h1>
+      <p class="muted">Inspect traffic quality and return cohorts.</p>
+      <div role="tablist" aria-label="Analytics views">
+        <button role="tab" id="tab-traffic" aria-controls="panel-traffic" aria-selected="true">
+          Traffic
+        </button>
+        <button role="tab" id="tab-cohorts" aria-controls="panel-cohorts" aria-selected="false">
+          Cohorts
+        </button>
+      </div>
+      <section role="tabpanel" id="panel-traffic" aria-labelledby="tab-traffic">
+        <h2>Traffic overview</h2>
+        <p>Sessions, sources and conversion for the latest window.</p>
+      </section>
+      <section role="tabpanel" id="panel-cohorts" aria-labelledby="tab-cohorts" hidden>
+        <h2>Cohort overview</h2>
+        <p>Weekly return rates across signup groups.</p>
+      </section>
+      <div class="row">
+        <label for="event-filter">Filter events</label>
+        <input id="event-filter" type="search" />
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Event</th>
+            <th>Count</th>
+          </tr>
+        </thead>
+        <tbody id="event-rows"></tbody>
+      </table>
+      <p id="event-summary" class="muted">Traffic view: 3 events</p>
+    </main>
+    <script>
+      const events = {
+        traffic: [
+          ['page opened', '4,120'],
+          ['signup opened', '880'],
+          ['session started', '210'],
+        ],
+        cohorts: [
+          ['week one', '420'],
+          ['week four', '260'],
+          ['week twelve', '90'],
+        ],
+      };
+      let currentView = 'traffic';
+      const filter = document.getElementById('event-filter');
+      const summary = document.getElementById('event-summary');
+      function render() {
+        const query = filter.value.trim().toLowerCase();
+        const rows = events[currentView].filter((row) =>
+          row.join(' ').toLowerCase().includes(query),
+        );
+        document.getElementById('event-rows').innerHTML = rows
+          .map((row) => `<tr><td>${row[0]}</td><td>${row[1]}</td></tr>`)
+          .join('');
+        const label = currentView === 'traffic' ? 'Traffic' : 'Cohorts';
+        summary.textContent = query
+          ? `Filtered view: ${rows.length} event${rows.length === 1 ? '' : 's'}`
+          : `${label} view: ${rows.length} events`;
+      }
+      filter.addEventListener('input', render);
+      for (const tab of document.querySelectorAll('[role="tab"]')) {
+        tab.addEventListener('click', () => {
+          currentView = tab.id === 'tab-cohorts' ? 'cohorts' : 'traffic';
+          for (const other of document.querySelectorAll('[role="tab"]')) {
+            const selected = other === tab;
+            other.setAttribute('aria-selected', String(selected));
+            document.getElementById(other.getAttribute('aria-controls')).hidden = !selected;
+          }
+          render();
+        });
+      }
+      render();
+    </script>
+  </body>
+</html>

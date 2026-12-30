@@ -677,12 +677,12 @@ function listFiles(directory: string): string[] {
   return files;
 }
 
-export function fixtureProvenance(): {
+export function fixtureProvenance(root = BENCHMARK_FIXTURE_ROOT): {
   root: string;
   revision: string;
   files: Array<{ path: string; sha256: string; bytes: number }>;
 } {
-  const fixtureRoot = join(REPO_ROOT, BENCHMARK_FIXTURE_ROOT);
+  const fixtureRoot = join(REPO_ROOT, root);
   const files = listFiles(fixtureRoot)
     .map((absolute) => {
       const bytes = readFileSync(absolute);
@@ -694,7 +694,7 @@ export function fixtureProvenance(): {
     })
     .sort((left, right) => left.path.localeCompare(right.path));
   const revision = sha256Text(files.map((file) => `${file.path}\0${file.sha256}\n`).join(''));
-  return { root: BENCHMARK_FIXTURE_ROOT, revision, files };
+  return { root, revision, files };
 }
 
 function readJson(path: string): Record<string, unknown> | null {

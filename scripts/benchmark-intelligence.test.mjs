@@ -32,6 +32,9 @@ describe('benchmark-intelligence runner arguments', () => {
     const result = run(['--with-model']);
     expect(result.status).toBe(2);
     expect(result.stderr).toContain('only supported with --suite hard');
+    const planning = run(['--suite', 'planning-dev', '--with-model']);
+    expect(planning.status).toBe(2);
+    expect(planning.stderr).toContain('only supported with --suite hard');
   });
 
   it('prints usage for --help', () => {
