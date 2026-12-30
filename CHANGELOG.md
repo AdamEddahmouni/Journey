@@ -10,7 +10,8 @@ All notable changes to this project are documented here. The format is based on 
   factor, visible-browser preference, no-side-effects guard and capture-only output preference) from
   an optional manifest snapshot. Sensitive permissions are reset: consequential actions require an
   explicit renewed grant and confirmation, and request allowlists or session-state files are never
-  inherited; output paths always come from a fresh contained run directory.
+  inherited; output paths always come from a fresh contained run directory. An unchecked renewed-
+  permission checkbox is available for safe retries as well as confirmed fresh replays.
 
 ## [0.4.0] - 2026-12-30
 

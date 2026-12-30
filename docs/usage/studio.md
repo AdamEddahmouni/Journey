@@ -231,8 +231,10 @@ rename a scene across every step that uses it, clear it, or auto-segment the pro
     authorized runs root with the engine's fixed `demo.mp4` output name; no output path or file name
     is read from a manifest or supplied by a retry request.
   - Sensitive permissions are never inherited. If the failed run allowed consequential actions,
-    Studio warns about it and the fresh replay starts with that permission off. Renewing it requires
-    an explicit grant and confirmation in the request: `"allowConsequentialActions": true` together
+    Studio warns about it and the replay starts with that permission off. An unchecked renewed-
+    permission checkbox is shown beside **Retry from step 1** as well as inside the confirmed fresh-
+    replay panel. Renewing it requires an explicit grant and confirmation in the request:
+    `"allowConsequentialActions": true` together
     with `"confirmRenewedPermissions": true`. Without the confirmation the server returns `409` with
     `code: "PERMISSION_CONFIRMATION_REQUIRED"` and `requiresPermissionConfirmation: true`; a
     confirmation without a grant is rejected with `400`. Request allowlist entries and saved

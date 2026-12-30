@@ -150,6 +150,31 @@ describe('RunsPanel failure recovery', () => {
     expect(markup).not.toContain('canary-session');
   });
 
+  it('offers the renewed-permission checkbox beside a safe retry', () => {
+    const run = runFor('retry-permission', retryable);
+    run.recording = {
+      schemaVersion: 1,
+      theme: 'light',
+      pace: 'fast',
+      headed: false,
+      viewport: { width: 1_280, height: 720 },
+      deviceScaleFactor: 1.5,
+      guard: { noSideEffects: true },
+      output: { skipExport: true, format: 'mp4' },
+      sensitivePermissions: {
+        allowConsequentialActions: true,
+        allowRequests: false,
+        storageState: false,
+      },
+    };
+    const markup = render([run]);
+    expect(markup).toContain('Consequential-action permission is not inherited');
+    expect(markup).toContain(
+      'aria-label="Renew consequential action permission for run retry-permission"',
+    );
+    expect(markup).toContain('aria-label="Retry run retry-permission"');
+  });
+
   it('offers re-export for an export failure and leaves normal runs unchanged', () => {
     const failed = render([runFor('export-failed', exportFailure)]);
     expect(failed).toContain('aria-label="Re-export run export-failed"');

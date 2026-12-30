@@ -176,10 +176,23 @@ function RunFailureDetails({
         </p>
       )}
       {recording?.sensitivePermissions.allowConsequentialActions && !confirmingFreshReplay && (
-        <p className="text-warning">
-          Consequential-action permission is not inherited. Enable it again only with an explicit
-          renewed confirmation.
-        </p>
+        <div className="grid gap-1">
+          <p className="text-warning">
+            Consequential-action permission is not inherited. Enable it again only with an explicit
+            renewed confirmation.
+          </p>
+          {retry && (
+            <label className="flex items-center gap-2 text-xs text-ink">
+              <input
+                type="checkbox"
+                checked={renewConsequential}
+                onChange={(event) => setRenewConsequential(event.target.checked)}
+                aria-label={`Renew consequential action permission for run ${run.id}`}
+              />
+              Allow purchase/delete actions for this replay
+            </label>
+          )}
+        </div>
       )}
       {freshReplay && !confirmingFreshReplay && (
         <p className="text-warning">
@@ -284,7 +297,16 @@ function RunFailureDetails({
             aria-label={`Retry run ${run.id}`}
             className={secondaryButton}
             disabled={busy}
-            onClick={() => onRetry(run.id)}
+            onClick={() => {
+              const renew = renewConsequential;
+              setRenewConsequential(false);
+              onRetry(
+                run.id,
+                renew
+                  ? { allowConsequentialActions: true, confirmRenewedPermissions: true }
+                  : undefined,
+              );
+            }}
           >
             {retry.label}
           </button>
