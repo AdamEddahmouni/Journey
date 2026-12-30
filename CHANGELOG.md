@@ -47,6 +47,10 @@ All notable changes to this project are documented here. The format is based on 
   exposes the deterministic reuse/recapture plan. Changed scroll offsets, presentation/capture
   settings and scene regrouping are detected explicitly; regenerated runs record fresh provenance
   and accept `--app-revision` instead of copying the source run's revision.
+- Corrected fixture-tested AI provider adapters for the next milestone: Anthropic Messages now
+  sends `x-api-key` with `anthropic-version: 2023-06-01` instead of a Bearer token, and the default
+  endpoints for xAI, Perplexity and Together now match their documented OpenAI-compatible URLs.
+  Providers remain fixture-tested only, not live-qualified.
 
 ## [0.4.0] - 2026-12-30
 

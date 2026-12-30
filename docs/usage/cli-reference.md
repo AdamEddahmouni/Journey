@@ -285,9 +285,10 @@ Planning modes:
   `narrative.diagnostics.goals` lists each matched goal control as `satisfied-before`,
   `executed`, `excluded` or `not-planned`; executed goals name their `stepIds`, and
   `prerequisiteChains` lists the ordered prerequisite steps activated before a target.
-- **ai** (experimental) - one bounded request to an OpenAI-compatible provider, validated through
-  the same plan boundary, with at most one repair request and a deterministic fallback. The CLI
-  prints what leaves the machine before planning. Requires `JOURNEY_AI_*` (see below). The
+- **ai** (experimental) - one bounded request to the configured local or cloud provider,
+  validated through the same plan boundary, with at most one repair request and a deterministic
+  fallback. The CLI prints what leaves the machine before planning. Requires a configured
+  provider (see [AI providers and API keys](ai-providers.md) and the variables below). The
   integration, validation, repair and fallback are qualified. Plan quality with a real model is
   qualified only for Qwen2.5 7B on one fixture app; see
   [AI qualification](../engineering/ai-qualification.md).
@@ -952,8 +953,9 @@ anything happens; consequential actions ask for confirmation, and an unattended 
 | `--out <file>`      | -       | Write the `agent.session` journal                     |
 | `--json`            | off     | Print the session document instead of a summary       |
 
-Without `--script`, the session needs a model: the same `JOURNEY_AI_*` OpenAI-compatible endpoint
-the planner uses. Unless `--no-frames` is passed, each proposal sends a screenshot of the desktop.
+Without `--script`, the session needs a model: the same configured provider the planner uses (see
+[AI providers and API keys](ai-providers.md)). Unless `--no-frames` is passed, each proposal sends
+a screenshot of the desktop.
 That model also locates an element in an extra screenshot when accessibility grounding cannot
 resolve it; `--no-frames` disables that fallback too. A screenshot shows whatever is on screen and
 leaves the machine; a click that no accessibility tree verifies needs confirmation and is denied
@@ -972,7 +974,8 @@ Checks the environment and prints `PASS` or `FAIL` for each item, with a fix hin
 - FFmpeg on `PATH`.
 - `ffprobe` on `PATH`.
 - Chromium for Playwright.
-- The configured AI endpoint, when `JOURNEY_AI_*` is set (a malformed URL fails).
+- The configured AI provider and endpoint, when one is selected (a malformed URL or an
+  incomplete named provider fails with a fix hint; no key is printed).
 - When a project path is given, the project's schema and semantic validation.
 
 The command exits with code 1 if any check fails.
@@ -1033,22 +1036,27 @@ it, frames are not stored.
 
 ## Environment variables
 
-| Variable                         | Meaning                                                       |
-| -------------------------------- | ------------------------------------------------------------- |
-| `JOURNEY_AI_BASE_URL`            | OpenAI-compatible base URL, e.g. `https://api.openai.com/v1`  |
-| `JOURNEY_AI_API_KEY`             | Provider API key                                              |
-| `JOURNEY_AI_MODEL`               | Model name, e.g. `gpt-4o-mini`                                |
-| `JOURNEY_AI_ALLOW_INSECURE_HTTP` | Set to `1` to allow plaintext HTTP to a non-loopback endpoint |
-| `JOURNEY_AI_TIMEOUT_MS`          | Request timeout in milliseconds (default `30000`)             |
-| `JOURNEY_AI_MAX_TOKENS`          | Maximum generated tokens (default `2000`)                     |
+| Variable                         | Meaning                                                                                         |
+| -------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `JOURNEY_AI_PROVIDER`            | Named provider id (`openai-compatible` or a cloud adapter; see [AI providers](ai-providers.md)) |
+| `JOURNEY_AI_BASE_URL`            | Endpoint base URL override, e.g. `https://api.example.com/v1`                                   |
+| `JOURNEY_AI_API_KEY`             | Provider API key override; otherwise the selected provider's standard key variable is used      |
+| `JOURNEY_AI_MODEL`               | Model id (or Azure deployment name), required for every provider                                |
+| `JOURNEY_AI_ALLOW_INSECURE_HTTP` | Set to `1` to allow plaintext HTTP to a non-loopback endpoint                                   |
+| `JOURNEY_AI_TIMEOUT_MS`          | Request timeout in milliseconds (default `30000`)                                               |
+| `JOURNEY_AI_MAX_TOKENS`          | Maximum generated tokens (default `2000`)                                                       |
 
-All three of `BASE_URL`, `API_KEY` and `MODEL` must be set for AI planning. Otherwise Journey uses
-the deterministic planner and says so. A local endpoint is used the same way; the CLI reports
-whether the endpoint is local or remote. Remote endpoints must use HTTPS - plaintext HTTP is
-accepted only for loopback (`localhost`, `127.0.0.0/8`, `::1`) unless
-`JOURNEY_AI_ALLOW_INSECURE_HTTP=1` is set explicitly; with that override the request and the API
-key are sent unencrypted. AI planning sends the objective and the discovered application map to
-that endpoint - see [Privacy and data handling](../product/privacy.md) for the exact contents.
+Without `JOURNEY_AI_PROVIDER`, all three of `BASE_URL`, `API_KEY` and `MODEL` must be set for the
+generic OpenAI-compatible provider; otherwise Journey uses the deterministic planner and says so.
+A named provider needs `JOURNEY_AI_MODEL`, an endpoint (its default or `JOURNEY_AI_BASE_URL`) and an
+API key (`JOURNEY_AI_API_KEY` or its standard variable). Ambient cloud keys alone never select a
+provider. A local endpoint is used the same way; the CLI reports whether the endpoint is local or
+remote. Remote endpoints must use HTTPS - plaintext HTTP is accepted only for loopback
+(`localhost`, `127.0.0.0/8`, `::1`) unless `JOURNEY_AI_ALLOW_INSECURE_HTTP=1` is set explicitly;
+with that override the request and the API key are sent unencrypted. AI planning sends the
+objective and the discovered application map to that endpoint - see
+[Privacy and data handling](../product/privacy.md) and [AI providers and API keys](ai-providers.md)
+for the exact contents and credential rules.
 
 ## Exit codes
 

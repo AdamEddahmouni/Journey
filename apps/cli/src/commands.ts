@@ -5,6 +5,9 @@ import { createInterface } from 'node:readline/promises';
 import {
   agentPlatform,
   aiEndpointIssue,
+  aiProviderConfigProblem,
+  aiProviderFromEnv,
+  aiProviderName,
   loadBatchConfig,
   MAX_BATCH_CONCURRENCY,
   runBatch,
@@ -12,7 +15,6 @@ import {
   type BatchReport,
   type BatchWatcher,
   type LoadedBatchConfig,
-  aiProviderFromEnv,
   checkChromium,
   createDesktopRuntime,
   createModelPlanner,
@@ -1710,6 +1712,11 @@ function discloseAi(
   disclosure: AiDisclosure = PLANNER_DISCLOSURE,
 ): void {
   if (!ai) {
+    const problem = aiProviderConfigProblem();
+    if (problem) {
+      runtime.info(`${disclosure.flow}: ${problem}`);
+      return;
+    }
     runtime.info(`${disclosure.flow}: no provider configured; using deterministic planning.`);
     return;
   }
@@ -1726,7 +1733,7 @@ function discloseAi(
     return;
   }
   runtime.info(
-    `${disclosure.flow}: sending ${disclosure.payload} to ${origin} (${local ? 'local model endpoint' : 'remote AI provider'}).`,
+    `${disclosure.flow}: sending ${disclosure.payload} to ${origin} (${local ? 'local model endpoint' : 'remote AI provider'}; ${aiProviderName(ai)}).`,
   );
   // The API key travels in the same request: say so when it is not encrypted.
   if (!local && origin.startsWith('http://')) {
@@ -1762,17 +1769,25 @@ function runDoctor(runtime: CliRuntime, projectFile?: string): void {
     hint: chromium.hint,
   });
 
-  // Optional AI configuration: unset is fine, a malformed or insecure endpoint is not.
+  // Optional AI configuration: unset is fine, a malformed or incomplete one is not.
   const ai = aiProviderFromEnv();
   if (ai) {
     const { origin } = describeAiEndpoint(ai.baseUrl);
     const issue = aiEndpointIssue(ai.baseUrl);
     checks.push({
-      name: `AI planner endpoint ${origin ?? `(invalid URL: ${ai.baseUrl})`}`,
+      name: `AI planner endpoint ${origin ?? `(invalid URL: ${ai.baseUrl})`} (${aiProviderName(ai)})`,
       ok: origin !== null && issue === null,
-      hint:
-        issue ?? 'Set JOURNEY_AI_BASE_URL to a valid http(s) endpoint, or unset the AI variables.',
+      hint: issue ?? 'Set the provider endpoint to a valid http(s) URL, or unset the AI variables.',
     });
+  } else {
+    const problem = aiProviderConfigProblem();
+    if (problem) {
+      checks.push({
+        name: 'AI planner configuration',
+        ok: false,
+        hint: problem,
+      });
+    }
   }
 
   if (projectFile) {
@@ -1921,8 +1936,11 @@ export async function runAgentCommand(
   } else {
     const ai = aiProviderFromEnv();
     if (!ai) {
+      const problem = aiProviderConfigProblem();
       fail(
-        'The agent needs a model. Configure an OpenAI-compatible endpoint (JOURNEY_AI_*) or pass --script.',
+        problem
+          ? `The agent needs a model: ${problem}`
+          : 'The agent needs a model. Configure an AI provider (JOURNEY_AI_PROVIDER or JOURNEY_AI_*) or pass --script.',
       );
     }
     discloseAi(runtime, ai, AGENT_DISCLOSURE);
