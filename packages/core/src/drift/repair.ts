@@ -27,6 +27,8 @@ import {
   type DriftRepairProposal,
   type DriftStepOutcome,
   type RepairProposalOptions,
+  type UndoRepairOptions,
+  type UndoRepairResult,
 } from './types.js';
 
 export interface ApplyRepairResult {
@@ -212,6 +214,7 @@ export function buildRepairProposal(
     proposedProjectDigest: proposedDigest,
     proposedProjectIdentity: normalizedIdentity(nextDocument),
     unifiedDiff,
+    ...(options.candidate === undefined ? {} : { candidate: options.candidate }),
   };
 }
 
@@ -248,6 +251,25 @@ function validateProposal(value: unknown): DriftRepairProposal {
   ) {
     throw new DriftError('repair.invalid-proposal', 'Repair proposal is incomplete.');
   }
+  const candidate = value['candidate'];
+  if (candidate !== undefined) {
+    if (
+      !isRecord(candidate) ||
+      typeof candidate['candidateId'] !== 'string' ||
+      !['high-confidence', 'ambiguous', 'unsupported'].includes(
+        String(candidate['classification']),
+      ) ||
+      !['high-confidence', 'reviewer-explicit'].includes(String(candidate['selection'])) ||
+      typeof candidate['score'] !== 'number' ||
+      !Array.isArray(candidate['reasonCodes']) ||
+      candidate['reasonCodes'].some((code) => typeof code !== 'string')
+    ) {
+      throw new DriftError(
+        'repair.invalid-proposal',
+        'Repair proposal candidate metadata is invalid.',
+      );
+    }
+  }
   return value as unknown as DriftRepairProposal;
 }
 
@@ -276,7 +298,36 @@ function readHistory(path: string): DriftRepairHistoryLog {
   ) {
     throw new DriftError('repair.invalid-history', 'Repair history has an unexpected shape.');
   }
+  for (const [index, entry] of raw['repairs'].entries()) {
+    if (
+      !isRecord(entry) ||
+      (entry['action'] !== 'apply' && entry['action'] !== 'undo') ||
+      typeof entry['appliedAt'] !== 'string' ||
+      (entry['reviewer'] !== null && typeof entry['reviewer'] !== 'string') ||
+      typeof entry['stepId'] !== 'string' ||
+      typeof entry['reason'] !== 'string' ||
+      typeof entry['sourceDigest'] !== 'string' ||
+      typeof entry['resultDigest'] !== 'string' ||
+      (entry['backupFile'] !== null && typeof entry['backupFile'] !== 'string') ||
+      !isRecord(entry['proposal'])
+    ) {
+      throw new DriftError(
+        'repair.invalid-history',
+        `Repair history entry ${index + 1} has an unexpected shape.`,
+      );
+    }
+  }
   return raw as unknown as DriftRepairHistoryLog;
+}
+
+/** Path of the repair history log stored next to a project. */
+export function repairHistoryPath(projectPath: string): string {
+  return `${resolve(projectPath)}.repairs.json`;
+}
+
+/** Read the append-only repair history for a project (an empty log when absent). */
+export function readRepairHistory(projectPath: string): DriftRepairHistoryLog {
+  return readHistory(repairHistoryPath(projectPath));
 }
 
 /**
@@ -408,6 +459,137 @@ export function applyRepairProposal(
     backupPath,
     historyPath,
     historyRecord: recordEntry,
+  };
+}
+
+/**
+ * Undo the most recent applied repair in place. Refuses stale projects where
+ * newer edits happened after the repair, and appends an undo record instead of
+ * erasing history. Undo is a single level per apply; a second undo refuses
+ * until a new repair is applied.
+ */
+export function undoLastRepair(
+  projectPathInput: string,
+  options: UndoRepairOptions = {},
+): UndoRepairResult {
+  const projectPath = resolve(projectPathInput);
+  const document = readProjectDocument(projectPath);
+  const currentDigest = projectDigest(document);
+  const historyPath = repairHistoryPath(projectPath);
+  const history = readHistory(historyPath);
+  const last = history.repairs[history.repairs.length - 1];
+  if (last === undefined) {
+    throw new DriftError('repair.nothing-to-undo', 'There is no recorded repair to undo.');
+  }
+  if (last.action !== 'apply') {
+    throw new DriftError('repair.nothing-to-undo', 'The last recorded repair is already undone.');
+  }
+  if (currentDigest !== last.resultDigest) {
+    throw new DriftError(
+      'repair.undo-stale',
+      'The project changed after the recorded repair; undo would overwrite newer edits.',
+    );
+  }
+  validateProposal(last.proposal);
+  const record = document as unknown as Record<string, unknown>;
+  const steps = record['steps'] as Array<Record<string, unknown>>;
+  const targetIndex = steps.findIndex((entry) => entry['id'] === last.stepId);
+  if (targetIndex < 0) {
+    throw new DriftError('repair.step-not-found', `Project has no step "${last.stepId}".`);
+  }
+  const preUndoBytes = readFileSync(projectPath);
+  let restoredDigest: string;
+  if (last.backupFile !== null) {
+    if (basename(last.backupFile) !== last.backupFile) {
+      throw new DriftError(
+        'repair.invalid-history',
+        'Repair backup name is not a plain file name.',
+      );
+    }
+    const backupPath = join(dirname(projectPath), last.backupFile);
+    assertRegularFile(backupPath, 'repair.unsafe-path', 'Repair backup');
+    const backupText = readFileSync(backupPath, 'utf8');
+    let restoredDocument: unknown;
+    try {
+      restoredDocument = JSON.parse(backupText) as unknown;
+    } catch (error) {
+      throw new DriftError(
+        'repair.invalid-history',
+        `Repair backup is not valid JSON: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+    validateProjectDocument(restoredDocument);
+    restoredDigest = projectDigest(restoredDocument);
+    if (restoredDigest !== last.sourceDigest) {
+      throw new DriftError(
+        'repair.undo-stale',
+        'The pre-repair backup does not match the digest recorded in the repair history.',
+      );
+    }
+    writeFileAtomic(projectPath, backupText);
+  } else {
+    const currentStep = steps[targetIndex]!;
+    for (const change of last.proposal.changes) {
+      if (JSON.stringify(currentStep[change.field]) !== JSON.stringify(change.after)) {
+        throw new DriftError(
+          'repair.undo-stale',
+          `Step "${last.stepId}" no longer matches the recorded repaired ${change.field}.`,
+        );
+      }
+    }
+    const restoredSteps = steps.map((entry, index) => {
+      if (index !== targetIndex) return entry;
+      const updated = { ...entry };
+      for (const change of last.proposal.changes) updated[change.field] = change.before;
+      return updated;
+    });
+    const nextDocument = { ...record, steps: restoredSteps };
+    validateProjectDocument(nextDocument);
+    restoredDigest = projectDigest(nextDocument);
+    if (restoredDigest !== last.sourceDigest) {
+      throw new DriftError(
+        'repair.undo-stale',
+        'Restoring the recorded changes does not reproduce the pre-repair project digest.',
+      );
+    }
+    writeFileAtomic(projectPath, `${JSON.stringify(nextDocument, null, 2)}\n`);
+  }
+  const now = options.now ?? new Date();
+  const recordEntry: DriftRepairHistoryRecord = {
+    action: 'undo',
+    appliedAt: now.toISOString(),
+    reviewer: normalizeOptionalString(options.reviewer),
+    stepId: last.stepId,
+    reason: normalizeOptionalString(options.reason) ?? `Undo repair for step "${last.stepId}".`,
+    sourceDigest: currentDigest,
+    resultDigest: restoredDigest,
+    backupFile: last.backupFile,
+    proposal: last.proposal,
+  };
+  try {
+    writeFileAtomic(
+      historyPath,
+      `${JSON.stringify(
+        {
+          schemaVersion: 1,
+          kind: DRIFT_REPAIR_HISTORY_KIND,
+          repairs: [...history.repairs, recordEntry],
+        },
+        null,
+        2,
+      )}\n`,
+    );
+  } catch (error) {
+    writeFileAtomic(projectPath, preUndoBytes);
+    throw error;
+  }
+  return {
+    projectPath,
+    restoredDigest,
+    reversedDigest: currentDigest,
+    historyPath,
+    historyRecord: recordEntry,
+    undoneRecord: last,
   };
 }
 

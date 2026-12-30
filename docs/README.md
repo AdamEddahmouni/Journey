@@ -162,6 +162,7 @@ the usage guides.
 | [Quality and validation](engineering/quality-and-validation.md)                       | current |
 | [Engineering](engineering/README.md)                                                  | current |
 | [Release and maintenance](engineering/release-and-maintenance.md)                     | current |
+| [Repair candidate evaluation](engineering/repair-candidate-evaluation.md)             | current |
 | [Development and verification resource profiles](engineering/resource-profiles.md)    | current |
 | [RFC and ADR process](engineering/rfc-and-adr-process.md)                             | current |
 | [Selective regeneration benchmarks](engineering/selective-regeneration-benchmarks.md) | current |
@@ -265,5 +266,5 @@ the usage guides.
 | [Example demonstration videos](../examples/videos/README.md)                       | current    |
 | [Tests](../tests/README.md)                                                        | current    |
 
-_120 documents listed, generated from [manifest.json](manifest.json). See that file for the 7 explicit exemptions._
+_121 documents listed, generated from [manifest.json](manifest.json). See that file for the 7 explicit exemptions._
 <!-- docs-catalog:end -->

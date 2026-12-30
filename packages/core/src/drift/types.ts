@@ -6,6 +6,7 @@
  * and tooling can classify a regression without parsing prose.
  */
 
+import type { ElementTarget } from '@journey/protocol';
 import type { CapturedFrame } from '../capture/index.js';
 import type { Timeline, TimelineEvent } from '../timeline.js';
 
@@ -15,6 +16,8 @@ export const DRIFT_COMPARISON_KIND = 'journey.drift.comparison' as const;
 export const DRIFT_REVIEWS_KIND = 'journey.drift.reviews' as const;
 export const DRIFT_REPAIR_PROPOSAL_KIND = 'journey.drift.repair-proposal' as const;
 export const DRIFT_REPAIR_HISTORY_KIND = 'journey.drift.repairs' as const;
+export const DRIFT_REPAIR_SNAPSHOT_KIND = 'journey.drift.repair-snapshot' as const;
+export const DRIFT_REPAIR_CANDIDATES_KIND = 'journey.drift.repair-candidates' as const;
 
 /** Largest share of a frame a set of reviewed masks may hide. */
 export const MAX_MASKED_AREA_RATIO = 0.2;
@@ -512,6 +515,16 @@ export interface DriftRepairChange {
   after: unknown;
 }
 
+/** How a candidate was chosen for a repair proposal. */
+export interface DriftRepairCandidateProvenance {
+  candidateId: string;
+  classification: DriftRepairClassification;
+  /** `high-confidence` is automatic; `reviewer-explicit` needed confirmation. */
+  selection: 'high-confidence' | 'reviewer-explicit';
+  score: number;
+  reasonCodes: string[];
+}
+
 /** A reviewable project repair proposal; never applied implicitly. */
 export interface DriftRepairProposal {
   schemaVersion: typeof DRIFT_SCHEMA_VERSION;
@@ -527,15 +540,19 @@ export interface DriftRepairProposal {
   proposedProjectDigest: string;
   proposedProjectIdentity: string;
   unifiedDiff: string;
+  /** Present when the replacement target came from candidate discovery. */
+  candidate?: DriftRepairCandidateProvenance | undefined;
 }
 
 export interface DriftRepairHistoryRecord {
-  action: 'apply';
+  action: 'apply' | 'undo';
   appliedAt: string;
   reviewer: string | null;
   stepId: string;
   reason: string;
+  /** Digest before the recorded action (post-repair for an undo). */
   sourceDigest: string;
+  /** Digest after the recorded action (pre-repair for an undo). */
   resultDigest: string;
   backupFile: string | null;
   proposal: DriftRepairProposal;
@@ -553,6 +570,7 @@ export interface RepairProposalOptions {
   url?: string;
   reason?: string | undefined;
   observedFailure?: DriftStepOutcome | null | undefined;
+  candidate?: DriftRepairCandidateProvenance | undefined;
   now?: Date | undefined;
 }
 
@@ -560,4 +578,189 @@ export interface ApplyRepairOptions {
   outPath: string;
   reviewer?: string | undefined;
   now?: Date | undefined;
+}
+
+export interface UndoRepairOptions {
+  reviewer?: string | undefined;
+  reason?: string | undefined;
+  now?: Date | undefined;
+}
+
+export interface UndoRepairResult {
+  projectPath: string;
+  restoredDigest: string;
+  reversedDigest: string;
+  historyPath: string;
+  historyRecord: DriftRepairHistoryRecord;
+  undoneRecord: DriftRepairHistoryRecord;
+}
+
+/** A bounded, sanitized observation of one interactive DOM element. */
+export interface DriftRepairBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface DriftRepairLandmark {
+  role: string;
+  name: string | null;
+}
+
+/** Only stable, allowlisted attributes are stored; never arbitrary values. */
+export interface DriftRepairAttributes {
+  id: string | null;
+  testId: string | null;
+  name: string | null;
+  placeholder: string | null;
+  hrefPath: string | null;
+  autocomplete: string | null;
+  controls: string | null;
+}
+
+export interface DriftRepairElement {
+  candidateId: string;
+  role: string;
+  name: string;
+  labelText: string | null;
+  visibleText: string;
+  tag: string;
+  inputType: string | null;
+  attributes: DriftRepairAttributes;
+  landmark: DriftRepairLandmark | null;
+  heading: string | null;
+  sectionPath: string[];
+  structuralPath: string;
+  domIndex: number;
+  bounds: DriftRepairBounds | null;
+  visible: boolean;
+  enabled: boolean;
+  occluded: boolean;
+  contextText: string | null;
+}
+
+/** A deterministic snapshot of candidate controls on the current page. */
+export interface DriftRepairSnapshot {
+  schemaVersion: typeof DRIFT_SCHEMA_VERSION;
+  kind: typeof DRIFT_REPAIR_SNAPSHOT_KIND;
+  url: string | null;
+  viewport: { width: number; height: number } | null;
+  elements: DriftRepairElement[];
+}
+
+/** Optional context about the element the original target resolved to. */
+export interface DriftRepairReference {
+  role?: string | null | undefined;
+  name?: string | null | undefined;
+  labelText?: string | null | undefined;
+  visibleText?: string | null | undefined;
+  tag?: string | null | undefined;
+  inputType?: string | null | undefined;
+  attributes?: Partial<DriftRepairAttributes> | null | undefined;
+  landmark?: DriftRepairLandmark | null | undefined;
+  heading?: string | null | undefined;
+  sectionPath?: readonly string[] | null | undefined;
+  structuralPath?: string | null | undefined;
+  bounds?: DriftRepairBounds | null | undefined;
+  domIndex?: number | null | undefined;
+}
+
+export type DriftRepairClassification = 'high-confidence' | 'ambiguous' | 'unsupported';
+export type DriftRepairCandidateConfidence = 'high' | 'medium' | 'low';
+
+export interface DriftRepairCandidateReason {
+  code: string;
+  message: string;
+  weight: number;
+}
+
+export interface DriftRepairCandidateEvidence {
+  role: string;
+  name: string;
+  tag: string;
+  visible: boolean;
+  enabled: boolean;
+  occluded: boolean;
+  attributes: DriftRepairAttributes;
+  landmark: DriftRepairLandmark | null;
+  heading: string | null;
+  sectionPath: string[];
+  bounds: DriftRepairBounds | null;
+  contextText: string | null;
+}
+
+export interface DriftRepairCandidate {
+  candidateId: string;
+  rank: number;
+  /** Null when no unique, protocol-valid locator can be derived. */
+  target: ElementTarget | null;
+  confidence: DriftRepairCandidateConfidence;
+  score: number;
+  reasons: DriftRepairCandidateReason[];
+  evidence: DriftRepairCandidateEvidence;
+}
+
+export interface DriftRepairExcludedElement {
+  candidateId: string;
+  role: string;
+  name: string;
+  reason: string;
+}
+
+export interface DriftRepairSummary {
+  elementsInspected: number;
+  eligible: number;
+  plausible: number;
+  high: number;
+  ambiguous: number;
+  topScore: number | null;
+  runnerUpScore: number | null;
+  margin: number | null;
+}
+
+export interface DriftRepairCandidates {
+  schemaVersion: typeof DRIFT_SCHEMA_VERSION;
+  kind: typeof DRIFT_REPAIR_CANDIDATES_KIND;
+  generatedAt: string;
+  stepId: string;
+  action: string;
+  originalTarget: ElementTarget | null;
+  classification: DriftRepairClassification;
+  recommendedCandidateId: string | null;
+  candidates: DriftRepairCandidate[];
+  excluded: DriftRepairExcludedElement[];
+  /** Hard blockers that forbid automatic and explicit candidate recovery. */
+  blockers: string[];
+  reasons: DriftReason[];
+  originalTargetStatus: 'present' | 'hidden' | 'ambiguous' | 'missing';
+  summary: DriftRepairSummary;
+}
+
+export interface RepairCandidateDiscoveryOptions {
+  stepId: string;
+  snapshot: DriftRepairSnapshot;
+  observedFailure?: DriftStepOutcome | null | undefined;
+  originalElement?: DriftRepairReference | null | undefined;
+  now?: Date | undefined;
+  maxCandidates?: number | undefined;
+}
+
+export interface RepairCandidateSelectionOptions {
+  /** Required to deliberately choose a non-high-confidence candidate. */
+  confirmAmbiguous?: boolean | undefined;
+}
+
+export interface DriftRepairRevalidation {
+  ok: boolean;
+  target: ElementTarget;
+  action: string | null;
+  matchCount: number;
+  matches: Array<{
+    candidateId: string;
+    visible: boolean;
+    enabled: boolean;
+    occluded: boolean;
+  }>;
+  reasons: DriftReason[];
 }

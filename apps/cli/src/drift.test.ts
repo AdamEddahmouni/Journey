@@ -600,3 +600,414 @@ describe('journey drift regenerate planning CLI', () => {
     expect(existsSync(outDir)).toBe(false);
   });
 });
+
+describe('journey drift intelligent repair CLI', () => {
+  const snapshotAttributes = (overrides: Record<string, string | null> = {}) => ({
+    id: null,
+    testId: null,
+    name: null,
+    placeholder: null,
+    hrefPath: null,
+    autocomplete: null,
+    controls: null,
+    ...overrides,
+  });
+
+  function snapshotButton(
+    candidateId: string,
+    name: string,
+    overrides: Record<string, unknown> = {},
+  ): Record<string, unknown> {
+    return {
+      candidateId,
+      role: 'button',
+      name,
+      visibleText: name,
+      tag: 'button',
+      attributes: snapshotAttributes(),
+      landmark: { role: 'main', name: null },
+      sectionPath: ['main'],
+      structuralPath: 'body > main > section > button',
+      domIndex: 0,
+      bounds: { x: 100, y: 100, width: 180, height: 40 },
+      visible: true,
+      enabled: true,
+      occluded: false,
+      ...overrides,
+    };
+  }
+
+  function writeSnapshot(path: string, elements: Array<Record<string, unknown>>): void {
+    writeFileSync(
+      path,
+      `${JSON.stringify(
+        {
+          schemaVersion: 1,
+          kind: 'journey.drift.repair-snapshot',
+          url: 'http://app.test/',
+          viewport: { width: 1440, height: 900 },
+          elements,
+        },
+        null,
+        2,
+      )}\n`,
+    );
+  }
+
+  function repairProject(dir: string): string {
+    const projectPath = join(dir, 'demo.journey.json');
+    writeFileSync(
+      projectPath,
+      `${JSON.stringify(
+        projectSchema.parse({
+          schemaVersion: 1,
+          name: 'Intelligent repair demo',
+          target: { url: 'http://app.test/' },
+          presentation: { width: 1920, height: 1080, fps: 30, theme: 'dark', motion: 'smooth' },
+          steps: [
+            { id: 'step-001', action: 'navigate', url: 'http://app.test/' },
+            {
+              id: 'step-002',
+              action: 'click',
+              target: { strategy: 'role', role: 'button', name: 'Show result' },
+            },
+          ],
+        }),
+        null,
+        2,
+      )}\n`,
+    );
+    return projectPath;
+  }
+
+  it('discovers, previews and applies a high-confidence snapshot candidate', async () => {
+    const dir = tempDir();
+    const projectPath = repairProject(dir);
+    const snapshotPath = join(dir, 'snapshot.json');
+    const snapshotOut = join(dir, 'snapshot-copy.json');
+    const repairedPath = join(dir, 'repaired.journey.json');
+    const resultFile = join(dir, 'repair-result.json');
+    writeSnapshot(snapshotPath, [
+      snapshotButton('cand-001', 'View result', {
+        attributes: snapshotAttributes({ id: 'refresh' }),
+      }),
+    ]);
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await run([
+      'drift',
+      'repair',
+      projectPath,
+      '--step',
+      'step-002',
+      '--snapshot',
+      snapshotPath,
+      '--snapshot-out',
+      snapshotOut,
+      '--json',
+    ]);
+    expect(process.exitCode).toBe(0);
+    const preview = loggedJson<{
+      applied: boolean;
+      candidateId: string | null;
+      selection: string | null;
+      discovery: { classification: string; recommendedCandidateId: string | null };
+      revalidation: { ok: boolean; matchCount: number } | null;
+      proposal: {
+        changes: Array<{ field: string; before: unknown; after: unknown }>;
+        candidate?: { candidateId: string; classification: string; selection: string };
+      } | null;
+    }>(log);
+    expect(preview.applied).toBe(false);
+    expect(preview.discovery.classification).toBe('high-confidence');
+    expect(preview.discovery.recommendedCandidateId).toBe('cand-001');
+    expect(preview.candidateId).toBe('cand-001');
+    expect(preview.selection).toBe('high-confidence');
+    expect(preview.revalidation).toMatchObject({ ok: true, matchCount: 1 });
+    expect(preview.proposal?.changes).toEqual([
+      {
+        field: 'target',
+        before: { strategy: 'role', role: 'button', name: 'Show result' },
+        after: { strategy: 'role', role: 'button', name: 'View result' },
+      },
+    ]);
+    expect(preview.proposal?.candidate).toMatchObject({
+      candidateId: 'cand-001',
+      classification: 'high-confidence',
+      selection: 'high-confidence',
+    });
+    expect(existsSync(snapshotOut)).toBe(true);
+    const saved = JSON.parse(readFileSync(snapshotOut, 'utf8')) as { kind: string };
+    expect(saved.kind).toBe('journey.drift.repair-snapshot');
+
+    log.mockClear();
+    await run([
+      'drift',
+      'repair',
+      projectPath,
+      '--step',
+      'step-002',
+      '--snapshot',
+      snapshotPath,
+      '--apply',
+      '--out',
+      repairedPath,
+      '--reviewer',
+      'Reviewer One',
+      '--result',
+      resultFile,
+      '--json',
+    ]);
+    expect(process.exitCode).toBe(0);
+    const applied = loggedJson<{
+      applied: boolean;
+      projectPath: string;
+      selection: string | null;
+      proposal: { candidate?: { selection: string } };
+    }>(log);
+    expect(applied.applied).toBe(true);
+    expect(applied.projectPath).toBe(repairedPath);
+    expect(applied.selection).toBe('high-confidence');
+    expect(applied.proposal.candidate?.selection).toBe('high-confidence');
+    expect(existsSync(resultFile)).toBe(true);
+    const updated = JSON.parse(readFileSync(repairedPath, 'utf8')) as {
+      steps: Array<{ target?: unknown }>;
+    };
+    expect(updated.steps[1]?.target).toEqual({
+      strategy: 'role',
+      role: 'button',
+      name: 'View result',
+    });
+    expect(existsSync(`${repairedPath}.repairs.json`)).toBe(true);
+  });
+
+  it('refuses auto-apply on ambiguous candidates and supports explicit confirmed selection', async () => {
+    const dir = tempDir();
+    const projectPath = repairProject(dir);
+    const snapshotPath = join(dir, 'ambiguous.json');
+    const repairedPath = join(dir, 'repaired.journey.json');
+    writeSnapshot(snapshotPath, [
+      snapshotButton('cand-001', 'View result', {
+        attributes: snapshotAttributes({ testId: 'view-a' }),
+        domIndex: 0,
+      }),
+      snapshotButton('cand-002', 'View result', {
+        attributes: snapshotAttributes({ testId: 'view-b' }),
+        domIndex: 1,
+        bounds: { x: 100, y: 300, width: 180, height: 40 },
+      }),
+    ]);
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await run([
+      'drift',
+      'repair',
+      projectPath,
+      '--step',
+      'step-002',
+      '--snapshot',
+      snapshotPath,
+      '--json',
+    ]);
+    expect(process.exitCode).toBe(0);
+    const preview = loggedJson<{
+      applied: boolean;
+      proposal: unknown;
+      revalidation: unknown;
+      discovery: {
+        classification: string;
+        recommendedCandidateId: string | null;
+        candidates: unknown[];
+      };
+    }>(log);
+    expect(preview.applied).toBe(false);
+    expect(preview.proposal).toBeNull();
+    expect(preview.revalidation).toBeNull();
+    expect(preview.discovery.classification).toBe('ambiguous');
+    expect(preview.discovery.recommendedCandidateId).toBeNull();
+    expect(preview.discovery.candidates).toHaveLength(2);
+
+    log.mockClear();
+    await run([
+      'drift',
+      'repair',
+      projectPath,
+      '--step',
+      'step-002',
+      '--snapshot',
+      snapshotPath,
+      '--apply',
+      '--out',
+      repairedPath,
+      '--json',
+    ]);
+    expect(process.exitCode).toBe(1);
+    expect(existsSync(repairedPath)).toBe(false);
+    const refused = loggedJson<{ applied: boolean; proposal: unknown }>(log);
+    expect(refused.applied).toBe(false);
+    expect(refused.proposal).toBeNull();
+
+    await expect(
+      run([
+        'drift',
+        'repair',
+        projectPath,
+        '--step',
+        'step-002',
+        '--snapshot',
+        snapshotPath,
+        '--candidate',
+        'cand-001',
+      ]),
+    ).rejects.toThrow(/confirmAmbiguous|ambiguous/i);
+
+    log.mockClear();
+    await run([
+      'drift',
+      'repair',
+      projectPath,
+      '--step',
+      'step-002',
+      '--snapshot',
+      snapshotPath,
+      '--candidate',
+      'cand-001',
+      '--confirm-ambiguous',
+      '--apply',
+      '--out',
+      repairedPath,
+      '--json',
+    ]);
+    expect(process.exitCode).toBe(0);
+    const confirmed = loggedJson<{
+      applied: boolean;
+      selection: string | null;
+      proposal: {
+        changes: Array<{ after: unknown }>;
+        candidate?: { classification: string; selection: string };
+      };
+    }>(log);
+    expect(confirmed.applied).toBe(true);
+    expect(confirmed.selection).toBe('reviewer-explicit');
+    expect(confirmed.proposal.changes[0]?.after).toEqual({
+      strategy: 'testId',
+      value: 'view-a',
+    });
+    expect(confirmed.proposal.candidate).toMatchObject({
+      classification: 'ambiguous',
+      selection: 'reviewer-explicit',
+    });
+  });
+
+  it('rejects conflicting discovery options', async () => {
+    const dir = tempDir();
+    const projectPath = repairProject(dir);
+    const snapshotPath = join(dir, 'snapshot.json');
+    writeSnapshot(snapshotPath, [snapshotButton('cand-001', 'View result')]);
+    await expect(
+      run(['drift', 'repair', projectPath, '--step', 'step-002', '--candidate', 'cand-001']),
+    ).rejects.toThrow(CliUsageError);
+    await expect(
+      run([
+        'drift',
+        'repair',
+        projectPath,
+        '--step',
+        'step-002',
+        '--discover',
+        '--snapshot',
+        snapshotPath,
+      ]),
+    ).rejects.toThrow(CliUsageError);
+    await expect(
+      run([
+        'drift',
+        'repair',
+        projectPath,
+        '--step',
+        'step-002',
+        '--snapshot',
+        snapshotPath,
+        '--target',
+        JSON.stringify({ strategy: 'role', role: 'button', name: 'View result' }),
+      ]),
+    ).rejects.toThrow(CliUsageError);
+    await expect(run(['drift', 'repair', projectPath, '--step', 'step-002'])).rejects.toThrow(
+      /Provide a replacement target or URL/,
+    );
+  });
+
+  it('lists repair history, undoes the last repair and refuses a second undo', async () => {
+    const dir = tempDir();
+    const projectPath = repairProject(dir);
+    const repairedPath = join(dir, 'repaired.journey.json');
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await run([
+      'drift',
+      'repair',
+      projectPath,
+      '--step',
+      'step-002',
+      '--role',
+      'button',
+      '--name',
+      'View result',
+      '--apply',
+      '--out',
+      repairedPath,
+      '--reviewer',
+      'Reviewer One',
+    ]);
+    expect(process.exitCode).toBe(0);
+
+    log.mockClear();
+    await run(['drift', 'repair-history', repairedPath, '--json']);
+    const historyBefore = loggedJson<{
+      repairs: Array<{ action: string; stepId: string }>;
+    }>(log);
+    expect(historyBefore.repairs.map((entry) => entry.action)).toEqual(['apply']);
+    expect(historyBefore.repairs[0]?.stepId).toBe('step-002');
+
+    log.mockClear();
+    await run([
+      'drift',
+      'repair-undo',
+      repairedPath,
+      '--reviewer',
+      'Reviewer Two',
+      '--reason',
+      'Reverted after review',
+      '--json',
+    ]);
+    expect(process.exitCode).toBe(0);
+    const undone = loggedJson<{
+      projectPath: string;
+      restoredDigest: string;
+      reversedDigest: string;
+      stepId: string;
+    }>(log);
+    expect(undone.projectPath).toBe(repairedPath);
+    expect(undone.stepId).toBe('step-002');
+    expect(undone.restoredDigest).not.toBe(undone.reversedDigest);
+    const reverted = JSON.parse(readFileSync(repairedPath, 'utf8')) as {
+      steps: Array<{ target?: unknown }>;
+    };
+    expect(reverted.steps[1]?.target).toEqual({
+      strategy: 'role',
+      role: 'button',
+      name: 'Show result',
+    });
+
+    log.mockClear();
+    await run(['drift', 'repair-history', repairedPath, '--json']);
+    const historyAfter = loggedJson<{ repairs: Array<{ action: string }> }>(log);
+    expect(historyAfter.repairs.map((entry) => entry.action)).toEqual(['apply', 'undo']);
+    await expect(run(['drift', 'repair-undo', repairedPath])).rejects.toThrow(
+      /already undone|nothing/i,
+    );
+  });
+});

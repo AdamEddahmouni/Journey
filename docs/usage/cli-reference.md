@@ -27,36 +27,38 @@ show whether a flag is active by default.
 
 ## Commands at a glance
 
-| Command                     | Purpose                                                           |
-| --------------------------- | ----------------------------------------------------------------- |
-| `init`                      | Write a minimal draft project                                     |
-| `demo`                      | Record and export the bundled Signal sample (`--serve` serves it) |
-| `discover <url>`            | Inspect an application and print its map                          |
-| `plan <url>`                | Generate a demonstration sequence into a project file             |
-| `validate <file>`           | Validate a project against the protocol and semantic rules        |
-| `preview <file>`            | Execute a project in a visible browser without recording          |
-| `record <file>`             | Execute, capture and export a demonstration                       |
-| `batch <config>`            | Record several projects from a JSON batch config                  |
-| `drift baseline <run>`      | Create a content-stable drift baseline from a run                 |
-| `drift compare <run>`       | Compare a run with a baseline; write JSON and an HTML report      |
-| `drift accept <run>`        | Accept a reviewed run as the new baseline (keeps a rollback copy) |
-| `drift rollback`            | Restore the previous baseline preserved by the last acceptance    |
-| `drift repair <project>`    | Preview or apply a reviewed replacement target for a step         |
-| `export <run>`              | Re-compose an existing run into MP4, WebM or GIF                  |
-| `verify <file>`             | Decode a finished video and verify its shape and timing           |
-| `schema`                    | Print the JSON Schema for a project format                        |
-| `captions <input>`          | Export SRT or WebVTT captions from a run or composition           |
-| `completions <shell>`       | Print or write a bash, zsh or fish completion script              |
-| `compose <file>`            | Render a multi-clip composition document (experimental)           |
-| `generate <url>`            | Plan, confirm, then record in one step                            |
-| `present <file>`            | Present a project step by step in a real browser                  |
-| `mcp`                       | Serve bounded Journey operations over MCP stdio                   |
-| `studio`                    | Launch Studio                                                     |
-| `agent <instruction>`       | Run a bounded desktop agent session (experimental)                |
-| `doctor [project]`          | Diagnose dependencies and optionally validate a project           |
-| `session save <url>`        | Sign in and save authorized browser session state                 |
-| `session clear <file>`      | Delete a saved session file (does not sign out the app)           |
-| `session project <session>` | Project a recorded desktop session into a v2 project/run          |
+| Command                          | Purpose                                                           |
+| -------------------------------- | ----------------------------------------------------------------- |
+| `init`                           | Write a minimal draft project                                     |
+| `demo`                           | Record and export the bundled Signal sample (`--serve` serves it) |
+| `discover <url>`                 | Inspect an application and print its map                          |
+| `plan <url>`                     | Generate a demonstration sequence into a project file             |
+| `validate <file>`                | Validate a project against the protocol and semantic rules        |
+| `preview <file>`                 | Execute a project in a visible browser without recording          |
+| `record <file>`                  | Execute, capture and export a demonstration                       |
+| `batch <config>`                 | Record several projects from a JSON batch config                  |
+| `drift baseline <run>`           | Create a content-stable drift baseline from a run                 |
+| `drift compare <run>`            | Compare a run with a baseline; write JSON and an HTML report      |
+| `drift accept <run>`             | Accept a reviewed run as the new baseline (keeps a rollback copy) |
+| `drift rollback`                 | Restore the previous baseline preserved by the last acceptance    |
+| `drift repair <project>`         | Preview or apply a reviewed replacement target for a step         |
+| `drift repair-undo <project>`    | Undo the last applied repair and append an undo record            |
+| `drift repair-history <project>` | Show recorded apply and undo history for a project                |
+| `export <run>`                   | Re-compose an existing run into MP4, WebM or GIF                  |
+| `verify <file>`                  | Decode a finished video and verify its shape and timing           |
+| `schema`                         | Print the JSON Schema for a project format                        |
+| `captions <input>`               | Export SRT or WebVTT captions from a run or composition           |
+| `completions <shell>`            | Print or write a bash, zsh or fish completion script              |
+| `compose <file>`                 | Render a multi-clip composition document (experimental)           |
+| `generate <url>`                 | Plan, confirm, then record in one step                            |
+| `present <file>`                 | Present a project step by step in a real browser                  |
+| `mcp`                            | Serve bounded Journey operations over MCP stdio                   |
+| `studio`                         | Launch Studio                                                     |
+| `agent <instruction>`            | Run a bounded desktop agent session (experimental)                |
+| `doctor [project]`               | Diagnose dependencies and optionally validate a project           |
+| `session save <url>`             | Sign in and save authorized browser session state                 |
+| `session clear <file>`           | Delete a saved session file (does not sign out the app)           |
+| `session project <session>`      | Project a recorded desktop session into a v2 project/run          |
 
 The project commands `init`, `plan`, `generate`, `validate`, `preview`, `record`, `present` and
 `doctor [project]` read or write browser schema version 1 only. `session project` writes desktop
@@ -545,6 +547,11 @@ journey drift compare artifacts/runs/<candidate> --baseline drift-baseline \
 journey drift repair demo.journey.json --step step-002 --run artifacts/runs/<failed> \
   --role button --name "View result" --apply --out repaired.journey.json \
   --reviewer "Reviewer name"
+journey drift repair demo.journey.json --step step-002 --run artifacts/runs/<failed> \
+  --discover --apply --out repaired.journey.json --reviewer "Reviewer name"
+journey drift repair demo.journey.json --step step-002 --snapshot snapshot.json --json
+journey drift repair-undo repaired.journey.json --reviewer "Reviewer name"
+journey drift repair-history repaired.journey.json --json
 journey drift accept artifacts/runs/<regenerated> --baseline drift-baseline \
   --reviewer "Reviewer name" --note "Reviewed changed target"
 journey drift rollback --baseline drift-baseline --reviewer "Reviewer name"
@@ -577,6 +584,28 @@ journey drift regenerate artifacts/runs/<source> --project repaired.journey.json
   next to the project. `--run` attaches the observed failed outcome with redacted text. `--target`
   accepts a JSON target, or use one shorthand (`--role` with `--name`, `--label`, `--heading`,
   `--selector`, `--text` or `--test-id`); navigate steps take `--url`.
+- **Intelligent repair candidates**: `--discover` opens the current application in Chromium, runs
+  the steps before the affected step through the validated Actor under the safety policy (the
+  failed step is not executed), and captures a bounded snapshot. `--snapshot <file>` runs the same
+  deterministic ranking from a saved snapshot without a browser; `--original-snapshot <file>` adds
+  landmark, heading, structural and position context from the previous application state;
+  `--snapshot-out <file>` writes the sanitized snapshot. Ranked candidates explain matches on
+  accessible role and name, related wording, stable attributes, landmark and heading context,
+  relative position, structure, previous interactions and expected outcomes. Results are
+  `high-confidence` (unique, well-supported, clear margin), `ambiguous` (needs reviewer choice) or
+  `unsupported` (no identity anchor, hidden or disabled controls, present target, wrong-outcome
+  failure, or an action without a target). Only a high-confidence candidate is proposed
+  automatically. An ambiguous choice requires `--candidate <id>` with `--confirm-ambiguous`; a
+  candidate without a unique protocol-valid locator is never selectable. Every chosen target is
+  revalidated against the observed snapshot as exactly one visible, actionable match before a
+  proposal or write. `--allow-consequential-actions` is explicit for prior discovery steps;
+  discovery never inherits consequential permissions or bypasses containment.
+- **Repair history and undo**: `journey drift repair-undo <project>` restores the previous project
+  content and digest, using the pre-repair backup when one exists or reversing the recorded changes
+  otherwise, refuses stale projects with newer edits, and appends an undo record.
+  `journey drift repair-history <project>` lists apply and undo records. A second undo refuses
+  until another repair is applied. After applying a repair, `journey drift regenerate` performs a
+  safe fresh replay that reuses only proven-independent scenes and falls back to full replay.
 - **Selective regeneration**: `journey drift regenerate <source> --project <repaired>` splits the
   project into scenes from `step.scene` labels (or navigation boundaries when labels are absent).
   A scene may be reused or recaptured only when it starts with an explicit `navigate` step, no
@@ -686,25 +715,52 @@ Restore the previous baseline preserved by the last acceptance.
 
 Preview or apply a reviewed replacement target for an affected project step.
 
-| Option                 | Default       | Meaning                                                         |
-| ---------------------- | ------------- | --------------------------------------------------------------- |
-| `--step <id>`          | detected      | affected project step id                                        |
-| `--target <json>`      | none          | replacement target as a JSON object                             |
-| `--role <role>`        | none          | shorthand target role, with `--name`                            |
-| `--name <name>`        | none          | accessible name for `--role`, `--label` or `--heading`          |
-| `--label <name>`       | none          | shorthand label target                                          |
-| `--heading <name>`     | none          | shorthand heading target                                        |
-| `--selector <css>`     | none          | shorthand CSS selector target                                   |
-| `--text <text>`        | none          | shorthand text target                                           |
-| `--test-id <value>`    | none          | shorthand test id target                                        |
-| `--url <url>`          | none          | replacement URL for a navigate step                             |
-| `--reason <text>`      | none          | reason for the repair                                           |
-| `--run <candidateRun>` | none          | failed candidate run whose observed outcome explains the repair |
-| `--apply`              | off           | write the repaired project and repair history                   |
-| `--out <file>`         | input project | output project path for `--apply`                               |
-| `--reviewer <name>`    | none          | reviewer name recorded in repair history                        |
-| `--result <file>`      | none          | write the structured repair result JSON to this file            |
-| `--json`               | off           | print the repair result as JSON                                 |
+| Option                          | Default       | Meaning                                                                  |
+| ------------------------------- | ------------- | ------------------------------------------------------------------------ |
+| `--step <id>`                   | detected      | affected project step id                                                 |
+| `--target <json>`               | none          | replacement target as a JSON object                                      |
+| `--role <role>`                 | none          | shorthand target role, with `--name`                                     |
+| `--name <name>`                 | none          | accessible name for `--role`, `--label` or `--heading`                   |
+| `--label <name>`                | none          | shorthand label target                                                   |
+| `--heading <name>`              | none          | shorthand heading target                                                 |
+| `--selector <css>`              | none          | shorthand CSS selector target                                            |
+| `--text <text>`                 | none          | shorthand text target                                                    |
+| `--test-id <value>`             | none          | shorthand test id target                                                 |
+| `--url <url>`                   | none          | replacement URL for a navigate step                                      |
+| `--reason <text>`               | none          | reason for the repair                                                    |
+| `--run <candidateRun>`          | none          | failed candidate run whose observed outcome explains the repair          |
+| `--discover`                    | off           | inspect the current application state in Chromium for ranked candidates  |
+| `--snapshot <file>`             | none          | discover ranked candidates from a saved repair snapshot JSON file        |
+| `--original-snapshot <file>`    | none          | previous application snapshot used for context                           |
+| `--snapshot-out <file>`         | none          | write the bounded sanitized repair snapshot used for discovery           |
+| `--candidate <id>`              | none          | select a discovered candidate explicitly                                 |
+| `--confirm-ambiguous`           | off           | confirm explicit selection of an ambiguous or lower-confidence candidate |
+| `--allow-consequential-actions` | off           | allow prior discovery steps to perform consequential actions             |
+| `--apply`                       | off           | write the repaired project and repair history                            |
+| `--out <file>`                  | input project | output project path for `--apply`                                        |
+| `--reviewer <name>`             | none          | reviewer name recorded in repair history                                 |
+| `--result <file>`               | none          | write the structured repair result JSON to this file                     |
+| `--json`                        | off           | print the repair result as JSON                                          |
+
+### `drift repair-undo <project>`
+
+Undo the most recently applied repair in place and append an undo record. Refuses stale projects
+where newer edits happened after the repair.
+
+| Option              | Default | Meaning                                         |
+| ------------------- | ------- | ----------------------------------------------- |
+| `--reviewer <name>` | none    | reviewer name recorded in repair history        |
+| `--reason <text>`   | none    | reason for the undo                             |
+| `--result <file>`   | none    | write the structured undo result JSON to a file |
+| `--json`            | off     | print the undo result as JSON                   |
+
+### `drift repair-history <project>`
+
+Show the recorded apply and undo history for a project.
+
+| Option   | Default | Meaning                          |
+| -------- | ------- | -------------------------------- |
+| `--json` | off     | print the repair history as JSON |
 
 ### `drift regenerate <run>`
 

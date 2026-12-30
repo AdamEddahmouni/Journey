@@ -12,17 +12,31 @@ import {
   acceptBaseline,
   applyRepairProposal,
   buildRepairProposal,
+  buildRepairProposalFromCandidate,
   regenerateSelectively,
   compareRunToBaseline,
   createBaseline,
+  discoverRepairCandidates,
+  discoverRepairCandidatesLive,
   DriftError,
   observedFailureForStep,
+  originalElementForTarget,
+  parseRepairSnapshot,
+  readRepairHistory,
   readRepairProject,
+  repairHistoryPath,
+  revalidateRepairTarget,
   rollbackBaseline,
+  selectRepairCandidate,
+  undoLastRepair,
   writeDriftReport,
   writeFileAtomic,
   type DriftMask,
   type DriftMetadataInput,
+  type DriftRepairCandidate,
+  type DriftRepairCandidates,
+  type DriftRepairRevalidation,
+  type DriftRepairSnapshot,
   type DriftStepOutcome,
 } from '@journey/core';
 import type { Command } from 'commander';
@@ -62,6 +76,13 @@ interface RepairOptions extends JsonOption, ResultFileOption {
   apply?: boolean | undefined;
   out?: string | undefined;
   reviewer?: string | undefined;
+  discover?: boolean | undefined;
+  snapshot?: string | undefined;
+  originalSnapshot?: string | undefined;
+  snapshotOut?: string | undefined;
+  candidate?: string | undefined;
+  confirmAmbiguous?: boolean | undefined;
+  allowConsequentialActions?: boolean | undefined;
 }
 
 interface MaskOptions {
@@ -563,6 +584,28 @@ export function registerDriftCommands(program: Command, runtime: CliRuntime): vo
       '--run <candidateRun>',
       'failed candidate run whose observed outcome explains the repair',
     )
+    .option('--discover', 'inspect the current application state in Chromium for ranked candidates')
+    .option(
+      '--snapshot <file>',
+      'discover ranked candidates from a saved repair snapshot JSON instead of a browser',
+    )
+    .option(
+      '--original-snapshot <file>',
+      'previous application snapshot used for landmark, heading and position context',
+    )
+    .option(
+      '--snapshot-out <file>',
+      'write the bounded sanitized repair snapshot used for discovery',
+    )
+    .option('--candidate <id>', 'select a discovered candidate explicitly')
+    .option(
+      '--confirm-ambiguous',
+      'confirm explicit selection of an ambiguous or lower-confidence candidate',
+    )
+    .option(
+      '--allow-consequential-actions',
+      'allow prior discovery steps to perform consequential actions',
+    )
     .option('--apply', 'write the repaired project and repair history')
     .option(
       '--out <file>',
@@ -573,11 +616,173 @@ export function registerDriftCommands(program: Command, runtime: CliRuntime): vo
     .option('--json', 'print the repair result as JSON')
     .action(async (projectPath: string, options: RepairOptions) => {
       const parsedTarget = parseRepairTarget(options);
+      const explicitTarget = parsedTarget !== undefined || options.url !== undefined;
+      const discoverMode = options.discover === true;
+      const snapshotMode = options.snapshot !== undefined;
+      const discoveryMode = discoverMode || snapshotMode;
+      if (discoverMode && snapshotMode) {
+        throw new CliUsageError('Use either --discover or --snapshot, not both.');
+      }
+      if (discoveryMode && explicitTarget) {
+        throw new CliUsageError('Use explicit target options or --discover/--snapshot, not both.');
+      }
+      if (
+        (options.candidate !== undefined ||
+          options.confirmAmbiguous === true ||
+          options.originalSnapshot !== undefined ||
+          options.snapshotOut !== undefined) &&
+        !discoveryMode
+      ) {
+        throw new CliUsageError(
+          '--candidate, --confirm-ambiguous, --original-snapshot and --snapshot-out require --discover or --snapshot.',
+        );
+      }
+      if (options.allowConsequentialActions === true && !discoverMode) {
+        throw new CliUsageError('--allow-consequential-actions requires --discover.');
+      }
       const project = readRepairProject(projectPath);
       const observedFailure =
         options.run === undefined
           ? null
           : observedFailureForStep(assertRunDir(options.run), options.step);
+      if (discoveryMode) {
+        const stepRecord = readProjectStep(project, options.step);
+        const originalSnapshot =
+          options.originalSnapshot === undefined
+            ? null
+            : readDiscoverySnapshot(options.originalSnapshot, 'original repair snapshot');
+        const originalElement =
+          originalSnapshot !== null && stepRecord.target !== undefined
+            ? originalElementForTarget(originalSnapshot, stepRecord.target)
+            : null;
+        let discovery: DriftRepairCandidates;
+        let snapshot: DriftRepairSnapshot;
+        if (discoverMode) {
+          const live = await discoverRepairCandidatesLive(project, {
+            stepId: options.step,
+            ...(observedFailure === null ? {} : { observedFailure }),
+            ...(originalElement === null ? {} : { originalElement }),
+            allowConsequentialActions: options.allowConsequentialActions === true,
+          });
+          discovery = live.discovery;
+          snapshot = live.snapshot;
+        } else {
+          snapshot = readDiscoverySnapshot(options.snapshot!, 'repair snapshot');
+          discovery = discoverRepairCandidates(project, {
+            stepId: options.step,
+            snapshot,
+            ...(observedFailure === null ? {} : { observedFailure }),
+            ...(originalElement === null ? {} : { originalElement }),
+          });
+        }
+        if (options.snapshotOut !== undefined) writeResultFile(options.snapshotOut, snapshot);
+        let chosen: DriftRepairCandidate | null = null;
+        if (options.candidate !== undefined) {
+          chosen = selectRepairCandidate(discovery, options.candidate, {
+            ...(options.confirmAmbiguous === true ? { confirmAmbiguous: true } : {}),
+          });
+        } else if (
+          discovery.classification === 'high-confidence' &&
+          discovery.recommendedCandidateId !== null
+        ) {
+          chosen = selectRepairCandidate(discovery, discovery.recommendedCandidateId);
+        }
+        let revalidation: DriftRepairRevalidation | null = null;
+        let proposal: ReturnType<typeof buildRepairProposalFromCandidate> | null = null;
+        if (chosen !== null && chosen.target !== null) {
+          revalidation = revalidateRepairTarget(chosen.target, snapshot, {
+            action: stepRecord.action,
+            candidateId: chosen.candidateId,
+          });
+          if (!revalidation.ok) {
+            throw new DriftError(
+              'repair.revalidation-failed',
+              `Candidate "${chosen.candidateId}" failed revalidation: ${revalidation.reasons.map((reason) => reason.message).join(' ')}`,
+            );
+          }
+          proposal = buildRepairProposalFromCandidate(project, discovery, chosen.candidateId, {
+            ...(options.confirmAmbiguous === true ? { confirmAmbiguous: true } : {}),
+            ...(options.reason === undefined ? {} : { reason: options.reason }),
+            observedFailure,
+          });
+        }
+        const selection =
+          chosen === null
+            ? null
+            : discovery.classification === 'high-confidence' &&
+                discovery.recommendedCandidateId === chosen.candidateId
+              ? 'high-confidence'
+              : 'reviewer-explicit';
+        const baseResult = {
+          projectPath: resolve(projectPath),
+          discovery,
+          proposal,
+          revalidation,
+          candidateId: chosen?.candidateId ?? null,
+          selection,
+        };
+        if (options.apply === true) {
+          if (proposal === null) {
+            const message =
+              discovery.classification === 'ambiguous'
+                ? `Step "${options.step}" has ambiguous repair candidates; select one with --candidate <id> --confirm-ambiguous before applying.`
+                : `No automatic repair candidate is available for step "${options.step}": ${discovery.reasons.map((reason) => reason.message).join(' ')}`;
+            const refused = { applied: false, ...baseResult };
+            runtime.info(message);
+            if (options.result !== undefined) writeResultFile(options.result, refused);
+            printJson(runtime, options.json, refused);
+            runtime.report('drift repair', {
+              ok: false,
+              error: new Error(message),
+              result: refused,
+            });
+            return;
+          }
+          const outPath = resolve(options.out ?? projectPath);
+          const applied = applyRepairProposal(projectPath, proposal, {
+            outPath,
+            ...(options.reviewer === undefined ? {} : { reviewer: options.reviewer }),
+          });
+          const result = {
+            applied: true,
+            projectPath: applied.projectPath,
+            backupPath: applied.backupPath,
+            historyPath: applied.historyPath,
+            proposal: applied.proposal,
+            discovery,
+            revalidation,
+            candidateId: chosen?.candidateId ?? null,
+            selection,
+          };
+          if (options.result !== undefined) writeResultFile(options.result, result);
+          runtime.info(`Applied repair to step ${options.step} at ${applied.projectPath}`);
+          runtime.info(proposal.unifiedDiff);
+          printJson(runtime, options.json, result);
+          runtime.report('drift repair', { ok: true, result });
+          return;
+        }
+        const previewResult = { applied: false, ...baseResult };
+        if (options.result !== undefined) writeResultFile(options.result, previewResult);
+        runtime.info(`Repair discovery: ${discovery.classification} for step ${options.step}`);
+        runtime.info(
+          `  inspected ${discovery.summary.elementsInspected} element(s), ${discovery.candidates.length} ranked candidate(s)`,
+        );
+        for (const candidate of discovery.candidates.slice(0, 5)) {
+          runtime.info(
+            `  ${candidate.rank}. ${candidate.candidateId} ${candidate.evidence.role} "${candidate.evidence.name}" · score ${candidate.score} · ${candidate.confidence}${candidate.target === null ? ' · no unique target' : ''}`,
+          );
+        }
+        for (const reason of discovery.reasons) runtime.info(`  ${reason.code}: ${reason.message}`);
+        if (proposal !== null) runtime.info(proposal.unifiedDiff);
+        printJson(runtime, options.json, previewResult);
+        runtime.report('drift repair', { ok: true, result: previewResult });
+        return;
+      }
+      if (parsedTarget === undefined && options.url === undefined) {
+        throw new CliUsageError(
+          'Provide a replacement target or URL, or use --discover/--snapshot to find candidates.',
+        );
+      }
       const proposal = buildRepairProposal(project, {
         stepId: options.step,
         ...(parsedTarget === undefined ? {} : { target: parsedTarget }),
@@ -615,6 +820,66 @@ export function registerDriftCommands(program: Command, runtime: CliRuntime): vo
       runtime.info(proposal.unifiedDiff);
       printJson(runtime, options.json, result);
       runtime.report('drift repair', { ok: true, result });
+    });
+
+  drift
+    .command('repair-undo <project>')
+    .description('Undo the most recently applied repair in place and append an undo record')
+    .option('--reviewer <name>', 'reviewer name recorded in repair history')
+    .option('--reason <text>', 'reason for the undo')
+    .option('--result <file>', 'write the structured undo result JSON to this file')
+    .option('--json', 'print the undo result as JSON')
+    .action(
+      async (
+        projectPath: string,
+        options: {
+          reviewer?: string | undefined;
+          reason?: string | undefined;
+          result?: string | undefined;
+          json?: boolean | undefined;
+        },
+      ) => {
+        const undone = undoLastRepair(projectPath, {
+          ...(options.reviewer === undefined ? {} : { reviewer: options.reviewer }),
+          ...(options.reason === undefined ? {} : { reason: options.reason }),
+        });
+        const result = {
+          projectPath: undone.projectPath,
+          restoredDigest: undone.restoredDigest,
+          reversedDigest: undone.reversedDigest,
+          historyPath: undone.historyPath,
+          undoneAt: undone.historyRecord.appliedAt,
+          stepId: undone.undoneRecord.stepId,
+        };
+        if (options.result !== undefined) writeResultFile(options.result, result);
+        runtime.info(
+          `Undid repair for step ${undone.undoneRecord.stepId} at ${undone.projectPath}`,
+        );
+        printJson(runtime, options.json, result);
+        runtime.report('drift repair-undo', { ok: true, result });
+      },
+    );
+
+  drift
+    .command('repair-history <project>')
+    .description('Show the recorded apply and undo history for a project')
+    .option('--json', 'print the repair history as JSON')
+    .action(async (projectPath: string, options: JsonOption) => {
+      const resolved = resolve(projectPath);
+      const history = readRepairHistory(resolved);
+      const result = {
+        projectPath: resolved,
+        historyPath: repairHistoryPath(resolved),
+        repairs: history.repairs,
+      };
+      runtime.info(`${history.repairs.length} recorded repair action(s) for ${resolved}`);
+      for (const entry of history.repairs) {
+        runtime.info(
+          `  ${entry.appliedAt} ${entry.action} ${entry.stepId} -> ${entry.resultDigest.slice(0, 12)}`,
+        );
+      }
+      printJson(runtime, options.json, result);
+      runtime.report('drift repair-history', { ok: true, result });
     });
 
   drift
@@ -663,6 +928,47 @@ export function registerDriftCommands(program: Command, runtime: CliRuntime): vo
       printJson(runtime, options.json, result);
       runtime.report('drift regenerate', { ok: true, result });
     });
+}
+
+function readDiscoverySnapshot(path: string, label: string): DriftRepairSnapshot {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(readFileSync(resolve(path), 'utf8')) as unknown;
+  } catch (error) {
+    throw new CliUsageError(
+      `Could not read ${label} "${path}": ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+  return parseRepairSnapshot(raw);
+}
+
+function readProjectStep(
+  project: Record<string, unknown>,
+  stepId: string,
+): { action: string; target?: unknown } {
+  const steps = project['steps'];
+  if (!Array.isArray(steps)) {
+    throw new DriftError('repair.invalid-project', 'Project file has no steps array.');
+  }
+  const trimmed = stepId.trim();
+  for (const entry of steps) {
+    if (
+      typeof entry === 'object' &&
+      entry !== null &&
+      !Array.isArray(entry) &&
+      (entry as { id?: unknown }).id === trimmed
+    ) {
+      const record = entry as { action?: unknown; target?: unknown };
+      if (typeof record.action !== 'string' || record.action.trim() === '') {
+        throw new DriftError('repair.invalid-project', `Step "${trimmed}" has no action.`);
+      }
+      return {
+        action: record.action,
+        ...(record.target === undefined ? {} : { target: record.target }),
+      };
+    }
+  }
+  throw new DriftError('repair.step-not-found', `Project has no step "${trimmed}".`);
 }
 
 function parseRepairTarget(options: RepairOptions): unknown {
