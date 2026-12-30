@@ -7,6 +7,8 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
@@ -87,10 +89,27 @@ function repairSnapshot(names: string[]) {
   };
 }
 
+function fixturePage(buttonName: string): string {
+  return `<!doctype html>
+<html lang="en">
+  <head><meta charset="utf-8" /><title>Candidate repair fixture</title></head>
+  <body><main><section><p>Choose a result to continue.</p><button type="button">${buttonName}</button></section></main></body>
+</html>`;
+}
+
+async function listenFixture(server: Server): Promise<number> {
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => resolve());
+  });
+  return (server.address() as AddressInfo).port;
+}
+
 describe('Studio drift workspace API', () => {
   let app: FastifyInstance | undefined;
   let directory: string | undefined;
   let token = '';
+  const fixtureServers: Server[] = [];
 
   async function setup(): Promise<FastifyInstance> {
     directory = mkdtempSync(join(tmpdir(), 'journey-studio-drift-'));
@@ -184,6 +203,12 @@ describe('Studio drift workspace API', () => {
   afterEach(async () => {
     if (app) await app.close();
     app = undefined;
+    for (const server of fixtureServers.splice(0)) {
+      if (!server.listening) continue;
+      await new Promise<void>((resolve, reject) => {
+        server.close((error?: Error) => (error ? reject(error) : resolve()));
+      });
+    }
     if (directory) rmSync(directory, { recursive: true, force: true });
     directory = undefined;
     token = '';
@@ -450,9 +475,20 @@ describe('Studio drift workspace API', () => {
     await setup();
     await createBaseline();
     const projectPath = join(directory!, 'runs', 'changed-run', 'demo.journey.json');
+    let buttonName = 'View result';
+    const fixture = createServer((_request, response) => {
+      response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      response.end(fixturePage(buttonName));
+    });
+    const port = await listenFixture(fixture);
+    fixtureServers.push(fixture);
+    const fixtureUrl = `http://127.0.0.1:${port}/`;
     const initial = JSON.parse(readFileSync(projectPath, 'utf8')) as {
-      steps: Array<{ target?: { name?: string } }>;
+      target: { url: string };
+      steps: Array<{ url?: string; target?: { name?: string } }>;
     };
+    initial.target.url = fixtureUrl;
+    initial.steps[0]!.url = fixtureUrl;
     initial.steps[1]!.target!.name = 'Show result';
     writeFileSync(projectPath, JSON.stringify(initial));
     const snapshot = repairSnapshot(['View result']);
@@ -503,29 +539,28 @@ describe('Studio drift workspace API', () => {
       runId: 'changed-run',
       stepId: 'step-002',
       proposal,
-      snapshot,
     });
     expect(unconfirmed.statusCode).toBe(409);
     expect(unconfirmed.json()).toMatchObject({ requiresConfirmation: true });
     expect(existsSync(join(directory!, 'drift', 'repairs'))).toBe(false);
 
-    // A fresh snapshot that no longer contains the chosen target is refused.
+    // The live application changed and no longer contains the chosen target.
+    buttonName = 'Different control';
     const staleTarget = await post('/api/drift/baselines/main/repair/candidates/apply', {
       runId: 'changed-run',
       stepId: 'step-002',
       proposal,
-      snapshot: repairSnapshot(['Different control']),
       confirmApply: true,
     });
     expect(staleTarget.statusCode).toBe(409);
     expect(staleTarget.json()).toMatchObject({ code: 'repair.revalidation-failed' });
     expect(existsSync(join(directory!, 'drift', 'repairs'))).toBe(false);
 
+    buttonName = 'View result';
     const appliedResponse = await post('/api/drift/baselines/main/repair/candidates/apply', {
       runId: 'changed-run',
       stepId: 'step-002',
       proposal,
-      snapshot,
       reviewer: 'Candidate Reviewer',
       confirmApply: true,
     });
@@ -596,7 +631,6 @@ describe('Studio drift workspace API', () => {
       runId: 'changed-run',
       stepId: 'step-002',
       proposal,
-      snapshot,
       confirmApply: true,
     });
     expect(stale.statusCode).toBe(409);

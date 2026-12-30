@@ -329,8 +329,6 @@ export interface DriftRepairCandidateApplyRequest {
   stepId: string;
   baselineStepId?: string | undefined;
   proposal: DriftRepairProposal;
-  /** Optional fresh bounded snapshot for deterministic callers; omitted for live revalidation. */
-  snapshot?: unknown;
   reviewer?: string | undefined;
   confirmApply?: boolean | undefined;
 }

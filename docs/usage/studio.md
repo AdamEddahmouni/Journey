@@ -299,12 +299,13 @@ rate limits and path containment as the rest of Studio.
    application state for deterministic ranked replacement candidates. Review confidence,
    ambiguity, score, evidence, explanations and original versus proposed targets, then select a
    candidate explicitly. The top-scoring candidate is never selected or applied automatically;
-   ambiguous or non-high-confidence choices need an additional explicit confirmation and an
-   unconfirmed API request is refused. **Preview candidate repair** shows the exact project diff
+   ambiguous, non-recommended or non-high-confidence choices need an additional explicit
+   confirmation and an unconfirmed API request is refused. **Preview candidate repair** shows the exact project diff
    and provenance. **Apply candidate repair** requires a confirmation checkbox and the server
-   revalidates the chosen target against the current application immediately before writing; a
-   missing, duplicated, hidden or mismatched target and a changed source project are refused as
-   stale. Applied copies can be undone from **Undo a repaired copy** with confirmation; undo
+   always runs fresh live discovery and revalidates the chosen target against the current
+   application immediately before writing (client snapshots are accepted only for discovery and
+   preview); a missing, duplicated, hidden or mismatched target and a changed source project are
+   refused as stale. Applied copies can be undone from **Undo a repaired copy** with confirmation; undo
    appends to history and refuses if the repaired copy changed afterwards. Repair history stays
    visible under the baseline.
 5. **Manual repair.** Choose a replacement target (accessible role and name, label, heading, CSS

@@ -232,7 +232,7 @@ export function CandidateRepairPanel({
   const previewCandidate = async (): Promise<void> => {
     if (discovery === null || selectedId === '' || blocked || previewing) return;
     if (requiresExplicitConfirmation && !confirmAmbiguous) {
-      setError('Confirm the non-high-confidence candidate explicitly before previewing.');
+      setError('Confirm this explicit candidate selection before previewing.');
       return;
     }
     setPreviewing(true);
@@ -445,7 +445,7 @@ export function CandidateRepairPanel({
                       setConfirmApply(false);
                     }}
                   />
-                  <span>Confirm selecting this non-high-confidence candidate explicitly</span>
+                  <span>Confirm this explicit candidate selection</span>
                 </label>
               )}
               <div className="grid gap-2 sm:grid-cols-2">

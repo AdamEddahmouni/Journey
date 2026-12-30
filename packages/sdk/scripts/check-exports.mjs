@@ -110,6 +110,28 @@ export const TYPE_EXPORTS = [
   'VideoFormat',
 ].sort();
 
+function declaredExportNames(source) {
+  const names = new Set();
+  for (const match of source.matchAll(
+    /export\s+(?:type\s+)?\{([\s\S]*?)\}(?:\s+from\s+['"][^'"]+['"])?/g,
+  )) {
+    for (const part of match[1].split(',')) {
+      const cleaned = part.trim().replace(/^type\s+/, '');
+      const name = cleaned
+        .split(/\s+as\s+/)
+        .pop()
+        ?.trim();
+      if (name) names.add(name);
+    }
+  }
+  for (const match of source.matchAll(
+    /export\s+(?:declare\s+)?(?:interface|type|class|const|function|enum)\s+([A-Za-z_$][\w$]*)/g,
+  )) {
+    names.add(match[1]);
+  }
+  return names;
+}
+
 export async function checkSdkExports() {
   const rootExport = manifest.exports?.['.'];
   if (!rootExport || typeof rootExport !== 'object') {
@@ -135,7 +157,8 @@ export async function checkSdkExports() {
     );
   }
   const declarations = readFileSync(typesPath, 'utf8');
-  const missingTypes = TYPE_EXPORTS.filter((name) => !declarations.includes(name));
+  const declaredTypes = declaredExportNames(declarations);
+  const missingTypes = TYPE_EXPORTS.filter((name) => !declaredTypes.has(name));
   if (missingTypes.length > 0) {
     throw new Error(`Declaration entry is missing documented types: ${missingTypes.join(', ')}`);
   }

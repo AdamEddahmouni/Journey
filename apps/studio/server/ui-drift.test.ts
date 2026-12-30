@@ -469,9 +469,7 @@ describe.skipIf(!hasUi)('Studio candidate repair actions', () => {
       });
       expect(refusal.status).toBe(409);
       expect(refusal.body).toContain('repair.ambiguous-candidate');
-      await page
-        .getByLabel(/Confirm selecting this non-high-confidence candidate explicitly/)
-        .check();
+      await page.getByLabel(/Confirm this explicit candidate selection/).check();
       expect(await ambiguousPreview.isDisabled()).toBe(false);
 
       // Stale proposal: editing the source project after preview rejects apply.

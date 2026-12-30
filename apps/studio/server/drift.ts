@@ -162,7 +162,6 @@ const repairCandidateApplySchema = z.object({
   stepId: z.string().trim().min(1).max(200),
   baselineStepId: z.string().trim().min(1).max(200).optional(),
   proposal: z.unknown(),
-  snapshot: z.unknown().optional(),
   reviewer: z.string().trim().max(120).optional(),
   confirmApply: z.boolean().optional(),
 });
@@ -791,16 +790,14 @@ export class StudioDriftWorkspace {
         'Candidate repair proposals must contain a target change.',
       );
     }
-    let snapshot: unknown = body.snapshot;
-    if (snapshot === undefined) {
-      const observedFailure = observedFailureForStep(runDir, body.stepId, body.baselineStepId);
-      const live = await discoverRepairCandidatesLive(projectDocument, {
-        stepId: body.stepId,
-        ...(observedFailure === null ? {} : { observedFailure }),
-      });
-      snapshot = live.snapshot;
-    }
-    const revalidation = revalidateRepairTarget(targetChange['after'], snapshot, {
+    // Always revalidate against the live application immediately before writing.
+    // Client-supplied snapshots are accepted for non-mutating discovery/preview only.
+    const observedFailure = observedFailureForStep(runDir, body.stepId, body.baselineStepId);
+    const live = await discoverRepairCandidatesLive(projectDocument, {
+      stepId: body.stepId,
+      ...(observedFailure === null ? {} : { observedFailure }),
+    });
+    const revalidation = revalidateRepairTarget(targetChange['after'], live.snapshot, {
       action: typeof stepRecord['action'] === 'string' ? stepRecord['action'] : null,
       candidateId: proposal['candidate']['candidateId'],
     });
