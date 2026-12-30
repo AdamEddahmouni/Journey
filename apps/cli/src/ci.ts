@@ -8,7 +8,12 @@
  */
 
 import { createInterface } from 'node:readline/promises';
-import { PlanValidationError, SafetyError, type ValidationCode } from '@journey/core';
+import {
+  PlanValidationError,
+  SafetyError,
+  redactDiagnosticText,
+  type ValidationCode,
+} from '@journey/core';
 
 /**
  * Exit codes of the CLI contract. A process killed by a signal keeps the
@@ -71,7 +76,7 @@ export function classifyError(error: unknown): CliFailure {
 }
 
 export function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  return redactDiagnosticText(error instanceof Error ? error.message : String(error));
 }
 
 /** A stable error code when the engine attaches one (for example AMBIGUOUS_TARGET). */

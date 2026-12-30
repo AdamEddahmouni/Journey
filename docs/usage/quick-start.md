@@ -36,6 +36,18 @@ pnpm journey doctor
 `journey doctor` checks Node.js, FFmpeg, `ffprobe`, Chromium and the optional AI endpoint. Pass a
 project file (`journey doctor demo.journey.json`) to validate it too.
 
+## Try the bundled sample
+
+```sh
+journey demo
+```
+
+`journey demo` records and exports the bundled Signal sample in one command. It starts a temporary
+local server, records real browser interactions, saves the reusable project and writes an MP4, then
+stops the server and prints the run and video paths. Use `journey demo --serve` to open the bundled
+sample in the browser instead (add `--no-open` to only print the URL and `--port <port>` to pick a
+port; stop it with Ctrl+C). Use `pnpm journey demo` in a source checkout.
+
 ## Use the CLI
 
 ```sh

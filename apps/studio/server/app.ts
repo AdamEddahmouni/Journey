@@ -8,7 +8,7 @@ import {
   realpathSync,
   statSync,
 } from 'node:fs';
-import { basename, extname, isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import rateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
@@ -23,6 +23,7 @@ import {
   exportRun,
   listRuns,
   plan,
+  planRunRecovery,
   previewProject,
   recordProject,
   validateProject,
@@ -54,6 +55,12 @@ import type {
   SessionSummary,
   SignalDemoResponse,
 } from '../shared/types.js';
+import {
+  StudioBatchConflictError,
+  StudioBatchManager,
+  StudioBatchNotFoundError,
+  StudioBatchValidationError,
+} from './batches.js';
 import { JobManager, type Job } from './jobs.js';
 import { ProjectStore } from './projects.js';
 
@@ -126,6 +133,11 @@ const exportSchema = z.object({
   fps: z.number().int().min(1).max(120).optional(),
 });
 
+const retryRequestSchema = z.object({
+  /** Explicit user confirmation for a fresh replay that repeats earlier interactions. */
+  confirmFreshReplay: z.boolean().optional(),
+});
+
 /** A save-directory name: no separators, no traversal, no leading dot. */
 const RUN_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
 
@@ -149,12 +161,14 @@ export async function createStudioServer(
   // after the sockets close - and an open SSE stream stays open for exactly as
   // long as its job runs, which is the case shutdown must interrupt.
   app.addHook('preClose', async () => {
+    await batches.shutdown();
     const drained = await jobs.shutdown();
     // A job that ignored its abort signal must not keep the process alive
     // forever: after the bounded drain, drop the remaining connections.
     if (!drained) app.server.closeAllConnections();
   });
   const projects = new ProjectStore(projectsDir);
+  const batches = new StudioBatchManager({ runsDir });
   const sessionToken = randomUUID();
   // Capability checks spawn tools; run them once for the server lifetime.
   const healthCapabilities = options.healthCapabilities ?? defaultHealthCapabilities();
@@ -200,6 +214,12 @@ export async function createStudioServer(
     max: options.rateLimit?.max ?? 600,
     timeWindow: options.rateLimit?.timeWindow ?? 60_000,
   });
+  // Routes that read files also declare their own limit, so the guarantee is
+  // visible at the route and does not depend on the global default alone.
+  const fileRouteRateLimit = {
+    max: options.rateLimit?.max ?? 120,
+    timeWindow: options.rateLimit?.timeWindow ?? 60_000,
+  };
 
   app.get('/api/health', async () => {
     const ai = aiProviderFromEnv();
@@ -334,16 +354,20 @@ export async function createStudioServer(
   });
 
   app.get('/api/runs', async () => ({
-    runs: listRuns(runsDir).map((manifest): RunSummary => ({
-      id: manifest.id,
-      status: manifest.status,
-      createdAt: manifest.createdAt,
-      video: manifest.video,
-      durationMs: manifest.durationMs,
-      frames: manifest.frames,
-      ...(manifest.source === undefined ? {} : { source: manifest.source }),
-      recoverable: manifest.status === 'captured' || manifest.failureStage === 'export',
-    })),
+    runs: listRuns(runsDir).map((manifest): RunSummary => {
+      const failure = manifest.failure;
+      return {
+        id: manifest.id,
+        status: manifest.status,
+        createdAt: manifest.createdAt,
+        video: manifest.video,
+        durationMs: manifest.durationMs,
+        frames: manifest.frames,
+        ...(manifest.source === undefined ? {} : { source: manifest.source }),
+        recoverable: manifest.status === 'captured' || manifest.failureStage === 'export',
+        ...(failure === undefined ? {} : { failure, recovery: planRunRecovery(failure) }),
+      };
+    }),
   }));
 
   const findRun = (id: string): RunManifest | undefined =>
@@ -355,13 +379,92 @@ export async function createStudioServer(
     return manifest;
   });
 
-  app.get<{ Params: { id: string } }>('/api/runs/:id/video', (request, reply) => {
-    const manifest = findRun(request.params.id);
-    if (!manifest) return reply.code(404).send({ error: 'Run not found.' });
-    const videoPath = resolveRunVideo(runsDir, manifest);
-    if (!videoPath) return reply.code(404).send({ error: 'This run has no exported video.' });
-    return sendVideo(request, reply, videoPath);
-  });
+  app.get<{ Params: { id: string } }>(
+    '/api/runs/:id/project',
+    { config: { rateLimit: fileRouteRateLimit } },
+    async (request, reply) => {
+      const manifest = findRun(request.params.id);
+      if (!manifest) return reply.code(404).send({ error: 'Run not found.' });
+      const stored = readStoredBrowserProject(runsDir, manifest.id);
+      if ('error' in stored) return reply.code(stored.status).send({ error: stored.error });
+      return { project: stored.project };
+    },
+  );
+
+  app.post<{ Params: { id: string } }>(
+    '/api/runs/:id/retry',
+    { config: { rateLimit: fileRouteRateLimit } },
+    async (request, reply) => {
+      const manifest = findRun(request.params.id);
+      if (!manifest) return reply.code(404).send({ error: 'Run not found.' });
+      // A legacy manifest has no record of which step failed or whether input
+      // reached the page: it cannot prove a retry is safe, so the author edits
+      // the project instead.
+      const failure = manifest.failure;
+      if (failure === undefined) {
+        return reply.code(409).send({
+          error:
+            'This run has no structured failure record. Open the project and edit it before running again.',
+        });
+      }
+      // Safety gate enforced by the server, not only hidden in the UI: safe
+      // retry is offered only when no earlier interaction and no uncertain
+      // dispatch can be repeated. A fresh replay that repeats earlier
+      // interactions needs an explicit confirmation in the request.
+      const requestBody = retryRequestSchema.safeParse(request.body ?? {});
+      if (!requestBody.success) {
+        return reply.code(400).send({ error: 'Invalid request body.' });
+      }
+      const recovery = planRunRecovery(failure);
+      const safeRetry = recovery.options.some((option) => option.action === 'retry');
+      const freshReplay = recovery.options.some((option) => option.action === 'fresh-replay');
+      if (!safeRetry) {
+        if (freshReplay && requestBody.data.confirmFreshReplay !== true) {
+          return reply.code(409).send({
+            error:
+              'Earlier steps may have changed the application. Confirm the fresh replay before starting it.',
+            failure,
+            recovery,
+            requiresConfirmation: true,
+          });
+        }
+        if (!freshReplay) {
+          const reason =
+            recovery.blocked.find((entry) => entry.action === 'retry')?.reason ??
+            'This failure is not safe to retry.';
+          return reply.code(409).send({ error: reason, failure, recovery });
+        }
+      }
+      const stored = readStoredBrowserProject(runsDir, manifest.id);
+      if ('error' in stored) return reply.code(409).send({ error: stored.error });
+      const errors = validateProject(stored.project).filter((issue) => issue.severity === 'error');
+      if (errors.length > 0) {
+        return reply.code(400).send({ error: errors.map((issue) => issue.message).join(' ') });
+      }
+      const job = jobs.create('record');
+      jobs.track(
+        job,
+        executeRun(job, { project: stored.project, kind: 'record' }, stored.project, {
+          jobs,
+          runsDir,
+        }),
+      );
+      const response: CreateRunResponse = { jobId: job.id };
+      return reply.code(202).send(response);
+    },
+  );
+
+  app.get<{ Params: { id: string } }>(
+    '/api/runs/:id/video',
+    { config: { rateLimit: fileRouteRateLimit } },
+    (request, reply) => {
+      const manifest = findRun(request.params.id);
+      if (!manifest) return reply.code(404).send({ error: 'Run not found.' });
+      const videoPath = resolveRunVideo(runsDir, manifest);
+      if (!videoPath) return reply.code(404).send({ error: 'This run has no exported video.' });
+      return sendVideo(request, reply, videoPath);
+    },
+  );
 
   app.post<{ Params: { id: string }; Body: ExportRequest }>(
     '/api/runs/:id/export',
@@ -473,19 +576,108 @@ export async function createStudioServer(
     return reply;
   });
 
+  // Batch exports: jobs name existing runs by id. Output paths are derived
+  // from validated ids and every served file is re-checked for containment.
+  const sendBatchError = (reply: FastifyReply, error: unknown): FastifyReply => {
+    if (error instanceof StudioBatchValidationError) {
+      return reply.code(400).send({ error: error.message });
+    }
+    if (error instanceof StudioBatchNotFoundError) {
+      return reply.code(404).send({ error: error.message });
+    }
+    if (error instanceof StudioBatchConflictError) {
+      return reply.code(409).send({ error: error.message });
+    }
+    throw error;
+  };
+
+  app.get('/api/batches', { config: { rateLimit: fileRouteRateLimit } }, async () => ({
+    batches: batches.list(),
+  }));
+
+  app.post<{ Body: unknown }>(
+    '/api/batches',
+    { config: { rateLimit: fileRouteRateLimit } },
+    async (request, reply) => {
+      try {
+        return reply.code(202).send(batches.create(request.body));
+      } catch (error) {
+        return sendBatchError(reply, error);
+      }
+    },
+  );
+
+  app.get<{ Params: { id: string } }>(
+    '/api/batches/:id',
+    { config: { rateLimit: fileRouteRateLimit } },
+    async (request, reply) => {
+      try {
+        return batches.get(request.params.id);
+      } catch (error) {
+        return sendBatchError(reply, error);
+      }
+    },
+  );
+
+  app.post<{ Params: { id: string } }>(
+    '/api/batches/:id/cancel',
+    { config: { rateLimit: fileRouteRateLimit } },
+    async (request, reply) => {
+      try {
+        return reply.code(202).send(batches.cancel(request.params.id));
+      } catch (error) {
+        return sendBatchError(reply, error);
+      }
+    },
+  );
+
+  app.post<{ Params: { id: string } }>(
+    '/api/batches/:id/resume',
+    { config: { rateLimit: fileRouteRateLimit } },
+    async (request, reply) => {
+      try {
+        return reply.code(202).send(batches.resume(request.params.id));
+      } catch (error) {
+        return sendBatchError(reply, error);
+      }
+    },
+  );
+
+  app.get<{ Params: { id: string; jobId: string; outputName: string } }>(
+    '/api/batches/:id/outputs/:jobId/:outputName',
+    { config: { rateLimit: fileRouteRateLimit } },
+    (request, reply) => {
+      try {
+        const filePath = batches.outputFile(
+          request.params.id,
+          request.params.jobId,
+          request.params.outputName,
+        );
+        return sendVideo(request, reply, filePath);
+      } catch (error) {
+        if (
+          error instanceof StudioBatchNotFoundError ||
+          error instanceof StudioBatchValidationError
+        ) {
+          return reply.code(404).send({ error: 'Output not found.' });
+        }
+        return sendBatchError(reply, error);
+      }
+    },
+  );
+
   const sessionSummary = (id: string): SessionSummary | null => {
     if (!RUN_ID_PATTERN.test(id)) return null;
-    const runDir = resolve(runsDir, id);
-    const sessionPath = join(runDir, 'session.json');
-    if (!existsSync(sessionPath)) return null;
+    const sessionPath = containedRunFile(runsDir, id, 'session.json');
+    if (sessionPath === null) return null;
     try {
       if (statSync(sessionPath).size > MAX_SESSION_BYTES) return null;
       const session = parseAgentSession(JSON.parse(readFileSync(sessionPath, 'utf8')));
-      const projectPath = join(runDir, 'demo.journey.json');
+      const projectPath = containedRunFile(runsDir, id, 'demo.journey.json');
       let projected = false;
       let steps = 0;
       let redactedEntries = 0;
-      if (existsSync(projectPath) && statSync(projectPath).size <= MAX_SESSION_BYTES) {
+      if (projectPath !== null && statSync(projectPath).size <= MAX_SESSION_BYTES) {
         const parsed = desktopProjectSchema.safeParse(
           JSON.parse(readFileSync(projectPath, 'utf8')),
         );
@@ -498,8 +690,8 @@ export async function createStudioServer(
       const manifest = listRuns(runsDir).find((run) => run.id === id);
       let frames = manifest?.frames ?? 0;
       if (!projected) {
-        const recordingPath = join(runDir, 'recording.json');
-        if (existsSync(recordingPath) && statSync(recordingPath).size <= MAX_SESSION_BYTES) {
+        const recordingPath = containedRunFile(runsDir, id, 'recording.json');
+        if (recordingPath !== null && statSync(recordingPath).size <= MAX_SESSION_BYTES) {
           const recording = JSON.parse(readFileSync(recordingPath, 'utf8')) as { frames?: unknown };
           if (typeof recording.frames === 'number' && Number.isInteger(recording.frames)) {
             frames = recording.frames;
@@ -541,12 +733,14 @@ export async function createStudioServer(
   app.post<{ Params: { id: string } }>('/api/sessions/:id/open', async (request, reply) => {
     const id = request.params.id;
     if (!RUN_ID_PATTERN.test(id)) return reply.code(400).send({ error: 'Invalid session id.' });
-    const runDir = resolve(runsDir, id);
-    const sessionPath = join(runDir, 'session.json');
-    if (!existsSync(sessionPath)) return reply.code(404).send({ error: 'Session not found.' });
+    // Session files can be symlinks or junctions too: resolve them through the
+    // same containment check as stored browser projects.
+    const sessionPath = containedRunFile(runsDir, id, 'session.json');
+    if (sessionPath === null) return reply.code(404).send({ error: 'Session not found.' });
+    const runDir = dirname(sessionPath);
     try {
-      const projectPath = join(runDir, 'demo.journey.json');
-      if (existsSync(projectPath)) {
+      const projectPath = containedRunFile(runsDir, id, 'demo.journey.json');
+      if (projectPath !== null) {
         const parsed = anyProjectSchema.safeParse(JSON.parse(readFileSync(projectPath, 'utf8')));
         if (!parsed.success) {
           return reply.code(422).send({ error: 'The projected project file is invalid.' });
@@ -829,6 +1023,67 @@ const MAX_SESSION_BYTES = 5 * 1024 * 1024;
 
 /** Media the Studio may serve from a run directory; nothing else. */
 const SERVED_MEDIA_EXTENSIONS = new Set(['.mp4', '.webm', '.gif']);
+
+/**
+ * Read the stored browser project of a run for opening, re-planning or a
+ * retry. Only a schema-valid browser schemaVersion 1 project is returned:
+ * desktop projections are playback data and are never re-run.
+ */
+function containedRunFile(runsDir: string, id: string, name: string): string | null {
+  if (!RUN_ID_PATTERN.test(id)) return null;
+  try {
+    const realRunsDir = realpathSync(runsDir);
+    // Find the run and file by scanning real directory entries instead of
+    // joining a request value into a path, and reject links before reading.
+    const runEntry = readdirSync(realRunsDir, { withFileTypes: true }).find(
+      (entry) => entry.name === id && entry.isDirectory() && !entry.isSymbolicLink(),
+    );
+    if (runEntry === undefined) return null;
+    const runDir = join(realRunsDir, runEntry.name);
+    const realRunDir = realpathSync(runDir);
+    if (relative(realRunsDir, realRunDir) !== runEntry.name) return null;
+    const fileEntry = readdirSync(runDir, { withFileTypes: true }).find(
+      (entry) => entry.name === name && entry.isFile() && !entry.isSymbolicLink(),
+    );
+    if (fileEntry === undefined) return null;
+    const realFile = realpathSync(join(runDir, fileEntry.name));
+    if (relative(realRunDir, realFile) !== name) return null;
+    return realFile;
+  } catch {
+    return null;
+  }
+}
+
+function readStoredBrowserProject(
+  runsDir: string,
+  id: string,
+): { project: JourneyProject } | { error: string; status: 400 | 404 } {
+  if (!RUN_ID_PATTERN.test(id)) return { error: 'Run not found.', status: 404 };
+  // A run is local data, but it can be crafted or shared: the run folder must
+  // be a real directory inside the runs root, and the stored project must be a
+  // regular file inside that folder. Symlinks, junctions and traversal fail.
+  const realProject = containedRunFile(runsDir, id, 'demo.journey.json');
+  if (realProject === null) return { error: 'This run has no stored project.', status: 404 };
+  try {
+    const stats = statSync(realProject);
+    if (!stats.isFile()) return { error: 'This run has no stored project.', status: 404 };
+    if (stats.size > MAX_SESSION_BYTES) {
+      return { error: 'The stored project is too large to load.', status: 400 };
+    }
+    const parsed = projectSchema.safeParse(
+      JSON.parse(readFileSync(realProject, 'utf8')) as unknown,
+    );
+    if (!parsed.success) {
+      return {
+        error: 'The stored project is not a browser project Studio can open or re-run.',
+        status: 400,
+      };
+    }
+    return { project: parsed.data };
+  } catch {
+    return { error: 'The stored project could not be read.', status: 400 };
+  }
+}
 
 /**
  * Validate the Host header of a local API request.

@@ -17,9 +17,9 @@ import { newStepId } from '@/lib/steps';
 import { errorMessage } from '@/lib/utils';
 
 const secondaryButton =
-  'inline-flex min-h-8 items-center justify-center rounded-md border border-neutral-700 px-3 py-1 text-xs font-medium text-neutral-200 hover:border-neutral-500 disabled:cursor-not-allowed disabled:opacity-40';
+  'inline-flex min-h-8 items-center justify-center rounded-md border border-line-strong px-3 py-1 text-xs font-medium text-strong hover:border-line-hover disabled:cursor-not-allowed disabled:opacity-40';
 const badge =
-  'rounded-full border border-neutral-700 px-2 py-0.5 text-[11px] font-medium text-neutral-300';
+  'rounded-full border border-line-strong px-2 py-0.5 text-[11px] font-medium text-secondary';
 const categoryLabel: Record<MapCategory, string> = {
   reachable: 'reachable',
   prerequisite: 'needs a prerequisite',
@@ -27,10 +27,10 @@ const categoryLabel: Record<MapCategory, string> = {
   unsupported: 'not targetable',
 };
 const categoryClass: Record<MapCategory, string> = {
-  reachable: 'border-emerald-800 text-emerald-300',
-  prerequisite: 'border-amber-800 text-amber-300',
-  blocked: 'border-rose-900 text-rose-300',
-  unsupported: 'border-neutral-700 text-neutral-400',
+  reachable: 'border-success-border text-success',
+  prerequisite: 'border-warning-border text-warning',
+  blocked: 'border-danger-border text-danger',
+  unsupported: 'border-line-strong text-muted',
 };
 
 /**
@@ -93,7 +93,7 @@ export function ApplicationMap({
   return (
     <section className="grid min-w-0 gap-3" aria-label="Application map">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold text-neutral-200">Application map</h2>
+        <h2 className="text-sm font-semibold text-strong">Application map</h2>
         <button
           type="button"
           className={secondaryButton}
@@ -103,20 +103,20 @@ export function ApplicationMap({
           {loading ? 'Mapping…' : discovery ? 'Map again' : 'Map application'}
         </button>
       </div>
-      <p className="text-xs text-neutral-400">
+      <p className="text-xs text-muted">
         Discovery is read-only and bounded. Exclusions are used by the next plan for this URL
         {canAddSteps
           ? '; included controls append a grounded step to this project.'
           : '; open or plan a project to append grounded steps.'}
       </p>
       {error && (
-        <p role="alert" className="text-xs text-rose-300">
+        <p role="alert" className="text-xs text-danger">
           {error}
         </p>
       )}
       {notes.length > 0 && <PlanningNotes notes={notes} />}
       {!discovery ? (
-        <p className="rounded-md border border-dashed border-neutral-800 px-3 py-4 text-sm text-neutral-400">
+        <p className="rounded-md border border-dashed border-line px-3 py-4 text-sm text-muted">
           {hasUrl
             ? 'No map yet. Map the application to see its pages, views and reachable controls.'
             : 'Enter a source URL above, then map the application to see its pages, views and reachable controls.'}
@@ -137,7 +137,7 @@ export function ApplicationMap({
 
 function PlanningNotes({ notes }: { notes: string[] }) {
   return (
-    <details className="text-xs text-neutral-400">
+    <details className="text-xs text-muted">
       <summary className="cursor-pointer">Planning explanations ({notes.length})</summary>
       <ul className="mt-1 grid gap-0.5 pl-4">
         {notes.map((note, index) => (
@@ -168,7 +168,7 @@ export function ApplicationMapView({
 }) {
   return (
     <div className="grid gap-2">
-      <p className="text-xs text-neutral-400" aria-live="polite">
+      <p className="text-xs text-muted" aria-live="polite">
         {discovery.pages.length} pages ·{' '}
         {discovery.pages.reduce((sum, page) => sum + page.elements.length, 0)} controls ·{' '}
         {discovery.pages.reduce(
@@ -213,20 +213,17 @@ function PageEntry({
     counts.set(category, (counts.get(category) ?? 0) + 1);
   }
   return (
-    <details
-      open={page.depth === 0}
-      className="rounded-md border border-neutral-800 bg-neutral-950/40 px-3 py-2"
-    >
-      <summary className="flex min-w-0 cursor-pointer flex-wrap items-center gap-2 text-sm text-neutral-200">
+    <details open={page.depth === 0} className="rounded-md border border-line bg-sunken px-3 py-2">
+      <summary className="flex min-w-0 cursor-pointer flex-wrap items-center gap-2 text-sm text-strong">
         <span className="min-w-0 truncate font-medium">{page.title || page.url}</span>
-        <span className="min-w-0 truncate text-xs text-neutral-400">{pagePathOf(page.url)}</span>
+        <span className="min-w-0 truncate text-xs text-muted">{pagePathOf(page.url)}</span>
         {page.depth === 0 && <span className={badge}>opening page</span>}
-        {planned && <span className={`${badge} border-sky-800 text-sky-300`}>planned</span>}
+        {planned && <span className={`${badge} border-info-border text-info`}>planned</span>}
         <span className={badge}>
           depth {page.depth} · {page.elements.length} controls
         </span>
       </summary>
-      <div className="mt-2 grid gap-2 text-xs text-neutral-400">
+      <div className="mt-2 grid gap-2 text-xs text-muted">
         {page.parentUrl && <p>Linked from {pagePathOf(page.parentUrl)}</p>}
         {page.headings.length > 0 && (
           <p className="truncate">Headings: {page.headings.slice(0, 8).join(' · ')}</p>
@@ -258,7 +255,7 @@ function PageEntry({
           ))}
         </ul>
         {page.links.length > 0 && (
-          <p className="truncate text-neutral-400">
+          <p className="truncate text-muted">
             Links out: {page.links.map(pagePathOf).slice(0, 10).join(' · ')}
           </p>
         )}
@@ -288,15 +285,15 @@ function ElementRow({
     <li className="flex min-w-0 items-center gap-2">
       <input
         type="checkbox"
-        className="h-3.5 w-3.5 shrink-0 accent-neutral-300"
+        className="h-3.5 w-3.5 shrink-0 accent-accent"
         aria-label={`Exclude ${element.name}`}
         checked={isExcluded}
         onChange={() => onToggleExcluded(identity)}
       />
-      <span className="min-w-0 flex-1 truncate text-neutral-300" title={element.name}>
+      <span className="min-w-0 flex-1 truncate text-secondary" title={element.name}>
         {element.name}
       </span>
-      <span className="shrink-0 text-neutral-400">{element.role}</span>
+      <span className="shrink-0 text-muted">{element.role}</span>
       <span className={`${badge} shrink-0 ${categoryClass[category]}`}>
         {category === 'prerequisite' && element.requires
           ? `needs ${element.requires.name}`

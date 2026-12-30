@@ -5,7 +5,14 @@ import { join, resolve } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { AmbiguousTargetError, PlanValidationError, SafetyError } from '@journey/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { askConfirmation, classifyError, CliUsageError, createRuntime, EXIT_CODES } from './ci.js';
+import {
+  askConfirmation,
+  classifyError,
+  CliUsageError,
+  createRuntime,
+  errorMessage,
+  EXIT_CODES,
+} from './ci.js';
 import { runCli } from './index.js';
 
 /**
@@ -177,6 +184,17 @@ describe('CI exit codes', () => {
     });
   });
 
+  it('redacts secrets from CI error messages', () => {
+    const message = errorMessage(
+      new Error(
+        'page.goto failed at https://alice:CANARY_CI_PASSWORD@example.test/callback?access_token=CANARY_CI_TOKEN with Bearer CANARY_CI_BEARER',
+      ),
+    );
+    expect(message).toContain('https://example.test/callback?access_token=redacted');
+    expect(message).toContain('Bearer [redacted]');
+    expect(message).not.toContain('CANARY_CI');
+  });
+
   it('classifies parser usage errors as validation', async () => {
     const missing = await runCi(['validate']);
     expect(missing.exitCode).toBe(EXIT_CODES.validation);
@@ -221,6 +239,7 @@ describe('CI mode never reads stdin', () => {
         { args: ['session', 'save', url], exitCode: EXIT_CODES.validation },
         { args: ['mcp'], exitCode: EXIT_CODES.validation },
         { args: ['studio'], exitCode: EXIT_CODES.validation },
+        { args: ['demo', '--serve'], exitCode: EXIT_CODES.validation },
         {
           args: [
             'agent',

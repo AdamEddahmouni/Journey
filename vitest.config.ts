@@ -1,3 +1,4 @@
+import { totalmem } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 
@@ -19,6 +20,7 @@ const browserSuites = [
   'apps/studio/server/ui.test.ts',
   'apps/studio/server/ui-interactions.test.ts',
   'apps/studio/server/ui-start-screen.test.ts',
+  'apps/studio/server/ui-appearance.test.ts',
   'tests/integration/browser-context.test.ts',
   'tests/integration/navigation-containment.test.ts',
 ];
@@ -45,8 +47,9 @@ export default defineConfig({
           exclude: ['**/node_modules/**', ...browserSuites],
           // Many integration tests launch a browser through the engine. Two
           // workers bound that to two Chromium instances without serializing
-          // the whole (mostly fast) suite.
-          maxWorkers: 2,
+          // the whole (mostly fast) suite; on a machine with less than 8 GiB
+          // of RAM, two Chromium instances can exhaust memory, so use one.
+          maxWorkers: totalmem() < 8 * 1024 ** 3 ? 1 : 2,
         },
       },
       {

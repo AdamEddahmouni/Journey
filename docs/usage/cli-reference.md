@@ -27,30 +27,31 @@ show whether a flag is active by default.
 
 ## Commands at a glance
 
-| Command                     | Purpose                                                    |
-| --------------------------- | ---------------------------------------------------------- |
-| `init`                      | Write a minimal draft project                              |
-| `discover <url>`            | Inspect an application and print its map                   |
-| `plan <url>`                | Generate a demonstration sequence into a project file      |
-| `validate <file>`           | Validate a project against the protocol and semantic rules |
-| `preview <file>`            | Execute a project in a visible browser without recording   |
-| `record <file>`             | Execute, capture and export a demonstration                |
-| `batch <config>`            | Record several projects from a JSON batch config           |
-| `export <run>`              | Re-compose an existing run into MP4, WebM or GIF           |
-| `verify <file>`             | Decode a finished video and verify its shape and timing    |
-| `schema`                    | Print the JSON Schema for a project format                 |
-| `captions <input>`          | Export SRT or WebVTT captions from a run or composition    |
-| `completions <shell>`       | Print or write a bash, zsh or fish completion script       |
-| `compose <file>`            | Render a multi-clip composition document (experimental)    |
-| `generate <url>`            | Plan, confirm, then record in one step                     |
-| `present <file>`            | Present a project step by step in a real browser           |
-| `mcp`                       | Serve bounded Journey operations over MCP stdio            |
-| `studio`                    | Launch Studio                                              |
-| `agent <instruction>`       | Run a bounded desktop agent session (experimental)         |
-| `doctor [project]`          | Diagnose dependencies and optionally validate a project    |
-| `session save <url>`        | Sign in and save authorized browser session state          |
-| `session clear <file>`      | Delete a saved session file (does not sign out the app)    |
-| `session project <session>` | Project a recorded desktop session into a v2 project/run   |
+| Command                     | Purpose                                                           |
+| --------------------------- | ----------------------------------------------------------------- |
+| `init`                      | Write a minimal draft project                                     |
+| `demo`                      | Record and export the bundled Signal sample (`--serve` serves it) |
+| `discover <url>`            | Inspect an application and print its map                          |
+| `plan <url>`                | Generate a demonstration sequence into a project file             |
+| `validate <file>`           | Validate a project against the protocol and semantic rules        |
+| `preview <file>`            | Execute a project in a visible browser without recording          |
+| `record <file>`             | Execute, capture and export a demonstration                       |
+| `batch <config>`            | Record several projects from a JSON batch config                  |
+| `export <run>`              | Re-compose an existing run into MP4, WebM or GIF                  |
+| `verify <file>`             | Decode a finished video and verify its shape and timing           |
+| `schema`                    | Print the JSON Schema for a project format                        |
+| `captions <input>`          | Export SRT or WebVTT captions from a run or composition           |
+| `completions <shell>`       | Print or write a bash, zsh or fish completion script              |
+| `compose <file>`            | Render a multi-clip composition document (experimental)           |
+| `generate <url>`            | Plan, confirm, then record in one step                            |
+| `present <file>`            | Present a project step by step in a real browser                  |
+| `mcp`                       | Serve bounded Journey operations over MCP stdio                   |
+| `studio`                    | Launch Studio                                                     |
+| `agent <instruction>`       | Run a bounded desktop agent session (experimental)                |
+| `doctor [project]`          | Diagnose dependencies and optionally validate a project           |
+| `session save <url>`        | Sign in and save authorized browser session state                 |
+| `session clear <file>`      | Delete a saved session file (does not sign out the app)           |
+| `session project <session>` | Project a recorded desktop session into a v2 project/run          |
 
 The project commands `init`, `plan`, `generate`, `validate`, `preview`, `record`, `present` and
 `doctor [project]` read or write browser schema version 1 only. `session project` writes desktop
@@ -63,8 +64,9 @@ schema version 2. Studio accepts both versions. See
 
 - **stdin is never read.** `generate` records without asking (as with `--yes`), `present` advances
   automatically, and the agent runs unattended, refusing consequential actions instead of asking.
-  Commands that need a human - `session save`, and the long-running `mcp` and `studio` servers -
-  are refused with exit code 2.
+  Commands that need a human - `session save`, and the long-running `mcp` and `studio` servers and
+  `demo --serve` - are refused with exit code 2. The default `journey demo` recording mode supports
+  `--ci`.
 - **stdout carries exactly one JSON document** (below). Progress, notes and error messages move to
   stderr, so a pipeline can parse stdout blindly. `--json` output is folded into the document
   instead of printed separately.
@@ -130,6 +132,7 @@ Result payloads:
 | `validate`        | `valid`, `issues`, `project` summary                                                              |
 | `preview`         | `events` (count), `recoveries`, `guard` (when enabled)                                            |
 | `record`          | `runDir`, `videoPath`, `durationMs`, `frameCount`, `output`, `recoveries`, `guard` (when enabled) |
+| `demo`            | The `record` result plus `demo` (`fixture`, `url`, `port`)                                        |
 | `batch`           | `plan`, `concurrency`, `total` with `--plan`; otherwise the full batch report                     |
 | `export`          | `output`                                                                                          |
 | `verify`          | The verification report (see `verify <file>`)                                                     |
@@ -162,6 +165,39 @@ Writes a schema-valid draft containing one `navigate` step and one 1 s `wait`.
 | `-o, --out <file>` | `demo.journey.json`     | Output file        |
 | `--url <url>`      | `http://localhost:3000` | Target application |
 | `--name <name>`    | `Product demonstration` | Project name       |
+
+## `demo`
+
+```text
+journey demo [options]
+```
+
+Records and exports the bundled Signal sample from the CLI package (`cli/demo/signal` in the npm
+package) with no app server, API key or cloud account. Journey starts a temporary server on
+`127.0.0.1`, points the bundled project at it, records the real browser interactions, exports an
+MP4, saves the reusable project in the run directory, prints the run and video paths, and stops
+the server when the run ends, fails or is cancelled. The server chooses a free port unless `--port`
+is given. `/` and `/signal` redirect to `/signal/`; the sample page is at `/signal/` and its project
+file is at `/signal/demo.journey.json`. The fixture stays within a 20 KiB budget.
+
+Use `--serve` to run only the sample server, print its URL, open the browser and keep running until
+Ctrl+C. In the default record mode, `--ci` is supported and writes one JSON document. The saved
+project points at the loopback URL of the temporary server; the command prints the
+`journey demo --serve --port <port>` command that brings the sample back on the same URL for a
+later re-record.
+
+| Option            | Default          | Meaning                                                  |
+| ----------------- | ---------------- | -------------------------------------------------------- |
+| `-o, --out <dir>` | `artifacts/runs` | Runs directory that receives the recorded run            |
+| `--pace <pace>`   | `fast`           | `fast`, `normal` or `slow`                               |
+| `--theme <theme>` | project theme    | `light` or `dark`                                        |
+| `--headed`        | off              | Show the browser while recording                         |
+| `--no-export`     | off              | Capture only; do not compose a video                     |
+| `--port <port>`   | a free port      | Local port for the sample (0-65535; 0 picks a free port) |
+| `--serve`         | off              | Serve the sample only and keep running until Ctrl+C      |
+| `--no-open`       | off              | With `--serve`, do not open the browser                  |
+
+`demo --serve --ci` is refused with exit code 2 because the serve mode is long-running.
 
 ## `discover <url>`
 

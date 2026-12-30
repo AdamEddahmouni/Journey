@@ -1,5 +1,13 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { deflateSync } from 'node:zlib';
@@ -482,6 +490,27 @@ describe('Studio desktop sessions and v2 projects (M3)', () => {
     expect(JSON.parse(readFileSync(join(runDir, 'timeline.json'), 'utf8'))).toMatchObject({
       endedAtMs: 3_100,
     });
+  });
+
+  it('refuses to read a session through a symlinked run folder outside the runs root', async () => {
+    const outside = join(directory, 'outside-session');
+    mkdirSync(outside, { recursive: true });
+    writeFileSync(join(outside, 'session.json'), JSON.stringify({ not: 'a session' }));
+    writeFileSync(join(outside, 'demo.journey.json'), JSON.stringify({ outside: true }));
+    symlinkSync(
+      outside,
+      join(directory, 'runs', 'linked-session'),
+      process.platform === 'win32' ? 'junction' : 'dir',
+    );
+    const opened = await app.inject({
+      method: 'POST',
+      url: '/api/sessions/linked-session/open',
+      headers: auth(),
+    });
+    expect(opened.statusCode).toBe(404);
+    expect(opened.body).not.toContain('outside');
+    const listed = await app.inject({ method: 'GET', url: '/api/sessions', headers: host });
+    expect(listed.body).not.toContain('linked-session');
   });
 
   it('refuses to link a save to a missing or browser run and writes nothing', async () => {

@@ -1,5 +1,5 @@
 /** Qualify the actual npm tarball in a directory outside the repository. */
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
@@ -43,6 +43,8 @@ function qualify() {
     for (const asset of [
       'studio/assets/signal/index.html',
       'studio/assets/signal/demo.journey.json',
+      'cli/demo/signal/index.html',
+      'cli/demo/signal/demo.journey.json',
     ]) {
       if (!existsSync(join(installed, asset))) {
         throw new Error('Installed package is missing bundled Signal asset: ' + asset);
@@ -52,6 +54,7 @@ function qualify() {
     run('npm', ['exec', '--offline', '--', 'journey', '--help']);
     run('npm', ['exec', '--offline', '--', 'journey', 'init']);
     run('npm', ['exec', '--offline', '--', 'journey', 'validate', 'demo.journey.json']);
+    run('npm', ['exec', '--offline', '--', 'journey', 'demo', '--help']);
     // Native libraries remain locked until the child process exits on Windows.
     const child = spawnSync(
       process.execPath,
@@ -93,5 +96,60 @@ async function runtimeCheck(installed) {
       throw new Error('Studio JS asset is missing');
   } finally {
     await handle.close();
+  }
+  await checkBundledDemo(join(installed, 'cli', 'dist', 'bin.js'));
+}
+
+/** Start `journey demo` from the installed package and load the sample on loopback. */
+async function checkBundledDemo(bin) {
+  const child = spawn(process.execPath, [bin, 'demo', '--serve', '--no-open', '--port', '0'], {
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  try {
+    const url = await new Promise((resolveUrl, rejectUrl) => {
+      const timer = setTimeout(() => {
+        rejectUrl(new Error('journey demo did not print a loopback URL: ' + output));
+      }, 20_000);
+      const onData = (chunk) => {
+        output += chunk.toString();
+        const match = /Journey demo running at (http:\/\/127\.0\.0\.1:\d+\/signal\/)/.exec(output);
+        if (match) {
+          clearTimeout(timer);
+          resolveUrl(match[1]);
+        }
+      };
+      child.stdout.on('data', onData);
+      child.stderr.on('data', onData);
+      child.once('error', (error) => {
+        clearTimeout(timer);
+        rejectUrl(error);
+      });
+      child.once('exit', (code) => {
+        clearTimeout(timer);
+        rejectUrl(new Error('journey demo exited early (' + code + '): ' + output));
+      });
+    });
+    const page = await fetch(url, { headers: { connection: 'close' } });
+    const html = await page.text();
+    if (!page.ok || !html.includes('Signal')) throw new Error('Bundled demo page failed');
+    const projectUrl = new URL('/signal/demo.journey.json', url);
+    const sample = await fetch(projectUrl, { headers: { connection: 'close' } });
+    const project = await sample.json();
+    if (!sample.ok || project.name !== 'Signal audience') {
+      throw new Error('Bundled demo project file failed');
+    }
+  } finally {
+    child.kill('SIGTERM');
+    await new Promise((resolveExit) => {
+      const timer = setTimeout(() => {
+        child.kill('SIGKILL');
+        resolveExit();
+      }, 5_000);
+      child.once('exit', () => {
+        clearTimeout(timer);
+        resolveExit();
+      });
+    });
   }
 }

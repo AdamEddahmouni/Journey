@@ -9,7 +9,8 @@ const version = readJson(join(root, 'package.json')).version;
 if (existsSync(stage)) throw new Error('Use a fresh artifacts/npm-release/package directory');
 
 const workspaces = [
-  ['apps/cli', 'cli', ['dist']],
+  // `demo` ships the compact Signal fixture used by `journey demo`.
+  ['apps/cli', 'cli', ['dist', 'demo']],
   ['packages/core', 'core', ['dist']],
   ['packages/protocol', 'protocol', ['dist']],
   ['apps/studio', 'studio', ['dist', 'dist-server', 'assets']],
@@ -82,6 +83,7 @@ writeFileSync(
     '    npm install -g journey-demo',
     '    npx --yes playwright@' + dependencies.playwright + ' install chromium',
     '    journey doctor',
+    '    journey demo',
     '    journey studio',
     '',
     'Browser capture requires Chromium. Video exports require FFmpeg and ffprobe on PATH.',

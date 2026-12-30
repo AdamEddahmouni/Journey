@@ -15,7 +15,7 @@ export function presetFor(width: number, height: number): string {
 }
 
 const fieldClass =
-  'min-h-9 w-full rounded-md border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 placeholder:text-neutral-400 focus:border-neutral-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-neutral-500';
+  'min-h-9 w-full rounded-md border border-line-strong bg-input px-3 py-2 text-sm text-ink placeholder:text-muted focus:border-line-focus focus:outline-none focus-visible:ring-2 focus-visible:ring-line-focus';
 
 /**
  * A bounded numeric input that can actually be typed into. The committed value
@@ -43,7 +43,7 @@ function NumberField({
     else setDraft(String(value));
   };
   return (
-    <label className="grid min-w-0 gap-1 text-xs text-neutral-400">
+    <label className="grid min-w-0 gap-1 text-xs text-muted">
       {label}
       <input
         aria-label={label}
@@ -84,10 +84,10 @@ export function PresentationControls({
     height: Math.max(1, Math.round(presentation.height * scale)),
   };
   return (
-    <div className="grid min-w-0 gap-3 rounded-md border border-neutral-800 bg-neutral-900/40 p-3">
+    <div className="grid min-w-0 gap-3 rounded-md border border-line bg-surface p-3">
       <div className="flex flex-wrap items-start gap-4">
-        <div className="grid min-w-0 flex-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <label className="grid min-w-0 gap-1 text-xs text-neutral-400 sm:col-span-2">
+        <div className="grid min-w-0 flex-1 gap-3 sm:grid-cols-2 2xl:grid-cols-4">
+          <label className="grid min-w-0 gap-1 text-xs text-muted sm:col-span-2">
             Preset
             <select
               aria-label="Presentation preset"
@@ -127,7 +127,7 @@ export function PresentationControls({
             max={120}
             onCommit={(fps) => onChange({ fps })}
           />
-          <label className="grid min-w-0 gap-1 text-xs text-neutral-400">
+          <label className="grid min-w-0 gap-1 text-xs text-muted">
             Motion
             <select
               aria-label="Motion mode"
@@ -139,7 +139,7 @@ export function PresentationControls({
               <option value="none">Reduced</option>
             </select>
           </label>
-          <label className="grid min-w-0 gap-1 text-xs text-neutral-400">
+          <label className="grid min-w-0 gap-1 text-xs text-muted">
             Stage background
             <select
               aria-label="Stage background"
@@ -162,7 +162,7 @@ export function PresentationControls({
               <option value="grid">Grid</option>
             </select>
           </label>
-          <label className="grid min-w-0 gap-1 text-xs text-neutral-400">
+          <label className="grid min-w-0 gap-1 text-xs text-muted">
             Cursor
             <select
               aria-label="Cursor style"
@@ -185,22 +185,22 @@ export function PresentationControls({
           />
         </div>
         <div className="w-full shrink-0 sm:w-32">
-          <span className="text-xs text-neutral-400">Stage preview</span>
-          <div className="mt-1 grid h-24 place-items-center rounded-md border border-neutral-800 bg-neutral-950 p-2">
+          <span className="text-xs text-muted">Stage preview</span>
+          <div className="mt-1 grid h-24 place-items-center rounded-md border border-line bg-input p-2">
             <div
               aria-hidden="true"
-              className="rounded-sm border border-sky-400/50 bg-sky-400/10"
+              className="rounded-sm border border-selected/50 bg-info-soft"
               style={preview}
             />
           </div>
-          <p className="mt-1 text-center text-[11px] leading-tight text-neutral-400">
+          <p className="mt-1 text-center text-[11px] leading-tight text-muted">
             {presentation.width} × {presentation.height}
             <br />
             {presentation.fps} fps
           </p>
         </div>
       </div>
-      <p className="text-xs text-neutral-400">
+      <p className="text-xs text-muted">
         Output stage only: the application keeps its own viewport, so a different aspect ratio
         letterboxes rather than reflows the app.
       </p>

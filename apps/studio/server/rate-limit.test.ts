@@ -56,4 +56,54 @@ describe('Studio request rate limiting', () => {
     const allowed = await instance.inject({ method: 'GET', url: '/api/health', headers: host });
     expect(allowed.statusCode).toBe(200);
   });
+
+  it('declares an explicit limit on filesystem routes and enforces it', async () => {
+    const instance = await server({ max: 2, timeWindow: 60_000 });
+    const session = await instance.inject({ method: 'GET', url: '/api/session', headers: host });
+    const token = (session.json() as { token: string }).token;
+    const routes = [
+      { method: 'GET' as const, url: '/api/runs/valid/video', headers: host },
+      { method: 'GET' as const, url: '/api/runs/valid/project', headers: host },
+      {
+        method: 'POST' as const,
+        url: '/api/runs/valid/retry',
+        headers: { ...host, 'x-journey-token': token },
+        payload: {},
+      },
+      {
+        method: 'GET' as const,
+        url: '/api/batches/batch-test-0001/outputs/run-a/output-1',
+        headers: host,
+      },
+    ];
+    for (const route of routes) {
+      const first = await instance.inject(route);
+      expect(first.headers['x-ratelimit-limit'], route.url).toBe('2');
+      const second = await instance.inject(route);
+      expect(second.headers['x-ratelimit-limit'], route.url).toBe('2');
+      const limited = await instance.inject(route);
+      expect(limited.statusCode, route.url).toBe(429);
+      expect(limited.json()).toEqual({ error: expect.stringContaining('Rate limit exceeded') });
+    }
+  });
+
+  it('uses a tighter default limit for batch routes than the global default', async () => {
+    directory = mkdtempSync(join(tmpdir(), 'journey-studio-rate-'));
+    app = await createStudioServer({
+      port: 4317,
+      runsDir: join(directory, 'runs'),
+      projectsDir: join(directory, 'projects'),
+      uiDir: join(directory, 'missing-ui'),
+    });
+    const listed = await app.inject({ method: 'GET', url: '/api/batches', headers: host });
+    expect(listed.statusCode).toBe(200);
+    expect(listed.headers['x-ratelimit-limit']).toBe('120');
+    const output = await app.inject({
+      method: 'GET',
+      url: '/api/batches/batch-test-0001/outputs/run-a/output-1',
+      headers: host,
+    });
+    expect(output.statusCode).toBe(404);
+    expect(output.headers['x-ratelimit-limit']).toBe('120');
+  });
 });

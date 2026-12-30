@@ -51,6 +51,16 @@ any local capability warnings:
 Environment warnings come from `GET /api/health` and name the missing Chromium or FFmpeg tools
 with the `journey doctor` hint. Warnings are informative and do not block editing.
 
+## Appearance
+
+The header carries a System, Light and Dark appearance control. System follows the operating
+system colour scheme live; Light and Dark apply immediately and persist across reloads. The
+choice is stored in `localStorage` and applied before the first paint, so a saved theme does not
+flash the other scheme at startup. Studio text and controls meet WCAG AA contrast in both
+themes, and the layout reflows without horizontal overflow at 200% text size. Appearance is a
+Studio-only preference: video exports keep the theme chosen for the run, independent of the
+Studio theme.
+
 ## Workflow
 
 1. **Source.** Enter the application URL and an optional objective, choose the planner
@@ -195,6 +205,32 @@ rename a scene across every step that uses it, clear it, or auto-segment the pro
 - Runs live in `artifacts/runs/` and appear in the runs panel with their duration (or status when no video exists). The
   video player streams the produced file.
 - Re-export a run as MP4, WebM or GIF from the runs panel.
+- A failed run shows a structured failure: the code, the failed step, the reason and, for an
+  ambiguous target, the matching controls. Run manifests, Studio job errors, batch reports and
+  CLI/CI error output redact diagnostics before storage or display: URL credentials, tokens,
+  sensitive query values, email addresses, long numeric identifiers, local file paths and HTML
+  markup are removed. Page text is never copied into an assertion failure; only the target and
+  the expected text are kept.
+- The runs panel offers only the actions the failure record supports:
+  - **Re-export video** rebuilds the video from stored frames after an export failure. It never
+    re-runs actions.
+  - **Open project** loads the stored project without running it; **Edit step** opens it and
+    selects the failed step; **Re-plan from the URL** starts a new plan.
+  - **Retry from step 1** is a genuinely safe retry. The server offers it only when no earlier
+    interaction completed and the failed action could not have reached the page. It starts a new
+    recording in a new run directory; the failed run stays saved.
+  - **Start fresh replay from step 1** is a complete replay that repeats earlier interactions.
+    Studio asks for an explicit confirmation first, because earlier steps may have changed the
+    application state. The API equivalent is `POST /api/runs/:id/retry` with
+    `{ "confirmFreshReplay": true }`; without it the server returns `409` with
+    `requiresConfirmation: true` and starts no job.
+  - No checkpoint continuation is supported. Retry and fresh replay always start from step 1.
+- Plain retry is blocked, with the reason shown, when the target matched several controls (choose
+  the intended control by editing the step), when the failed action may already have reached the
+  page, when the safety policy, the no-side-effects guard or the time limit stopped the run, when
+  earlier interactions completed or may have completed, or when an older failure record has no
+  record of earlier interactions. The server enforces the same rules, so a plain retry request for
+  a blocked or unconfirmed failure is refused.
 - For a desktop run opened with Open in Studio, saving the editor writes the edited project back into that run and
   rebuilds the run's `timeline.json` and `frames.json` timing from the edited steps, so Export re-renders the saved
   edits from the stored frames. The saved project remembers the run link (`runId`). Saving never re-runs desktop actions.
@@ -229,9 +265,15 @@ at this revision are: `GET /api/health` (with `capabilities.recording` and `capa
 checks); `GET /api/session`; `GET /api/demo/signal`, `GET /signal` (redirects to `/signal/`),
 `GET /signal/` and `GET /signal/index.html` for the packaged Signal sample; `POST /api/plan`, `POST /api/discover`, `GET /api/runs` (each run
 marks `recoverable` when capture completed without a video or export stopped), `POST /api/runs`,
-`GET /api/runs/:id`, `GET /api/runs/:id/video`, `POST /api/runs/:id/export`; `GET /api/jobs`,
-`GET /api/jobs/:id`, `POST /api/jobs/:id/cancel`, `GET /api/jobs/:id/events`; `GET /api/sessions`,
-`POST /api/sessions/:id/open`; and `GET /api/projects`, `POST /api/projects`,
-`GET /api/projects/:id`, `PUT /api/projects/:id`, `DELETE /api/projects/:id`. New browser run jobs
-created through `POST /api/runs` accept browser schema v1; project storage and open/import accept
-both schema versions.
+`GET /api/runs/:id`, `GET /api/runs/:id/video`, `POST /api/runs/:id/export`, `GET
+/api/runs/:id/project`, `POST /api/runs/:id/retry`; `GET /api/jobs`, `GET /api/jobs/:id`, `POST
+/api/jobs/:id/cancel`, `GET /api/jobs/:id/events`; `GET /api/batches`, `POST /api/batches`, `GET
+/api/batches/:id`, `POST /api/batches/:id/cancel`, `POST /api/batches/:id/resume`, `GET
+/api/batches/:id/outputs/:jobId/:outputName`; `GET /api/sessions`, `POST /api/sessions/:id/open`;
+and `GET /api/projects`, `POST /api/projects`, `GET /api/projects/:id`, `PUT /api/projects/:id`,
+`DELETE /api/projects/:id`. New browser run jobs created through `POST /api/runs` accept browser
+schema v1; project storage and open/import accept both schema versions. The run video, project
+and retry routes and every batch route declare a tighter per-route rate limit (120 requests per
+minute by default) in addition to the global Studio limit (600 per minute). The project route
+reads only a regular `demo.journey.json` inside a real run folder; symlinks, junctions and
+traversal are refused.

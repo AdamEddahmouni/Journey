@@ -46,7 +46,7 @@ Changes since the last release are in [CHANGELOG.md](../CHANGELOG.md).
 
 | Version | Date       | State                                                | Notes                              | Evidence                                        |
 | ------- | ---------- | ---------------------------------------------------- | ---------------------------------- | ----------------------------------------------- |
-| `0.4.0` | 2026-12-29 | Release candidate; untagged; unpublished             | [Release notes](release/v0.4.0.md) | -                                               |
+| `0.4.0` | 2026-12-30 | Release candidate; untagged; unpublished             | [Release notes](release/v0.4.0.md) | -                                               |
 | `0.3.0` | 2026-12-18 | Qualified milestone; untagged; npm package published | [Release notes](release/v0.3.0.md) | [Evidence](engineering/v0.3.0-checkpoint-5.md)  |
 | `0.2.0` | 2026-12-15 | Qualified milestone; untagged; unpublished           | [Release notes](release/v0.2.0.md) | [Evidence](release/v0.2.0-approval-register.md) |
 | `0.1.0` | 2026-12-09 | Qualified release; tagged `v0.1.0`; unpublished      | [Release notes](release/v0.1.0.md) | -                                               |
@@ -220,11 +220,11 @@ the usage guides.
 
 #### Release records
 
-| Document                                                                           | Status   |
-| ---------------------------------------------------------------------------------- | -------- |
-| [Conventional commit release history](release/conventional-history.md)             | current  |
-| [Journey v0.3.0 - Instrumented demonstrations](release/v0.3.0.md)                  | snapshot |
-| [Journey v0.4.0 - Studio first-run, verification and hardening](release/v0.4.0.md) | snapshot |
+| Document                                                                                           | Status   |
+| -------------------------------------------------------------------------------------------------- | -------- |
+| [Conventional commit release history](release/conventional-history.md)                             | current  |
+| [Journey v0.3.0 - Instrumented demonstrations](release/v0.3.0.md)                                  | snapshot |
+| [Journey v0.4.0 - Studio first-run, appearance, recovery and contained batches](release/v0.4.0.md) | snapshot |
 
 #### Release history
 

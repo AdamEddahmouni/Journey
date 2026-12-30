@@ -48,6 +48,7 @@ import {
   type PlanResult,
   type PlanTimings,
   type RecordResult,
+  redactDiagnosticText,
   type RunTimings,
   type ThemeName,
   type VideoFormat,
@@ -74,6 +75,7 @@ import {
   parseCompletionShell,
   type CompletionShell,
 } from './completions.js';
+import { buildDemoProject, loadDemoTemplate, openInBrowser, startDemoServer } from './demo.js';
 import { runMcpServer } from './mcp.js';
 import { registerVerifyCommands } from './verify.js';
 
@@ -109,6 +111,86 @@ export function registerCommands(program: Command): void {
         result: { out: resolve(options.out), name: project.name, steps: project.steps.length },
       });
     });
+
+  program
+    .command('demo')
+    .description('Record and export the bundled Signal sample demonstration in one command')
+    .option('-o, --out <dir>', 'runs directory', 'artifacts/runs')
+    .option('--pace <pace>', 'fast | normal | slow', 'fast')
+    .option('--theme <theme>', 'light | dark')
+    .option('--headed', 'show the browser while recording')
+    .option('--no-export', 'capture only; do not compose a video')
+    .option('--port <port>', 'local port for the sample app (default: a free port)')
+    .option('--serve', 'serve the bundled sample only and keep running until Ctrl+C')
+    .option('--no-open', 'with --serve, do not open the browser')
+    .action(
+      async (options: {
+        out: string;
+        pace?: string;
+        theme?: string;
+        headed?: boolean;
+        export?: boolean;
+        port?: string;
+        serve?: boolean;
+        open?: boolean;
+      }) => {
+        // Parse every option before starting the server so a bad value fails fast.
+        const port = options.port === undefined ? 0 : parsePort(options.port);
+        if (options.serve) {
+          // A long-running server never reaches the single CI document.
+          if (runtime.ci) {
+            throw new CliUsageError(
+              '"journey demo --serve" is a long-running server; --ci does not apply to it.',
+            );
+          }
+          const server = await startDemoServer({ port });
+          runtime.info(`Journey demo running at ${server.url}`);
+          runtime.info('Serving the bundled Signal sample on 127.0.0.1 only.');
+          runtime.info('Press Ctrl+C to stop.');
+          if (options.open !== false) openInBrowser(server.url);
+          try {
+            await new Promise<void>((resolve) => {
+              process.once('SIGINT', resolve);
+              process.once('SIGTERM', resolve);
+            });
+          } finally {
+            await server.close();
+          }
+          return;
+        }
+        const pace = parsePace(options.pace);
+        const theme = parseTheme(options.theme);
+        let template: JourneyProject;
+        try {
+          template = loadDemoTemplate();
+        } catch (error) {
+          return fail(error instanceof Error ? error.message : String(error));
+        }
+        const server = await startDemoServer({ port });
+        try {
+          const project = buildDemoProject(template, server.url);
+          runtime.info(`Serving the bundled Signal sample at ${server.url}`);
+          const run = await recordFromOptions(
+            runtime,
+            project,
+            { out: options.out, pace, theme, headed: options.headed },
+            options.export === false,
+          );
+          runtime.info(`Project: ${join(run.runDir, 'demo.journey.json')}`);
+          runtime.info(`To reopen the sample later: journey demo --serve --port ${server.port}`);
+          runtime.info('The bundled Signal sample is complete. The temporary server is stopped.');
+          runtime.report('demo', {
+            ok: true,
+            result: {
+              ...run,
+              demo: { fixture: 'signal', url: server.url, port: server.port },
+            },
+          });
+        } finally {
+          await server.close();
+        }
+      },
+    );
 
   program
     .command('discover <url>')
@@ -727,7 +809,7 @@ export function registerCommands(program: Command): void {
           },
           onStepError: async (info, error) => {
             stepError = error;
-            console.error(`Step ${info.index} failed: ${error.message}`);
+            console.error(`Step ${info.index} failed: ${redactDiagnosticText(error.message)}`);
             if (!readline) return false;
             const answer = await readline.question('Continue with the next step? [y/N] ');
             return /^y(es)?$/i.test(answer.trim());
@@ -1378,6 +1460,15 @@ function parseInteger(value: string, option: string, min: number): number {
   const parsed = Number(value);
   if (!Number.isInteger(parsed) || parsed < min) {
     return fail(`--${option} must be an integer >= ${min}, got "${value}".`);
+  }
+  return parsed;
+}
+
+/** Local port: 0 asks the system for a free port; 1-65535 pins one. */
+function parsePort(value: string): number {
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed < 0 || parsed > 65535) {
+    return fail(`--port must be an integer between 0 and 65535, got "${value}".`);
   }
   return parsed;
 }

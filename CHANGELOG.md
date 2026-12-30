@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
-## [0.4.0] - 2026-12-29
+## [0.4.0] - 2026-12-30
 
 Release candidate for the integrated browser product; untagged and unpublished. Desktop agent work remains experimental and is not part of the qualified browser surface. See [docs/release/v0.4.0.md](docs/release/v0.4.0.md).
 
@@ -72,9 +72,42 @@ Release candidate for the integrated browser product; untagged and unpublished. 
 - Skill packs that extend the agent with reusable task instructions.
 - The Electron shell in `apps/desktop` for the agent overlay (confirmation cards, status and stop).
 - `journey agent <instruction>` in the CLI to run a bounded desktop agent session.
+- Studio appearance: System, Light and Dark choices with semantic colour tokens, a persisted
+  preference applied before first paint, live operating-system appearance changes, WCAG AA
+  contrast checks and 200% scaling checks. Export rendering stays independent of Studio.
+- `journey demo` records and exports the bundled Signal sample in one command: temporary loopback
+  server, real browser capture, MP4 export, reusable project saved in the run directory, printed
+  run/video paths and guaranteed server cleanup. `journey demo --serve` keeps the serving-only
+  mode; `--ci` is supported for the recording mode and refused for `--serve`.
+- Structured replay failure reporting and safe recovery: failed runs store a typed failure record
+  (code, stage, step, dispatch certainty, earlier-interaction record, bounded candidates), and
+  Studio and the CLI offer only safe recovery actions. Re-export, open/repair project, genuinely
+  safe retry, and explicit confirmed fresh replay are distinguished. A plain retry appears only
+  when no earlier interaction completed and the failed action did not reach the page; when earlier
+  interactions ran (or an older record cannot prove they did not), Studio requires explicit
+  confirmation for a complete fresh replay from step 1. Ambiguous targets and uncertain dispatches
+  block plain retry and keep the failed run. No checkpoint continuation is supported.
+- Shareable failure diagnostics are redacted before storage and display in run manifests, Studio
+  job errors, batch reports and CLI/CI error output: URL credentials, tokens, sensitive query
+  values, email addresses, long numeric identifiers, local file paths and HTML markup are removed,
+  and assertion failures never copy page text. Session listing and open routes reject symlinked or
+  junctioned run folders and files outside the runs root.
+- Studio batch export API (`/api/batches`): jobs name existing runs by id, export into a contained
+  batch folder, support list/get/cancel/resume, and serve only completed outputs that pass strict
+  path-shape, canonical real-path and manifest-consistency checks. The run video, project and
+  retry routes and every batch route declare an explicit per-route rate limit.
+- `pnpm preflight` and `scripts/preflight.mjs` check platform, Node.js, pnpm, FFmpeg, ffprobe,
+  launchable Playwright Chromium and canvas font rendering, with actionable fixes and `--json`
+  output. `scripts/setup-user-env.sh` stages Chromium libraries, fonts and Playwright in user-local
+  paths with no sudo, and the unit test pool drops to one worker on machines with under 8 GiB RAM.
 
 ### Fixed
 
+- Studio batch output serving rejects traversal, absolute, drive-letter, UNC and mixed-separator
+  paths, symlinked or junctioned roots/folders/outputs, manifest/spec mismatches and completed
+  batches that try to resume; the run project route rejects symlinked or junctioned run folders and
+  project files, and the run video, project, retry and batch routes enforce explicit per-route
+  limits.
 - Ambiguous replay targets now stop with the typed `AmbiguousTargetError` (`code:
 AMBIGUOUS_TARGET`) and a message that starts `Run stopped: ambiguous target ...`. The previous
   `Paused on ambiguous target` and Playwright strict-mode wording are retired because the run is
@@ -86,6 +119,8 @@ AMBIGUOUS_TARGET`) and a message that starts `Run stopped: ambiguous target ...`
   error; no force-click is used (#62).
 - GDI capture was replaced by DXGI (ffmpeg `ddagrab`) with a GDI fallback, per ADR 0008 (second
   capture method for desktop perception).
+- Studio run lists, failure details and recovery controls use the semantic appearance tokens in
+  light and dark themes instead of hard-coded dark colours; retry is labelled `Retry from step 1`.
 
 ## [0.3.0] - 2026-12-18
 
