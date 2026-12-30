@@ -267,7 +267,15 @@ Planning modes:
   content. It has no minimum length. Candidate controls are scored on visibility, novelty, content
   value and risk, with stable tie breaks by objective clause, document position and accessible
   name. The narrative is exposed as structured scenes and scoring decisions
-  (`planNarrativeDeterministic`, or `journey plan --json`). With a goal,
+  (`planNarrativeDeterministic`, or `journey plan --json`); each ranked interaction records why
+  it won, the deterministic `decisionRule` that selected it, the alternatives it beat (each with
+  a `rejectionReason`), and its predicted success condition
+  (`successConditionStatus: "predicted"`); runtime outcomes are not claimed.
+  `narrative.diagnostics.excludedInteractions` lists controls the planner left out (viewer
+  exclusions, sensitive, disabled, hidden without a prerequisite, ambiguous duplicates,
+  truncated or non-targetable names, and already-satisfied controls) with reasons and a count.
+  Sensitive-looking names and URL secrets are redacted from interactions, decisions, scenes,
+  goals, prerequisite chains and excluded interactions. With a goal,
   `narrative.diagnostics.goals` lists each matched goal control as `satisfied-before`,
   `executed`, `excluded` or `not-planned`; executed goals name their `stepIds`, and
   `prerequisiteChains` lists the ordered prerequisite steps activated before a target.

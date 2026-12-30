@@ -24,7 +24,6 @@ import { isSensitiveField } from './safety/index.js';
 const SENSITIVE_PARAMETER_NAME =
   /(^|[-_.])(access[-_]?token|refresh[-_]?token|id[-_]?token|token|secret|password|passwd|pwd|api[-_]?key|apikey|key|auth|authorization|session|sessionid|sid|code|otp|signature|sig|credential|credentials|email|e[-_]?mail|user|username|login|phone|ssn|card|cvv|iban|account|q|query|search)([-_.]|$)/i;
 
-const EMAIL_PATTERN = /[^\s@]+@[^\s@]+\.[^\s@]+/;
 const JWT_PATTERN = /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/;
 const CARD_LIKE_PATTERN = /\b(?:\d[ -]?){13,19}\b/;
 const HEX_TOKEN_PATTERN = /\b[a-fA-F0-9]{32,}\b/;
@@ -38,12 +37,68 @@ function isTokenLike(value: string): boolean {
   return /[0-9]/.test(value) && /[A-Za-z]/.test(value);
 }
 
+/**
+ * Find the first email-like range in one whitespace-free token: a non-empty
+ * local part without `@`, `@`, a domain with a dot and at least one character
+ * on each side of the dot. Linear scan; no backtracking regular expression.
+ */
+function findEmailLikeRange(token: string, from: number): { start: number; end: number } | null {
+  let at = token.indexOf('@', from);
+  while (at !== -1) {
+    // A match may start anywhere after the previous `@` in this local run.
+    let localStart = at - 1;
+    while (localStart >= 0 && token[localStart] !== '@') localStart--;
+    const start = Math.max(localStart + 1, from);
+    if (start < at) {
+      const nextAt = token.indexOf('@', at + 1);
+      const domainEnd = nextAt === -1 ? token.length : nextAt;
+      // At least one domain character must precede the dot, so start at at + 2.
+      const dot = token.indexOf('.', at + 2);
+      if (dot !== -1 && dot < domainEnd - 1) {
+        return { start, end: domainEnd };
+      }
+    }
+    at = token.indexOf('@', at + 1);
+  }
+  return null;
+}
+
+/** Email-like detection that stays linear on hostile pages with many `@`. */
+function containsEmailLike(value: string): boolean {
+  for (const token of value.split(/\s+/)) {
+    if (findEmailLikeRange(token, 0) !== null) return true;
+  }
+  return false;
+}
+
+function redactEmailLikeInToken(token: string): string {
+  let output = '';
+  let cursor = 0;
+  let match = findEmailLikeRange(token, 0);
+  while (match !== null) {
+    output += `${token.slice(cursor, match.start)}[redacted]`;
+    cursor = match.end;
+    match = findEmailLikeRange(token, cursor);
+  }
+  return `${output}${token.slice(cursor)}`;
+}
+
+function redactEmailsInText(value: string): string {
+  // Whitespace is kept verbatim; only non-whitespace tokens are scanned.
+  return value
+    .split(/(\s+)/)
+    .map((part) =>
+      part.length > 0 && part.trim().length === 0 ? part : redactEmailLikeInToken(part),
+    )
+    .join('');
+}
+
 /** True when a single value looks like an identifier, credential or contact. */
 export function looksSensitiveValue(value: string): boolean {
   const trimmed = value.trim();
   if (trimmed.length === 0) return false;
   return (
-    EMAIL_PATTERN.test(trimmed) ||
+    containsEmailLike(trimmed) ||
     JWT_PATTERN.test(trimmed) ||
     CARD_LIKE_PATTERN.test(trimmed) ||
     HEX_TOKEN_PATTERN.test(trimmed) ||
@@ -99,8 +154,7 @@ export function redactSensitiveValue(value: string): string {
  * stay readable, and text that matches no pattern is unchanged.
  */
 export function redactTextForAi(value: string): string {
-  return value
-    .replace(/[^\s@]+@[^\s@]+\.[^\s@]+/g, '[redacted]')
+  return redactEmailsInText(value)
     .replace(/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g, '[redacted]')
     .replace(/\b(?:\d[ -]?){13,19}\b/g, '[redacted]')
     .replace(/\b[a-fA-F0-9]{32,}\b/g, '[redacted]');
