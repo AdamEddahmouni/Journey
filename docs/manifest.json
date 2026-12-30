@@ -160,6 +160,11 @@
       "status": "current"
     },
     {
+      "path": "docs/engineering/repair-candidate-evaluation.md",
+      "section": "engineering-policy",
+      "status": "current"
+    },
+    {
       "path": "docs/engineering/procedures.md",
       "section": "engineering-policy",
       "status": "current"

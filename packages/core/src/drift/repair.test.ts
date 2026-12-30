@@ -7,7 +7,10 @@ import {
   applyRepairProposal,
   buildRepairProposal,
   observedFailureForStep,
+  readRepairHistory,
   readRepairProject,
+  repairHistoryPath,
+  undoLastRepair,
 } from './repair.js';
 import { baseRunSpec, makeRun } from './test-helpers.js';
 
@@ -198,6 +201,124 @@ describe('drift repair proposals', () => {
     expect(() => applyRepairProposal(projectPath, proposal, { outPath: link })).toThrowError(
       expect.objectContaining({ code: 'repair.unsafe-path' }),
     );
+  });
+
+  it('undoes an out-of-place repair, appends an undo record and refuses a second undo', () => {
+    const dir = tempDir();
+    const projectPath = projectFile(dir);
+    const sourceBefore = readFileSync(projectPath, 'utf8');
+    const proposal = buildRepairProposal(readRepairProject(projectPath), {
+      stepId: 'step-002',
+      target: { strategy: 'role', role: 'button', name: 'View result' },
+      reason: 'label changed',
+      now: new Date('2026-12-28T12:00:00.000Z'),
+    });
+    const outPath = join(dir, 'repaired.journey.json');
+    const applied = applyRepairProposal(projectPath, proposal, {
+      outPath,
+      reviewer: 'Reviewer One',
+      now: new Date('2026-12-28T12:05:00.000Z'),
+    });
+    const repairedBefore = readFileSync(outPath, 'utf8');
+    const undone = undoLastRepair(outPath, {
+      reviewer: 'Reviewer Two',
+      reason: 'label changed back',
+      now: new Date('2026-12-28T12:10:00.000Z'),
+    });
+    expect(undone.projectPath).toBe(outPath);
+    expect(undone.restoredDigest).toBe(proposal.sourceProjectDigest);
+    expect(undone.reversedDigest).toBe(proposal.proposedProjectDigest);
+    expect(undone.undoneRecord.action).toBe('apply');
+    expect(undone.historyRecord).toMatchObject({
+      action: 'undo',
+      reviewer: 'Reviewer Two',
+      stepId: 'step-002',
+      sourceDigest: proposal.proposedProjectDigest,
+      resultDigest: proposal.sourceProjectDigest,
+    });
+    expect(readFileSync(outPath, 'utf8')).not.toBe(repairedBefore);
+    const restoredSteps = readRepairProject(outPath)['steps'] as Array<Record<string, unknown>>;
+    expect(restoredSteps[1]?.['target']).toEqual({
+      strategy: 'role',
+      role: 'button',
+      name: 'Show result',
+    });
+    expect(readFileSync(projectPath, 'utf8')).toBe(sourceBefore);
+    expect(repairHistoryPath(outPath)).toBe(applied.historyPath);
+    const history = readRepairHistory(outPath);
+    expect(history.repairs.map((entry) => entry.action)).toEqual(['apply', 'undo']);
+    expect(() => undoLastRepair(outPath)).toThrowError(
+      expect.objectContaining({ code: 'repair.nothing-to-undo' }),
+    );
+  });
+
+  it('restores the exact pre-repair bytes from the backup for an in-place repair and refuses stale undo', () => {
+    const dir = tempDir();
+    const projectPath = projectFile(dir);
+    // Store non-canonical formatting so restoring from the backup is observable.
+    const raw = readRepairProject(projectPath);
+    writeFileSync(projectPath, `${JSON.stringify(raw)}\n`);
+    const sourceBefore = readFileSync(projectPath, 'utf8');
+    const proposal = buildRepairProposal(readRepairProject(projectPath), {
+      stepId: 'step-002',
+      target: { strategy: 'role', role: 'button', name: 'View result' },
+    });
+    applyRepairProposal(projectPath, proposal, {
+      outPath: projectPath,
+      reviewer: 'Reviewer One',
+      now: new Date('2026-12-28T12:05:00.000Z'),
+    });
+    const undone = undoLastRepair(projectPath, { now: new Date('2026-12-28T12:10:00.000Z') });
+    expect(undone.restoredDigest).toBe(proposal.sourceProjectDigest);
+    expect(readFileSync(projectPath, 'utf8')).toBe(sourceBefore);
+
+    const nextProposal = buildRepairProposal(readRepairProject(projectPath), {
+      stepId: 'step-002',
+      target: { strategy: 'role', role: 'button', name: 'Open result' },
+    });
+    applyRepairProposal(projectPath, nextProposal, {
+      outPath: projectPath,
+      now: new Date('2026-12-28T12:15:00.000Z'),
+    });
+    const edited = readRepairProject(projectPath);
+    edited['name'] = 'Edited after repair';
+    writeFileSync(projectPath, `${JSON.stringify(edited, null, 2)}\n`);
+    expect(() => undoLastRepair(projectPath)).toThrowError(
+      expect.objectContaining({ code: 'repair.undo-stale' }),
+    );
+  });
+
+  it('returns an empty history when nothing was repaired and rejects malformed candidate metadata', () => {
+    const dir = tempDir();
+    const projectPath = projectFile(dir);
+    expect(readRepairHistory(projectPath).repairs).toEqual([]);
+    expect(() => undoLastRepair(projectPath)).toThrowError(
+      expect.objectContaining({ code: 'repair.nothing-to-undo' }),
+    );
+    const proposal = buildRepairProposal(readRepairProject(projectPath), {
+      stepId: 'step-002',
+      target: { strategy: 'role', role: 'button', name: 'View result' },
+      candidate: {
+        candidateId: 'cand-001',
+        classification: 'high-confidence',
+        selection: 'high-confidence',
+        score: 64,
+        reasonCodes: ['name.related-wording'],
+      },
+    });
+    expect(proposal.candidate?.candidateId).toBe('cand-001');
+    const tampered = {
+      ...proposal,
+      candidate: {
+        ...proposal.candidate,
+        selection: 'automatic-magic',
+      },
+    };
+    expect(() =>
+      applyRepairProposal(projectPath, tampered as typeof proposal, {
+        outPath: join(dir, 'repaired.json'),
+      }),
+    ).toThrowError(expect.objectContaining({ code: 'repair.invalid-proposal' }));
   });
 
   it('explains the observed failed outcome from a candidate run with redaction', () => {

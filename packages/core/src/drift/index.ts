@@ -11,5 +11,6 @@ export * from './manifest.js';
 export * from './run.js';
 export * from './baseline.js';
 export * from './report.js';
+export * from './candidates.js';
 export * from './repair.js';
 export * from './regeneration.js';

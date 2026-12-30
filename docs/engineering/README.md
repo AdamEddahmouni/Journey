@@ -28,6 +28,7 @@ Start with [CONTRIBUTING.md](../../CONTRIBUTING.md) for setup. Agents start with
 | [Development procedures](procedures.md)                                | current |
 | [Quality and validation](quality-and-validation.md)                    | current |
 | [Release and maintenance](release-and-maintenance.md)                  | current |
+| [Repair candidate evaluation](repair-candidate-evaluation.md)          | current |
 | [Development and verification resource profiles](resource-profiles.md) | current |
 | [RFC and ADR process](rfc-and-adr-process.md)                          | current |
 | [Repository status](status.md)                                         | current |

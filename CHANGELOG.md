@@ -47,6 +47,19 @@ All notable changes to this project are documented here. The format is based on 
   exposes the deterministic reuse/recapture plan. Changed scroll offsets, presentation/capture
   settings and scene regrouping are detected explicitly; regenerated runs record fresh provenance
   and accept `--app-revision` instead of copying the source run's revision.
+- Intelligent drift repair: `journey drift repair --discover` inspects the current application
+  state in Chromium (or `--snapshot <file>` ranks a saved bounded snapshot) and proposes ranked
+  replacement candidates with reasons from accessible roles and names, related wording, stable
+  attributes, landmarks, heading, relative position, structure, previous interactions and expected
+  outcomes. Results are classified `high-confidence`, `ambiguous` or `unsupported`; hidden,
+  disabled and covered controls are excluded, present or hidden original targets, wrong-outcome
+  failures and targetless actions are blocked, and ambiguous candidates require explicit
+  `--candidate` selection with `--confirm-ambiguous`. Chosen targets are revalidated against the
+  observed snapshot, proposals record candidate provenance, and `journey drift repair-undo` plus
+  `journey drift repair-history` restore and list repair records with stale-undo protection.
+  Paired application-version fixtures measure 5/5 correct high-confidence recoveries and zero false
+  recoveries across nine scenarios; see
+  [repair candidate evaluation](docs/engineering/repair-candidate-evaluation.md).
 - Corrected fixture-tested AI provider adapters for the next milestone: Anthropic Messages now
   sends `x-api-key` with `anthropic-version: 2023-06-01` instead of a Bearer token, and the default
   endpoints for xAI, Perplexity and Together now match their documented OpenAI-compatible URLs.
