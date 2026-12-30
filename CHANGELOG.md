@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+### Added
+
+- Native portrait and square browser capture: `presentation.captureViewport` and the `PRESENTATION_PRESETS`
+  (`landscape` 1920x1080, `portrait` 1080x1920, `square` 1080x1080) pair the output stage with a matching
+  browser viewport. `journey record`, `journey demo`, `journey preview` and `journey generate` accept
+  `--preset`, and Studio presets set the matching capture viewport for browser projects. Portrait and
+  square layouts use a readable vertical design scale, keep captions and overlay text inside the 80%
+  title-safe area, and keep brand marks inside the 90% action-safe area. Existing projects without a
+  capture viewport keep the 1920x1080 scaled layout.
+
 ## [0.4.0] - 2026-12-30
 
 Release candidate for the integrated browser product; untagged and unpublished. Desktop agent work remains experimental and is not part of the qualified browser surface. See [docs/release/v0.4.0.md](docs/release/v0.4.0.md).

@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -72,13 +72,27 @@ describe.skipIf(!hasUi)('Studio UI', () => {
     await poll(() => page.getByLabel('Presentation width').inputValue()).toBe('1080');
     await poll(() => page.getByLabel('Presentation height').inputValue()).toBe('1080');
 
+    // The square preset pairs the stage with a native browser capture viewport.
+    const squareDownloadPromise = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Export JSON' }).click();
+    const squareDownload = await squareDownloadPromise;
+    const squareExport = JSON.parse(readFileSync(await squareDownload.path(), 'utf8')) as {
+      presentation: { captureViewport?: { width: number; height: number } };
+    };
+    expect(squareExport.presentation.captureViewport).toEqual({ width: 1080, height: 1080 });
+
     await page.getByRole('button', { name: 'Undo' }).click();
     await poll(() => page.getByLabel('Presentation width').inputValue()).toBe('1920');
     await poll(() => page.getByLabel('Presentation height').inputValue()).toBe('1080');
 
     const download = page.waitForEvent('download');
     await page.getByRole('button', { name: 'Export JSON' }).click();
-    expect((await download).suggestedFilename()).toBe('Imported-project.journey.json');
+    const finalDownload = await download;
+    expect(finalDownload.suggestedFilename()).toBe('Imported-project.journey.json');
+    const finalExport = JSON.parse(readFileSync(await finalDownload.path(), 'utf8')) as {
+      presentation: { captureViewport?: { width: number; height: number } };
+    };
+    expect(finalExport.presentation.captureViewport).toBeUndefined();
   }, 120_000);
 
   it('adds, duplicates and edits a step', async () => {

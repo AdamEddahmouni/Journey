@@ -682,3 +682,92 @@ describe('compositor rendering', () => {
     expect(Math.abs(minY - resting.y)).toBeLessThanOrEqual(3);
   });
 });
+
+describe('vertical stage safe areas', () => {
+  it.each([
+    { name: 'portrait', width: 1_080, height: 1_920 },
+    { name: 'square', width: 1_080, height: 1_080 },
+  ])(
+    'keeps captions in title-safe and brand marks in action-safe on $name',
+    ({ width, height }) => {
+      const verticalViewport = { width, height };
+      const layout = stageLayout({ width, height }, verticalViewport);
+      const events: TimelineEvent[] = [];
+      const base: DrawState = {
+        image: null,
+        layout,
+        viewport: verticalViewport,
+        tMs: 1_000,
+        theme: THEMES.dark,
+        caption: 'example.test',
+        profile: DEFAULT_MOTION_PROFILE,
+        cameraKeyframes: planCamera(events, verticalViewport),
+        cursorPlan: planCursor(events, verticalViewport),
+        ripples: [],
+      };
+      const render = (extra: Partial<DrawState>): Uint8ClampedArray => {
+        const canvas = createCanvas(width, height);
+        const context = canvas.getContext('2d');
+        drawStage(context, { ...base, ...extra });
+        return context.getImageData(0, 0, width, height).data;
+      };
+      const plain = render({});
+      const changedBounds = (
+        other: Uint8ClampedArray,
+      ): { minX: number; minY: number; maxX: number; maxY: number } | null => {
+        let minX = width;
+        let minY = height;
+        let maxX = -1;
+        let maxY = -1;
+        for (let y = 0; y < height; y += 1) {
+          for (let x = 0; x < width; x += 1) {
+            const index = (y * width + x) * 4;
+            const delta =
+              Math.abs(other[index]! - plain[index]!) +
+              Math.abs(other[index + 1]! - plain[index + 1]!) +
+              Math.abs(other[index + 2]! - plain[index + 2]!);
+            if (delta > 12) {
+              minX = Math.min(minX, x);
+              minY = Math.min(minY, y);
+              maxX = Math.max(maxX, x);
+              maxY = Math.max(maxY, y);
+            }
+          }
+        }
+        return maxX < 0 ? null : { minX, minY, maxX, maxY };
+      };
+
+      const window = { startMs: 0, endMs: 2_000 };
+      const caption = changedBounds(
+        render({
+          elements: [
+            {
+              id: 'cap',
+              kind: 'caption',
+              text: 'A readable caption for vertical video',
+              ...window,
+            },
+          ],
+        }),
+      );
+      expect(caption).not.toBeNull();
+      expect(caption!.minX).toBeGreaterThanOrEqual(layout.titleSafeArea.x - 1);
+      expect(caption!.maxX).toBeLessThanOrEqual(
+        layout.titleSafeArea.x + layout.titleSafeArea.width + 1,
+      );
+      expect(caption!.minY).toBeGreaterThanOrEqual(layout.titleSafeArea.y - 1);
+      expect(caption!.maxY).toBeLessThanOrEqual(
+        layout.titleSafeArea.y + layout.titleSafeArea.height + 1,
+      );
+
+      const brand = changedBounds(
+        render({ brand: { name: 'Atlas', logo: { text: 'Atlas', position: 'top-right' } } }),
+      );
+      expect(brand).not.toBeNull();
+      expect(brand!.minX).toBeGreaterThanOrEqual(layout.safeArea.x - 1);
+      expect(brand!.maxX).toBeLessThanOrEqual(layout.safeArea.x + layout.safeArea.width + 1);
+      expect(brand!.minY).toBeGreaterThanOrEqual(layout.safeArea.y - 1);
+      expect(brand!.maxY).toBeLessThanOrEqual(layout.safeArea.y + layout.safeArea.height + 1);
+    },
+  );
+});

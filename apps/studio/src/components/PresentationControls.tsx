@@ -1,13 +1,38 @@
 import type { JourneyProject } from '@journey/protocol';
 import { useEffect, useState } from 'react';
 
-/** Common presentation stages. The application viewport is always 1920x1080. */
+/**
+ * Common presentation stages. Portrait and square presets carry a matching
+ * native browser viewport so the application reflows for that shape instead
+ * of being letterboxed. The 720p landscape preset keeps the legacy scaled
+ * 1920x1080 capture.
+ */
 export const PRESETS = [
-  { label: 'Landscape 1080p (16:9)', width: 1920, height: 1080 },
+  {
+    label: 'Landscape 1080p (16:9)',
+    width: 1920,
+    height: 1080,
+    captureViewport: { width: 1920, height: 1080 },
+  },
   { label: 'Landscape 720p (16:9)', width: 1280, height: 720 },
-  { label: 'Square 1080 (1:1)', width: 1080, height: 1080 },
-  { label: 'Portrait 1080p (9:16)', width: 1080, height: 1920 },
-  { label: 'Portrait 4:5', width: 1080, height: 1350 },
+  {
+    label: 'Square 1080 (1:1)',
+    width: 1080,
+    height: 1080,
+    captureViewport: { width: 1080, height: 1080 },
+  },
+  {
+    label: 'Portrait 1080p (9:16)',
+    width: 1080,
+    height: 1920,
+    captureViewport: { width: 1080, height: 1920 },
+  },
+  {
+    label: 'Portrait 4:5',
+    width: 1080,
+    height: 1350,
+    captureViewport: { width: 1080, height: 1350 },
+  },
 ] as const;
 
 export function presetFor(width: number, height: number): string {
@@ -74,9 +99,12 @@ function NumberField({
 export function PresentationControls({
   presentation,
   onChange,
+  nativeCapture = true,
 }: {
   presentation: JourneyProject['presentation'];
   onChange: (patch: Partial<JourneyProject['presentation']>) => void;
+  /** Browser projects can record a native viewport; desktop projects use recorded frames. */
+  nativeCapture?: boolean | undefined;
 }) {
   const scale = Math.min(112 / presentation.width, 76 / presentation.height);
   const preview = {
@@ -95,7 +123,20 @@ export function PresentationControls({
               value={presetFor(presentation.width, presentation.height)}
               onChange={(event) => {
                 const preset = PRESETS.find((candidate) => candidate.label === event.target.value);
-                if (preset) onChange({ width: preset.width, height: preset.height });
+                if (!preset) return;
+                if (nativeCapture && 'captureViewport' in preset) {
+                  onChange({
+                    width: preset.width,
+                    height: preset.height,
+                    captureViewport: { ...preset.captureViewport },
+                  });
+                } else {
+                  onChange({
+                    width: preset.width,
+                    height: preset.height,
+                    captureViewport: undefined,
+                  });
+                }
               }}
             >
               <option value="">Custom</option>
@@ -201,8 +242,9 @@ export function PresentationControls({
         </div>
       </div>
       <p className="text-xs text-muted">
-        Output stage only: the application keeps its own viewport, so a different aspect ratio
-        letterboxes rather than reflows the app.
+        {nativeCapture
+          ? 'Portrait and square presets record a native matching browser viewport; custom sizes and 720p use the 1920x1080 capture scaled into the stage.'
+          : 'Desktop export maps recorded desktop frames into the output stage; no browser viewport is recorded.'}
       </p>
     </div>
   );

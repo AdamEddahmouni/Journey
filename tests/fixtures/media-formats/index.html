@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Atlas Studio - media formats fixture</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        font-family: ui-sans-serif, system-ui, 'Segoe UI', sans-serif;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        height: 100%;
+      }
+      body {
+        margin: 0;
+        color: #e8eefc;
+        background:
+          radial-gradient(circle at 15% 15%, rgba(56, 189, 248, 0.2), transparent 42%),
+          radial-gradient(circle at 85% 85%, rgba(129, 140, 248, 0.16), transparent 45%), #0b1220;
+      }
+      main {
+        min-height: 100%;
+        width: min(90vw, 86rem);
+        margin: 0 auto;
+        padding: clamp(1.5rem, 5vmin, 4rem) 0;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        gap: clamp(1.25rem, 4vmin, 3rem);
+      }
+      header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+        font-size: clamp(1rem, 2.2vmin, 1.4rem);
+        letter-spacing: 0.01em;
+      }
+      .wordmark {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.6rem;
+        font-weight: 700;
+      }
+      .wordmark span {
+        width: 0.85rem;
+        height: 0.85rem;
+        border-radius: 0.25rem;
+        background: #38bdf8;
+        box-shadow: 0 0 1.5rem rgba(56, 189, 248, 0.7);
+      }
+      .tag {
+        color: #9fb0cf;
+        font-size: 0.85em;
+      }
+      .hero {
+        display: grid;
+        grid-template-columns: 1.08fr 0.92fr;
+        gap: clamp(1.25rem, 5vmin, 4rem);
+        align-items: center;
+      }
+      @media (max-aspect-ratio: 1/1) {
+        .hero {
+          grid-template-columns: 1fr;
+          gap: clamp(1rem, 3.5vmin, 2rem);
+        }
+      }
+      .eyebrow {
+        color: #7dd3fc;
+        font-size: clamp(0.85rem, 1.8vmin, 1.15rem);
+        font-weight: 700;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+        margin: 0;
+      }
+      h1 {
+        margin: 0.25em 0 0.3em;
+        font-size: clamp(2rem, 6.2vmin, 4.6rem);
+        line-height: 1.04;
+        letter-spacing: -0.035em;
+      }
+      p {
+        margin: 0;
+        color: #a9b8d4;
+        font-size: clamp(1rem, 2.35vmin, 1.5rem);
+        line-height: 1.45;
+        max-width: 34em;
+      }
+      .actions {
+        margin-top: clamp(1rem, 3vmin, 2rem);
+        display: flex;
+        align-items: center;
+        gap: 1rem;
+        flex-wrap: wrap;
+      }
+      button {
+        appearance: none;
+        border: 0;
+        border-radius: 999px;
+        padding: clamp(0.75rem, 2vmin, 1.1rem) clamp(1.2rem, 3vmin, 2rem);
+        background: #38bdf8;
+        color: #07111f;
+        font: inherit;
+        font-size: clamp(1rem, 2.1vmin, 1.35rem);
+        font-weight: 750;
+        cursor: pointer;
+        box-shadow: 0 1rem 2.5rem rgba(56, 189, 248, 0.25);
+      }
+      .hint {
+        color: #7f90ae;
+        font-size: clamp(0.8rem, 1.8vmin, 1.05rem);
+      }
+      .panel {
+        border: 1px solid rgba(148, 163, 184, 0.24);
+        border-radius: clamp(1rem, 2.4vmin, 1.75rem);
+        background: rgba(15, 23, 42, 0.72);
+        padding: clamp(1.1rem, 3.2vmin, 2.25rem);
+        box-shadow: 0 1.5rem 4rem rgba(2, 6, 23, 0.45);
+      }
+      .panel[hidden] {
+        display: none;
+      }
+      .panel h2 {
+        margin: 0 0 0.4em;
+        font-size: clamp(1.25rem, 3vmin, 2rem);
+      }
+      .panel p {
+        font-size: clamp(0.95rem, 2vmin, 1.25rem);
+      }
+      .metrics {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 0.75rem;
+        margin-top: clamp(1rem, 2.5vmin, 1.75rem);
+      }
+      @media (max-width: 30rem) {
+        .metrics {
+          grid-template-columns: 1fr;
+        }
+      }
+      .metric {
+        border-radius: 0.85rem;
+        background: rgba(56, 189, 248, 0.1);
+        border: 1px solid rgba(56, 189, 248, 0.25);
+        padding: 0.85rem 1rem;
+      }
+      .metric strong {
+        display: block;
+        font-size: clamp(1.1rem, 2.6vmin, 1.6rem);
+        color: #f8fafc;
+      }
+      .metric span {
+        color: #9fb0cf;
+        font-size: clamp(0.75rem, 1.6vmin, 0.95rem);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div class="wordmark"><span></span>Atlas Studio</div>
+        <div class="tag">Media formats fixture</div>
+      </header>
+      <section class="hero" aria-labelledby="headline">
+        <div>
+          <p class="eyebrow">Native capture</p>
+          <h1 id="headline">Show your product in any frame.</h1>
+          <p>
+            One demonstration project now records landscape, portrait and square video with readable
+            overlays and safe captions.
+          </p>
+          <div class="actions">
+            <button type="button" id="show-result">Show result</button>
+            <span class="hint">Click to reveal the result panel</span>
+          </div>
+        </div>
+        <div class="panel" id="result-panel" role="region" aria-labelledby="result-title" hidden>
+          <h2 id="result-title">Live result</h2>
+          <p>
+            The same project renders in every aspect ratio without letterboxing the application.
+          </p>
+          <div class="metrics">
+            <div class="metric"><strong>9:16</strong><span>Portrait</span></div>
+            <div class="metric"><strong>1:1</strong><span>Square</span></div>
+            <div class="metric"><strong>16:9</strong><span>Landscape</span></div>
+          </div>
+        </div>
+      </section>
+    </main>
+    <script>
+      const button = document.getElementById('show-result');
+      const panel = document.getElementById('result-panel');
+      button.addEventListener('click', () => {
+        panel.hidden = false;
+        button.textContent = 'Result shown';
+      });
+    </script>
+  </body>
+</html>

@@ -80,23 +80,45 @@ attached to steps (see [Scenes](#scenes)).
 
 ### Presentation
 
-The presentation block describes the encoded output stage, not the browser viewport. The
-application always runs at a 1920x1080 viewport and is scaled into the stage.
+The presentation block describes the encoded output stage and, optionally, the browser capture
+viewport. Without `captureViewport`, the application runs at the legacy 1920x1080 viewport and is
+scaled into the stage, so an unusual stage shape letterboxes the page. Set `captureViewport` for
+native capture, or use a preset (`landscape`, `portrait` or `square`) which pairs the stage with a
+matching viewport so portrait and square demonstrations reflow and fill the frame.
 
-| Field    | Type   | Rules                                                                         | Default  |
-| -------- | ------ | ----------------------------------------------------------------------------- | -------- |
-| `width`  | number | integer 320-7680                                                              | `1920`   |
-| `height` | number | integer 240-4320                                                              | `1080`   |
-| `fps`    | number | integer 1-120                                                                 | `30`     |
-| `theme`  | string | `light` or `dark`                                                             | `dark`   |
-| `motion` | string | `smooth` or `none`                                                            | `smooth` |
-| `stage`  | object | Optional: `background` (`theme`, `dark`, `light`, `grid`) and `radius` (0-48) | absent   |
-| `cursor` | string | Optional: `arrow` or `dot`                                                    | `arrow`  |
+| Field             | Type   | Rules                                                                                | Default  |
+| ----------------- | ------ | ------------------------------------------------------------------------------------ | -------- |
+| `width`           | number | integer 320-7680                                                                     | `1920`   |
+| `height`          | number | integer 240-4320                                                                     | `1080`   |
+| `fps`             | number | integer 1-120                                                                        | `30`     |
+| `theme`           | string | `light` or `dark`                                                                    | `dark`   |
+| `motion`          | string | `smooth` or `none`                                                                   | `smooth` |
+| `captureViewport` | object | Optional native browser viewport `{ width, height }`, even sizes 320-3840 x 240-3840 | absent   |
+| `stage`           | object | Optional: `background` (`theme`, `dark`, `light`, `grid`) and `radius` (0-48)        | absent   |
+| `cursor`          | string | Optional: `arrow` or `dot`                                                           | `arrow`  |
 
 `motion: "none"` keeps the overview camera and snaps the cursor; `smooth` animates both. The
 encoder requires even dimensions, and large stages cost proportionally more memory and time.
-1920x1080 is the qualified default; square and portrait stages are verified with ffprobe and a
-full decode, but human visual review of every aspect ratio is still pending.
+1920x1080 is the qualified default. Native landscape 1920x1080, portrait 1080x1920 and square
+1080x1080 recordings are verified by real Chromium capture, FFprobe dimensions, full decode and
+sampled visual review. Portrait and square stages use the 1080px short side as the design scale
+and keep captions and overlay text inside the 80% title-safe area; brand marks stay inside the 90%
+action-safe area. Landscape output keeps its original layout.
+
+```json
+"presentation": {
+  "width": 1080,
+  "height": 1920,
+  "captureViewport": { "width": 1080, "height": 1920 },
+  "fps": 30,
+  "theme": "dark",
+  "motion": "smooth"
+}
+```
+
+`PRESENTATION_PRESETS` in `@journey/protocol` exports the three native preset shapes. A portrait or
+square capture viewport must have even dimensions; it changes the application's browser layout,
+so verify that layout in `journey preview` or Studio before recording.
 
 `stage` and `cursor` are appearance-only and additive: an absent field is exactly the previous
 look, so old projects render unchanged. `background: "theme"` follows the presentation theme;

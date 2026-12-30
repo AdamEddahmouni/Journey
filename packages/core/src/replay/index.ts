@@ -10,6 +10,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import {
+  captureViewportForPresentation,
   desktopProjectSchema,
   projectSchema,
   slug,
@@ -185,6 +186,7 @@ export async function recordProject(
   parseRequestAllowlist(options.allowRequests ?? []);
   // Fail before a browser starts if the requested output cannot be produced.
   assertSupportedStage({ width: project.presentation.width, height: project.presentation.height });
+  const captureViewport = captureViewportForPresentation(project.presentation);
 
   // One run directory per run, never shared: a same-millisecond pair of runs
   // gets a numeric suffix instead of overwriting frames and manifests.
@@ -208,7 +210,7 @@ export async function recordProject(
     video: null,
     durationMs: null,
     frames: 0,
-    viewport: CAPTURE_VIEWPORT,
+    viewport: captureViewport,
   };
   let manifestWritten = false;
   let guard: RequestGuardHandle | undefined;
@@ -258,7 +260,7 @@ export async function recordProject(
       allowConsequentialActions: options.allowConsequentialActions,
     });
     const context = await newJourneyContext(browser, {
-      viewport: CAPTURE_VIEWPORT,
+      viewport: captureViewport,
       deviceScaleFactor: 2,
       storageState: options.storageState,
       guard: {
@@ -376,7 +378,7 @@ export async function recordProject(
     const endedAtMs = Math.round(now());
     if (actorInstance.recoveries.length > 0) manifest.recoveries = [...actorInstance.recoveries];
     const timeline: Timeline = {
-      viewport: CAPTURE_VIEWPORT,
+      viewport: captureViewport,
       endedAtMs,
       events: [...actorInstance.recordedEvents],
     };
@@ -545,6 +547,7 @@ export async function previewProject(
   });
   parseRequestAllowlist(options.allowRequests ?? []);
   const clock = createRunClock();
+  const captureViewport = captureViewportForPresentation(project.presentation);
   const policy = createSafetyPolicy(project.target.url, {
     allowConsequentialActions: options.allowConsequentialActions,
   });
@@ -552,7 +555,7 @@ export async function previewProject(
 
   try {
     const context = await newJourneyContext(browser, {
-      viewport: CAPTURE_VIEWPORT,
+      viewport: captureViewport,
       storageState: options.storageState,
       guard: {
         approvedOrigins: policy.approvedOrigins,

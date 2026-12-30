@@ -90,7 +90,9 @@ Studio theme.
   row can be dragged to reorder it (or its whole selection). Any edit that changes positions
   clears the selection instead of leaving it pointing at different steps.
 - Presentation controls: a preset selector (1080p landscape, 720p landscape, square, portrait
-  9:16, portrait 4:5), width, height, fps and motion. The output theme is a run option in the
+  9:16, portrait 4:5), width, height, fps and motion. Portrait and square presets set a matching
+  native browser capture viewport; 720p landscape and custom sizes keep the 1920x1080 capture
+  scaled into the stage. The output theme is a run option in the
   source panel; `presentation.theme` is not edited in Studio.
 - Presentation elements and branding: add title/end cards, chapters, captions, lower thirds,
   callouts, highlights and numbered steps; edit their text, timing, layer, anchor, position and

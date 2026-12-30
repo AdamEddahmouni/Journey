@@ -424,6 +424,29 @@ export const brandSchema = z.object({
 
 export type Brand = z.infer<typeof brandSchema>;
 
+/**
+ * Browser capture viewport for a native recording. The application is laid
+ * out at these CSS pixels and captured at this size; the output stage may then
+ * match the viewport aspect instead of letterboxing a landscape page inside a
+ * portrait or square stage. Omitted means the legacy 1920x1080 viewport.
+ */
+export const captureViewportSchema = z
+  .object({
+    width: z.number().int().min(320).max(3_840),
+    height: z.number().int().min(240).max(3_840),
+  })
+  .superRefine((viewport, context) => {
+    if (viewport.width % 2 !== 0 || viewport.height % 2 !== 0) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Capture viewport width and height must be even.',
+        path: [],
+      });
+    }
+  });
+
+export type CaptureViewport = z.infer<typeof captureViewportSchema>;
+
 export const presentationSchema = z.object({
   /**
    * Output stage size, in pixels. The application viewport is independent of
@@ -433,6 +456,8 @@ export const presentationSchema = z.object({
   width: z.number().int().min(320).max(7_680),
   height: z.number().int().min(240).max(4_320),
   fps: z.number().int().min(1).max(120),
+  /** Optional native browser viewport; absent keeps the legacy 1920x1080 capture. */
+  captureViewport: captureViewportSchema.optional(),
   theme: z.enum(['light', 'dark']),
   /** `smooth` animates camera and cursor; `none` keeps the overview and snaps the cursor. */
   motion: z.enum(['smooth', 'none']),
@@ -475,6 +500,46 @@ export const presentationSchema = z.object({
 });
 
 export type Presentation = z.infer<typeof presentationSchema>;
+
+/** Default browser capture viewport for recordings without a native viewport. */
+export const DEFAULT_CAPTURE_VIEWPORT = { width: 1_920, height: 1_080 } as const;
+
+/**
+ * Native output presets. Each preset pairs the encoded stage with a matching
+ * browser viewport, so portrait and square demonstrations are laid out and
+ * captured for that shape instead of scaling a 16:9 recording into it.
+ */
+export const PRESENTATION_PRESETS = {
+  landscape: {
+    width: 1_920,
+    height: 1_080,
+    captureViewport: { width: 1_920, height: 1_080 },
+  },
+  portrait: {
+    width: 1_080,
+    height: 1_920,
+    captureViewport: { width: 1_080, height: 1_920 },
+  },
+  square: {
+    width: 1_080,
+    height: 1_080,
+    captureViewport: { width: 1_080, height: 1_080 },
+  },
+} as const satisfies Record<
+  string,
+  { width: number; height: number; captureViewport: { width: number; height: number } }
+>;
+
+export type PresentationPreset = keyof typeof PRESENTATION_PRESETS;
+
+/** The browser viewport for a presentation; legacy projects keep 1920x1080. */
+export function captureViewportForPresentation(
+  presentation: Pick<Presentation, 'captureViewport'> | undefined,
+): { width: number; height: number } {
+  return presentation?.captureViewport
+    ? { width: presentation.captureViewport.width, height: presentation.captureViewport.height }
+    : { width: DEFAULT_CAPTURE_VIEWPORT.width, height: DEFAULT_CAPTURE_VIEWPORT.height };
+}
 
 /** Presentation used when a demonstration is generated without explicit settings. */
 export const DEFAULT_PRESENTATION: Presentation = {

@@ -7,14 +7,18 @@
  * mid-action: a step either runs completely or does not start.
  */
 
-import { projectSchema, type JourneyProject, type JourneyStep } from '@journey/protocol';
+import {
+  captureViewportForPresentation,
+  projectSchema,
+  type JourneyProject,
+  type JourneyStep,
+} from '@journey/protocol';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
 import { Actor } from '../actor/index.js';
 import type { RequestGuardHandle } from '../actor/containment.js';
 import { createRunClock } from '../capture/clock.js';
 import { createSafetyPolicy, parseRequestAllowlist } from '../safety/index.js';
 import { newJourneyContext, requestGuardFor } from '../browser.js';
-import { APPLICATION_VIEWPORT } from '../timeline.js';
 import { assertValidProject } from '../validation/index.js';
 
 /** What the viewer is deciding about: the step that would run next. */
@@ -80,6 +84,7 @@ export async function presentProject(
   const policy = createSafetyPolicy(project.target.url, {
     allowConsequentialActions: options.allowConsequentialActions,
   });
+  const captureViewport = captureViewportForPresentation(project.presentation);
 
   const browser: Browser = await chromium.launch({ headless: options.headed !== true });
   let context: BrowserContext | null = null;
@@ -93,7 +98,7 @@ export async function presentProject(
 
   try {
     context = await newJourneyContext(browser, {
-      viewport: APPLICATION_VIEWPORT,
+      viewport: captureViewport,
       storageState: options.storageState,
       guard: {
         approvedOrigins: policy.approvedOrigins,
