@@ -49,6 +49,42 @@ const failureCases = {
     priorInteractions: true,
     step: failedStep,
   },
+  'renew-permission-run': {
+    code: 'TARGET_NOT_FOUND',
+    stage: 'capture',
+    message: 'Timeout 5s exceeded: could not resolve button "Save" for "click".',
+    retryable: false,
+    dispatchUncertain: false,
+    ambiguous: false,
+    priorInteractions: true,
+    step: failedStep,
+  },
+  'retry-permission-run': {
+    code: 'TARGET_NOT_FOUND',
+    stage: 'capture',
+    message: 'Timeout 5s exceeded: could not resolve button "Save" for "click".',
+    retryable: true,
+    dispatchUncertain: false,
+    ambiguous: false,
+    priorInteractions: false,
+    step: failedStep,
+  },
+};
+
+const permissionRecording = {
+  schemaVersion: 1,
+  theme: 'light',
+  pace: 'fast',
+  headed: false,
+  viewport: { width: 1_280, height: 720 },
+  deviceScaleFactor: 1.5,
+  guard: { noSideEffects: true },
+  output: { skipExport: true, format: 'mp4' },
+  sensitivePermissions: {
+    allowConsequentialActions: true,
+    allowRequests: true,
+    storageState: true,
+  },
 };
 
 function seedFailedRun(runsDir: string, id: keyof typeof failureCases): void {
@@ -68,6 +104,9 @@ function seedFailedRun(runsDir: string, id: keyof typeof failureCases): void {
       viewport: { width: 1_920, height: 1_080 },
       failureStage: 'capture',
       error: 'failed',
+      ...(id === 'renew-permission-run' || id === 'retry-permission-run'
+        ? { recording: permissionRecording }
+        : {}),
       failure: failureCases[id],
     }),
   );
@@ -467,6 +506,88 @@ describe.skipIf(!hasUi)('Studio appearance', () => {
         await start.waitFor();
         expect(await confirm.count()).toBe(0);
       }
+    } finally {
+      await context.close();
+    }
+  });
+
+  it('requires an explicit renewed permission checkbox for consequential actions', async () => {
+    seedFailedRun(join(directory, 'runs'), 'renew-permission-run');
+    const { context, page } = await open({ colorScheme: 'dark' });
+    try {
+      await page.reload();
+      await page.getByRole('group', { name: 'Appearance' }).waitFor();
+      const panel = page.getByRole('group', {
+        name: 'Failure details for run renew-permission-run',
+      });
+      await panel.waitFor({ timeout: 15_000 });
+      expect(await panel.textContent()).toContain(
+        'Consequential-action permission is not inherited',
+      );
+      const start = panel.getByRole('button', {
+        name: 'Start fresh replay of run renew-permission-run',
+      });
+      await start.click();
+      const confirm = page.getByRole('group', {
+        name: 'Confirm fresh replay for run renew-permission-run',
+      });
+      await confirm.waitFor();
+      const confirmText = await confirm.textContent();
+      expect(confirmText).toContain('Keeps theme light, pace fast, 1280×720 at 1.5x scale');
+      expect(confirmText).toContain('request allowlist is not carried forward');
+      expect(confirmText).toContain('saved session state is not carried forward');
+      const renew = confirm.getByRole('checkbox', {
+        name: 'Renew consequential action permission for run renew-permission-run',
+      });
+      expect(await renew.isChecked()).toBe(false);
+      await renew.check();
+      const requestPromise = page.waitForRequest(
+        (request) =>
+          request.method() === 'POST' &&
+          request.url().endsWith('/api/runs/renew-permission-run/retry'),
+      );
+      await confirm
+        .getByRole('button', { name: 'Confirm fresh replay of run renew-permission-run' })
+        .click();
+      const request = await requestPromise;
+      expect(request.postDataJSON()).toEqual({
+        confirmFreshReplay: true,
+        allowConsequentialActions: true,
+        confirmRenewedPermissions: true,
+      });
+    } finally {
+      await context.close();
+    }
+  });
+
+  it('allows renewed consequential permission on a safe retry', async () => {
+    seedFailedRun(join(directory, 'runs'), 'retry-permission-run');
+    const { context, page } = await open({ colorScheme: 'dark' });
+    try {
+      await page.reload();
+      await page.getByRole('group', { name: 'Appearance' }).waitFor();
+      const panel = page.getByRole('group', {
+        name: 'Failure details for run retry-permission-run',
+      });
+      await panel.waitFor({ timeout: 15_000 });
+      const retry = panel.getByRole('button', { name: 'Retry run retry-permission-run' });
+      await retry.waitFor();
+      const renew = panel.getByRole('checkbox', {
+        name: 'Renew consequential action permission for run retry-permission-run',
+      });
+      expect(await renew.isChecked()).toBe(false);
+      await renew.check();
+      const requestPromise = page.waitForRequest(
+        (request) =>
+          request.method() === 'POST' &&
+          request.url().endsWith('/api/runs/retry-permission-run/retry'),
+      );
+      await retry.click();
+      const request = await requestPromise;
+      expect(request.postDataJSON()).toEqual({
+        allowConsequentialActions: true,
+        confirmRenewedPermissions: true,
+      });
     } finally {
       await context.close();
     }

@@ -74,6 +74,11 @@ describe('structured recording failures', () => {
       ]);
       const error = await recordProject(project, {
         outputDir: directory,
+        theme: 'light',
+        pace: 'fast',
+        viewport: { width: 1_280, height: 720 },
+        deviceScaleFactor: 1.5,
+        noSideEffects: true,
         skipExport: true,
       }).catch((cause: unknown) => cause);
       expect(error).toBeInstanceOf(AmbiguousTargetError);
@@ -81,6 +86,22 @@ describe('structured recording failures', () => {
       const manifest = listRuns(directory)[0];
       expect(manifest?.status).toBe('failed');
       expect(manifest?.failureStage).toBe('capture');
+      expect(manifest?.viewport).toEqual({ width: 1_280, height: 720 });
+      expect(manifest?.recording).toEqual({
+        schemaVersion: 1,
+        theme: 'light',
+        pace: 'fast',
+        headed: false,
+        viewport: { width: 1_280, height: 720 },
+        deviceScaleFactor: 1.5,
+        guard: { noSideEffects: true },
+        output: { skipExport: true, format: 'mp4' },
+        sensitivePermissions: {
+          allowConsequentialActions: false,
+          allowRequests: false,
+          storageState: false,
+        },
+      });
       expect(manifest?.failure).toMatchObject({
         code: 'AMBIGUOUS_TARGET',
         stage: 'capture',
