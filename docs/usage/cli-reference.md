@@ -45,6 +45,7 @@ show whether a flag is active by default.
 | `drift repair-undo <project>`    | Undo the last applied repair and append an undo record            |
 | `drift repair-history <project>` | Show recorded apply and undo history for a project                |
 | `export <run>`                   | Re-compose an existing run into MP4, WebM or GIF                  |
+| `regenerate-presentation <run>`  | Re-render edited presentation over recorded evidence (no browser) |
 | `verify <file>`                  | Decode a finished video and verify its shape and timing           |
 | `schema`                         | Print the JSON Schema for a project format                        |
 | `captions <input>`               | Export SRT or WebVTT captions from a run or composition           |
@@ -131,28 +132,29 @@ it under `result`:
 
 Result payloads:
 
-| Command           | `result`                                                                                              |
-| ----------------- | ----------------------------------------------------------------------------------------------------- |
-| `init`            | `out`, `name`, `steps`                                                                                |
-| `discover`        | The discovery result (`startUrl`, `pages`)                                                            |
-| `plan`            | `out`, `planner`, `steps`, `notes`                                                                    |
-| `validate`        | `valid`, `issues`, `project` summary                                                                  |
-| `preview`         | `events` (count), `recoveries`, `guard` (when enabled)                                                |
-| `record`          | `runDir`, `videoPath`, `durationMs`, `frameCount`, `output`, `recoveries`, `guard` (when enabled)     |
-| `demo`            | The `record` result plus `demo` (`fixture`, `url`, `port`)                                            |
-| `batch`           | `plan`, `concurrency`, `total` with `--plan`; batch report; or drift cycle report with `--drift-once` |
-| `export`          | `output`                                                                                              |
-| `verify`          | The verification report (see `verify <file>`)                                                         |
-| `schema`          | `output` (with `--out`), `version`, `bytes`                                                           |
-| `captions`        | `output`, `format`, `cues` (count)                                                                    |
-| `completions`     | `output` (with `--out`), `shell`, `bytes`                                                             |
-| `compose`         | `outputPath`, `frames`, `durationMs`                                                                  |
-| `generate`        | `plan`, `run` (`null` when nothing was recorded)                                                      |
-| `present`         | `completed`, `executed`, `total`, `stopped`, `failure`                                                |
-| `agent`           | `session` (the `agent.session` document), `out`                                                       |
-| `doctor`          | `ok`, `checks`                                                                                        |
-| `session clear`   | `removed`                                                                                             |
-| `session project` | `runDir`, `project`, `steps`, `frames`, `redaction`, `warnings`                                       |
+| Command                   | `result`                                                                                              |
+| ------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `init`                    | `out`, `name`, `steps`                                                                                |
+| `discover`                | The discovery result (`startUrl`, `pages`)                                                            |
+| `plan`                    | `out`, `planner`, `steps`, `notes`                                                                    |
+| `validate`                | `valid`, `issues`, `project` summary                                                                  |
+| `preview`                 | `events` (count), `recoveries`, `guard` (when enabled)                                                |
+| `record`                  | `runDir`, `videoPath`, `durationMs`, `frameCount`, `output`, `recoveries`, `guard` (when enabled)     |
+| `demo`                    | The `record` result plus `demo` (`fixture`, `url`, `port`)                                            |
+| `batch`                   | `plan`, `concurrency`, `total` with `--plan`; batch report; or drift cycle report with `--drift-once` |
+| `export`                  | `output`                                                                                              |
+| `regenerate-presentation` | `runDir`, `videoPath`, `sourceRunId`, `reusedFrames`, digests, `provenancePath`                       |
+| `verify`                  | The verification report (see `verify <file>`)                                                         |
+| `schema`                  | `output` (with `--out`), `version`, `bytes`                                                           |
+| `captions`                | `output`, `format`, `cues` (count)                                                                    |
+| `completions`             | `output` (with `--out`), `shell`, `bytes`                                                             |
+| `compose`                 | `outputPath`, `frames`, `durationMs`                                                                  |
+| `generate`                | `plan`, `run` (`null` when nothing was recorded)                                                      |
+| `present`                 | `completed`, `executed`, `total`, `stopped`, `failure`                                                |
+| `agent`                   | `session` (the `agent.session` document), `out`                                                       |
+| `doctor`                  | `ok`, `checks`                                                                                        |
+| `session clear`           | `removed`                                                                                             |
+| `session project`         | `runDir`, `project`, `steps`, `frames`, `redaction`, `warnings`                                       |
 
 Artifact paths (`out`, `runDir`, `videoPath`, `output`, the agent's `out` and `removed`) are
 absolute paths on the machine that ran the command, so an upload step can consume them without
@@ -827,6 +829,37 @@ encoding again, and `--no-cache` forces a fresh encode. A corrupt or missing cac
 miss, never wrong output. GIF's `--gif-palette auto` uses the one-pass filter graph for short clips
 and a bounded two-pass palette when the raw frames would exceed 512 MiB; both produce identical
 bytes (measured), the two-pass path just uses far less memory.
+
+## `regenerate-presentation <run>`
+
+```text
+journey regenerate-presentation [options] <run>
+```
+
+Re-renders a recorded run with an edited project's presentation settings without starting a
+browser. The edited project's steps must match the stored `demo.journey.json` steps; a step
+change is refused with `presentation.steps-changed` because it changes recorded evidence, not
+presentation. For step changes use `journey drift regenerate` or record a new run.
+
+The source run is read-only. The command validates the source run files as untrusted input,
+copies `timeline.json`, `frames.json` and the frame files byte-for-byte into a new run
+directory, writes the edited project as `demo.journey.json`, records provenance in
+`presentation-regeneration.json`, and re-exports the video with the edited theme, stage,
+overlays, branding, cursor and presentation motion. No browser capture runs, and the export
+cache is not used. The output run manifest copies the source recording config and replaces only
+the run identity, video metadata and export timings.
+
+| Option                | Default    | Meaning                                                  |
+| --------------------- | ---------- | -------------------------------------------------------- |
+| `--project <file>`    | required   | edited project file; its steps must match the source run |
+| `--out <dir>`         | required   | exact output run directory                               |
+| `--replace`           | off        | atomically replace an existing output directory          |
+| `--format <format>`   | `mp4`      | `mp4`, `webm` or `gif`                                   |
+| `--quality <quality>` | `balanced` | `draft`, `balanced` or `high`                            |
+| `--json`              | off        | print the regeneration result as JSON                    |
+
+The output directory must not be the source run, inside it, or contain it. If a run fails or is
+cancelled, staging is removed and no partial output directory is left behind.
 
 ## `captions <input>`
 

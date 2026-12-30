@@ -7,6 +7,8 @@
  * mid-action: a step either runs completely or does not start.
  */
 
+export * from './regeneration.js';
+
 import {
   captureViewportForPresentation,
   projectSchema,

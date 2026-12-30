@@ -13,6 +13,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import {
   captureViewportForPresentation,
   desktopProjectSchema,
+  presentationSchema,
   projectSchema,
   slug,
   type JourneyProject,
@@ -36,6 +37,7 @@ import {
   videoFormatFromPath,
   type ComposeResult,
   type ExportQuality,
+  type StageAppearance,
   type ThemeName,
   type VideoFormat,
 } from '../capture/compositor.js';
@@ -742,6 +744,13 @@ export interface ExportOptions {
   /** Override the project's `presentation.motion` setting. */
   motion?: 'smooth' | 'none' | undefined;
   /**
+   * A complete presentation override (for example an edited presentation
+   * applied to existing recorded evidence). When present it replaces the
+   * stored project's presentation; explicit theme/fps/motion/stage options
+   * still win over it.
+   */
+  presentation?: Presentation | undefined;
+  /**
    * Reuse a verified encoded artifact for identical inputs. `true`/omitted
    * uses the bounded per-run cache; `false` disables it; an object tunes the
    * directory and limits. A cache never changes the produced video.
@@ -753,6 +762,59 @@ export interface ExportOptions {
   onTimings?: ((timings: ExportTimings) => void) | undefined;
   onProgress?: ((fraction: number) => void) | undefined;
   signal?: AbortSignal | undefined;
+}
+
+/** Presentation values resolved for one export, after stored values and overrides. */
+export interface ResolvedExportPresentation {
+  theme: ThemeName;
+  fps: number;
+  motion: 'smooth' | 'none';
+  stage: { width: number; height: number };
+  appearance: StageAppearance;
+  elements?: Presentation['elements'] | undefined;
+  brand?: Presentation['brand'] | undefined;
+}
+
+/**
+ * Resolve every presentation value an export draws from. A complete
+ * presentation override replaces the stored project presentation, while an
+ * explicit single-field option (theme, fps, motion, stage) still wins. This is
+ * pure so the precedence and the cache-key inputs can be tested without
+ * starting an encoder.
+ */
+export function resolveExportPresentation(
+  stored: Presentation | null,
+  options: Pick<ExportOptions, 'theme' | 'fps' | 'stage' | 'motion' | 'presentation'> = {},
+): ResolvedExportPresentation {
+  let override: Presentation | undefined;
+  if (options.presentation !== undefined) {
+    const parsed = presentationSchema.safeParse(options.presentation);
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      throw new Error(
+        `Presentation override is invalid${issue ? ` at ${issue.path.join('.') || 'root'}: ${issue.message}` : '.'}`,
+      );
+    }
+    override = parsed.data;
+  }
+  const source = override ?? stored;
+  const stage = options.stage ?? {
+    width: source?.width ?? REFERENCE_STAGE.width,
+    height: source?.height ?? REFERENCE_STAGE.height,
+  };
+  return {
+    theme: options.theme ?? source?.theme ?? 'dark',
+    fps: options.fps ?? source?.fps ?? 30,
+    motion: options.motion ?? source?.motion ?? 'smooth',
+    stage: { width: stage.width, height: stage.height },
+    appearance: {
+      ...(source?.stage?.background ? { background: source.stage.background } : {}),
+      ...(source?.stage?.radius !== undefined ? { radius: source.stage.radius } : {}),
+      ...(source?.cursor ? { cursor: source.cursor } : {}),
+    },
+    elements: source?.elements,
+    brand: source?.brand,
+  };
 }
 
 /** Re-compose an existing run from its stored frames and timeline. */
@@ -781,13 +843,8 @@ export async function exportRun(runDirInput: string, options: ExportOptions = {}
   // A run directory is untrusted input: only a valid stored project may
   // influence presentation, and an explicit option always wins.
   const stored = readStoredPresentation(runDir);
-  const theme = options.theme ?? stored?.theme ?? 'dark';
-  const fps = options.fps ?? stored?.fps ?? 30;
-  const motion = options.motion ?? stored?.motion ?? 'smooth';
-  const stage = options.stage ?? {
-    width: stored?.width ?? REFERENCE_STAGE.width,
-    height: stored?.height ?? REFERENCE_STAGE.height,
-  };
+  const resolved = resolveExportPresentation(stored, options);
+  const { theme, fps, motion, stage, appearance, elements, brand } = resolved;
   const fromPath = options.outputPath ? videoFormatFromPath(options.outputPath) : null;
   if (options.format && fromPath && options.format !== fromPath) {
     throw new Error(
@@ -799,11 +856,6 @@ export async function exportRun(runDirInput: string, options: ExportOptions = {}
   // Fail before hashing frames or starting an encoder if the requested output
   // cannot be produced at all.
   assertSupportedStage(stage);
-  const appearance = {
-    ...(stored?.stage?.background ? { background: stored.stage.background } : {}),
-    ...(stored?.stage?.radius !== undefined ? { radius: stored.stage.radius } : {}),
-    ...(stored?.cursor ? { cursor: stored.cursor } : {}),
-  };
   const pace = options.pace ?? 'normal';
 
   // Content-addressed reuse. Every input that can change the bytes is in the
@@ -838,9 +890,9 @@ export async function exportRun(runDirInput: string, options: ExportOptions = {}
       stage,
       motion,
       pace,
-      appearance,
-      elements: stored?.elements ?? [],
-      brand: stored?.brand ?? null,
+      appearance: { ...appearance },
+      elements: elements ?? [],
+      brand: brand ?? null,
       timelineDigest: sha256(timelineRaw),
       framesDigest,
     });
@@ -877,8 +929,8 @@ export async function exportRun(runDirInput: string, options: ExportOptions = {}
       fps,
       stage,
       appearance,
-      ...(stored?.elements ? { elements: stored.elements } : {}),
-      ...(stored?.brand ? { brand: stored.brand } : {}),
+      ...(elements ? { elements } : {}),
+      ...(brand ? { brand } : {}),
       profile: motionProfileForMode(pace, motion),
       signal: options.signal,
       onProgress: options.onProgress,
