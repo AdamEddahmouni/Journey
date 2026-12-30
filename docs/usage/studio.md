@@ -295,17 +295,30 @@ rate limits and path containment as the rest of Studio.
    cap as the CLI: invalid, duplicate, out-of-bounds or oversized masks are refused instead of
    ignored, and critical target regions must not be masked to conceal a failure. Added masks apply
    on the next comparison.
-4. **Repair.** Choose a replacement target (accessible role and name, label, heading, CSS selector,
-   text or test id) or URL. **Preview repair** shows the exact project diff and observed failure;
-   **Apply repair** requires the confirmation checkbox and writes a new repaired copy under the
-   Studio drift directory. The source run project is never overwritten and stale proposals fail.
-5. **Regenerate.** After applying a repair, or after selecting changed steps, confirm and start
+4. **Candidate repair.** Select a changed step and use **Discover candidates** to inspect the live
+   application state for deterministic ranked replacement candidates. Review confidence,
+   ambiguity, score, evidence, explanations and original versus proposed targets, then select a
+   candidate explicitly. The top-scoring candidate is never selected or applied automatically;
+   ambiguous or non-high-confidence choices need an additional explicit confirmation and an
+   unconfirmed API request is refused. **Preview candidate repair** shows the exact project diff
+   and provenance. **Apply candidate repair** requires a confirmation checkbox and the server
+   revalidates the chosen target against the current application immediately before writing; a
+   missing, duplicated, hidden or mismatched target and a changed source project are refused as
+   stale. Applied copies can be undone from **Undo a repaired copy** with confirmation; undo
+   appends to history and refuses if the repaired copy changed afterwards. Repair history stays
+   visible under the baseline.
+5. **Manual repair.** Choose a replacement target (accessible role and name, label, heading, CSS
+   selector, text or test id) or URL. **Preview repair** shows the exact project diff and observed
+   failure; **Apply repair** requires the confirmation checkbox and writes a new repaired copy
+   under the Studio drift directory. The source run project is never overwritten and stale
+   proposals fail.
+6. **Regenerate.** After applying a repair, or after selecting changed steps, confirm and start
    regeneration. Safe independent scenes recapture with Chromium and reuse unchanged source
    frames; uncertain dependencies fall back to a full replay. The job runs in the background with
    progress, cancellation and structured failure reporting, and records its reuse plan, timings
    and provenance. Review the video, compare the regenerated run and accept the new baseline when
    it is right.
-6. **Accept and roll back.** Acceptance requires a reviewer name and explicit replacement
+7. **Accept and roll back.** Acceptance requires a reviewer name and explicit replacement
    confirmation. An environment mismatch must be re-run in the baseline environment or explicitly
    overridden and recorded in review history. Rollback restores the previous baseline with
    confirmation and appends its own review record.
@@ -332,10 +345,14 @@ marks `recoverable` when capture completed without a video or export stopped), `
 `DELETE /api/projects/:id`; and the drift workspace routes `GET /api/drift/baselines`, `POST
 /api/drift/baselines`, `GET /api/drift/baselines/:id`, `POST /api/drift/baselines/:id/compare`,
 `GET /api/drift/baselines/:id/steps/:stepId/frame`, `POST
+/api/drift/baselines/:id/repair/discover`, `POST
+/api/drift/baselines/:id/repair/candidates/preview`, `POST
+/api/drift/baselines/:id/repair/candidates/apply`, `POST
 /api/drift/baselines/:id/repair/preview`, `GET /api/drift/baselines/:id/repairs`, `POST
-/api/drift/baselines/:id/repairs`, `POST /api/drift/baselines/:id/accept`, `POST
-/api/drift/baselines/:id/rollback`, `POST /api/drift/baselines/:id/regenerate`, `GET
-/api/drift/regenerations` and `GET /api/drift/regenerations/:runId`. New browser run jobs created
+/api/drift/baselines/:id/repairs`, `POST /api/drift/baselines/:id/repairs/:outputId/undo`, `POST
+/api/drift/baselines/:id/accept`, `POST /api/drift/baselines/:id/rollback`, `POST
+/api/drift/baselines/:id/regenerate`, `GET /api/drift/regenerations` and `GET
+/api/drift/regenerations/:runId`. New browser run jobs created
 through `POST /api/runs` accept browser schema v1; project storage and open/import accept both
 schema versions. Drift mutations require explicit confirmation fields for replacement, rollback,
 repair application and regeneration, and baseline/repair paths come only from validated ids

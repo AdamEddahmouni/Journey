@@ -245,6 +245,264 @@ describe.skipIf(!hasUi)('Studio drift workspace', () => {
   }, 180_000);
 });
 
+describe.skipIf(!hasUi)('Studio candidate repair actions', () => {
+  it('discovers, applies, undoes, refuses ambiguous choices and rejects stale proposals', async () => {
+    let mode: 'single' | 'ambiguous' = 'single';
+    const fixtureServer = createServer((request, response) => {
+      const pathname = new URL(request.url ?? '/', 'http://127.0.0.1').pathname;
+      if (pathname !== '/app') {
+        response.writeHead(404).end('Not found');
+        return;
+      }
+      const controls =
+        mode === 'ambiguous'
+          ? '<button id="a">View result</button> <button id="b">View results</button>'
+          : '<button id="a">View result</button>';
+      response.writeHead(200, {
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'no-store',
+      });
+      response.end(
+        `<!doctype html><html lang="en"><head><meta charset="utf-8" /><title>Candidate fixture</title></head><body><main><h1>Summary</h1>${controls}</main></body></html>`,
+      );
+    });
+    const port = await listenOnLoopback(fixtureServer);
+    const origin = `http://127.0.0.1:${port}`;
+    const directory = mkdtempSync(join(tmpdir(), 'journey-studio-candidate-ui-'));
+    const runsDir = join(directory, 'runs');
+    mkdirSync(runsDir, { recursive: true });
+    const environment = {
+      environment: {
+        engine: 'chromium 161',
+        browserVersion: '161.0.0',
+        deviceScaleFactor: 1,
+        fonts: ['DejaVu Sans'],
+        appRevision: null,
+        fixtureSeed: null,
+        recording: null,
+        capture: null,
+      },
+    };
+    const pointRunAtFixture = (runId: string): void => {
+      const projectPath = join(runsDir, runId, 'demo.journey.json');
+      const document = JSON.parse(readFileSync(projectPath, 'utf8')) as {
+        target: { url: string };
+        steps: Array<{ id: string; url?: string }>;
+      };
+      document.target.url = `${origin}/app`;
+      for (const step of document.steps) {
+        if (step.id === 'step-001') step.url = `${origin}/app`;
+      }
+      writeFileSync(projectPath, `${JSON.stringify(document, null, 2)}\n`);
+    };
+    const candidateSpec = (runId: string) =>
+      baseRunSpec({
+        runId,
+        name: 'Candidate fixture run',
+        manifestExtra: environment,
+        steps: [
+          { id: 'step-001', action: 'navigate', url: `${origin}/app` },
+          {
+            id: 'step-002',
+            action: 'click',
+            target: { strategy: 'role', role: 'button', name: 'Show result' },
+          },
+        ],
+        outcomes: [
+          {
+            stepId: 'step-002',
+            status: 'failed',
+            code: 'target-loss',
+            reason: 'Timeout: could not resolve button "Show result".',
+          },
+        ],
+        frames: [
+          { file: '001.png', tMs: 100, presentedAtMs: 100, paint: BASE_COLORS.page },
+          { file: '002.png', tMs: 700, presentedAtMs: 700, paint: BASE_COLORS.navSettled },
+          { file: '003.png', tMs: 1_400, presentedAtMs: 1_400, paint: changedFrame },
+        ],
+      });
+    makeRun(
+      join(runsDir, 'baseline-run'),
+      baseRunSpec({ runId: 'baseline-run', manifestExtra: environment }),
+    );
+    pointRunAtFixture('baseline-run');
+    makeRun(join(runsDir, 'single-run'), candidateSpec('single-run'));
+    pointRunAtFixture('single-run');
+    makeRun(join(runsDir, 'ambiguous-run'), candidateSpec('ambiguous-run'));
+    pointRunAtFixture('ambiguous-run');
+
+    const app = await createStudioServer({
+      port: 0,
+      runsDir,
+      projectsDir: join(directory, 'projects'),
+      driftDir: join(directory, 'drift'),
+      uiDir,
+    });
+    const baseUrl = await app.listen({ port: 0, host: '127.0.0.1' });
+    const browser = await chromium.launch({ headless: true });
+    const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
+    try {
+      await page.goto(baseUrl);
+      await page.getByRole('button', { name: 'Drift workspace' }).click();
+      await poll(() => page.getByRole('heading', { name: 'Drift workspace' }).count()).toBe(1);
+      await page.getByLabel('Run for new baseline').selectOption('baseline-run');
+      await page.getByRole('button', { name: 'Create baseline' }).click();
+      await poll(() => page.getByText(/Baseline "main" created/).count()).toBe(1);
+
+      const compareStep = async (runId: string): Promise<void> => {
+        await page.getByLabel('Candidate run').selectOption(runId);
+        await page.getByRole('button', { name: 'Compare current run' }).click();
+        await poll(() => page.getByText('Comparison result').count()).toBe(1);
+        await page.getByRole('button', { name: /Inspect step step-002/ }).click();
+        await poll(() => page.getByRole('heading', { name: /Step 2:/ }).count()).toBe(1);
+      };
+
+      // Successful candidate repair, explicit selection, revalidation and undo.
+      await compareStep('single-run');
+      await page.getByRole('button', { name: 'Discover candidates' }).click();
+      await poll(() => page.getByRole('radio', { name: /View result/ }).count()).toBe(1);
+      expect(await page.getByRole('radio').first().isChecked()).toBe(false);
+      expect(await page.getByRole('button', { name: 'Preview candidate repair' }).count()).toBe(0);
+      await page.getByRole('radio', { name: /View result/ }).check();
+      await page.getByRole('button', { name: 'Preview candidate repair' }).click();
+      await poll(() => page.getByLabel('Candidate repair project diff').count()).toBe(1);
+      const candidateDiff = await page.getByLabel('Candidate repair project diff').innerText();
+      expect(candidateDiff).toContain('Show result');
+      expect(candidateDiff).toContain('View result');
+      expect(await page.getByRole('button', { name: 'Apply candidate repair' }).isDisabled()).toBe(
+        true,
+      );
+      await page.getByLabel('Confirm applying this candidate repair copy').check();
+      await page.getByRole('button', { name: 'Apply candidate repair' }).click();
+      await poll(() => page.getByText(/Applied candidate repair/).count()).toBeGreaterThan(0);
+      await poll(() => page.getByText(/Revalidated immediately before apply/).count()).toBe(1);
+      const repairedHistory = (
+        await page.evaluate(async () => {
+          const response = await fetch('/api/drift/baselines/main/repairs');
+          return (await response.json()) as {
+            repairs: Array<{
+              outputId: string;
+              repairs: Array<{ action: string; reviewer: string | null }>;
+            }>;
+          };
+        })
+      ).repairs;
+      const repairedEntry = repairedHistory.find((entry) => entry.repairs[0]?.action === 'apply');
+      expect(repairedEntry).toBeDefined();
+      expect(repairedEntry!.repairs[0]).toMatchObject({ action: 'apply', reviewer: null });
+      expect(
+        (
+          JSON.parse(readFileSync(join(runsDir, 'single-run', 'demo.journey.json'), 'utf8')) as {
+            steps: Array<{ target?: { name?: string } }>;
+          }
+        ).steps[1]!.target?.name,
+      ).toBe('Show result');
+
+      await page.getByLabel('Repaired copy to undo').selectOption(repairedEntry!.outputId);
+      expect(await page.getByRole('button', { name: 'Undo last repair' }).isDisabled()).toBe(true);
+      await page.getByLabel('Confirm undoing the last repair in this copy').check();
+      await page.getByRole('button', { name: 'Undo last repair' }).click();
+      await poll(() => page.getByText(/Undid the last repair/).count()).toBe(1);
+      const afterUndo = (
+        await page.evaluate(async () => {
+          const response = await fetch('/api/drift/baselines/main/repairs');
+          return (await response.json()) as {
+            repairs: Array<{
+              outputId: string;
+              repairs: Array<{ action: string }>;
+            }>;
+          };
+        })
+      ).repairs.find((entry) => entry.outputId === repairedEntry!.outputId);
+      expect(afterUndo?.repairs.map((entry) => entry.action)).toEqual(['undo', 'apply']);
+      const repairedProject = JSON.parse(
+        readFileSync(
+          join(directory, 'drift', 'repairs', 'main', `${repairedEntry!.outputId}.journey.json`),
+          'utf8',
+        ),
+      ) as { steps: Array<{ target?: { name?: string } }> };
+      expect(repairedProject.steps[1]!.target?.name).toBe('Show result');
+
+      // Ambiguous matches: nothing is auto-selected and preview is refused until
+      // the reviewer explicitly confirms the non-high-confidence choice.
+      mode = 'ambiguous';
+      await compareStep('ambiguous-run');
+      await page.getByRole('button', { name: 'Discover candidates' }).click();
+      await poll(() =>
+        page.getByText(/Candidates .* are within|ambiguous/i).count(),
+      ).toBeGreaterThan(0);
+      expect(await page.getByRole('radio').first().isChecked()).toBe(false);
+      await page.getByRole('radio').first().check();
+      await poll(() =>
+        page.getByText(/Ambiguous matches: automatic repair is refused/).count(),
+      ).toBe(1);
+      const ambiguousPreview = page.getByRole('button', { name: 'Preview candidate repair' });
+      expect(await ambiguousPreview.isDisabled()).toBe(true);
+      const refusal = await page.evaluate(async () => {
+        const session = (await (await fetch('/api/session')).json()) as { token: string };
+        const failures: Array<{ baselineId: string; stepId: string; body: string }> = [];
+        const discovered = await fetch('/api/drift/baselines/main/repair/discover', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-journey-token': session.token },
+          body: JSON.stringify({ runId: 'ambiguous-run', stepId: 'step-002' }),
+        });
+        const discoveryPayload = (await discovered.json()) as {
+          discovery: { candidates: Array<{ candidateId: string }> };
+        };
+        const response = await fetch('/api/drift/baselines/main/repair/candidates/preview', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-journey-token': session.token },
+          body: JSON.stringify({
+            runId: 'ambiguous-run',
+            stepId: 'step-002',
+            discovery: discoveryPayload.discovery,
+            candidateId: discoveryPayload.discovery.candidates[0]!.candidateId,
+          }),
+        });
+        failures.push({
+          baselineId: 'main',
+          stepId: 'step-002',
+          body: (await response.text()) || String(response.status),
+        });
+        return { status: response.status, body: failures[0]!.body };
+      });
+      expect(refusal.status).toBe(409);
+      expect(refusal.body).toContain('repair.ambiguous-candidate');
+      await page
+        .getByLabel(/Confirm selecting this non-high-confidence candidate explicitly/)
+        .check();
+      expect(await ambiguousPreview.isDisabled()).toBe(false);
+
+      // Stale proposal: editing the source project after preview rejects apply.
+      mode = 'single';
+      await compareStep('single-run');
+      await page.getByRole('button', { name: 'Discover candidates' }).click();
+      await poll(() => page.getByRole('radio', { name: /View result/ }).count()).toBe(1);
+      await page.getByRole('radio', { name: /View result/ }).check();
+      await page.getByRole('button', { name: 'Preview candidate repair' }).click();
+      await poll(() => page.getByLabel('Candidate repair project diff').count()).toBe(1);
+      const sourcePath = join(runsDir, 'single-run', 'demo.journey.json');
+      const sourceDocument = JSON.parse(readFileSync(sourcePath, 'utf8')) as {
+        name: string;
+        steps: Array<{ target?: { name?: string } }>;
+      };
+      writeFileSync(
+        sourcePath,
+        `${JSON.stringify({ ...sourceDocument, name: 'Edited after candidate preview' }, null, 2)}\n`,
+      );
+      await page.getByLabel('Confirm applying this candidate repair copy').check();
+      await page.getByRole('button', { name: 'Apply candidate repair' }).click();
+      await poll(() => page.getByText(/changed after this repair proposal/i).count()).toBe(1);
+    } finally {
+      await browser.close();
+      await app.close();
+      await closeServer(fixtureServer);
+      rmSync(directory, { recursive: true, force: true });
+    }
+  }, 240_000);
+});
+
 const regenEnabled = process.env.JOURNEY_STUDIO_DRIFT_REGEN === '1';
 
 function probeVideo(path: string): {
@@ -402,12 +660,21 @@ describe.skipIf(!hasUi || !regenEnabled)('Studio drift workspace real regenerati
       await page.getByRole('button', { name: /Inspect step step-004/ }).click();
       await poll(() => page.getByRole('heading', { name: /Step 4:/ }).count()).toBe(1);
 
-      await page.getByLabel('Replacement accessible name').fill('View result');
-      await page.getByRole('button', { name: 'Preview repair' }).click();
-      await poll(() => page.getByLabel('Repair project diff').count()).toBe(1);
-      await page.getByLabel('Confirm applying this repair copy').check();
-      await page.getByRole('button', { name: 'Apply repair' }).click();
-      await poll(() => page.getByText(/Applied repair/).count()).toBe(1);
+      // Discover a ranked replacement from the live v2 page, select it explicitly,
+      // preview, revalidate/apply and then regenerate selectively.
+      await page.getByRole('button', { name: 'Discover candidates' }).click();
+      await poll(() => page.getByText(/high-confidence/).count()).toBeGreaterThan(0);
+      expect(await page.getByRole('radio').first().isChecked()).toBe(false);
+      await page.getByRole('radio', { name: /View result/ }).check();
+      await page.getByRole('button', { name: 'Preview candidate repair' }).click();
+      await poll(() => page.getByLabel('Candidate repair project diff').count()).toBe(1);
+      const candidateDiff = await page.getByLabel('Candidate repair project diff').innerText();
+      expect(candidateDiff).toContain('Show result');
+      expect(candidateDiff).toContain('View result');
+      await page.getByLabel('Confirm applying this candidate repair copy').check();
+      await page.getByRole('button', { name: 'Apply candidate repair' }).click();
+      await poll(() => page.getByText(/Applied candidate repair/).count()).toBeGreaterThan(0);
+      await poll(() => page.getByText(/Revalidated immediately before apply/).count()).toBe(1);
 
       await page.getByLabel('Confirm regenerate video').check();
       await page.getByRole('button', { name: 'Regenerate video' }).click();

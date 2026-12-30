@@ -4,8 +4,10 @@ import type {
   DriftBaseline,
   DriftComparison,
   DriftMask,
+  DriftRepairCandidates,
   DriftRepairHistoryRecord,
   DriftRepairProposal,
+  DriftRepairRevalidation,
   PlanTimings,
   RecordingOptionsSnapshot,
   RecoveryPlan,
@@ -291,6 +293,65 @@ export interface DriftRepairApplyResponse {
   backupFile: string | null;
   historyRecord: DriftRepairHistoryRecord;
   repairCount: number;
+  /** Present when a candidate proposal was revalidated immediately before apply. */
+  revalidation?: DriftRepairRevalidation | undefined;
+}
+
+export interface DriftRepairDiscoverRequest {
+  runId: string;
+  stepId: string;
+  baselineStepId?: string | undefined;
+  /** Optional bounded, sanitized page snapshot; omitted for live discovery. */
+  snapshot?: unknown;
+}
+
+export interface DriftRepairDiscoverResponse {
+  discovery: DriftRepairCandidates;
+  source: 'live' | 'snapshot';
+}
+
+export interface DriftRepairCandidatePreviewRequest {
+  runId: string;
+  stepId: string;
+  baselineStepId?: string | undefined;
+  discovery: DriftRepairCandidates;
+  candidateId: string;
+  confirmAmbiguous?: boolean | undefined;
+  reason?: string | undefined;
+}
+
+export interface DriftRepairCandidatePreviewResponse {
+  proposal: DriftRepairProposal;
+}
+
+export interface DriftRepairCandidateApplyRequest {
+  runId: string;
+  stepId: string;
+  baselineStepId?: string | undefined;
+  proposal: DriftRepairProposal;
+  /** Optional fresh bounded snapshot for deterministic callers; omitted for live revalidation. */
+  snapshot?: unknown;
+  reviewer?: string | undefined;
+  confirmApply?: boolean | undefined;
+}
+
+export interface DriftRepairUndoRequest {
+  confirmUndo?: boolean | undefined;
+  reviewer?: string | undefined;
+  reason?: string | undefined;
+}
+
+export interface DriftRepairUndoResponse {
+  outputId: string;
+  projectName: string;
+  project: JourneyProject;
+  historyRecord: DriftRepairHistoryRecord;
+  undoneRecord: DriftRepairHistoryRecord;
+  repairCount: number;
+}
+
+export interface DriftRepairListResponse {
+  repairs: DriftRepairHistoryEntry[];
 }
 
 export interface DriftAcceptRequest {

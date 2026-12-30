@@ -16,9 +16,12 @@ import {
   acceptBaseline,
   applyRepairProposal,
   buildRepairProposal,
+  buildRepairProposalFromCandidate,
   compareFrameVisuals,
   compareRunToBaseline,
   createBaseline,
+  discoverRepairCandidates,
+  discoverRepairCandidatesLive,
   DriftError,
   ensureRealDirectory,
   hasBaselineBackup,
@@ -28,13 +31,17 @@ import {
   readRepairProject,
   readReviewLog,
   regenerateSelectively,
+  revalidateRepairTarget,
   rollbackBaseline,
   safeChild,
   safeRoot,
+  undoLastRepair,
   writeFileAtomic,
   type BaselineReviewRecord,
   type DriftBaseline,
+  type DriftRepairCandidates,
   type DriftRepairHistoryRecord,
+  type DriftRepairSnapshot,
   type DriftRepairProposal,
   type RegenerationRecord,
 } from '@journey/core';
@@ -57,9 +64,16 @@ import type {
   DriftRegenerationSummary,
   DriftRepairApplyRequest,
   DriftRepairApplyResponse,
+  DriftRepairCandidateApplyRequest,
+  DriftRepairCandidatePreviewRequest,
+  DriftRepairCandidatePreviewResponse,
+  DriftRepairDiscoverRequest,
+  DriftRepairDiscoverResponse,
   DriftRepairHistoryEntry,
   DriftRepairPreviewRequest,
   DriftRepairPreviewResponse,
+  DriftRepairUndoRequest,
+  DriftRepairUndoResponse,
   DriftRollbackRequest,
   DriftRollbackResponse,
   DriftStepVisual,
@@ -126,6 +140,39 @@ const repairApplySchema = z.object({
   confirmApply: z.boolean().optional(),
 });
 
+const repairDiscoverSchema = z.object({
+  runId: runIdSchema,
+  stepId: z.string().trim().min(1).max(200),
+  baselineStepId: z.string().trim().min(1).max(200).optional(),
+  snapshot: z.unknown().optional(),
+});
+
+const repairCandidatePreviewSchema = z.object({
+  runId: runIdSchema,
+  stepId: z.string().trim().min(1).max(200),
+  baselineStepId: z.string().trim().min(1).max(200).optional(),
+  discovery: z.unknown(),
+  candidateId: z.string().trim().min(1).max(200),
+  confirmAmbiguous: z.boolean().optional(),
+  reason: z.string().trim().max(300).optional(),
+});
+
+const repairCandidateApplySchema = z.object({
+  runId: runIdSchema,
+  stepId: z.string().trim().min(1).max(200),
+  baselineStepId: z.string().trim().min(1).max(200).optional(),
+  proposal: z.unknown(),
+  snapshot: z.unknown().optional(),
+  reviewer: z.string().trim().max(120).optional(),
+  confirmApply: z.boolean().optional(),
+});
+
+const repairUndoSchema = z.object({
+  confirmUndo: z.boolean().optional(),
+  reviewer: z.string().trim().max(120).optional(),
+  reason: z.string().trim().max(300).optional(),
+});
+
 const acceptSchema = z.object({
   runId: runIdSchema,
   reviewer: z.string().trim().min(1).max(120),
@@ -170,6 +217,11 @@ function driftErrorStatus(code: string): number {
     code === 'baseline.no-backup' ||
     code === 'baseline.environment-mismatch' ||
     code === 'repair.stale-proposal' ||
+    code === 'repair.stale-discovery' ||
+    code === 'repair.ambiguous-candidate' ||
+    code === 'repair.revalidation-failed' ||
+    code === 'repair.undo-stale' ||
+    code === 'repair.nothing-to-undo' ||
     code === 'fs.exists' ||
     code === 'regeneration.no-change' ||
     code === 'regeneration.cancelled'
@@ -578,18 +630,25 @@ export class StudioDriftWorkspace {
     return { proposal };
   }
 
-  applyRepair(
-    baselineId: string,
-    body: z.infer<typeof repairApplySchema>,
-  ): DriftRepairApplyResponse {
-    readBaseline(this.baselineDir(baselineId));
-    const runDir = this.requireRunDir(body.runId);
+  private repairProject(runId: string): {
+    runDir: string;
+    projectPath: string;
+    projectDocument: Record<string, unknown>;
+  } {
+    const runDir = this.requireRunDir(runId);
     const projectPath = containedPath(runDir, ['demo.journey.json']);
     if (projectPath === null) {
       throw new DriftError('run.no-project', 'This run has no stored browser project to repair.');
     }
-    // Validate the proposal against the source project before creating directories.
-    const proposal = body.proposal as DriftRepairProposal;
+    return { runDir, projectPath, projectDocument: readRepairProject(projectPath) };
+  }
+
+  private writeRepairCopy(
+    baselineId: string,
+    projectPath: string,
+    proposal: DriftRepairProposal,
+    reviewer?: string,
+  ): DriftRepairApplyResponse {
     this.ensureDriftRoot();
     ensureRealDirectory(this.repairsDir, 'fs.unsafe-path');
     const realRepairsRoot = realpathSync(this.repairsDir);
@@ -612,7 +671,7 @@ export class StudioDriftWorkspace {
     const outPath = safeChild(repairsRoot, outputName);
     const applied = applyRepairProposal(projectPath, proposal, {
       outPath,
-      ...(body.reviewer === undefined ? {} : { reviewer: body.reviewer }),
+      ...(reviewer === undefined ? {} : { reviewer }),
     });
     let repairCount = 1;
     try {
@@ -630,6 +689,175 @@ export class StudioDriftWorkspace {
       proposal: applied.proposal,
       backupFile: applied.backupPath === null ? null : basename(applied.backupPath),
       historyRecord: applied.historyRecord,
+      repairCount,
+    };
+  }
+
+  applyRepair(
+    baselineId: string,
+    body: z.infer<typeof repairApplySchema>,
+  ): DriftRepairApplyResponse {
+    readBaseline(this.baselineDir(baselineId));
+    const { projectPath } = this.repairProject(body.runId);
+    // Validate the proposal against the source project before creating directories.
+    const proposal = body.proposal as DriftRepairProposal;
+    return this.writeRepairCopy(baselineId, projectPath, proposal, body.reviewer);
+  }
+
+  async discoverRepairs(
+    baselineId: string,
+    body: z.infer<typeof repairDiscoverSchema>,
+  ): Promise<DriftRepairDiscoverResponse> {
+    readBaseline(this.baselineDir(baselineId));
+    const { runDir, projectDocument } = this.repairProject(body.runId);
+    const observedFailure = observedFailureForStep(runDir, body.stepId, body.baselineStepId);
+    const common = {
+      stepId: body.stepId,
+      ...(observedFailure === null ? {} : { observedFailure }),
+    };
+    if (body.snapshot !== undefined) {
+      const discovery = discoverRepairCandidates(projectDocument, {
+        ...common,
+        snapshot: body.snapshot as DriftRepairSnapshot,
+      });
+      return { discovery, source: 'snapshot' };
+    }
+    const result = await discoverRepairCandidatesLive(projectDocument, common);
+    return { discovery: result.discovery, source: 'live' };
+  }
+
+  previewCandidateRepair(
+    baselineId: string,
+    body: z.infer<typeof repairCandidatePreviewSchema>,
+  ): DriftRepairCandidatePreviewResponse {
+    readBaseline(this.baselineDir(baselineId));
+    const { runDir, projectDocument } = this.repairProject(body.runId);
+    if (
+      !isRecord(body.discovery) ||
+      body.discovery['stepId'] !== body.stepId ||
+      body.discovery['kind'] !== 'journey.drift.repair-candidates'
+    ) {
+      throw new DriftError(
+        'repair.invalid-discovery',
+        'Candidate discovery does not belong to this step; run discovery again.',
+      );
+    }
+    const observedFailure = observedFailureForStep(runDir, body.stepId, body.baselineStepId);
+    const proposal = buildRepairProposalFromCandidate(
+      projectDocument,
+      body.discovery as unknown as DriftRepairCandidates,
+      body.candidateId,
+      {
+        ...(body.confirmAmbiguous === undefined ? {} : { confirmAmbiguous: body.confirmAmbiguous }),
+        ...(body.reason === undefined ? {} : { reason: body.reason }),
+        observedFailure,
+      },
+    );
+    return { proposal };
+  }
+
+  async applyCandidateRepair(
+    baselineId: string,
+    body: z.infer<typeof repairCandidateApplySchema>,
+  ): Promise<DriftRepairApplyResponse> {
+    readBaseline(this.baselineDir(baselineId));
+    const { runDir, projectPath, projectDocument } = this.repairProject(body.runId);
+    const proposal = body.proposal;
+    if (
+      !isRecord(proposal) ||
+      !isRecord(proposal['candidate']) ||
+      typeof proposal['candidate']['candidateId'] !== 'string' ||
+      proposal['stepId'] !== body.stepId ||
+      !Array.isArray(proposal['changes'])
+    ) {
+      throw new DriftError(
+        'repair.invalid-proposal',
+        'Candidate repair requires a proposal built from candidate discovery for this step.',
+      );
+    }
+    const steps = Array.isArray(projectDocument['steps'])
+      ? (projectDocument['steps'] as unknown[])
+      : [];
+    const stepRecord = steps.find((entry) => isRecord(entry) && entry['id'] === body.stepId);
+    if (!isRecord(stepRecord)) {
+      throw new DriftError('repair.step-not-found', `Project has no step "${body.stepId}".`);
+    }
+    const targetChange = (proposal['changes'] as unknown[]).find(
+      (change) => isRecord(change) && change['field'] === 'target',
+    );
+    if (!isRecord(targetChange)) {
+      throw new DriftError(
+        'repair.invalid-proposal',
+        'Candidate repair proposals must contain a target change.',
+      );
+    }
+    let snapshot: unknown = body.snapshot;
+    if (snapshot === undefined) {
+      const observedFailure = observedFailureForStep(runDir, body.stepId, body.baselineStepId);
+      const live = await discoverRepairCandidatesLive(projectDocument, {
+        stepId: body.stepId,
+        ...(observedFailure === null ? {} : { observedFailure }),
+      });
+      snapshot = live.snapshot;
+    }
+    const revalidation = revalidateRepairTarget(targetChange['after'], snapshot, {
+      action: typeof stepRecord['action'] === 'string' ? stepRecord['action'] : null,
+      candidateId: proposal['candidate']['candidateId'],
+    });
+    if (!revalidation.ok) {
+      throw new DriftError(
+        'repair.revalidation-failed',
+        `The selected candidate no longer passes revalidation: ${revalidation.reasons
+          .map((reason) => reason.message)
+          .join(' ')}`,
+      );
+    }
+    const applied = this.writeRepairCopy(
+      baselineId,
+      projectPath,
+      proposal as unknown as DriftRepairProposal,
+      body.reviewer,
+    );
+    return { ...applied, revalidation };
+  }
+
+  undoRepair(
+    baselineId: string,
+    outputId: string,
+    body: z.infer<typeof repairUndoSchema>,
+  ): DriftRepairUndoResponse {
+    readBaseline(this.baselineDir(baselineId));
+    if (!SAFE_ID.test(outputId) || !existsSync(this.repairsDir)) {
+      throw new DriftError('repair.not-found', `Repaired project "${outputId}" was not found.`);
+    }
+    const dir = containedPath(this.repairsDir, [baselineId], 'dir');
+    if (dir === null) {
+      throw new DriftError('repair.not-found', `Repaired project "${outputId}" was not found.`);
+    }
+    const projectPath = containedPath(dir, [`${outputId}.journey.json`]);
+    if (projectPath === null) {
+      throw new DriftError('repair.not-found', `Repaired project "${outputId}" was not found.`);
+    }
+    const undone = undoLastRepair(projectPath, {
+      ...(body.reviewer === undefined ? {} : { reviewer: body.reviewer }),
+      ...(body.reason === undefined ? {} : { reason: body.reason }),
+    });
+    const project = projectSchema.parse(readRepairProject(projectPath));
+    let repairCount = 1;
+    try {
+      const historyRaw = readSmallJson(`${projectPath}.repairs.json`);
+      if (isRecord(historyRaw) && Array.isArray(historyRaw['repairs'])) {
+        repairCount = historyRaw['repairs'].length;
+      }
+    } catch {
+      // The undo record is returned even if the history cannot be re-read.
+    }
+    return {
+      outputId,
+      projectName: project.name,
+      project,
+      historyRecord: undone.historyRecord,
+      undoneRecord: undone.undoneRecord,
       repairCount,
     };
   }
@@ -1066,6 +1294,80 @@ export function registerDriftRoutes(app: FastifyInstance, deps: DriftRouteDeps):
       }
       try {
         return { repairs: workspace.listRepairs(request.params.id) };
+      } catch (error) {
+        return sendDriftError(reply, error, roots);
+      }
+    },
+  );
+
+  app.post<{ Params: { id: string }; Body: DriftRepairDiscoverRequest }>(
+    '/api/drift/baselines/:id/repair/discover',
+    limits,
+    async (request, reply) => {
+      const body = parseBody(repairDiscoverSchema, request.body, reply);
+      if (!body) return;
+      try {
+        return await workspace.discoverRepairs(request.params.id, body);
+      } catch (error) {
+        return sendDriftError(reply, error, roots);
+      }
+    },
+  );
+
+  app.post<{ Params: { id: string }; Body: DriftRepairCandidatePreviewRequest }>(
+    '/api/drift/baselines/:id/repair/candidates/preview',
+    limits,
+    async (request, reply) => {
+      const body = parseBody(repairCandidatePreviewSchema, request.body, reply);
+      if (!body) return;
+      try {
+        return workspace.previewCandidateRepair(request.params.id, body);
+      } catch (error) {
+        return sendDriftError(reply, error, roots);
+      }
+    },
+  );
+
+  app.post<{ Params: { id: string }; Body: DriftRepairCandidateApplyRequest }>(
+    '/api/drift/baselines/:id/repair/candidates/apply',
+    limits,
+    async (request, reply) => {
+      const body = parseBody(repairCandidateApplySchema, request.body, reply);
+      if (!body) return;
+      if (
+        !requireConfirmation(
+          reply,
+          body.confirmApply === true,
+          'Confirm applying the candidate repair before writing the repaired project.',
+        )
+      ) {
+        return;
+      }
+      try {
+        return reply.code(201).send(await workspace.applyCandidateRepair(request.params.id, body));
+      } catch (error) {
+        return sendDriftError(reply, error, roots);
+      }
+    },
+  );
+
+  app.post<{ Params: { id: string; outputId: string }; Body: DriftRepairUndoRequest }>(
+    '/api/drift/baselines/:id/repairs/:outputId/undo',
+    limits,
+    async (request, reply) => {
+      const body = parseBody(repairUndoSchema, request.body ?? {}, reply);
+      if (!body) return;
+      if (
+        !requireConfirmation(
+          reply,
+          body.confirmUndo === true,
+          'Confirm undoing the last repair in this repaired project copy.',
+        )
+      ) {
+        return;
+      }
+      try {
+        return workspace.undoRepair(request.params.id, request.params.outputId, body);
       } catch (error) {
         return sendDriftError(reply, error, roots);
       }

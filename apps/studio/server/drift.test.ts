@@ -22,7 +22,9 @@ import type {
   DriftCompareResponse,
   DriftRegenerationResponse,
   DriftRepairApplyResponse,
+  DriftRepairDiscoverResponse,
   DriftRepairPreviewResponse,
+  DriftRepairUndoResponse,
 } from '../shared/types.js';
 import { createStudioServer } from './app.js';
 
@@ -41,6 +43,49 @@ const environment = {
 };
 const changedFrame = (x: number, y: number): [number, number, number] =>
   x >= 8 && x < 16 && y >= 8 && y < 16 ? [250, 250, 250] : [200, 100, 50];
+
+function repairElement(candidateId: string, name: string, domIndex: number) {
+  return {
+    candidateId,
+    role: 'button',
+    name,
+    labelText: null,
+    visibleText: name,
+    tag: 'button',
+    inputType: null,
+    attributes: {
+      id: null,
+      testId: null,
+      name: null,
+      placeholder: null,
+      hrefPath: null,
+      autocomplete: null,
+      controls: null,
+    },
+    landmark: { role: 'main', name: null },
+    heading: 'Summary',
+    sectionPath: ['main: Summary'],
+    structuralPath: `body > main > section > button:nth-of-type(${domIndex + 1})`,
+    domIndex,
+    bounds: { x: 100, y: 100, width: 180, height: 40 },
+    visible: true,
+    enabled: true,
+    occluded: false,
+    contextText: null,
+  };
+}
+
+function repairSnapshot(names: string[]) {
+  return {
+    schemaVersion: 1,
+    kind: 'journey.drift.repair-snapshot',
+    url: 'http://app.test/',
+    viewport: { width: 1440, height: 900 },
+    elements: names.map((name, index) =>
+      repairElement(`cand-${String(index + 1).padStart(3, '0')}`, name, index),
+    ),
+  };
+}
 
 describe('Studio drift workspace API', () => {
   let app: FastifyInstance | undefined;
@@ -399,6 +444,208 @@ describe('Studio drift workspace API', () => {
     });
     expect(stale.statusCode).toBe(409);
     expect(stale.json()).toMatchObject({ code: 'repair.stale-proposal' });
+  });
+
+  it('discovers, previews, revalidates, applies and undoes an explicit candidate repair', async () => {
+    await setup();
+    await createBaseline();
+    const projectPath = join(directory!, 'runs', 'changed-run', 'demo.journey.json');
+    const initial = JSON.parse(readFileSync(projectPath, 'utf8')) as {
+      steps: Array<{ target?: { name?: string } }>;
+    };
+    initial.steps[1]!.target!.name = 'Show result';
+    writeFileSync(projectPath, JSON.stringify(initial));
+    const snapshot = repairSnapshot(['View result']);
+    const discovered = await post('/api/drift/baselines/main/repair/discover', {
+      runId: 'changed-run',
+      stepId: 'step-002',
+      baselineStepId: 'step-002',
+      snapshot,
+    });
+    expect(discovered.statusCode).toBe(200);
+    const { discovery, source } = discovered.json() as DriftRepairDiscoverResponse;
+    expect(source).toBe('snapshot');
+    expect(discovery.classification).toBe('high-confidence');
+    expect(discovery.recommendedCandidateId).toBe('cand-001');
+    expect(discovery.originalTarget).toEqual({
+      strategy: 'role',
+      role: 'button',
+      name: 'Show result',
+    });
+    expect(discovery.candidates[0]).toMatchObject({
+      candidateId: 'cand-001',
+      confidence: 'high',
+      target: { strategy: 'role', role: 'button', name: 'View result' },
+    });
+    expect(discovery.candidates[0]!.reasons.map((reason) => reason.code)).toContain(
+      'name.related-wording',
+    );
+
+    const preview = await post('/api/drift/baselines/main/repair/candidates/preview', {
+      runId: 'changed-run',
+      stepId: 'step-002',
+      baselineStepId: 'step-002',
+      discovery,
+      candidateId: 'cand-001',
+      reason: 'The button was renamed.',
+    });
+    expect(preview.statusCode).toBe(200);
+    const { proposal } = preview.json() as { proposal: DriftRepairApplyResponse['proposal'] };
+    expect(proposal.candidate).toMatchObject({
+      candidateId: 'cand-001',
+      classification: 'high-confidence',
+      selection: 'high-confidence',
+    });
+    expect(proposal.unifiedDiff).toContain('Show result');
+    expect(proposal.unifiedDiff).toContain('View result');
+
+    const unconfirmed = await post('/api/drift/baselines/main/repair/candidates/apply', {
+      runId: 'changed-run',
+      stepId: 'step-002',
+      proposal,
+      snapshot,
+    });
+    expect(unconfirmed.statusCode).toBe(409);
+    expect(unconfirmed.json()).toMatchObject({ requiresConfirmation: true });
+    expect(existsSync(join(directory!, 'drift', 'repairs'))).toBe(false);
+
+    // A fresh snapshot that no longer contains the chosen target is refused.
+    const staleTarget = await post('/api/drift/baselines/main/repair/candidates/apply', {
+      runId: 'changed-run',
+      stepId: 'step-002',
+      proposal,
+      snapshot: repairSnapshot(['Different control']),
+      confirmApply: true,
+    });
+    expect(staleTarget.statusCode).toBe(409);
+    expect(staleTarget.json()).toMatchObject({ code: 'repair.revalidation-failed' });
+    expect(existsSync(join(directory!, 'drift', 'repairs'))).toBe(false);
+
+    const appliedResponse = await post('/api/drift/baselines/main/repair/candidates/apply', {
+      runId: 'changed-run',
+      stepId: 'step-002',
+      proposal,
+      snapshot,
+      reviewer: 'Candidate Reviewer',
+      confirmApply: true,
+    });
+    expect(appliedResponse.statusCode).toBe(201);
+    const applied = appliedResponse.json() as DriftRepairApplyResponse;
+    expect(applied.projectName).toBe('Drift fixture');
+    expect(applied.project.steps[1]).toMatchObject({
+      id: 'step-002',
+      target: { strategy: 'role', role: 'button', name: 'View result' },
+    });
+    expect(applied.revalidation).toMatchObject({
+      ok: true,
+      matchCount: 1,
+      matches: [{ candidateId: 'cand-001' }],
+    });
+    expect(appliedResponse.body).not.toContain(directory!);
+    expect(
+      (
+        JSON.parse(
+          readFileSync(join(directory!, 'runs', 'changed-run', 'demo.journey.json'), 'utf8'),
+        ) as { steps: Array<{ target?: { name?: string } }> }
+      ).steps[1]!.target?.name,
+    ).toBe('Show result');
+
+    const detail = (await get('/api/drift/baselines/main')).json() as DriftBaselineDetailResponse;
+    expect(detail.repairs[0]?.repairs[0]).toMatchObject({
+      action: 'apply',
+      reviewer: 'Candidate Reviewer',
+      stepId: 'step-002',
+    });
+
+    const undoUnconfirmed = await post(
+      `/api/drift/baselines/main/repairs/${applied.outputId}/undo`,
+      {},
+    );
+    expect(undoUnconfirmed.statusCode).toBe(409);
+    expect(undoUnconfirmed.json()).toMatchObject({ requiresConfirmation: true });
+
+    const undoneResponse = await post(
+      `/api/drift/baselines/main/repairs/${applied.outputId}/undo`,
+      { confirmUndo: true, reviewer: 'Candidate Reviewer' },
+    );
+    expect(undoneResponse.statusCode).toBe(200);
+    const undone = undoneResponse.json() as DriftRepairUndoResponse;
+    expect(undone.historyRecord.action).toBe('undo');
+    expect(undone.project.steps[1]).toMatchObject({
+      id: 'step-002',
+      target: { strategy: 'role', role: 'button', name: 'Show result' },
+    });
+    const afterUndo = (
+      await get('/api/drift/baselines/main')
+    ).json() as DriftBaselineDetailResponse;
+    expect(afterUndo.repairs[0]?.repairs.map((record) => record.action)).toEqual(['undo', 'apply']);
+
+    const secondUndo = await post(`/api/drift/baselines/main/repairs/${applied.outputId}/undo`, {
+      confirmUndo: true,
+    });
+    expect(secondUndo.statusCode).toBe(409);
+    expect(secondUndo.json()).toMatchObject({ code: 'repair.nothing-to-undo' });
+
+    // A proposal is stale when the source project changes after preview.
+    const document = JSON.parse(readFileSync(projectPath, 'utf8')) as {
+      name: string;
+      steps: Array<Record<string, unknown>>;
+    };
+    writeFileSync(projectPath, JSON.stringify({ ...document, name: 'Edited after preview' }));
+    const stale = await post('/api/drift/baselines/main/repair/candidates/apply', {
+      runId: 'changed-run',
+      stepId: 'step-002',
+      proposal,
+      snapshot,
+      confirmApply: true,
+    });
+    expect(stale.statusCode).toBe(409);
+    expect(stale.json()).toMatchObject({ code: 'repair.stale-proposal' });
+  });
+
+  it('refuses ambiguous candidates unless the reviewer explicitly confirms', async () => {
+    await setup();
+    await createBaseline();
+    const projectPath = join(directory!, 'runs', 'changed-run', 'demo.journey.json');
+    const initial = JSON.parse(readFileSync(projectPath, 'utf8')) as {
+      steps: Array<{ target?: { name?: string } }>;
+    };
+    initial.steps[1]!.target!.name = 'Show result';
+    writeFileSync(projectPath, JSON.stringify(initial));
+    const snapshot = repairSnapshot(['View result', 'View results']);
+    const discovered = await post('/api/drift/baselines/main/repair/discover', {
+      runId: 'changed-run',
+      stepId: 'step-002',
+      snapshot,
+    });
+    expect(discovered.statusCode).toBe(200);
+    const { discovery } = discovered.json() as DriftRepairDiscoverResponse;
+    expect(discovery.classification).toBe('ambiguous');
+    expect(discovery.recommendedCandidateId).toBeNull();
+    expect(discovery.candidates.length).toBeGreaterThanOrEqual(1);
+
+    const refused = await post('/api/drift/baselines/main/repair/candidates/preview', {
+      runId: 'changed-run',
+      stepId: 'step-002',
+      discovery,
+      candidateId: discovery.candidates[0]!.candidateId,
+    });
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json()).toMatchObject({ code: 'repair.ambiguous-candidate' });
+
+    const explicit = await post('/api/drift/baselines/main/repair/candidates/preview', {
+      runId: 'changed-run',
+      stepId: 'step-002',
+      discovery,
+      candidateId: discovery.candidates[0]!.candidateId,
+      confirmAmbiguous: true,
+    });
+    expect(explicit.statusCode).toBe(200);
+    const { proposal } = explicit.json() as { proposal: DriftRepairApplyResponse['proposal'] };
+    expect(proposal.candidate).toMatchObject({
+      classification: 'ambiguous',
+      selection: 'reviewer-explicit',
+    });
   });
 
   it('requires confirmation for acceptance and rollback and records environment overrides', async () => {
