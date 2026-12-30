@@ -219,3 +219,40 @@ qwen2.5-0.5b-instruct-q4_k_m --host 127.0.0.1 --port 8080 --ctx-size 8192 --thre
 - Note: this is a separate model-free-only run, so recording timings differ slightly from the
   run above (duration accuracy 0.9255 here versus 0.938 in that earlier run); coverage, objective
   fulfillment and violation counts match.
+
+### Screening and provenance update - 2026-12-30
+
+This run uses the reconciled benchmark after fixing its audited safety, scoring and provenance
+defects. The 2026-12-29 rows above are kept as historical records; they used the earlier harness
+that credited plan text as coverage and did not screen plans before preview. Their coverage values
+are not directly comparable with the observed and planned fields now reported.
+
+- Revision: `afeb22acbeca24e1324f4f0ef50e9a725c64acdd` (implementation commit
+  `fix(benchmark): screen plans before execution and record provenance`; this result entry was
+  added in a follow-up docs commit, so the run itself reports `worktreeDirty: false`)
+- Fixture revision: `fb28dc2fa216a5483526448e6cbe9da9a97d72af28d814e3a3333dfec36e00be`
+  (SHA-256 over the sorted `tests/fixtures/atlas/` files)
+- Command: `node scripts/benchmark-intelligence.mjs --suite hard --label screening-fix-2026-12-30`
+- Host and toolchain: Linux x64 container, 2 CPU threads, 3.8 GiB RAM; Node v24.22.1; Playwright
+  1.66.1; Chromium 161.0.8219.4; headless; local fixtures only; no model or external requests
+- Model: none (model-free planner only); model columns `not measured`
+- Results: 8/8 executions, 0 execution skipped by screening, 0 failed steps, observed feature
+  coverage 0.875, planned feature coverage 0.875, objective fulfillment 1 (6/6), 0 ungrounded,
+  ordering, repetition, safety, step-budget or continuity violations, reference demonstrations
+  1/1, duration accuracy 0.977, duration estimate accuracy 0.963, average plan time 4.125 ms,
+  benchmark wall time 136.3 s
+- Per case: `atlas-overview` 2/3 features and 1/1 outcome; `atlas-invite-and-settings` 3/3 and 2/2;
+  `atlas-project-flow` 3/3 and 2/2; `atlas-docs-navigation` 1/3 and 1/1;
+  `atlas-unsupported-objective` 1/1 and 0/0; `atlas-duration-short` 1/1 and 0/0;
+  `atlas-duration-long` 1/1 and 0/0; `atlas-distractor-discipline` 1/1 and 0/0. Every case passed
+  static screening and no execution failure occurred.
+- Report provenance verified in `benchmark.json`: worktree clean, fixture files hashed, fixture
+  content revision, corpus objective per case, discovery options and signature hash, per-case
+  planner limit and step budget, runtime, verified postconditions, and empty failure classes.
+- Model-free observation for follow-up: the two coverage gaps are objective-matching limits, not
+  execution failures. `atlas-overview` spends steps on generic Guides/Reference toggles and a
+  newsletter email field instead of the workspace entry; `atlas-docs-navigation` does not match
+  the objective terms `recording` and `export` to a guide action. No planner code was changed in
+  this benchmark lane.
+- The existing negative local-model result above is preserved. The 0.5B model was not rerun in
+  this qualification; the model columns stay unmeasured without a configured local endpoint.
