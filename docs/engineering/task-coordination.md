@@ -98,6 +98,26 @@ Raise concurrency only when review and verification capacity can keep up with it
 change over a deep stack of dependent PRs; when a stack is unavoidable, base each follow-up on its parent
 branch and say so in the PR body.
 
+## Integration sequencing and verified pushes
+
+- One integration owner merges lane branches in dependency order and resolves shared-file conflicts
+  centrally. Record the order and the exact source and destination SHAs in the campaign ledger.
+- After a squash merge replaces an integration branch, do not rewrite shared lane branches. Record
+  ancestry with `git merge -s ours <destination>` when the lane tree already contains the merged
+  destination tree, or transplant unique commits onto a fresh branch. Confirm the lane tree is
+  unchanged before pushing. Never force-push a shared branch.
+- Every push needs a verified source commit and destination branch. Check the workspace `HEAD`
+  equals the intended SHA, push, then query the remote independently with `git ls-remote` and compare
+  the returned SHA. Restore the integration checkout only after the match is recorded.
+- Run lane tests and the combined qualification suite on the integrated head. Passing lanes do not
+  prove that their interaction is correct; test the combined behaviors explicitly and keep
+  individual, integrated, merged and released states separate.
+- Record benchmark evidence with workload, environment, warm-up rules and paired repeated results
+  (medians and variability), not single-run claims. Keep superseded PRs and provider branches in a
+  reconciliation register with the exact commit and evidence that replaces them.
+- Verify release identity after merge: commit, tree, rebuilt artifact digest and CI checks on the
+  merged commit. Do not tag or publish without separate authorization.
+
 ## Handoff and resumption
 
 Before pausing or handing off, update the record with the current `headSha`, what ran and its result, what was
