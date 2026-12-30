@@ -11,11 +11,23 @@
  * by `-`, capped at 40 characters, with a fallback when nothing usable is left.
  */
 export function slug(value: string, fallback: string): string {
-  return (
-    value
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '')
-      .slice(0, 40) || fallback
-  );
+  // Linear scan instead of backtracking regular expressions on untrusted names.
+  let replaced = '';
+  let inDashRun = false;
+  for (const char of value.toLowerCase()) {
+    const code = char.charCodeAt(0);
+    const alphanumeric = (code >= 97 && code <= 122) || (code >= 48 && code <= 57);
+    if (alphanumeric) {
+      replaced += char;
+      inDashRun = false;
+    } else if (!inDashRun) {
+      replaced += '-';
+      inDashRun = true;
+    }
+  }
+  let start = 0;
+  while (start < replaced.length && replaced[start] === '-') start++;
+  let end = replaced.length;
+  while (end > start && replaced[end - 1] === '-') end--;
+  return replaced.slice(start, end).slice(0, 40) || fallback;
 }
