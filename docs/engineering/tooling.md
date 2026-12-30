@@ -31,6 +31,33 @@ FFmpeg is a system dependency, not an npm package. `journey doctor` reports whet
 Versions in this table are what the baseline machine observed; only `engines` in `package.json` and the
 lockfile are strict requirements. CI uses the runner image's versions.
 
+### Environment preflight and user-local setup
+
+Run `pnpm preflight` before a long test or recording run. It checks Node.js, pnpm, FFmpeg, ffprobe, a
+launchable Playwright Chromium and a canvas that can measure text with real fonts, and prints the
+operating system, architecture and memory. `pnpm preflight --json` emits the same report for tools
+and coding agents. A failure names the command or package that fixes it.
+
+On a minimal Linux container or fresh VM, Chromium may be missing shared libraries and the canvas
+font database may be empty. Stage everything in user-local paths without sudo:
+
+```sh
+bash scripts/setup-user-env.sh
+source artifacts/sysroot/env.sh
+pnpm preflight
+```
+
+The script downloads the Ubuntu packages that Chromium links against with `apt-get download`,
+extracts them under gitignored `artifacts/sysroot/root`, copies the Liberation fonts into
+`$HOME/.fonts`, installs Playwright Chromium into its user cache, writes `artifacts/sysroot/env.sh`
+for `LD_LIBRARY_PATH`, `XKB_BASE` and `FONTCONFIG_PATH`, and runs the preflight. It never calls
+sudo, edits system directories or changes the repository. Source `env.sh` in each new shell before
+running tests or recordings on that machine. On macOS or Windows, use
+`pnpm exec playwright install chromium` and system fonts instead.
+
+When memory is limited (under 8 GiB), the unit test project runs one worker instead of two so two
+Chromium instances cannot exhaust memory. The browser project always runs one file at a time.
+
 ## 2. Candidate evaluation
 
 | Candidate                        | Purpose                      | Availability / source                     | License             | Cost                  | Decision             | Reason                                                                                                                                                                                                                        |

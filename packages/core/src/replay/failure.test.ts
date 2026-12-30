@@ -174,9 +174,11 @@ describe('recovery plans', () => {
       'open-project',
     ]);
     expect(plan.blocked).toEqual([]);
-    expect(plan.options.find((option) => option.action === 'retry')?.requiresUserChoice).toBe(
-      false,
-    );
+    const retry = plan.options.find((option) => option.action === 'retry');
+    expect(retry?.requiresUserChoice).toBe(false);
+    // Retry always starts a fresh recording; the label must say so plainly.
+    expect(retry?.label).toBe('Retry from step 1');
+    expect(retry?.reason).toMatch(/from the first step/);
   });
 
   it('never offers retry for an ambiguous target and surfaces the choices', () => {

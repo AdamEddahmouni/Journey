@@ -682,7 +682,7 @@ export function cliDocumentationProblems(
 
   const jsonSection = /### JSON document([\s\S]*?)(?:\n## |$)/.exec(reference)?.[1] ?? '';
   const results = new Set(firstCells(jsonSection).map(keyOf));
-  const refusedInCi = new Set(['mcp', 'studio', 'demo', 'session']);
+  const refusedInCi = new Set(['mcp', 'studio', 'session']);
   const requiredResults = [
     ...topLevel.filter((command) => !refusedInCi.has(command)),
     ...sessionSubcommands.filter((command) => command !== 'save').map((name) => `session ${name}`),

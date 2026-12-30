@@ -5,7 +5,8 @@
  * cli/demo/signal in the npm package) so `journey demo` works from a source
  * checkout and from an installed package with no extra download. The server
  * binds 127.0.0.1 on an ephemeral port unless the caller picks one, and the
- * caller always closes it when the process stops.
+ * caller always closes it when the recording ends, fails or the serve mode
+ * stops.
  */
 
 import { spawn } from 'node:child_process';
@@ -13,6 +14,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseProject, type JourneyProject } from '@journey/protocol';
 
 /** Resolves to apps/cli/demo/signal from both src/ and dist/. */
 export const DEMO_FIXTURE_DIR = fileURLToPath(new URL('../demo/signal/', import.meta.url));
@@ -33,6 +35,59 @@ export function fixtureSizeBytes(fixtureDir: string = DEMO_FIXTURE_DIR): number 
     (total, name) => total + statSync(join(fixtureDir, name)).size,
     0,
   );
+}
+
+/** Load the bundled project template; fails clearly if the fixture is missing. */
+export function loadDemoTemplate(fixtureDir: string = DEMO_FIXTURE_DIR): JourneyProject {
+  const projectPath = join(fixtureDir, 'demo.journey.json');
+  const indexPath = join(fixtureDir, 'index.html');
+  if (!existsSync(projectPath) || !existsSync(indexPath)) {
+    throw new Error(
+      `The bundled Signal fixture is missing from ${fixtureDir}. Reinstall journey-demo or run from a complete source checkout.`,
+    );
+  }
+  return parseProject(JSON.parse(readFileSync(projectPath, 'utf8')));
+}
+
+/**
+ * Point the template at the temporary server. Only navigate steps and the
+ * target are rewritten; every other step keeps its exact target and timing so
+ * the recorded project is reusable once the server restarts on another port.
+ */
+export function buildDemoProject(template: JourneyProject, baseUrl: string): JourneyProject {
+  let base: URL;
+  try {
+    base = new URL(baseUrl);
+  } catch {
+    throw new Error(`The demo server URL is not valid: "${baseUrl}".`);
+  }
+  if (base.protocol !== 'http:') {
+    throw new Error(`The demo server URL must use http, got "${baseUrl}".`);
+  }
+  const root = `${base.origin}${DEMO_PATH}`;
+  const steps = template.steps.map((step) => {
+    if (step.action !== 'navigate') return step;
+    let pathname = DEMO_PATH;
+    let suffix = '';
+    try {
+      const parsed = new URL(step.url);
+      pathname = parsed.pathname;
+      suffix = `${parsed.search}${parsed.hash}`;
+    } catch {
+      // A malformed template URL falls back to the mounted fixture root.
+    }
+    const relative = pathname.startsWith(DEMO_PATH)
+      ? pathname.slice(DEMO_PATH.length)
+      : pathname === '/signal'
+        ? ''
+        : DEMO_PATH.slice(1);
+    return { ...step, url: `${root}${relative}${suffix}` };
+  });
+  return parseProject({
+    ...template,
+    target: { ...template.target, url: root },
+    steps,
+  });
 }
 
 export interface DemoServer {

@@ -5,11 +5,13 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  buildDemoProject,
   DEMO_FIXTURE_DIR,
   DEMO_HOST,
   DEMO_PATH,
   DEMO_SIZE_BUDGET_BYTES,
   fixtureSizeBytes,
+  loadDemoTemplate,
   startDemoServer,
 } from './demo.js';
 import { createProgram } from './index.js';
@@ -44,6 +46,39 @@ describe('bundled Signal demo fixture', () => {
         readFileSync(join(repository, 'apps', 'studio', 'assets', 'signal', name), 'utf8'),
       );
     }
+  });
+});
+
+describe('bundled Signal demo template', () => {
+  it('points navigation steps and the target at the temporary server', () => {
+    const template = loadDemoTemplate();
+    const project = buildDemoProject(template, 'http://127.0.0.1:45123/signal/');
+    expect(project.target.url).toBe('http://127.0.0.1:45123/signal/');
+    for (const step of project.steps) {
+      if (step.action === 'navigate') {
+        expect(step.url.startsWith('http://127.0.0.1:45123/signal/')).toBe(true);
+      }
+    }
+    expect(project.steps.filter((step) => step.action !== 'navigate')).toEqual(
+      template.steps.filter((step) => step.action !== 'navigate'),
+    );
+  });
+
+  it('maps nested fixture paths and rejects non-http or malformed server URLs', () => {
+    const template = loadDemoTemplate();
+    const nested = {
+      ...template,
+      steps: [
+        { id: 'step-001', action: 'navigate' as const, url: 'http://example.test/signal/deep?x=1' },
+      ],
+    };
+    expect(buildDemoProject(nested, 'http://127.0.0.1:45123/signal/').steps[0]).toMatchObject({
+      url: 'http://127.0.0.1:45123/signal/deep?x=1',
+    });
+    expect(() => buildDemoProject(template, 'https://127.0.0.1:45123/signal/')).toThrow(
+      /must use http/,
+    );
+    expect(() => buildDemoProject(template, 'not a url')).toThrow(/not valid/);
   });
 });
 
@@ -149,27 +184,40 @@ describe('bundled Signal demo server', () => {
 describe('journey demo command wiring', () => {
   it('rejects invalid port values before starting a server', async () => {
     await expect(run(['demo', '--port', 'abc'])).rejects.toThrow(/--port must be an integer/);
-    await expect(run(['demo', '--port', '70000'])).rejects.toThrow(/--port must be an integer/);
+    await expect(run(['demo', '--serve', '--port', '70000'])).rejects.toThrow(
+      /--port must be an integer/,
+    );
     await expect(run(['demo', '--port', '1.5'])).rejects.toThrow(/--port must be an integer/);
   });
 
-  it('refuses --ci because it is a long-running server', async () => {
-    await expect(run(['demo', '--ci'])).rejects.toThrow(
-      /"journey demo" is a long-running server; --ci does not apply to it/,
+  it('refuses --ci only for the long-running serve mode', async () => {
+    await expect(run(['demo', '--serve', '--ci'])).rejects.toThrow(
+      /"journey demo --serve" is a long-running server; --ci does not apply to it/,
     );
   });
 
-  it('documents --port and --no-open in the command help and CLI reference', () => {
+  it('documents the recording options and the serve mode in help and CLI reference', () => {
     const program = createProgram();
     const demo = program.commands.find((command) => command.name() === 'demo');
     expect(demo).toBeDefined();
     const help = demo?.helpInformation() ?? '';
-    expect(help).toContain('--port <port>');
-    expect(help).toContain('--no-open');
+    for (const option of [
+      '--out <dir>',
+      '--pace <pace>',
+      '--theme <theme>',
+      '--headed',
+      '--no-export',
+      '--port <port>',
+      '--serve',
+      '--no-open',
+    ]) {
+      expect(help, option).toContain(option);
+    }
     expect(program.commands.map((command) => command.name())).toContain('demo');
 
     const reference = readFileSync(join(repository, 'docs/usage/cli-reference.md'), 'utf8');
     expect(reference).toContain('## `demo`');
     expect(reference).toContain('journey demo [options]');
+    expect(reference).toContain('--serve');
   });
 });

@@ -131,6 +131,7 @@ Result payloads:
 | `validate`        | `valid`, `issues`, `project` summary                                                              |
 | `preview`         | `events` (count), `recoveries`, `guard` (when enabled)                                            |
 | `record`          | `runDir`, `videoPath`, `durationMs`, `frameCount`, `output`, `recoveries`, `guard` (when enabled) |
+| `demo`            | The `record` result plus `demo` (`fixture`, `url`, `port`)                                        |
 | `batch`           | `plan`, `concurrency`, `total` with `--plan`; otherwise the full batch report                     |
 | `export`          | `output`                                                                                          |
 | `verify`          | The verification report (see `verify <file>`)                                                     |
@@ -170,18 +171,32 @@ Writes a schema-valid draft containing one `navigate` step and one 1 s `wait`.
 journey demo [options]
 ```
 
-Serves the bundled Signal sample from the CLI package (`cli/demo/signal` in the npm package) so it
-can be opened or recorded with no app server of your own. The server binds `127.0.0.1` only. It
-chooses a free port unless `--port` is given, prints the URL and stays up until Ctrl+C. `/` and
-`/signal` redirect to `/signal/`; the sample page is at `/signal/` and its project file is at
-`/signal/demo.journey.json`. The fixture stays within a 20 KiB budget.
+Records and exports the bundled Signal sample from the CLI package (`cli/demo/signal` in the npm
+package) with no app server, API key or cloud account. Journey starts a temporary server on
+`127.0.0.1`, points the bundled project at it, records the real browser interactions, exports an
+MP4, saves the reusable project in the run directory, prints the run and video paths, and stops
+the server when the run ends, fails or is cancelled. The server chooses a free port unless `--port`
+is given. `/` and `/signal` redirect to `/signal/`; the sample page is at `/signal/` and its project
+file is at `/signal/demo.journey.json`. The fixture stays within a 20 KiB budget.
 
-| Option          | Default     | Meaning                                                  |
-| --------------- | ----------- | -------------------------------------------------------- |
-| `--port <port>` | a free port | Local port for the sample (0-65535; 0 picks a free port) |
-| `--no-open`     | off         | Do not open the browser                                  |
+Use `--serve` to run only the sample server, print its URL, open the browser and keep running until
+Ctrl+C. In the default record mode, `--ci` is supported and writes one JSON document. The saved
+project points at the loopback URL of the temporary server; the command prints the
+`journey demo --serve --port <port>` command that brings the sample back on the same URL for a
+later re-record.
 
-The command is long-running, so `demo --ci` is refused with exit code 2.
+| Option            | Default          | Meaning                                                  |
+| ----------------- | ---------------- | -------------------------------------------------------- |
+| `-o, --out <dir>` | `artifacts/runs` | Runs directory that receives the recorded run            |
+| `--pace <pace>`   | `fast`           | `fast`, `normal` or `slow`                               |
+| `--theme <theme>` | project theme    | `light` or `dark`                                        |
+| `--headed`        | off              | Show the browser while recording                         |
+| `--no-export`     | off              | Capture only; do not compose a video                     |
+| `--port <port>`   | a free port      | Local port for the sample (0-65535; 0 picks a free port) |
+| `--serve`         | off              | Serve the sample only and keep running until Ctrl+C      |
+| `--no-open`       | off              | With `--serve`, do not open the browser                  |
+
+`demo --serve --ci` is refused with exit code 2 because the serve mode is long-running.
 
 ## `discover <url>`
 

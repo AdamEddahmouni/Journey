@@ -132,7 +132,7 @@ The `journey` command is the complete interface. The most useful commands:
 | Command                          | What it does                                                                                 |
 | -------------------------------- | -------------------------------------------------------------------------------------------- |
 | `journey plan <url>`             | Discover the app and plan a demonstration to a project file                                  |
-| `journey demo`                   | Serve the bundled Signal sample on a local loopback port                                     |
+| `journey demo`                   | Record and export the bundled Signal sample demonstration in one command                     |
 | `journey record <project>`       | Record the project in a real browser and export video                                        |
 | `journey generate <url>`         | Plan and record in one shot                                                                  |
 | `journey preview <project>`      | Run the steps without capturing frames                                                       |

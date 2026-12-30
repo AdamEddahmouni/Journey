@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { evaluatePreflight, nodeVersionSupported } from './preflight.mjs';
 
 const goodProbe = () => ({
+  platform: { os: 'linux', arch: 'x64', release: 'test', memoryGiB: 8 },
   nodeVersion: 'v24.22.1',
   pnpmVersion: '11.9.0',
   tools: { ffmpeg: true, ffprobe: true },
-  chromium: { available: true, detail: 'Chromium starts (test path).' },
+  toolVersions: { ffmpeg: 'ffmpeg version test', ffprobe: 'ffprobe version test' },
+  chromium: { available: true, detail: 'Chromium 161 starts (test path).' },
   canvas: { loaded: true, fontFamilies: 12, sampleTextWidth: 123.4, detail: '' },
 });
 
@@ -29,6 +31,7 @@ describe('evaluatePreflight', () => {
     const report = evaluatePreflight(goodProbe());
     expect(report.ok).toBe(true);
     expect(report.checks.map((check) => check.name)).toEqual([
+      'platform',
       'node',
       'pnpm',
       'ffmpeg',
@@ -37,6 +40,11 @@ describe('evaluatePreflight', () => {
       'fonts',
     ]);
     expect(report.checks.every((check) => check.status === 'pass')).toBe(true);
+    expect(report.checks[0].detail).toContain('linux x64');
+    expect(report.checks[0].detail).toContain('8 GiB RAM');
+    expect(report.checks.find((check) => check.name === 'ffmpeg').detail).toContain(
+      'ffmpeg version test',
+    );
   });
 
   it('fails with a hint when a tool is missing', () => {

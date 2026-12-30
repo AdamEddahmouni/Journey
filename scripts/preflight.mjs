@@ -13,6 +13,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { arch, platform, release, totalmem } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -31,6 +32,16 @@ export function nodeVersionSupported(version) {
  */
 export function evaluatePreflight(probe) {
   const checks = [];
+  const osName = probe.platform?.os ?? process.platform;
+  const architecture = probe.platform?.arch ?? process.arch;
+  const kernel = probe.platform?.release ? `, kernel ${probe.platform.release}` : '';
+  const memory =
+    typeof probe.platform?.memoryGiB === 'number' ? `, ${probe.platform.memoryGiB} GiB RAM` : '';
+  checks.push({
+    name: 'platform',
+    status: 'pass',
+    detail: `${osName} ${architecture}${kernel}${memory}.`,
+  });
   checks.push(
     nodeVersionSupported(probe.nodeVersion)
       ? {
@@ -60,9 +71,14 @@ export function evaluatePreflight(probe) {
   );
   for (const tool of ['ffmpeg', 'ffprobe']) {
     const available = Boolean(probe.tools?.[tool]);
+    const version = probe.toolVersions?.[tool];
     checks.push(
       available
-        ? { name: tool, status: 'pass', detail: `${tool} is on PATH.` }
+        ? {
+            name: tool,
+            status: 'pass',
+            detail: version ? `${tool} is on PATH (${version}).` : `${tool} is on PATH.`,
+          }
         : {
             name: tool,
             status: 'fail',
@@ -108,12 +124,15 @@ export function evaluatePreflight(probe) {
 
 export async function probeEnvironment(root = defaultRoot) {
   const tools = {};
+  const toolVersions = {};
   for (const tool of ['ffmpeg', 'ffprobe']) {
-    tools[tool] =
-      spawnSync(tool, ['-version'], {
-        stdio: 'ignore',
-        shell: process.platform === 'win32',
-      }).status === 0;
+    const result = spawnSync(tool, ['-version'], {
+      encoding: 'utf8',
+      shell: process.platform === 'win32',
+    });
+    tools[tool] = result.status === 0;
+    const firstLine = (result.stdout ?? '').split(/\r?\n/)[0]?.trim();
+    if (result.status === 0 && firstLine) toolVersions[tool] = firstLine.slice(0, 120);
   }
   const pnpm = spawnSync('pnpm', ['--version'], {
     encoding: 'utf8',
@@ -132,8 +151,9 @@ export async function probeEnvironment(root = defaultRoot) {
       };
     } else {
       const browser = await launcher.launch({ headless: true, timeout: 15_000 });
+      const version = browser.version();
       await browser.close();
-      chromium = { available: true, detail: `Chromium starts (${executable}).` };
+      chromium = { available: true, detail: `Chromium ${version} starts (${executable}).` };
     }
   } catch (error) {
     chromium = {
@@ -155,7 +175,20 @@ export async function probeEnvironment(root = defaultRoot) {
     canvas.detail = error instanceof Error ? error.message : String(error);
   }
 
-  return { nodeVersion: process.version, pnpmVersion, tools, chromium, canvas };
+  return {
+    platform: {
+      os: platform(),
+      arch: arch(),
+      release: release(),
+      memoryGiB: Number((totalmem() / 1024 ** 3).toFixed(1)),
+    },
+    nodeVersion: process.version,
+    pnpmVersion,
+    tools,
+    toolVersions,
+    chromium,
+    canvas,
+  };
 }
 
 const defaultRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');

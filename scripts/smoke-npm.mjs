@@ -102,7 +102,7 @@ async function runtimeCheck(installed) {
 
 /** Start `journey demo` from the installed package and load the sample on loopback. */
 async function checkBundledDemo(bin) {
-  const child = spawn(process.execPath, [bin, 'demo', '--no-open', '--port', '0'], {
+  const child = spawn(process.execPath, [bin, 'demo', '--serve', '--no-open', '--port', '0'], {
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let output = '';

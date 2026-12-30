@@ -298,8 +298,9 @@ export function planRunRecovery(failure: RunFailure): RecoveryPlan {
   } else if (failure.retryable) {
     options.push({
       action: 'retry',
-      label: 'Retry run',
-      reason: 'Starts a new recording of the same project in a new run directory.',
+      label: 'Retry from step 1',
+      reason:
+        'Starts a new recording of the same project from the first step in a new run directory; the failed run stays saved.',
       requiresUserChoice: false,
     });
   } else {

@@ -74,7 +74,7 @@ import {
   parseCompletionShell,
   type CompletionShell,
 } from './completions.js';
-import { openInBrowser, startDemoServer } from './demo.js';
+import { buildDemoProject, loadDemoTemplate, openInBrowser, startDemoServer } from './demo.js';
 import { runMcpServer } from './mcp.js';
 import { registerVerifyCommands } from './verify.js';
 
@@ -113,32 +113,83 @@ export function registerCommands(program: Command): void {
 
   program
     .command('demo')
-    .description('Serve the bundled Signal sample on a local loopback port')
-    .option('--port <port>', 'local port for the sample (default: a free port)')
-    .option('--no-open', 'do not open the browser')
-    .action(async (options: { port?: string; open?: boolean }) => {
-      // A server never reaches the single final document CI mode promises.
-      if (runtime.ci) {
-        throw new CliUsageError(
-          '"journey demo" is a long-running server; --ci does not apply to it.',
-        );
-      }
-      // Parse the port before starting the server so a bad value fails fast.
-      const port = options.port === undefined ? 0 : parsePort(options.port);
-      const server = await startDemoServer({ port });
-      runtime.info(`Journey demo running at ${server.url}`);
-      runtime.info('Serving the bundled Signal sample on 127.0.0.1 only.');
-      runtime.info('Press Ctrl+C to stop.');
-      if (options.open !== false) openInBrowser(server.url);
-      try {
-        await new Promise<void>((resolve) => {
-          process.once('SIGINT', resolve);
-          process.once('SIGTERM', resolve);
-        });
-      } finally {
-        await server.close();
-      }
-    });
+    .description('Record and export the bundled Signal sample demonstration in one command')
+    .option('-o, --out <dir>', 'runs directory', 'artifacts/runs')
+    .option('--pace <pace>', 'fast | normal | slow', 'fast')
+    .option('--theme <theme>', 'light | dark')
+    .option('--headed', 'show the browser while recording')
+    .option('--no-export', 'capture only; do not compose a video')
+    .option('--port <port>', 'local port for the sample app (default: a free port)')
+    .option('--serve', 'serve the bundled sample only and keep running until Ctrl+C')
+    .option('--no-open', 'with --serve, do not open the browser')
+    .action(
+      async (options: {
+        out: string;
+        pace?: string;
+        theme?: string;
+        headed?: boolean;
+        export?: boolean;
+        port?: string;
+        serve?: boolean;
+        open?: boolean;
+      }) => {
+        // Parse every option before starting the server so a bad value fails fast.
+        const port = options.port === undefined ? 0 : parsePort(options.port);
+        if (options.serve) {
+          // A long-running server never reaches the single CI document.
+          if (runtime.ci) {
+            throw new CliUsageError(
+              '"journey demo --serve" is a long-running server; --ci does not apply to it.',
+            );
+          }
+          const server = await startDemoServer({ port });
+          runtime.info(`Journey demo running at ${server.url}`);
+          runtime.info('Serving the bundled Signal sample on 127.0.0.1 only.');
+          runtime.info('Press Ctrl+C to stop.');
+          if (options.open !== false) openInBrowser(server.url);
+          try {
+            await new Promise<void>((resolve) => {
+              process.once('SIGINT', resolve);
+              process.once('SIGTERM', resolve);
+            });
+          } finally {
+            await server.close();
+          }
+          return;
+        }
+        const pace = parsePace(options.pace);
+        const theme = parseTheme(options.theme);
+        let template: JourneyProject;
+        try {
+          template = loadDemoTemplate();
+        } catch (error) {
+          return fail(error instanceof Error ? error.message : String(error));
+        }
+        const server = await startDemoServer({ port });
+        try {
+          const project = buildDemoProject(template, server.url);
+          runtime.info(`Serving the bundled Signal sample at ${server.url}`);
+          const run = await recordFromOptions(
+            runtime,
+            project,
+            { out: options.out, pace, theme, headed: options.headed },
+            options.export === false,
+          );
+          runtime.info(`Project: ${join(run.runDir, 'demo.journey.json')}`);
+          runtime.info(`To reopen the sample later: journey demo --serve --port ${server.port}`);
+          runtime.info('The bundled Signal sample is complete. The temporary server is stopped.');
+          runtime.report('demo', {
+            ok: true,
+            result: {
+              ...run,
+              demo: { fixture: 'signal', url: server.url, port: server.port },
+            },
+          });
+        } finally {
+          await server.close();
+        }
+      },
+    );
 
   program
     .command('discover <url>')
