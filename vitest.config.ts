@@ -5,6 +5,7 @@ import { defineConfig } from 'vitest/config';
 const alias = {
   '@journey/protocol': fileURLToPath(new URL('./packages/protocol/src/index.ts', import.meta.url)),
   '@journey/core': fileURLToPath(new URL('./packages/core/src/index.ts', import.meta.url)),
+  '@journey/sdk': fileURLToPath(new URL('./packages/sdk/src/index.ts', import.meta.url)),
   '@shared': fileURLToPath(new URL('./apps/studio/shared', import.meta.url)),
   '@': fileURLToPath(new URL('./apps/studio/src', import.meta.url)),
 };

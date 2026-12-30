@@ -82,6 +82,11 @@
           "jsonpath": "$.version"
         },
         {
+          "type": "json",
+          "path": "packages/sdk/package.json",
+          "jsonpath": "$.version"
+        },
+        {
           "type": "generic",
           "path": "packages/core/src/index.ts"
         }

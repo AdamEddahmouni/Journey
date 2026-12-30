@@ -9,7 +9,8 @@
     "lib": ["ES2023", "DOM"],
     "paths": {
       "@journey/core": ["./packages/core/src/index.ts"],
-      "@journey/protocol": ["./packages/protocol/src/index.ts"]
+      "@journey/protocol": ["./packages/protocol/src/index.ts"],
+      "@journey/sdk": ["./packages/sdk/src/index.ts"]
     }
   },
   "include": ["tests/**/*.ts", "vitest.config.ts"]
