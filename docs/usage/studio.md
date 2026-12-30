@@ -278,6 +278,44 @@ Studio lists recorded desktop sessions under **Agent sessions**:
 See [Project format](project-format.md#desktop-projects-schemaversion-2) for the v2 document and
 [Desktop agent](agent.md) for recording, policy and privacy limits.
 
+## Drift workspace
+
+Select **Drift workspace** in the header to maintain an existing demonstration after the
+application changes. It uses the same loopback server, session token, Host and Origin checks,
+rate limits and path containment as the rest of Studio.
+
+1. **Baselines.** Create a baseline from a completed run. The baseline stores settled frames,
+   semantic step identities, environment metadata and reviewed masks. Inspect its digest, history,
+   retained masks and applied repair copies.
+2. **Compare.** Choose a fresh run as the candidate. The comparison reports semantic target
+   changes, outcome differences, environment mismatches and per-step pixel differences. Select a
+   changed step and inspect the frames side by side, as an overlay, or with a difference blend;
+   changed-region bounding boxes come from the unmasked frame comparison.
+3. **Reviewed masks.** Add a mask by hand or from a changed region. Masks follow the same 20% area
+   cap as the CLI: invalid, duplicate, out-of-bounds or oversized masks are refused instead of
+   ignored, and critical target regions must not be masked to conceal a failure. Added masks apply
+   on the next comparison.
+4. **Repair.** Choose a replacement target (accessible role and name, label, heading, CSS selector,
+   text or test id) or URL. **Preview repair** shows the exact project diff and observed failure;
+   **Apply repair** requires the confirmation checkbox and writes a new repaired copy under the
+   Studio drift directory. The source run project is never overwritten and stale proposals fail.
+5. **Regenerate.** After applying a repair, or after selecting changed steps, confirm and start
+   regeneration. Safe independent scenes recapture with Chromium and reuse unchanged source
+   frames; uncertain dependencies fall back to a full replay. The job runs in the background with
+   progress, cancellation and structured failure reporting, and records its reuse plan, timings
+   and provenance. Review the video, compare the regenerated run and accept the new baseline when
+   it is right.
+6. **Accept and roll back.** Acceptance requires a reviewer name and explicit replacement
+   confirmation. An environment mismatch must be re-run in the baseline environment or explicitly
+   overridden and recorded in review history. Rollback restores the previous baseline with
+   confirmation and appends its own review record.
+
+Baselines, repaired copies and regeneration links live under `artifacts/drift` by default (set
+`driftDir` in `createStudioServer` to override). Paths come only from validated ids inside the
+configured roots; symlinks, junctions and traversal are refused. Regenerated runs are stored in the
+Studio runs directory, so they appear in Recent runs and can be played or exported like any other
+run.
+
 ## API surface
 
 The Studio HTTP API is an internal interface for the bundled UI, not a stable public API. Its routes
@@ -285,15 +323,24 @@ at this revision are: `GET /api/health` (with `capabilities.recording` and `capa
 checks); `GET /api/session`; `GET /api/demo/signal`, `GET /signal` (redirects to `/signal/`),
 `GET /signal/` and `GET /signal/index.html` for the packaged Signal sample; `POST /api/plan`, `POST /api/discover`, `GET /api/runs` (each run
 marks `recoverable` when capture completed without a video or export stopped), `POST /api/runs`,
-`GET /api/runs/:id`, `GET /api/runs/:id/video`, `POST /api/runs/:id/export`, `GET
-/api/runs/:id/project`, `POST /api/runs/:id/retry`; `GET /api/jobs`, `GET /api/jobs/:id`, `POST
+`GET /api/runs/:id`, `GET /api/runs/:id/video`, `GET /api/runs/:id/frames/:file`, `POST
+/api/runs/:id/export`, `GET /api/runs/:id/project`, `POST /api/runs/:id/retry`; `GET /api/jobs`, `GET /api/jobs/:id`, `POST
 /api/jobs/:id/cancel`, `GET /api/jobs/:id/events`; `GET /api/batches`, `POST /api/batches`, `GET
 /api/batches/:id`, `POST /api/batches/:id/cancel`, `POST /api/batches/:id/resume`, `GET
 /api/batches/:id/outputs/:jobId/:outputName`; `GET /api/sessions`, `POST /api/sessions/:id/open`;
-and `GET /api/projects`, `POST /api/projects`, `GET /api/projects/:id`, `PUT /api/projects/:id`,
-`DELETE /api/projects/:id`. New browser run jobs created through `POST /api/runs` accept browser
-schema v1; project storage and open/import accept both schema versions. The run video, project
-and retry routes and every batch route declare a tighter per-route rate limit (120 requests per
-minute by default) in addition to the global Studio limit (600 per minute). The project route
-reads only a regular `demo.journey.json` inside a real run folder; symlinks, junctions and
-traversal are refused.
+`GET /api/projects`, `POST /api/projects`, `GET /api/projects/:id`, `PUT /api/projects/:id`,
+`DELETE /api/projects/:id`; and the drift workspace routes `GET /api/drift/baselines`, `POST
+/api/drift/baselines`, `GET /api/drift/baselines/:id`, `POST /api/drift/baselines/:id/compare`,
+`GET /api/drift/baselines/:id/steps/:stepId/frame`, `POST
+/api/drift/baselines/:id/repair/preview`, `GET /api/drift/baselines/:id/repairs`, `POST
+/api/drift/baselines/:id/repairs`, `POST /api/drift/baselines/:id/accept`, `POST
+/api/drift/baselines/:id/rollback`, `POST /api/drift/baselines/:id/regenerate`, `GET
+/api/drift/regenerations` and `GET /api/drift/regenerations/:runId`. New browser run jobs created
+through `POST /api/runs` accept browser schema v1; project storage and open/import accept both
+schema versions. Drift mutations require explicit confirmation fields for replacement, rollback,
+repair application and regeneration, and baseline/repair paths come only from validated ids
+inside the configured drift and run roots. Regeneration runs as a background `regenerate` job.
+The run video, run frame, project, retry, every batch route and every drift route declare a
+tighter per-route rate limit (120 requests per minute by default) in addition to the global
+Studio limit (600 per minute). The project route reads only a regular `demo.journey.json` inside
+a real run folder; symlinks, junctions and traversal are refused.

@@ -1,9 +1,19 @@
 /** API contract shared by the Studio server and the Studio UI. */
 import type {
+  BaselineReviewRecord,
+  DriftBaseline,
+  DriftComparison,
+  DriftMask,
+  DriftRepairHistoryRecord,
+  DriftRepairProposal,
   PlanTimings,
   RecordingOptionsSnapshot,
   RecoveryPlan,
+  RegenerationPlan,
+  RegenerationRecord,
+  RegenerationTimings,
   RunFailure,
+  VisualComparison,
 } from '@journey/core';
 import type { AnyJourneyProject, JourneyProject } from '@journey/protocol';
 
@@ -36,7 +46,7 @@ export interface SessionResponse {
   token: string;
 }
 
-export type JobKind = 'plan' | 'preview' | 'record' | 'export';
+export type JobKind = 'plan' | 'preview' | 'record' | 'export' | 'regenerate';
 export type JobStatus = 'running' | 'completed' | 'failed' | 'cancelled';
 export type Pace = 'fast' | 'normal' | 'slow';
 
@@ -187,4 +197,169 @@ export interface ExportResponse {
 
 export interface ApiError {
   error: string;
+}
+
+export interface DriftBaselineSummary {
+  id: string;
+  createdAt: string;
+  sourceRunId: string | null;
+  digest: string;
+  stepCount: number;
+  maskedAreaRatio: number;
+  appRevision: string | null;
+  browserVersion: string | null;
+  presentation: DriftBaseline['metadata']['presentation'];
+  reviewCount: number;
+  lastReviewedAt: string | null;
+  canRollback: boolean;
+}
+
+export interface DriftBaselineCreateRequest {
+  baselineId: string;
+  runId: string;
+  masks?: DriftMask[] | undefined;
+}
+
+export interface DriftBaselineListResponse {
+  baselines: DriftBaselineSummary[];
+}
+
+export interface DriftRepairHistoryEntry {
+  outputId: string;
+  projectName: string | null;
+  repairs: DriftRepairHistoryRecord[];
+}
+
+export interface DriftBaselineDetailResponse {
+  baseline: DriftBaseline;
+  summary: DriftBaselineSummary;
+  history: BaselineReviewRecord[];
+  canRollback: boolean;
+  repairs: DriftRepairHistoryEntry[];
+}
+
+export interface DriftCompareRequest {
+  runId: string;
+  masks?: DriftMask[] | undefined;
+}
+
+export interface DriftStepVisual {
+  stepId: string;
+  candidateStepId: string | null;
+  beforeUrl: string | null;
+  afterUrl: string | null;
+  width: number | null;
+  height: number | null;
+  visual: VisualComparison | null;
+  error: string | null;
+}
+
+export interface DriftCompareResponse {
+  baselineId: string;
+  runId: string;
+  comparison: DriftComparison;
+  visuals: DriftStepVisual[];
+}
+
+export interface DriftRepairPreviewRequest {
+  runId: string;
+  /** Step id in the candidate run's project. */
+  stepId: string;
+  /** Baseline step id, for observed-failure lookup when ids differ. */
+  baselineStepId?: string | undefined;
+  target?: unknown;
+  url?: string | undefined;
+  reason?: string | undefined;
+}
+
+export interface DriftRepairPreviewResponse {
+  proposal: DriftRepairProposal;
+}
+
+export interface DriftRepairApplyRequest {
+  runId: string;
+  proposal: DriftRepairProposal;
+  reviewer?: string | undefined;
+  confirmApply?: boolean | undefined;
+}
+
+export interface DriftRepairApplyResponse {
+  outputId: string;
+  projectName: string;
+  project: JourneyProject;
+  proposal: DriftRepairProposal;
+  backupFile: string | null;
+  historyRecord: DriftRepairHistoryRecord;
+  repairCount: number;
+}
+
+export interface DriftAcceptRequest {
+  runId: string;
+  reviewer: string;
+  note?: string | undefined;
+  confirmReplace?: boolean | undefined;
+  allowEnvironmentMismatch?: boolean | undefined;
+  masks?: DriftMask[] | undefined;
+}
+
+export interface DriftAcceptResponse {
+  summary: DriftBaselineSummary;
+  review: BaselineReviewRecord;
+  classification: DriftComparison['classification'];
+  code: DriftComparison['code'];
+  mismatches: DriftComparison['environment']['mismatches'];
+}
+
+export interface DriftRollbackRequest {
+  reviewer?: string | undefined;
+  note?: string | undefined;
+  confirmRollback?: boolean | undefined;
+}
+
+export interface DriftRollbackResponse {
+  summary: DriftBaselineSummary;
+  review: BaselineReviewRecord;
+}
+
+export interface DriftRegenerateRequest {
+  sourceRunId: string;
+  projectId?: string | undefined;
+  project?: JourneyProject | undefined;
+  stepIds?: string[] | undefined;
+  sessionState?: boolean | undefined;
+  appRevision?: string | undefined;
+  confirmRegenerate?: boolean | undefined;
+}
+
+export interface DriftRegenerateResponse {
+  jobId: string;
+}
+
+export interface DriftRegenerationSummary {
+  runId: string;
+  baselineId: string;
+  sourceRunId: string | null;
+  createdAt: string;
+  projectName: string | null;
+  mode: RegenerationRecord['mode'];
+  reusedSceneIds: string[];
+  recapturedSceneIds: string[];
+  reasons: string[];
+  timings: RegenerationTimings;
+  fallbackReason: string | null;
+  videoUrl: string | null;
+  durationMs: number | null;
+  frames: number;
+  status: string | null;
+  repaired: boolean;
+}
+
+export interface DriftRegenerationResponse {
+  regeneration: DriftRegenerationSummary;
+  plan: RegenerationPlan;
+  record: RegenerationRecord;
+}
+
+export interface DriftRegenerationListResponse {
+  regenerations: DriftRegenerationSummary[];
 }

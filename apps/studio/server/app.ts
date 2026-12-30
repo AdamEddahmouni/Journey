@@ -64,6 +64,7 @@ import {
   StudioBatchNotFoundError,
   StudioBatchValidationError,
 } from './batches.js';
+import { registerDriftRoutes } from './drift.js';
 import { JobManager, type Job } from './jobs.js';
 import { ProjectStore } from './projects.js';
 
@@ -74,6 +75,8 @@ export interface StudioServerOptions {
   runsDir?: string | undefined;
   /** Directory for saved Studio projects (default: ./artifacts/projects). */
   projectsDir?: string | undefined;
+  /** Directory for drift baselines, repaired projects and regeneration links. */
+  driftDir?: string | undefined;
   /** Built Studio UI directory. */
   uiDir?: string | undefined;
   logger?: boolean | undefined;
@@ -163,6 +166,7 @@ export async function createStudioServer(
 ): Promise<FastifyInstance> {
   const runsDir = options.runsDir ?? join(process.cwd(), 'artifacts', 'runs');
   const projectsDir = options.projectsDir ?? join(process.cwd(), 'artifacts', 'projects');
+  const driftDir = options.driftDir ?? join(process.cwd(), 'artifacts', 'drift');
   const uiDir = options.uiDir ?? fileURLToPath(new URL('../../dist', import.meta.url));
 
   const app = Fastify({ logger: options.logger ?? false });
@@ -867,6 +871,15 @@ export async function createStudioServer(
       return reply.code(404).send({ error: 'Project not found.' });
     }
     return reply.code(204).send();
+  });
+
+  registerDriftRoutes(app, {
+    runsDir,
+    projectsDir,
+    driftDir,
+    jobs,
+    projects,
+    fileRouteRateLimit,
   });
 
   if (existsSync(uiDir)) {

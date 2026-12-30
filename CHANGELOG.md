@@ -74,6 +74,15 @@ All notable changes to this project are documented here. The format is based on 
   Includes an independent external consumer example (`examples/sdk-consumer`), a packed-consumer
   verification script with a headless GitHub Actions workflow, and SDK/automation documentation.
 
+- Studio drift workspace: a dedicated workspace and reusable loopback APIs for creating and
+  reviewing baselines, comparing a fresh run with side-by-side, overlay and difference frame
+  views, changed-region bounding boxes, semantic target and objective differences, environment
+  mismatches, reviewed mask editing and region-derived mask proposals, confirmed repair
+  preview/apply on a contained copy, confirmed baseline accept/rollback with history, and
+  background selective regeneration with progress, cancellation, video review and result
+  inspection. New runs appear in Recent runs; server paths remain contained and internal
+  directories are not returned.
+
 ## [0.4.0] - 2026-12-30
 
 Release candidate for the integrated browser product; untagged and unpublished. Desktop agent work remains experimental and is not part of the qualified browser surface. See [docs/release/v0.4.0.md](docs/release/v0.4.0.md).

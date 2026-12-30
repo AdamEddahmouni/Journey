@@ -13,3 +13,4 @@ export * from './baseline.js';
 export * from './report.js';
 export * from './repair.js';
 export * from './regeneration.js';
+export * from './visual.js';
