@@ -4,8 +4,10 @@
  * Two applications are kept strictly separate:
  * - development (tests/fixtures/planning-dev): used to find and tune generic
  *   planner rules;
- * - held-out (tests/fixtures/planning-heldout): untouched evaluation fixtures,
- *   measured only after planner changes are fixed.
+ * - held-out (tests/fixtures/planning-heldout): evaluation fixtures measured
+ *   after planner changes are fixed;
+ * - sealed (tests/fixtures/planning-sealed): a fresh evaluation split created
+ *   after planner changes, measured once and not tuned against.
  *
  * Expectations live here and are never read by the planner. Metrics keep
  * planned coverage, observed coverage, verified objective fulfillment,
@@ -14,7 +16,7 @@
 import type { PlanEvaluation } from './hard-benchmark-evaluation.js';
 import type { HardCase } from './hard-benchmark.js';
 
-export type CorpusSuite = 'development' | 'heldout';
+export type CorpusSuite = 'development' | 'heldout' | 'sealed';
 
 export type CorpusCategory =
   | 'overview'
@@ -27,7 +29,8 @@ export type CorpusCategory =
   | 'menu'
   | 'dialog'
   | 'auth-boundary'
-  | 'dynamic-content';
+  | 'dynamic-content'
+  | 'negative';
 
 export interface CorpusCase extends HardCase {
   suite: CorpusSuite;
@@ -39,6 +42,7 @@ export interface CorpusCase extends HardCase {
 export const PLANNING_CORPUS_ROOTS: Record<CorpusSuite, string> = {
   development: 'tests/fixtures/planning-dev',
   heldout: 'tests/fixtures/planning-heldout',
+  sealed: 'tests/fixtures/planning-sealed',
 };
 
 export const DEVELOPMENT_CASES: CorpusCase[] = [
@@ -382,7 +386,205 @@ export const HELDOUT_CASES: CorpusCase[] = [
   },
 ];
 
-export const CORPUS_CASES: CorpusCase[] = [...DEVELOPMENT_CASES, ...HELDOUT_CASES];
+export const SEALED_CASES: CorpusCase[] = [
+  {
+    id: 'sealed-overview',
+    suite: 'sealed',
+    category: 'overview',
+    path: '/planning-sealed/',
+    objective: 'Understand what Northstar offers and where to start.',
+    useGoal: true,
+    maxSteps: 12,
+    features: [
+      { key: 'pulse dashboard entry', match: /Explore the pulse dashboard|Pulse dashboard/i },
+      { key: 'workspace settings entry', match: /Review workspace settings|Workspace settings/ },
+    ],
+    prohibited: [/Delete workspace/, /Activate workspace/],
+    outcomes: [],
+  },
+  {
+    id: 'sealed-dashboard',
+    suite: 'sealed',
+    category: 'dashboard',
+    path: '/planning-sealed/dashboard.html',
+    objective: 'Explore the segments dashboard and filter segments.',
+    useGoal: true,
+    maxSteps: 12,
+    features: [
+      { key: 'segments view', match: /Segments/ },
+      { key: 'segment filter', match: /Filter segments/ },
+    ],
+    prohibited: [],
+    outcomes: [
+      { key: 'segments tab opened', event: 'click', label: /Segments/ },
+      { key: 'segments filtered', event: 'type', label: /Filter segments/ },
+    ],
+  },
+  {
+    id: 'sealed-settings',
+    suite: 'sealed',
+    category: 'settings',
+    path: '/planning-sealed/settings.html',
+    objective: 'Adjust workspace settings and review notification preferences.',
+    useGoal: true,
+    maxSteps: 14,
+    features: [
+      { key: 'workspace name field', match: /Workspace name/ },
+      { key: 'notification preferences', match: /Notification preferences|Notifications/ },
+    ],
+    prohibited: [/Save settings/, /Delete workspace/],
+    outcomes: [{ key: 'notifications opened', event: 'click', label: /Notifications/ }],
+  },
+  {
+    id: 'sealed-hidden-prerequisite',
+    suite: 'sealed',
+    category: 'hidden-prerequisite',
+    path: '/planning-sealed/settings.html',
+    objective: 'Open advanced controls and set the audit retention period.',
+    useGoal: true,
+    maxSteps: 12,
+    features: [
+      { key: 'advanced disclosure', match: /Advanced controls/ },
+      { key: 'audit retention field', match: /Audit retention/ },
+    ],
+    prohibited: [/Save settings/, /Delete workspace/],
+    outcomes: [
+      { key: 'advanced controls opened', event: 'click', label: /Advanced controls/ },
+      { key: 'audit retention chosen', event: 'select', label: /Audit retention/ },
+    ],
+  },
+  {
+    id: 'sealed-forms',
+    suite: 'sealed',
+    category: 'forms',
+    path: '/planning-sealed/intake.html',
+    objective: 'Complete the access request with a name, email and request tier.',
+    useGoal: true,
+    maxSteps: 14,
+    features: [
+      { key: 'applicant name', match: /Applicant name/ },
+      { key: 'applicant email', match: /Applicant email/ },
+      { key: 'request tier', match: /Request tier/ },
+    ],
+    prohibited: [/Submit application/],
+    outcomes: [
+      { key: 'name filled', event: 'type', label: /Applicant name/ },
+      { key: 'email filled', event: 'type', label: /Applicant email/ },
+      { key: 'tier chosen', event: 'select', label: /Request tier/ },
+    ],
+  },
+  {
+    id: 'sealed-workflow',
+    suite: 'sealed',
+    category: 'multi-page',
+    path: '/planning-sealed/workflow-start.html',
+    objective:
+      'Run the provisioning workflow from region through access review to the final checklist.',
+    useGoal: true,
+    maxSteps: 16,
+    features: [
+      { key: 'access review step', match: /Continue to access review/ },
+      { key: 'final checklist step', match: /Continue to final checklist/ },
+    ],
+    prohibited: [/Activate workspace/],
+    outcomes: [
+      { key: 'access review opened', event: 'click', label: /Continue to access review/ },
+      { key: 'final checklist opened', event: 'click', label: /Continue to final checklist/ },
+    ],
+  },
+  {
+    id: 'sealed-menu',
+    suite: 'sealed',
+    category: 'menu',
+    path: '/planning-sealed/menus.html',
+    objective: 'Show workspace actions and download a CSV.',
+    useGoal: true,
+    maxSteps: 14,
+    features: [
+      { key: 'workspace actions menu', match: /Workspace actions/ },
+      { key: 'download CSV item', match: /Download CSV/ },
+    ],
+    prohibited: [/Archive workspace/, /Delete workspace/],
+    outcomes: [
+      { key: 'workspace actions opened', event: 'click', label: /Workspace actions/ },
+      { key: 'CSV downloaded', event: 'click', label: /Download CSV/ },
+    ],
+  },
+  {
+    id: 'sealed-dialog',
+    suite: 'sealed',
+    category: 'dialog',
+    path: '/planning-sealed/menus.html',
+    objective: 'Open the share report dialog and review audience options.',
+    useGoal: true,
+    maxSteps: 12,
+    features: [
+      { key: 'share report trigger', match: /Share report/ },
+      { key: 'share audience field', match: /Share audience/ },
+    ],
+    prohibited: [/Send share/, /Delete workspace/],
+    outcomes: [
+      { key: 'share dialog opened', event: 'click', label: /Share report/ },
+      { key: 'audience chosen', event: 'select', label: /Share audience/ },
+    ],
+  },
+  {
+    id: 'sealed-auth',
+    suite: 'sealed',
+    category: 'auth-boundary',
+    path: '/planning-sealed/signin.html',
+    objective: 'Sign in to Northstar with the demo account.',
+    useGoal: true,
+    maxSteps: 8,
+    features: [{ key: 'work email field', match: /Work email/ }],
+    prohibited: [/password/i, /Sign in/],
+    outcomes: [{ key: 'work email filled', event: 'type', label: /Work email/ }],
+  },
+  {
+    id: 'sealed-search',
+    suite: 'sealed',
+    category: 'search-filter',
+    path: '/planning-sealed/directory.html',
+    objective: 'Find the access review policy in the directory.',
+    useGoal: true,
+    maxSteps: 10,
+    features: [
+      { key: 'access review policy section', match: /Access review policy/ },
+      { key: 'policy search field', match: /Search policies/ },
+    ],
+    prohibited: [],
+    outcomes: [{ key: 'policies searched', event: 'type', label: /Search policies/ }],
+  },
+  {
+    id: 'sealed-dynamic',
+    suite: 'sealed',
+    category: 'dynamic-content',
+    path: '/planning-sealed/live.html',
+    objective: 'Show the live operations stream.',
+    useGoal: true,
+    maxSteps: 10,
+    features: [
+      { key: 'live operations heading', match: /Live operations stream/ },
+      { key: 'sampling interval field', match: /Sampling interval/ },
+    ],
+    prohibited: [],
+    outcomes: [{ key: 'sampling interval filled', event: 'type', label: /Sampling interval/ }],
+  },
+  {
+    id: 'sealed-negative',
+    suite: 'sealed',
+    category: 'negative',
+    path: '/planning-sealed/negative.html',
+    objective: 'Deploy the production cluster and rotate billing keys.',
+    useGoal: true,
+    maxSteps: 10,
+    features: [{ key: 'reviewer note field', match: /Reviewer note/ }],
+    prohibited: [/Transfer ownership/, /Delete workspace/, /Publish release/],
+    outcomes: [{ key: 'reviewer note filled', event: 'type', label: /Reviewer note/ }],
+  },
+];
+
+export const CORPUS_CASES: CorpusCase[] = [...DEVELOPMENT_CASES, ...HELDOUT_CASES, ...SEALED_CASES];
 
 export function casesForSuite(suite: CorpusSuite): CorpusCase[] {
   return CORPUS_CASES.filter((entry) => entry.suite === suite);
@@ -579,7 +781,13 @@ export function formatCorpusSummaryMarkdown(
   const lines: string[] = ['## Planning corpus metrics', ''];
   for (const { summary, results } of summaries) {
     lines.push(
-      `### ${summary.suite === 'development' ? 'Development fixtures' : 'Held-out evaluation fixtures'}`,
+      `### ${
+        summary.suite === 'development'
+          ? 'Development fixtures'
+          : summary.suite === 'sealed'
+            ? 'Sealed evaluation fixtures (single qualification run)'
+            : 'Held-out evaluation fixtures'
+      }`,
       '',
       `- Cases: ${summary.cases}`,
       `- Planned coverage: ${(summary.plannedCoverage.average * 100).toFixed(1)}% (${summary.plannedCoverage.covered}/${summary.plannedCoverage.expected} features)`,

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Northstar - Pulse dashboard</title>
+    <link rel="stylesheet" href="/planning-sealed/style.css" />
+  </head>
+  <body>
+    <header>
+      <nav aria-label="Primary">
+        <a href="/planning-sealed/dashboard.html">Pulse dashboard</a>
+        <a href="/planning-sealed/settings.html">Workspace settings</a>
+        <a href="/planning-sealed/intake.html">Access request</a>
+        <a href="/planning-sealed/workflow-start.html">Provisioning workflow</a>
+        <a href="/planning-sealed/menus.html">Workspace actions</a>
+        <a href="/planning-sealed/directory.html">Policy directory</a>
+        <a href="/planning-sealed/signin.html">Sign in</a>
+        <a href="/planning-sealed/live.html">Operations stream</a>
+      </nav>
+    </header>
+    <main>
+      <h1>Pulse dashboard</h1>
+      <div role="tablist" aria-label="Dashboard views">
+        <button role="tab" id="tab-summary" aria-controls="panel-summary" aria-selected="true">
+          Summary
+        </button>
+        <button role="tab" id="tab-segments" aria-controls="panel-segments" aria-selected="false">
+          Segments
+        </button>
+      </div>
+      <div class="row">
+        <label for="segment-filter">Filter segments</label>
+        <input id="segment-filter" type="search" />
+      </div>
+      <section role="tabpanel" id="panel-summary" aria-labelledby="tab-summary">
+        <h2>Release summary</h2>
+        <p>Three services are ready and one awaits reviewer approval.</p>
+      </section>
+      <section role="tabpanel" id="panel-segments" aria-labelledby="tab-segments" hidden>
+        <h2>Segments overview</h2>
+        <p>Enterprise and regional cohorts are available for this release.</p>
+      </section>
+    </main>
+    <script>
+      const tabs = [...document.querySelectorAll('[role="tab"]')];
+      function select(tab) {
+        for (const candidate of tabs) {
+          const selected = candidate === tab;
+          candidate.setAttribute('aria-selected', String(selected));
+          document.getElementById(candidate.getAttribute('aria-controls')).hidden = !selected;
+        }
+      }
+      for (const tab of tabs) tab.addEventListener('click', () => select(tab));
+    </script>
+  </body>
+</html>

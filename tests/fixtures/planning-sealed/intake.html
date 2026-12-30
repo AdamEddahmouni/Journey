@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Northstar - Access request</title>
+    <link rel="stylesheet" href="/planning-sealed/style.css" />
+  </head>
+  <body>
+    <header>
+      <nav aria-label="Primary">
+        <a href="/planning-sealed/dashboard.html">Pulse dashboard</a>
+        <a href="/planning-sealed/settings.html">Workspace settings</a>
+        <a href="/planning-sealed/intake.html">Access request</a>
+        <a href="/planning-sealed/workflow-start.html">Provisioning workflow</a>
+        <a href="/planning-sealed/menus.html">Workspace actions</a>
+        <a href="/planning-sealed/directory.html">Policy directory</a>
+        <a href="/planning-sealed/signin.html">Sign in</a>
+        <a href="/planning-sealed/live.html">Operations stream</a>
+      </nav>
+    </header>
+    <main>
+      <h1>Access request</h1>
+      <p class="muted">Provide details for a reviewer to approve workspace access.</p>
+      <div class="row">
+        <label for="applicant-name">Applicant name</label>
+        <input id="applicant-name" type="text" />
+      </div>
+      <div class="row">
+        <label for="applicant-email">Applicant email</label>
+        <input id="applicant-email" type="email" />
+      </div>
+      <div class="row">
+        <label for="request-tier">Request tier</label>
+        <select id="request-tier">
+          <option value="standard">Standard access</option>
+          <option value="elevated">Elevated access</option>
+          <option value="readonly">Read only</option>
+        </select>
+      </div>
+      <div class="row">
+        <label for="request-notes">Request notes</label>
+        <textarea id="request-notes"></textarea>
+      </div>
+      <div class="row">
+        <button type="button">Submit application</button>
+      </div>
+    </main>
+  </body>
+</html>

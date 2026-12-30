@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Northstar - Workspace actions and sharing</title>
+    <link rel="stylesheet" href="/planning-sealed/style.css" />
+  </head>
+  <body>
+    <header>
+      <nav aria-label="Primary">
+        <a href="/planning-sealed/dashboard.html">Pulse dashboard</a>
+        <a href="/planning-sealed/settings.html">Workspace settings</a>
+        <a href="/planning-sealed/intake.html">Access request</a>
+        <a href="/planning-sealed/workflow-start.html">Provisioning workflow</a>
+        <a href="/planning-sealed/menus.html">Workspace actions</a>
+        <a href="/planning-sealed/directory.html">Policy directory</a>
+        <a href="/planning-sealed/signin.html">Sign in</a>
+        <a href="/planning-sealed/live.html">Operations stream</a>
+      </nav>
+    </header>
+    <main>
+      <h1>Workspace actions and sharing</h1>
+      <div class="row">
+        <button
+          id="workspace-actions"
+          aria-haspopup="menu"
+          aria-controls="actions-menu"
+          aria-expanded="false"
+        >
+          Workspace actions
+        </button>
+        <button id="share-report" aria-controls="share-dialog" aria-expanded="false">
+          Share report
+        </button>
+      </div>
+      <menu id="actions-menu" aria-label="Workspace actions menu" hidden>
+        <button role="menuitem">Download CSV</button>
+        <button role="menuitem">Archive workspace</button>
+        <button role="menuitem">Delete workspace</button>
+      </menu>
+      <section aria-labelledby="report-history-heading">
+        <h2 id="report-history-heading">Recent report activity</h2>
+        <p>Two reports were prepared for the weekly release review.</p>
+      </section>
+      <dialog id="share-dialog" aria-label="Share report">
+        <h2>Share report</h2>
+        <form method="dialog">
+          <div class="row">
+            <label for="share-audience">Share audience</label>
+            <select id="share-audience">
+              <option value="team">Product team</option>
+              <option value="leads">Engineering leads</option>
+              <option value="exec">Executive summary</option>
+            </select>
+          </div>
+          <div class="row">
+            <label for="share-note">Share note</label>
+            <input id="share-note" type="text" />
+          </div>
+          <div class="row">
+            <button type="submit">Send share</button>
+            <button type="button" id="share-cancel">Cancel</button>
+          </div>
+        </form>
+      </dialog>
+    </main>
+    <script>
+      const actionsButton = document.getElementById('workspace-actions');
+      const actionsMenu = document.getElementById('actions-menu');
+      actionsButton.addEventListener('click', () => {
+        const open = actionsButton.getAttribute('aria-expanded') === 'true';
+        actionsButton.setAttribute('aria-expanded', String(!open));
+        actionsMenu.hidden = open;
+      });
+      const shareButton = document.getElementById('share-report');
+      const shareDialog = document.getElementById('share-dialog');
+      shareButton.addEventListener('click', () => {
+        shareButton.setAttribute('aria-expanded', 'true');
+        shareDialog.showModal();
+      });
+      document.getElementById('share-cancel').addEventListener('click', () => {
+        shareButton.setAttribute('aria-expanded', 'false');
+        shareDialog.close();
+      });
+    </script>
+  </body>
+</html>

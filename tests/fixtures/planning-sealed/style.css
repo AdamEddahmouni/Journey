@@ -1,0 +1,35 @@
+body {
+  font-family: system-ui, sans-serif;
+  margin: 0;
+  color: #17212b;
+}
+header {
+  border-bottom: 1px solid #ccd5de;
+  padding: 0.75rem 2rem;
+}
+nav a {
+  margin-right: 1rem;
+  color: #14506e;
+}
+main {
+  padding: 1.5rem 2rem;
+  max-width: 66rem;
+}
+[hidden] {
+  display: none !important;
+}
+.row {
+  display: flex;
+  gap: 0.75rem;
+  align-items: end;
+  margin: 0.5rem 0;
+  flex-wrap: wrap;
+}
+.muted {
+  color: #546372;
+}
+dialog {
+  border: 1px solid #8a99a8;
+  padding: 1.25rem;
+  max-width: 32rem;
+}

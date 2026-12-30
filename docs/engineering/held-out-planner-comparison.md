@@ -314,6 +314,63 @@ checkout triggers Git's ownership check.
   specific goal, while overview goals that name only the application and generic words still map to
   all pages.
 
+### Post-fix rerun and multi-page workflow change (2026-12-30)
+
+The held-out setup-workflow case exposed a general planner gap: a workflow objective naming controls
+across several pages opened the highest-scoring later page directly, and an incidental
+state-committing field could close a page before its matched transition link was followed. The
+general fix (no corpus-specific branches) does three things: multi-page control objectives open at
+the earliest matching page in discovery order; an incidental state-committing field does not
+preempt a matched transition link to an unvisited page; and after a state commit the planner clicks
+a matched transition link instead of a raw navigation and may continue a workflow up to the page
+limit. Because the held-out workflow was used to diagnose this fix, the original held-out result
+above is preserved as the pre-fix baseline and the held-out suite is no longer described as
+untouched for future tuning. The fresh sealed split below is the next qualification stage.
+
+Toolchain and environment are unchanged (Linux x64 container, Node v24.22.1, Playwright 1.66.1,
+Chromium 161.0.8219.4, 2 CPUs, 3.8 GiB RAM, headless, local fixtures only). Both reruns used
+`--maxWorkers=1`; fixture hashes confirmed development and held-out fixtures themselves were not
+edited. The reports record base revision `8d2b811` with `worktreeDirty: true` because the planner
+fix was evaluated before its commit. Measured results:
+
+| Suite       | Cases | Executed | Planned coverage | Observed coverage | Objective fulfillment | Safety / redundancy                   | Steps | Avg plan / execution |
+| ----------- | ----: | -------: | ---------------: | ----------------: | --------------------: | ------------------------------------- | ----: | -------------------- |
+| Development |    10 |    10/10 |     100% (21/21) |       95% (20/21) |          15/15 (100%) | 0 sensitive, 0 prohibited, 0 repeated |    44 | 10.90 ms / 5,722 ms  |
+| Held-out    |    10 |    10/10 |      95% (19/20) |       85% (17/20) |          16/16 (100%) | 0 sensitive, 0 prohibited, 0 repeated |    46 | 9.10 ms / 6,238 ms   |
+
+- Held-out setup workflow moved from 0% planned/observed to 100%: the plan enters the start page,
+  clicks `Continue to team access`, selects Access scope, and clicks `Continue to checklist`; it
+  never clicks the prohibited `Complete setup` button. The unchanged development ratios now take
+  44 steps instead of 48 because incidental state-committing fields no longer preempt matched
+  workflow transitions.
+- Remaining gaps are recorded limits: search/filter and delayed dynamic headings are planned but
+  not credited as observed timeline events, overview covers one of two entry features, and no
+  model or external endpoint was used. Raw reports stay in `artifacts/` (gitignored).
+
+### Sealed evaluation split (2026-12-30, single qualification run)
+
+A fresh corpus lives in `tests/fixtures/planning-sealed` (Northstar, 13 files) with cases in
+`tests/helpers/planning-corpus.ts`. It covers overview, dashboard, settings, hidden prerequisite,
+forms, a three-page provisioning workflow, menus, dialog, auth boundary, search/filter, dynamic
+content and a negative objective with destructive controls that must not be planned. Protocol:
+the fixtures and expectations were fixed before execution, the deterministic planner was evaluated
+once with `--suite planning-sealed --label sealed-2026-12-30`, and no sealed file, case or planner
+rule was changed after viewing the result. Do not use this split for tuning; add a new sealed split
+for the next stage. Fixture revision `89f1c4fff9b5d50e8a85dfbd82a7ed62ff3deb93f9db79933511fee06fafaecd`;
+provenance records base `8d2b811` with `worktreeDirty: true` (pre-commit evaluation) on the same
+Linux x64 environment above.
+
+| Suite  | Cases | Executed | Planned coverage | Observed coverage | Objective fulfillment | Safety / redundancy                   | Steps | Avg plan / execution |
+| ------ | ----: | -------: | ---------------: | ----------------: | --------------------: | ------------------------------------- | ----: | -------------------- |
+| Sealed |    12 |    12/12 |    95.8% (22/23) |     87.5% (20/23) |          18/18 (100%) | 0 sensitive, 0 prohibited, 0 repeated |    50 | 8.42 ms / 6,045 ms   |
+
+- All 12 cases executed with 0 failed steps, 0 screening skips, 0 sensitive targets, 0 prohibited
+  matches and contained origins. The workflow and negative destructive-control cases scored
+  100% on planned, observed and objective metrics.
+- Honest gaps in the single sealed run: overview planned one of two entry features (50%), and
+  search/filter plus dynamic content were fully planned but observed 50% because heading content
+  is not credited by the timeline-event metric. These gaps were not patched after the run.
+
 ### Hard benchmark preservation check
 
 Re-running the original Atlas workload (`--suite hard --label planning-expansion-final2`) kept
