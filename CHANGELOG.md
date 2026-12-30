@@ -58,6 +58,14 @@ All notable changes to this project are documented here. The format is based on 
   sends `x-api-key` with `anthropic-version: 2023-06-01` instead of a Bearer token, and the default
   endpoints for xAI, Perplexity and Together now match their documented OpenAI-compatible URLs.
   Providers remain fixture-tested only, not live-qualified.
+- Selective regeneration benchmarks: `pnpm benchmark:selective` runs paired
+  selective-vs-full-replay workloads with real Chromium and FFmpeg, verifies frame, timeline,
+  semantic outcome, provenance, cache identity and decode invariants, and writes JSON plus
+  Markdown evidence. Added repeated paired cases for small and multiple independent scene changes,
+  a scenario sweep (all-scene change set, navigation and scroll changes, presentation, viewport,
+  session and reorder full-replay fallbacks, cancellation, missing artifacts and cache
+  invalidation) and native portrait/square selective cases. Measured results and limits are
+  recorded in `docs/engineering/selective-regeneration-benchmarks.md`.
 
 ## [0.4.0] - 2026-12-30
 

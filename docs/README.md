@@ -147,25 +147,26 @@ the usage guides.
 
 #### Engineering policy
 
-| Document                                                                           | Status  |
-| ---------------------------------------------------------------------------------- | ------- |
-| [AI contribution policy](engineering/ai-contribution-policy.md)                    | current |
-| [Capture cadence benchmark](engineering/capture-benchmark.md)                      | current |
-| [Contributor progression](engineering/contributor-progression.md)                  | current |
-| [Deprecation policy](engineering/deprecation-policy.md)                            | current |
-| [Development workflow](engineering/development-workflow.md)                        | current |
-| [Journey Engineering Standard](engineering/engineering-standard.md)                | current |
-| [Held-out planner comparison](engineering/held-out-planner-comparison.md)          | current |
-| [OSPS Baseline self-assessment](engineering/osps-baseline-assessment.md)           | current |
-| [Development procedures](engineering/procedures.md)                                | current |
-| [Quality and validation](engineering/quality-and-validation.md)                    | current |
-| [Engineering](engineering/README.md)                                               | current |
-| [Release and maintenance](engineering/release-and-maintenance.md)                  | current |
-| [Development and verification resource profiles](engineering/resource-profiles.md) | current |
-| [RFC and ADR process](engineering/rfc-and-adr-process.md)                          | current |
-| [Repository status](engineering/status.md)                                         | current |
-| [Task coordination and ownership](engineering/task-coordination.md)                | current |
-| [Tooling](engineering/tooling.md)                                                  | current |
+| Document                                                                              | Status  |
+| ------------------------------------------------------------------------------------- | ------- |
+| [AI contribution policy](engineering/ai-contribution-policy.md)                       | current |
+| [Capture cadence benchmark](engineering/capture-benchmark.md)                         | current |
+| [Contributor progression](engineering/contributor-progression.md)                     | current |
+| [Deprecation policy](engineering/deprecation-policy.md)                               | current |
+| [Development workflow](engineering/development-workflow.md)                           | current |
+| [Journey Engineering Standard](engineering/engineering-standard.md)                   | current |
+| [Held-out planner comparison](engineering/held-out-planner-comparison.md)             | current |
+| [OSPS Baseline self-assessment](engineering/osps-baseline-assessment.md)              | current |
+| [Development procedures](engineering/procedures.md)                                   | current |
+| [Quality and validation](engineering/quality-and-validation.md)                       | current |
+| [Engineering](engineering/README.md)                                                  | current |
+| [Release and maintenance](engineering/release-and-maintenance.md)                     | current |
+| [Development and verification resource profiles](engineering/resource-profiles.md)    | current |
+| [RFC and ADR process](engineering/rfc-and-adr-process.md)                             | current |
+| [Selective regeneration benchmarks](engineering/selective-regeneration-benchmarks.md) | current |
+| [Repository status](engineering/status.md)                                            | current |
+| [Task coordination and ownership](engineering/task-coordination.md)                   | current |
+| [Tooling](engineering/tooling.md)                                                     | current |
 
 #### Active engineering work
 
@@ -262,5 +263,5 @@ the usage guides.
 | [Example demonstration videos](../examples/videos/README.md)                       | current    |
 | [Tests](../tests/README.md)                                                        | current    |
 
-_117 documents listed, generated from [manifest.json](manifest.json). See that file for the 7 explicit exemptions._
+_118 documents listed, generated from [manifest.json](manifest.json). See that file for the 7 explicit exemptions._
 <!-- docs-catalog:end -->

@@ -145,6 +145,11 @@
       "status": "current"
     },
     {
+      "path": "docs/engineering/selective-regeneration-benchmarks.md",
+      "section": "engineering-policy",
+      "status": "current"
+    },
+    {
       "path": "docs/engineering/development-workflow.md",
       "section": "engineering-policy",
       "status": "current"

@@ -26,6 +26,7 @@
     "replay:fidelity": "node scripts/run-replay-fidelity.mjs",
     "replay:fidelity:keep": "node scripts/run-replay-fidelity.mjs --keep",
     "benchmark:capture": "node scripts/benchmark-capture.mjs",
+    "benchmark:selective": "node scripts/benchmark-selective-regeneration.mjs",
     "check:links": "node scripts/check-links.mjs",
     "check:site": "node scripts/check-site.mjs",
     "check:docs": "node scripts/docs.mjs check",
