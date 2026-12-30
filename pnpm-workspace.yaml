@@ -1,3 +1,8 @@
 packages:
   - apps/*
   - packages/*
+
+# Narrow security override for GHSA-p9q2-3w37-w9wr (fixed in minimatch 11.0.25).
+# Remove when the direct dependency chains resolve >=11.0.25 without it.
+overrides:
+  'minimatch@>=11.0.0 <11.0.25': 11.0.25
