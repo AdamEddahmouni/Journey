@@ -6,9 +6,10 @@
  * final video. Also re-exports an existing run without touching the browser.
  */
 
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import {
   desktopProjectSchema,
   projectSchema,
@@ -77,6 +78,33 @@ export interface RecordOptions {
   onProgress?: ((message: string, fraction?: number) => void) | undefined;
   /** Capture only; skip composition and encoding. */
   skipExport?: boolean | undefined;
+  /** Application revision the demonstration targets, when the caller knows it. */
+  appRevision?: string | undefined;
+  /** Synthetic fixture seed, when the application uses deterministic data. */
+  fixtureSeed?: string | undefined;
+}
+
+export interface RunEnvironment {
+  engine: string | null;
+  browserVersion: string | null;
+  deviceScaleFactor: number | null;
+  fonts: string[] | null;
+  appRevision: string | null;
+  fixtureSeed: string | null;
+  recording: {
+    theme: string | null;
+    pace: string | null;
+    headed: boolean | null;
+    skipExport: boolean | null;
+  } | null;
+  capture: {
+    width: number | null;
+    height: number | null;
+    deviceScaleFactor: number | null;
+    fps: number | null;
+    format: string | null;
+    quality: string | null;
+  } | null;
 }
 
 export interface RecordResult {
@@ -160,6 +188,8 @@ export interface RunManifest {
           | undefined;
       }
     | undefined;
+  /** Recording environment captured for deterministic replay and drift. */
+  environment?: RunEnvironment | undefined;
   /** Conservative target recoveries the Actor made, reported for inspection. */
   recoveries?:
     | Array<{
@@ -197,6 +227,8 @@ export async function recordProject(
   mkdirSync(framesDir);
   writeFileSync(join(runDir, 'demo.journey.json'), `${JSON.stringify(project, null, 2)}\n`);
 
+  const requestedTheme = options.theme ?? project.presentation.theme;
+  const requestedPace = options.pace ?? 'normal';
   // One monotonic clock for interactions and browser frames (see clock.ts).
   // It starts with the capture below, not with process or browser setup.
   const manifest: RunManifest = {
@@ -209,6 +241,32 @@ export async function recordProject(
     durationMs: null,
     frames: 0,
     viewport: CAPTURE_VIEWPORT,
+    environment: {
+      engine: null,
+      browserVersion: null,
+      deviceScaleFactor: 2,
+      fonts: collectSystemFonts(),
+      appRevision:
+        normalizeEnvironmentString(options.appRevision) ??
+        normalizeEnvironmentString(process.env['JOURNEY_APP_REVISION']),
+      fixtureSeed:
+        normalizeEnvironmentString(options.fixtureSeed) ??
+        normalizeEnvironmentString(process.env['JOURNEY_FIXTURE_SEED']),
+      recording: {
+        theme: requestedTheme,
+        pace: requestedPace,
+        headed: Boolean(options.headed),
+        skipExport: Boolean(options.skipExport),
+      },
+      capture: {
+        width: CAPTURE_VIEWPORT.width,
+        height: CAPTURE_VIEWPORT.height,
+        deviceScaleFactor: 2,
+        fps: project.presentation.fps,
+        format: options.skipExport ? null : 'mp4',
+        quality: 'balanced',
+      },
+    },
   };
   let manifestWritten = false;
   let guard: RequestGuardHandle | undefined;
@@ -252,6 +310,14 @@ export async function recordProject(
   });
   const captureStartedAt = performance.now();
   manifest.timings = { launchMs: elapsedMs(launchStartedAt) };
+  const browserVersion = browser.version();
+  if (manifest.environment !== undefined) {
+    manifest.environment = {
+      ...manifest.environment,
+      browserVersion,
+      engine: `chromium ${browserVersion}`,
+    };
+  }
 
   try {
     const policy = createSafetyPolicy(project.target.url, {
@@ -894,6 +960,34 @@ const runManifestSchema = z.object({
       ),
     })
     .optional(),
+  environment: z
+    .object({
+      engine: z.string().nullable(),
+      browserVersion: z.string().nullable(),
+      deviceScaleFactor: z.number().positive().nullable(),
+      fonts: z.array(z.string()).nullable(),
+      appRevision: z.string().nullable(),
+      fixtureSeed: z.string().nullable(),
+      recording: z
+        .object({
+          theme: z.string().nullable(),
+          pace: z.string().nullable(),
+          headed: z.boolean().nullable(),
+          skipExport: z.boolean().nullable(),
+        })
+        .nullable(),
+      capture: z
+        .object({
+          width: z.number().positive().nullable(),
+          height: z.number().positive().nullable(),
+          deviceScaleFactor: z.number().positive().nullable(),
+          fps: z.number().positive().nullable(),
+          format: z.string().nullable(),
+          quality: z.string().nullable(),
+        })
+        .nullable(),
+    })
+    .optional(),
   recoveries: z
     .array(
       z.object({
@@ -984,6 +1078,58 @@ function readManifest(path: string): RunManifest | null {
   } catch {
     return null;
   }
+}
+
+function normalizeEnvironmentString(value: string | undefined): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed === '' ? null : trimmed;
+}
+
+/**
+ * Capture the installed font families when fontconfig is available. The
+ * command is fixed, has a short timeout and never fails a recording when the
+ * platform has no fc-list binary. Null means "not recorded", not "no fonts".
+ */
+function collectSystemFonts(): string[] | null {
+  const override = process.env['JOURNEY_FONTS'];
+  if (typeof override === 'string') {
+    const parts = override
+      .split(',')
+      .map((part) => part.trim())
+      .filter((part) => part !== '');
+    return [...new Set(parts)].sort((a, b) => a.localeCompare(b));
+  }
+  const candidates = ['fc-list'];
+  const fontConfigPath = process.env['FONTCONFIG_PATH'];
+  if (typeof fontConfigPath === 'string' && fontConfigPath.trim() !== '') {
+    // A relocatable user-local sysroot sets FONTCONFIG_PATH to <root>/etc/fonts.
+    const root = dirname(dirname(resolve(fontConfigPath)));
+    const sibling = join(root, 'usr', 'bin', 'fc-list');
+    if (existsSync(sibling)) candidates.push(sibling);
+  }
+  if (existsSync('/usr/bin/fc-list')) candidates.push('/usr/bin/fc-list');
+  for (const binary of candidates) {
+    try {
+      const output = execFileSync(binary, ['--format=%{family}\n'], {
+        encoding: 'utf8',
+        timeout: 2_000,
+        maxBuffer: 1024 * 1024,
+        stdio: ['ignore', 'pipe', 'ignore'],
+      });
+      const families = new Set<string>();
+      for (const line of output.split(/\r?\n/)) {
+        for (const family of line.split(',')) {
+          const trimmed = family.trim();
+          if (trimmed !== '') families.add(trimmed);
+        }
+      }
+      if (families.size > 0) return [...families].sort((a, b) => a.localeCompare(b));
+    } catch {
+      // Try the next known location; a missing fontconfig binary means unknown.
+    }
+  }
+  return null;
 }
 
 /**

@@ -4,6 +4,24 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+### Added
+
+- Demo drift and reviewed repair: `journey drift baseline|compare|accept|rollback|repair` with
+  content-stable baseline identity, automatic run environment metadata (browser version, fonts,
+  viewport, device scale factor, recording options, capture metadata, project identity), semantic
+  step alignment, target-identity and goal-outcome differences, added-step failure, reviewed masks,
+  redacted outcomes, CSP-safe HTML reports, explicit environment-mismatch overrides, and atomic
+  project repair with diff preview, backup and history. Browser runs now record environment
+  metadata in `run.json`; existing projects and runs remain compatible.
+- Selective drift regeneration: `journey drift regenerate <run> --project <repaired> --out <dir>`
+  plans scene dependencies from the source run, reuses unchanged recorded frames when starting
+  state is proven independent, recaptures only affected scenes with real browser capture, and
+  re-composes the video with separate capture and export timings. Uncertain dependencies fall back
+  to a full replay; output is staged atomically with cancellation cleanup, and `--plan-only`
+  exposes the deterministic reuse/recapture plan. Changed scroll offsets, presentation/capture
+  settings and scene regrouping are detected explicitly; regenerated runs record fresh provenance
+  and accept `--app-revision` instead of copying the source run's revision.
+
 ## [0.4.0] - 2026-12-30
 
 Release candidate for the integrated browser product; untagged and unpublished. Desktop agent work remains experimental and is not part of the qualified browser surface. See [docs/release/v0.4.0.md](docs/release/v0.4.0.md).
