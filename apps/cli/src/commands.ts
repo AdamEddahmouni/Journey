@@ -83,6 +83,7 @@ import {
 } from './completions.js';
 import { buildDemoProject, loadDemoTemplate, openInBrowser, startDemoServer } from './demo.js';
 import { runMcpServer } from './mcp.js';
+import { registerDriftCommands } from './drift.js';
 import { registerVerifyCommands } from './verify.js';
 
 /**
@@ -970,6 +971,7 @@ export function registerCommands(program: Command): void {
     .action((project?: string) => runDoctor(runtime, project));
 
   registerVerifyCommands(program, runtime);
+  registerDriftCommands(program, runtime);
 
   const session = program
     .command('session')
