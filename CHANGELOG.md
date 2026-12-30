@@ -8,6 +8,14 @@ All notable changes to this project are documented here. The format is based on 
 
 Release candidate for the integrated browser product; untagged and unpublished. Desktop agent work remains experimental and is not part of the qualified browser surface. See [docs/release/v0.4.0.md](docs/release/v0.4.0.md).
 
+### Security
+
+- Remediated GHSA-p9q2-3w37-w9wr by forcing `minimatch` 11.0.25 through a narrow
+  `pnpm-workspace.yaml` override covering only the vulnerable `>=11.0.0 <11.0.25` range. The
+  production path (`@journey/studio` → `@fastify/static` → `glob`) and development tooling
+  (`eslint`, `@eslint/config-array`, `@typescript-eslint/typescript-estree`) now resolve a fixed
+  version; the full-lockfile OSV scan has no findings.
+
 ### Added
 
 - `journey schema [--schema-version 1|2]` and `projectJsonSchema()` / `serializeProjectJsonSchema()`

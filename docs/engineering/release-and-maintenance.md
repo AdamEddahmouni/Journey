@@ -169,6 +169,20 @@ package Versions tab or with `npm dist-tag add journey-demo@<version> latest`. D
 release over a newer stable version. A published npm version is immutable; use a new version for
 corrections.
 
+## Dependency security baseline
+
+A passing pull-request OSV scan only covers the change delta. Before a release or when qualifying
+an existing candidate, run a full-lockfile scan with the same OSV-Scanner major version as CI
+(for example `osv-scanner scan --lockfile=pnpm-lock.yaml --format=json`) and require exit code 0.
+Do not disable the scanner, dismiss valid findings or raise severity thresholds to hide a failure.
+
+Temporary narrow overrides live in `pnpm-workspace.yaml` under `overrides`, with a comment naming
+the advisory and the condition for removal. The current `minimatch@>=11.0.0 <11.0.25` override
+keeps both the production Studio `glob` chain and the development ESLint/TypeScript-ESLint chains
+on fixed `minimatch` 11.0.25 (GHSA-p9q2-3w37-w9wr) until those upstream ranges resolve it
+naturally. Remove the override and regenerate the lockfile when the parent packages no longer
+select a vulnerable range.
+
 ## Release gates at a glance
 
 | Gate                    | Required for every release | Notes                                                                 |
