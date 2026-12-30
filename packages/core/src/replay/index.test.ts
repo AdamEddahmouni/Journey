@@ -194,6 +194,64 @@ describe('run directories', () => {
     expect(listRuns(runsDir)[0]?.recoveries?.[1]?.reason).toBe('region-context');
   });
 
+  it('reads a structured failure and ignores a malformed one', () => {
+    const runsDir = join(directory, 'runs-failure');
+    const base = {
+      schemaVersion: 1,
+      project: 'demo.journey.json',
+      video: null,
+      durationMs: null,
+      frames: 0,
+      viewport: { width: 1_920, height: 1_080 },
+    };
+    mkdirSync(join(runsDir, 'structured'), { recursive: true });
+    writeFileSync(
+      join(runsDir, 'structured', 'run.json'),
+      JSON.stringify({
+        ...base,
+        id: 'structured',
+        createdAt: '2026-01-06T00:00:00.000Z',
+        status: 'failed',
+        failureStage: 'capture',
+        error: 'Run stopped: ambiguous target button "Save".',
+        failure: {
+          code: 'AMBIGUOUS_TARGET',
+          stage: 'capture',
+          message: 'Run stopped: ambiguous target button "Save".',
+          retryable: false,
+          dispatchUncertain: false,
+          ambiguous: true,
+          step: { index: 1, id: 'step-002', action: 'click', target: 'button "Save"' },
+          candidates: ['Save in Billing', 'Save in Profile'],
+        },
+      }),
+    );
+    mkdirSync(join(runsDir, 'bad-failure'), { recursive: true });
+    writeFileSync(
+      join(runsDir, 'bad-failure', 'run.json'),
+      JSON.stringify({
+        ...base,
+        id: 'bad-failure',
+        createdAt: '2026-01-07T00:00:00.000Z',
+        status: 'failed',
+        failure: {
+          code: 'NOT_A_CODE',
+          stage: 'capture',
+          message: 'x',
+          retryable: true,
+          dispatchUncertain: false,
+          ambiguous: false,
+        },
+      }),
+    );
+    const runs = listRuns(runsDir);
+    expect(runs.map((run) => run.id)).toEqual(['structured']);
+    expect(runs[0]?.failure?.code).toBe('AMBIGUOUS_TARGET');
+    expect(runs[0]?.failure?.candidates).toHaveLength(2);
+    expect(runs[0]?.failureStage).toBe('capture');
+    expect(runs[0]?.error).toContain('Run stopped');
+  });
+
   it('returns an empty list for a missing output directory', () => {
     expect(listRuns(join(directory, 'missing'))).toEqual([]);
   });

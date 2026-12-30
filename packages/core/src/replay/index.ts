@@ -50,6 +50,14 @@ import { elapsedMs, runTimingsSchema, type ExportTimings, type RunTimings } from
 import { APPLICATION_VIEWPORT, type Timeline, type TimelineEvent } from '../timeline.js';
 import { assertValidProject } from '../validation/index.js';
 import { ExportCache, exportCacheKey, type ExportCacheOptions } from './cache.js';
+import {
+  describeRunFailure,
+  runFailureSchema,
+  type RunFailure,
+  type RunFailureStage,
+} from './failure.js';
+
+export * from './failure.js';
 
 export interface RecordOptions {
   /** Directory that receives one subdirectory per run. */
@@ -121,6 +129,13 @@ export interface RunManifest {
   /** Where a failed run stopped, so a later successful export is unambiguous. */
   failureStage?: 'capture' | 'export' | 'guard' | undefined;
   error?: string | undefined;
+  /**
+   * Bounded, structured failure for a failed or cancelled run: a classified
+   * code, the failed step and (for an ambiguous target) its candidates. Older
+   * manifests omit it; `status`, `failureStage` and `error` stay for
+   * compatibility.
+   */
+  failure?: RunFailure | undefined;
   /** Redacted report of the opt-in no-side-effects guard, when enabled. */
   guard?: SideEffectGuardReport | undefined;
   /** Local wall-clock phase durations; absent on runs from older versions. */
@@ -197,11 +212,26 @@ export async function recordProject(
   };
   let manifestWritten = false;
   let guard: RequestGuardHandle | undefined;
+  /** The Actor, once created, so failures can report the step and dispatch state. */
+  let actor: Actor | undefined;
   const writeManifest = (): void => {
     const report = guard?.report();
     if (report !== undefined) manifest.guard = report;
     writeFileSync(join(runDir, 'run.json'), `${JSON.stringify(manifest, null, 2)}\n`);
     manifestWritten = true;
+  };
+  const recordFailure = (
+    target: RunManifest,
+    error: unknown,
+    stage: RunFailureStage,
+    cancelled = false,
+  ): void => {
+    target.failure = describeRunFailure(error, {
+      stage,
+      step: actor?.failureStep ?? null,
+      dispatchUncertain: actor?.hasUncertainDispatch ?? false,
+      cancelled,
+    });
   };
 
   options.onProgress?.('Launching browser');
@@ -210,6 +240,7 @@ export async function recordProject(
     // The run directory already exists: record why nothing will be in it.
     manifest.status = 'failed';
     manifest.error = error instanceof Error ? error.message : String(error);
+    recordFailure(manifest, error, 'setup');
     manifest.timings = { launchMs: elapsedMs(launchStartedAt) };
     writeManifest();
     throw error;
@@ -279,7 +310,7 @@ export async function recordProject(
     // Let the first frame arrive before interactions start so the timeline
     // and footage share an origin.
     await page.waitForTimeout(300);
-    const actor = new Actor(page, {
+    const actorInstance = new Actor(page, {
       now,
       policy,
       pace: options.pace,
@@ -296,11 +327,12 @@ export async function recordProject(
         captureFloorMs = Math.round(now());
       },
     });
+    actor = actorInstance;
 
     let status: RunManifest['status'] = 'completed';
     let failure: unknown;
     try {
-      await actor.run(project.steps);
+      await actorInstance.run(project.steps);
       guard?.throwIfBlocked();
     } catch (error) {
       // A guard block is always a safety failure, even when its abort signal
@@ -337,11 +369,11 @@ export async function recordProject(
     }
 
     const endedAtMs = Math.round(now());
-    if (actor.recoveries.length > 0) manifest.recoveries = [...actor.recoveries];
+    if (actorInstance.recoveries.length > 0) manifest.recoveries = [...actorInstance.recoveries];
     const timeline: Timeline = {
       viewport: CAPTURE_VIEWPORT,
       endedAtMs,
-      events: [...actor.recordedEvents],
+      events: [...actorInstance.recordedEvents],
     };
     writeFileSync(join(runDir, 'timeline.json'), `${JSON.stringify(timeline, null, 2)}\n`);
     writeFileSync(join(runDir, 'frames.json'), `${JSON.stringify(capture.frames, null, 2)}\n`);
@@ -354,6 +386,7 @@ export async function recordProject(
       manifest.status = status;
       manifest.failureStage = failure instanceof SideEffectBlockedError ? 'guard' : 'capture';
       manifest.error = failure instanceof Error ? failure.message : String(failure);
+      recordFailure(manifest, failure, manifest.failureStage, status === 'cancelled');
       writeManifest();
       throw failure;
     }
@@ -368,6 +401,7 @@ export async function recordProject(
         const error = new Error('No browser frames were captured; nothing to export.');
         manifest.status = 'failed';
         manifest.error = error.message;
+        recordFailure(manifest, error, 'export');
         writeManifest();
         throw error;
       }
@@ -416,6 +450,7 @@ export async function recordProject(
         manifest.status = options.signal?.aborted ? 'cancelled' : 'failed';
         manifest.failureStage = 'export';
         manifest.error = error instanceof Error ? error.message : String(error);
+        recordFailure(manifest, error, 'export', options.signal?.aborted === true);
         writeManifest();
         throw error;
       }
@@ -433,7 +468,7 @@ export async function recordProject(
       durationMs: manifest.durationMs ?? endedAtMs,
       frameCount: capture.frames.length,
       output: manifest.output ?? null,
-      recoveries: [...actor.recoveries],
+      recoveries: [...actorInstance.recoveries],
       ...(manifest.guard === undefined ? {} : { guard: manifest.guard }),
       ...(manifest.timings === undefined ? {} : { timings: manifest.timings }),
     };
@@ -444,6 +479,7 @@ export async function recordProject(
     if (!manifestWritten) {
       manifest.status = options.signal?.aborted ? 'cancelled' : 'failed';
       manifest.error = error instanceof Error ? error.message : String(error);
+      recordFailure(manifest, error, 'setup', options.signal?.aborted === true);
       writeManifest();
     }
     throw error;
@@ -761,6 +797,7 @@ export async function exportRun(runDirInput: string, options: ExportOptions = {}
       if (recovered) {
         delete updated.error;
         delete updated.failureStage;
+        delete updated.failure;
       }
       writeFileSync(manifestPath, `${JSON.stringify(updated, null, 2)}\n`);
     }
@@ -813,6 +850,7 @@ const runManifestSchema = z.object({
     .optional(),
   failureStage: z.enum(['capture', 'export', 'guard']).optional(),
   error: z.string().optional(),
+  failure: runFailureSchema.optional(),
   source: z.enum(['browser', 'desktop']).optional(),
   sessionId: z.string().optional(),
   desktop: z
