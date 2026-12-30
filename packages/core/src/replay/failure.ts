@@ -120,6 +120,8 @@ const REDACTED = 'redacted';
  */
 export function redactDiagnosticText(value: string): string {
   let out = value.replace(/<[^<>]{1,500}>/g, ' ');
+  // Embedded data URLs can carry screenshots, tokens or private payloads.
+  out = out.replace(/\bdata:[^\s<>"')]+/gi, '[data-url]');
   out = out.replace(/\bhttps?:\/\/[^\s<>"')\]]+/gi, (raw) => {
     let candidate = raw;
     let trailing = '';
@@ -143,21 +145,49 @@ export function redactDiagnosticText(value: string): string {
       return `${REDACTED}-url${trailing}`;
     }
   });
-  out = out.replace(/\bfile:\/\/[^\s<>"')\]]+/gi, '[local-path]');
+  out = out.replace(/\bfile:\/\/[^\s<>"')]+/gi, '[local-path]');
   out = out.replace(/\bBearer\s+[A-Za-z0-9._~+/=-]{4,}/gi, 'Bearer [redacted]');
+  out = out.replace(/\bBasic\s+[A-Za-z0-9+/=]{8,}/gi, 'Basic [redacted]');
   out = out.replace(
     /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}\b/g,
     '[redacted]',
   );
   out = out.replace(
-    /\b(?:sk|pk|rk|ghp|gho|ghu|ghs|ghr|github_pat|xox[baprs]|AKIA)[_-]?[A-Za-z0-9_=-]{6,}\b/g,
+    /\b(?:sk|pk|rk|ghp|gho|ghu|ghs|ghr|github_pat|xox[baprs]|AKIA|AIza|hf_|xai-|gsk_|pplx-|npm_|nvapi-|csk-|sbp_)[A-Za-z0-9_=-]{6,}\b/g,
     '[redacted]',
   );
   out = out.replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[redacted-email]');
-  out = out.replace(/(?:[A-Za-z]:\\|\\\\)[^\s"'<>|]+/g, '[local-path]');
+  // Quoted absolute paths can contain spaces and must be removed as a whole.
+  out = out.replace(
+    /(["'])(?:[A-Za-z]:\\|\\\\|\/)[^"']*\1/g,
+    (_match, quote: string) => `${quote}[local-path]${quote}`,
+  );
+  // Unquoted Windows paths, including paths with spaces, stop at a delimiter.
+  out = out.replace(
+    /(^|[\s"'(=:,])(?:[A-Za-z]:\\|\\\\)[^\n"'<>|,;)]*/g,
+    (_match, prefix: string) => `${prefix}[local-path]`,
+  );
+  // Common POSIX private roots may contain spaces; redact through the delimiter.
+  out = out.replace(
+    /(^|[\s"'(=:,])\/(?:home|Users|tmp|var|etc|opt|root|workspace|mnt|private|Volumes)\/[^\n"'<>|,;)]*/g,
+    (_match, prefix: string) => `${prefix}[local-path]`,
+  );
+  out = out.replace(
+    /(^|[\s"'(=:,])\/(?:home|Users|tmp|etc|opt|root|workspace|mnt)(?=$|[\s"'<>),;:])/g,
+    (_match, prefix: string) => `${prefix}[local-path]`,
+  );
   out = out.replace(
     /(^|[\s"'(=:,])\/(?:[A-Za-z0-9._-]+\/)+[A-Za-z0-9._-]+/g,
     (_match, prefix: string) => `${prefix}[local-path]`,
+  );
+  // Sensitive key/value pairs outside URLs (logs, headers, form summaries).
+  out = out.replace(
+    /(\b(?:access[_-]?token|refresh[_-]?token|id[_-]?token|token|secret|client[_-]?secret|password|passwd|api[_-]?key|apikey|authorization|cookie|session(?:[_-]?id)?|account(?:[_-]?id)?|email)\b\s*[=:]\s*)(["']?)[^\s&"',;]+\2/gi,
+    (_match, prefix: string, quote: string) => `${prefix}${quote}${REDACTED}${quote}`,
+  );
+  out = out.replace(
+    /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi,
+    '[redacted-id]',
   );
   out = out.replace(/\b\d{6,}\b/g, '[redacted-number]');
   return out;

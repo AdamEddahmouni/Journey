@@ -10,6 +10,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { z } from 'zod';
+import { redactDiagnosticText } from '../replay/failure.js';
 
 /** Upper bound for parallel recordings to protect local memory and browsers. */
 export const MAX_BATCH_CONCURRENCY = 16;
@@ -159,7 +160,7 @@ export interface RunBatchOptions<T = unknown> {
 }
 
 function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  return redactDiagnosticText(error instanceof Error ? error.message : String(error));
 }
 
 /**

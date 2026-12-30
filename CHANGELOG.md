@@ -87,10 +87,11 @@ Release candidate for the integrated browser product; untagged and unpublished. 
   interactions ran (or an older record cannot prove they did not), Studio requires explicit
   confirmation for a complete fresh replay from step 1. Ambiguous targets and uncertain dispatches
   block plain retry and keep the failed run. No checkpoint continuation is supported.
-- Shareable failure diagnostics are redacted before storage and display: URL credentials, tokens,
-  sensitive query values, email addresses, long numeric identifiers, local file paths and HTML
-  markup are removed, and assertion failures never copy page text. Session listing and open routes
-  reject symlinked or junctioned run folders and files outside the runs root.
+- Shareable failure diagnostics are redacted before storage and display in run manifests, Studio
+  job errors, batch reports and CLI/CI error output: URL credentials, tokens, sensitive query
+  values, email addresses, long numeric identifiers, local file paths and HTML markup are removed,
+  and assertion failures never copy page text. Session listing and open routes reject symlinked or
+  junctioned run folders and files outside the runs root.
 - Studio batch export API (`/api/batches`): jobs name existing runs by id, export into a contained
   batch folder, support list/get/cancel/resume, and serve only completed outputs that pass strict
   path-shape, canonical real-path and manifest-consistency checks. The run video, project and

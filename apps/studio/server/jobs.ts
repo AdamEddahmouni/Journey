@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
+import { redactDiagnosticText } from '@journey/core';
 import type { JobEvent, JobKind, JobResult, JobStatus, JobSummary } from '../shared/types.js';
 
 export interface Job {
@@ -75,7 +76,10 @@ export class JobManager {
 
   fail(job: Job, error: unknown): void {
     const cancelled = job.controller.signal.aborted;
-    job.error = error instanceof Error ? error.message : String(error);
+    job.error = redactDiagnosticText(error instanceof Error ? error.message : String(error)).slice(
+      0,
+      2_000,
+    );
     job.status = cancelled ? 'cancelled' : 'failed';
     job.finishedAt = new Date().toISOString();
     this.emit(job, { type: 'done', status: job.status, error: job.error });

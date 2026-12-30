@@ -5,7 +5,14 @@ import { join, resolve } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { AmbiguousTargetError, PlanValidationError, SafetyError } from '@journey/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { askConfirmation, classifyError, CliUsageError, createRuntime, EXIT_CODES } from './ci.js';
+import {
+  askConfirmation,
+  classifyError,
+  CliUsageError,
+  createRuntime,
+  errorMessage,
+  EXIT_CODES,
+} from './ci.js';
 import { runCli } from './index.js';
 
 /**
@@ -175,6 +182,17 @@ describe('CI exit codes', () => {
       exitCode: 3,
       error: { kind: 'safety' },
     });
+  });
+
+  it('redacts secrets from CI error messages', () => {
+    const message = errorMessage(
+      new Error(
+        'page.goto failed at https://alice:CANARY_CI_PASSWORD@example.test/callback?access_token=CANARY_CI_TOKEN with Bearer CANARY_CI_BEARER',
+      ),
+    );
+    expect(message).toContain('https://example.test/callback?access_token=redacted');
+    expect(message).toContain('Bearer [redacted]');
+    expect(message).not.toContain('CANARY_CI');
   });
 
   it('classifies parser usage errors as validation', async () => {

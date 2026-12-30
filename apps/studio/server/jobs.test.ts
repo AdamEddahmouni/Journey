@@ -45,6 +45,22 @@ describe('job shutdown', () => {
     expect(job.status).toBe('cancelled');
   });
 
+  it('redacts secrets from stored job errors and their done event', () => {
+    const jobs = new JobManager();
+    const job = jobs.create('record');
+    const seen: unknown[] = [];
+    job.emitter.on('event', (event) => seen.push(event));
+    jobs.fail(
+      job,
+      new Error(
+        'page.goto failed at https://alice:CANARY_JOB_PASSWORD@example.test/path?access_token=CANARY_JOB_TOKEN with Bearer CANARY_JOB_BEARER',
+      ),
+    );
+    expect(job.error).toContain('https://example.test/path?access_token=redacted');
+    expect(job.error).not.toContain('CANARY_JOB');
+    expect(seen[0]).toMatchObject({ type: 'done', error: job.error });
+  });
+
   it('aborts a job that is tracked after shutdown started', async () => {
     const jobs = new JobManager();
     const first = jobs.create('record');

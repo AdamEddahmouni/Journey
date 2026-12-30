@@ -451,6 +451,21 @@ describe.skipIf(!hasUi)('Studio appearance', () => {
           .click();
         await start.waitFor();
         expect(await confirm.count()).toBe(0);
+
+        // Confirming sends the explicit flag to the server and closes the panel.
+        await start.click();
+        await confirm.waitFor();
+        const requestPromise = page.waitForRequest(
+          (request) =>
+            request.method() === 'POST' && request.url().endsWith('/api/runs/replayed-run/retry'),
+        );
+        await confirm
+          .getByRole('button', { name: 'Confirm fresh replay of run replayed-run' })
+          .click();
+        const request = await requestPromise;
+        expect(request.postDataJSON()).toEqual({ confirmFreshReplay: true });
+        await start.waitFor();
+        expect(await confirm.count()).toBe(0);
       }
     } finally {
       await context.close();

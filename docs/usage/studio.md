@@ -206,10 +206,11 @@ rename a scene across every step that uses it, clear it, or auto-segment the pro
   video player streams the produced file.
 - Re-export a run as MP4, WebM or GIF from the runs panel.
 - A failed run shows a structured failure: the code, the failed step, the reason and, for an
-  ambiguous target, the matching controls. Failure diagnostics are redacted before they are stored
-  or shown: URL credentials, tokens, sensitive query values, email addresses, long numeric
-  identifiers, local file paths and HTML markup are removed. Page text is never copied into an
-  assertion failure; only the target and the expected text are kept.
+  ambiguous target, the matching controls. Run manifests, Studio job errors, batch reports and
+  CLI/CI error output redact diagnostics before storage or display: URL credentials, tokens,
+  sensitive query values, email addresses, long numeric identifiers, local file paths and HTML
+  markup are removed. Page text is never copied into an assertion failure; only the target and
+  the expected text are kept.
 - The runs panel offers only the actions the failure record supports:
   - **Re-export video** rebuilds the video from stored frames after an export failure. It never
     re-runs actions.

@@ -48,6 +48,7 @@ import {
   type PlanResult,
   type PlanTimings,
   type RecordResult,
+  redactDiagnosticText,
   type RunTimings,
   type ThemeName,
   type VideoFormat,
@@ -808,7 +809,7 @@ export function registerCommands(program: Command): void {
           },
           onStepError: async (info, error) => {
             stepError = error;
-            console.error(`Step ${info.index} failed: ${error.message}`);
+            console.error(`Step ${info.index} failed: ${redactDiagnosticText(error.message)}`);
             if (!readline) return false;
             const answer = await readline.question('Continue with the next step? [y/N] ');
             return /^y(es)?$/i.test(answer.trim());

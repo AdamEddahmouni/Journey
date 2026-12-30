@@ -23,6 +23,7 @@ import { isAbsolute, join, relative, resolve } from 'node:path';
 import {
   MAX_BATCH_CONCURRENCY,
   exportRun,
+  redactDiagnosticText,
   runBatch,
   type BatchItem,
   type ExportOptions,
@@ -262,7 +263,7 @@ function isRealFile(path: string): boolean {
 }
 
 function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  return redactDiagnosticText(error instanceof Error ? error.message : String(error));
 }
 
 function expectedRelativePath(

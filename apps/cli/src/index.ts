@@ -1,4 +1,4 @@
-import { CORE_VERSION } from '@journey/core';
+import { CORE_VERSION, redactDiagnosticText } from '@journey/core';
 import { Command, CommanderError } from 'commander';
 import { classifyError, errorMessage, EXIT_CODES, writeDocument } from './ci.js';
 import { registerCommands } from './commands.js';
@@ -50,7 +50,7 @@ export async function runCli(argv: string[]): Promise<void> {
           command: commandFromArgv(argv),
           ok: false,
           exitCode: EXIT_CODES.validation,
-          error: { kind: 'validation', message: error.message },
+          error: { kind: 'validation', message: redactDiagnosticText(error.message) },
         });
       }
       return;

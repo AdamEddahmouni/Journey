@@ -5,6 +5,8 @@ import { useState } from 'react';
 const secondaryButton =
   'inline-flex min-h-7 items-center rounded border border-line-strong px-2 py-0.5 text-xs hover:border-line-hover disabled:opacity-40';
 
+type RetryOptions = { confirmFreshReplay?: boolean };
+
 /**
  * Recorded runs: play an existing video, re-export it in the currently
  * selected format, or act on a structured failure. Retry is shown only when
@@ -30,7 +32,7 @@ export function RunsPanel({
   onRefresh: () => void;
   onPlay: (run: RunSummary) => void;
   onExport: (runId: string) => void;
-  onRetry: (runId: string, options?: { confirmFreshReplay?: boolean }) => void;
+  onRetry: (runId: string, options?: RetryOptions) => void;
   onOpenProject: (runId: string, stepIndex?: number) => void;
   onReplan: (runId: string) => void;
 }) {
@@ -131,17 +133,17 @@ function RunFailureDetails({
 }: {
   run: RunSummary;
   busy: boolean;
-  onRetry: (runId: string, options?: { confirmFreshReplay?: boolean }) => void;
+  onRetry: (runId: string, options?: RetryOptions) => void;
   onExport: (runId: string) => void;
   onOpenProject: (runId: string, stepIndex?: number) => void;
   onReplan: (runId: string) => void;
 }) {
   const failure = run.failure;
   const recovery = run.recovery;
+  const [confirmingFreshReplay, setConfirmingFreshReplay] = useState(false);
   if (!failure || !recovery) return null;
   const option = (action: RecoveryAction) =>
     recovery.options.find((candidate) => candidate.action === action);
-  const [confirmingFreshReplay, setConfirmingFreshReplay] = useState(false);
   const retry = option('retry');
   const freshReplay = option('fresh-replay');
   const reexport = option('re-export');

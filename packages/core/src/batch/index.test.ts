@@ -229,6 +229,30 @@ describe('runBatch', () => {
     expect(report.skipped).toBe(2);
   });
 
+  it('redacts secrets in failed item errors and failure events', async () => {
+    const events: string[] = [];
+    const report = await runBatch(
+      [item('a')],
+      async () => {
+        throw new Error(
+          'navigation failed at https://alice:CANARY_BATCH_PASSWORD@example.test/?access_token=CANARY_BATCH_TOKEN with Bearer CANARY_BATCH_BEARER',
+        );
+      },
+      {
+        concurrency: 1,
+        onEvent: (event) => {
+          if (event.type === 'fail') events.push(event.error);
+        },
+      },
+    );
+    const failed = report.items[0];
+    expect(failed?.status).toBe('failed');
+    expect(failed?.error).toContain('https://example.test/?access_token=redacted');
+    expect(failed?.error).not.toContain('CANARY_BATCH');
+    expect(events[0]).toContain('[redacted]');
+    expect(events[0]).not.toContain('CANARY_BATCH');
+  });
+
   it('rejects invalid concurrency values', async () => {
     for (const concurrency of [0, -1, 1.5, MAX_BATCH_CONCURRENCY + 1]) {
       await expect(runBatch([item('a')], async () => 'x', { concurrency })).rejects.toThrow(

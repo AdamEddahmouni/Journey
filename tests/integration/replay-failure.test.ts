@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { AmbiguousTargetError, listRuns, recordProject } from '@journey/core';
+import { AmbiguousTargetError, listRuns, planRunRecovery, recordProject } from '@journey/core';
 import type { JourneyProject } from '@journey/protocol';
 import type { ServerResponse } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -34,6 +34,9 @@ beforeAll(async () => {
     '/abort': (_request, response) => {
       response.destroy();
     },
+    '/stateful': html(
+      "<button id=\"add\" onclick=\"localStorage.setItem('items', '1'); document.getElementById('count').textContent = 'Items: 1'\">Add item</button><p id=\"count\">Items: 0</p><button>Duplicate</button><button>Duplicate</button>",
+    ),
     // Accepts the navigation request and never answers: the navigation was
     // already sent, so the step must be marked as an uncertain dispatch.
     '/hang': (_request, response) => {
@@ -118,6 +121,50 @@ describe('structured recording failures', () => {
         priorInteractions: false,
         step: { index: 0, id: 'step-001', action: 'navigate', target: `${origin}/hang` },
       });
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  it('records an earlier completed interaction so a later failure needs fresh-replay confirmation', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'journey-record-stateful-'));
+    try {
+      const project = projectFor('/stateful', [
+        { id: 'step-001', action: 'navigate', url: `${origin}/stateful` },
+        {
+          id: 'step-002',
+          action: 'click',
+          target: { strategy: 'role', role: 'button', name: 'Add item' },
+        },
+        {
+          id: 'step-003',
+          action: 'assert',
+          target: { strategy: 'css', selector: '#count' },
+          text: 'Items: 2',
+        },
+      ]);
+      const error = await recordProject(project, {
+        outputDir: directory,
+        skipExport: true,
+      }).catch((cause: unknown) => cause);
+      expect(error).toBeInstanceOf(Error);
+      const manifest = listRuns(directory)[0];
+      expect(manifest?.failure).toMatchObject({
+        code: 'ASSERTION_FAILED',
+        stage: 'capture',
+        retryable: false,
+        dispatchUncertain: false,
+        priorInteractions: true,
+        step: { index: 2, id: 'step-003', action: 'assert' },
+      });
+      const recovery = planRunRecovery(manifest!.failure!);
+      expect(recovery.options.map((option) => option.action)).not.toContain('retry');
+      expect(recovery.options.find((option) => option.action === 'fresh-replay')).toMatchObject({
+        requiresUserChoice: true,
+      });
+      expect(recovery.blocked.find((block) => block.action === 'retry')?.reason).toMatch(
+        /Earlier completed steps may have changed/,
+      );
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }

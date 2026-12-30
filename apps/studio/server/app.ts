@@ -1056,29 +1056,8 @@ function readStoredBrowserProject(
   // A run is local data, but it can be crafted or shared: the run folder must
   // be a real directory inside the runs root, and the stored project must be a
   // regular file inside that folder. Symlinks, junctions and traversal fail.
-  const runDir = resolve(runsDir, id);
-  let realRunDir: string;
-  let realProject: string;
-  try {
-    const realRunsDir = realpathSync(runsDir);
-    if (!lstatSync(runDir).isDirectory()) {
-      return { error: 'This run has no stored project.', status: 404 };
-    }
-    realRunDir = realpathSync(runDir);
-    if (relative(realRunsDir, realRunDir) !== id) {
-      return { error: 'This run has no stored project.', status: 404 };
-    }
-    const candidate = join(runDir, 'demo.journey.json');
-    if (!lstatSync(candidate).isFile()) {
-      return { error: 'This run has no stored project.', status: 404 };
-    }
-    realProject = realpathSync(candidate);
-  } catch {
-    return { error: 'This run has no stored project.', status: 404 };
-  }
-  if (relative(realRunDir, realProject) !== 'demo.journey.json') {
-    return { error: 'This run has no stored project.', status: 404 };
-  }
+  const realProject = containedRunFile(runsDir, id, 'demo.journey.json');
+  if (realProject === null) return { error: 'This run has no stored project.', status: 404 };
   try {
     const stats = statSync(realProject);
     if (!stats.isFile()) return { error: 'This run has no stored project.', status: 404 };

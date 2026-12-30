@@ -193,6 +193,48 @@ describe('structured run failures', () => {
     expect(failure.message).toContain('[local-path]');
     expect(runFailureSchema.parse(failure)).toEqual(failure);
   });
+
+  it('redacts common provider keys, data URLs, UUIDs, spaced paths and key/value pairs', () => {
+    const message = [
+      'Google key AIzaSyD-CANARY_GOOGLE_KEY_12345',
+      'hf_CANARY_HF_KEY_12345',
+      'xai-CANARY_XAI_KEY_12345',
+      'gsk_CANARY_GROQ_KEY_12345',
+      'pplx-CANARY_PPLX_KEY_12345',
+      'npm_CANARY_NPM_TOKEN_12345',
+      'Basic dXNlcjpDQU5BUllfUEFTUw==',
+      'data:image/png;base64,Q0FOQVJZX0RBVEE=',
+      'account 123e4567-e89b-12d3-a456-426614174000',
+      'file "/home/alice/private dir/secret.txt"',
+      'win C:\\Users\\alice\\secret file.txt',
+      'access_token=CANARY_OUTSIDE_TOKEN',
+    ].join(', ');
+    const failure = describeRunFailure(new Error(message), { stage: 'capture' });
+    const serialized = JSON.stringify(failure);
+    for (const secret of [
+      'CANARY_GOOGLE',
+      'CANARY_HF',
+      'CANARY_XAI',
+      'CANARY_GROQ',
+      'CANARY_PPLX',
+      'CANARY_NPM',
+      'dXNlcjpDQU5BUllfUEFTUw',
+      'Q0FOQVJZX0RBVEE',
+      '123e4567-e89b-12d3-a456-426614174000',
+      'alice',
+      'private dir',
+      'secret.txt',
+      'secret file.txt',
+      'CANARY_OUTSIDE_TOKEN',
+    ]) {
+      expect(serialized).not.toContain(secret);
+    }
+    expect(failure.message).toContain('Basic [redacted]');
+    expect(failure.message).toContain('[data-url]');
+    expect(failure.message).toContain('[redacted-id]');
+    expect(failure.message).toContain('[local-path]');
+    expect(failure.message).toContain('access_token=redacted');
+  });
 });
 
 describe('recovery plans', () => {
