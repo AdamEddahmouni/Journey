@@ -537,6 +537,128 @@ journey drift regenerate artifacts/runs/<source> --project repaired.journey.json
   Stored run metadata is used automatically; overrides are for older runs or controlled
   reproduction.
 
+### `drift baseline <run>`
+
+Create a content-stable baseline from a completed run. Environment metadata comes from the run
+manifest; overrides are for older runs or controlled reproduction.
+
+| Option                           | Default          | Meaning                                                         |
+| -------------------------------- | ---------------- | --------------------------------------------------------------- |
+| `--out <dir>`                    | `drift-baseline` | baseline directory to create                                    |
+| `--app-revision <value>`         | stored run value | application revision the run demonstrated                       |
+| `--fonts <list>`                 | stored run value | comma-separated fonts used for the run                          |
+| `--engine <name>`                | stored run value | browser or engine identity, e.g. `chromium 161`                 |
+| `--browser-version <version>`    | stored run value | exact browser version reported by the engine                    |
+| `--device-scale-factor <number>` | stored run value | device scale factor used for capture                            |
+| `--viewport <WxH>`               | stored run value | application viewport used for capture, e.g. `1920x1080`         |
+| `--seed <value>`                 | stored run value | synthetic fixture seed the run used                             |
+| `--theme <light or dark>`        | stored run value | recording theme override                                        |
+| `--pace <fast or slow>`          | stored run value | recording pace override (`fast`, `normal`, `slow`)              |
+| `--mask <spec>`                  | none             | reviewed mask `id:reason:x,y,width,height[:ratio]` (repeatable) |
+| `--result <file>`                | none             | write the structured result JSON to this file                   |
+| `--json`                         | off              | print the baseline result as JSON                               |
+
+### `drift compare <run>`
+
+Compare a candidate run with a reviewed baseline and optionally write JSON and an HTML report.
+
+| Option                           | Default          | Meaning                                           |
+| -------------------------------- | ---------------- | ------------------------------------------------- |
+| `--baseline <dir>`               | `drift-baseline` | baseline directory to compare against             |
+| `--report <dir>`                 | none             | write the static HTML report directory            |
+| `--outcomes <file>`              | run manifest     | optional explicit outcomes sidecar                |
+| `--app-revision <value>`         | stored run value | application revision override                     |
+| `--fonts <list>`                 | stored run value | comma-separated font override                     |
+| `--engine <name>`                | stored run value | engine identity override                          |
+| `--browser-version <version>`    | stored run value | exact browser version override                    |
+| `--device-scale-factor <number>` | stored run value | device scale factor override                      |
+| `--viewport <WxH>`               | stored run value | viewport override                                 |
+| `--seed <value>`                 | stored run value | fixture seed override                             |
+| `--theme <light or dark>`        | stored run value | recording theme override                          |
+| `--pace <fast or slow>`          | stored run value | recording pace override                           |
+| `--mask <spec>`                  | none             | additional reviewed mask (repeatable)             |
+| `--cosmetic <ratio>`             | policy default   | maximum cosmetic pixel ratio                      |
+| `--wrong-outcome <ratio>`        | policy default   | maximum wrong-outcome ratio                       |
+| `--result <file>`                | none             | write the structured comparison JSON to this file |
+| `--json`                         | off              | print the comparison result as JSON               |
+
+### `drift accept <run>`
+
+Accept a reviewed candidate run as the new baseline, keeping a rollback copy.
+
+| Option                           | Default            | Meaning                                           |
+| -------------------------------- | ------------------ | ------------------------------------------------- |
+| `--baseline <dir>`               | `drift-baseline`   | baseline directory to update                      |
+| `--reviewer <name>`              | required by policy | reviewer name recorded in the review record       |
+| `--note <text>`                  | none               | review note                                       |
+| `--report <dir>`                 | none               | write the acceptance report directory             |
+| `--app-revision <value>`         | stored run value   | application revision override                     |
+| `--fonts <list>`                 | stored run value   | comma-separated font override                     |
+| `--engine <name>`                | stored run value   | engine identity override                          |
+| `--browser-version <version>`    | stored run value   | exact browser version override                    |
+| `--device-scale-factor <number>` | stored run value   | device scale factor override                      |
+| `--viewport <WxH>`               | stored run value   | viewport override                                 |
+| `--seed <value>`                 | stored run value   | fixture seed override                             |
+| `--theme <light or dark>`        | stored run value   | recording theme override                          |
+| `--pace <fast or slow>`          | stored run value   | recording pace override                           |
+| `--allow-environment-mismatch`   | off                | accept despite recorded environment mismatches    |
+| `--mask <spec>`                  | none               | reviewed mask (repeatable)                        |
+| `--result <file>`                | none               | write the structured acceptance JSON to this file |
+| `--json`                         | off                | print the acceptance result as JSON               |
+
+### `drift rollback`
+
+Restore the previous baseline preserved by the last acceptance.
+
+| Option              | Default            | Meaning                                         |
+| ------------------- | ------------------ | ----------------------------------------------- |
+| `--baseline <dir>`  | `drift-baseline`   | baseline directory to roll back                 |
+| `--reviewer <name>` | required by policy | reviewer name recording the rollback            |
+| `--note <text>`     | none               | review note recorded with the rollback          |
+| `--result <file>`   | none               | write the structured rollback JSON to this file |
+| `--json`            | off                | print the rollback result as JSON               |
+
+### `drift repair <project>`
+
+Preview or apply a reviewed replacement target for an affected project step.
+
+| Option                 | Default       | Meaning                                                         |
+| ---------------------- | ------------- | --------------------------------------------------------------- |
+| `--step <id>`          | detected      | affected project step id                                        |
+| `--target <json>`      | none          | replacement target as a JSON object                             |
+| `--role <role>`        | none          | shorthand target role, with `--name`                            |
+| `--name <name>`        | none          | accessible name for `--role`, `--label` or `--heading`          |
+| `--label <name>`       | none          | shorthand label target                                          |
+| `--heading <name>`     | none          | shorthand heading target                                        |
+| `--selector <css>`     | none          | shorthand CSS selector target                                   |
+| `--text <text>`        | none          | shorthand text target                                           |
+| `--test-id <value>`    | none          | shorthand test id target                                        |
+| `--url <url>`          | none          | replacement URL for a navigate step                             |
+| `--reason <text>`      | none          | reason for the repair                                           |
+| `--run <candidateRun>` | none          | failed candidate run whose observed outcome explains the repair |
+| `--apply`              | off           | write the repaired project and repair history                   |
+| `--out <file>`         | input project | output project path for `--apply`                               |
+| `--reviewer <name>`    | none          | reviewer name recorded in repair history                        |
+| `--result <file>`      | none          | write the structured repair result JSON to this file            |
+| `--json`               | off           | print the repair result as JSON                                 |
+
+### `drift regenerate <run>`
+
+Regenerate a repaired project, reusing unchanged scene frames when safe and falling back to full
+replay when reuse cannot be proven safe.
+
+| Option                   | Default  | Meaning                                                    |
+| ------------------------ | -------- | ---------------------------------------------------------- |
+| `--project <file>`       | required | repaired project file to regenerate                        |
+| `--out <dir>`            | required | exact output run directory                                 |
+| `--step <id>`            | none     | affected step id (repeatable)                              |
+| `--session-state`        | off      | source run depends on session state; force a full replay   |
+| `--app-revision <value>` | none     | application revision of the regenerated demonstration      |
+| `--replace`              | off      | atomically replace an existing output directory            |
+| `--plan-only`            | off      | print the dependency and reuse plan without recording      |
+| `--result <file>`        | none     | write the structured regeneration result JSON to this file |
+| `--json`                 | off      | print the regeneration result as JSON                      |
+
 ## `export <run>`
 
 ```text
