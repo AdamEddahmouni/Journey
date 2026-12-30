@@ -71,8 +71,9 @@ function buildAnthropicRequest(
     url: `${trimSlashes(ai.baseUrl)}/messages`,
     headers: {
       'content-type': 'application/json',
-      authorization: `Bearer ${ai.apiKey}`,
-      'anthropic-version': '2026-10-21',
+      // The Messages API authenticates with x-api-key, not a Bearer token.
+      'x-api-key': ai.apiKey,
+      'anthropic-version': '2023-06-01',
     },
     body: {
       model: ai.model,
@@ -85,7 +86,7 @@ function buildAnthropicRequest(
   };
 }
 
-/** Anthropic Messages API with Bearer auth and a pinned API version. */
+/** Anthropic Messages API with x-api-key auth and a pinned API version. */
 export const anthropicProvider: AiProviderSpec = {
   id: 'anthropic',
   label: 'Anthropic',

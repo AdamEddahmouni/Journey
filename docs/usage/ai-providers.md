@@ -65,9 +65,9 @@ Rules that apply to every provider:
 - `groq` - Groq; key `GROQ_API_KEY`; `https://api.groq.com/openai/v1`
 - `mistral` - Mistral AI; key `MISTRAL_API_KEY`; `https://api.mistral.ai/v1`
 - `deepseek` - DeepSeek; key `DEEPSEEK_API_KEY`; `https://api.deepseek.com`
-- `xai` - xAI; key `XAI_API_KEY`; `https://api.grok.com/v1`
-- `together` - Together AI; key `TOGETHER_API_KEY`; `https://api.together.ai/v1`
-- `perplexity` - Perplexity; key `PERPLEXITY_API_KEY`; `https://api.perplexity.ai/orchestrator/v1`
+- `xai` - xAI; key `XAI_API_KEY`; `https://api.x.ai/v1`
+- `together` - Together AI; key `TOGETHER_API_KEY`; `https://api.together.xyz/v1`
+- `perplexity` - Perplexity; key `PERPLEXITY_API_KEY`; `https://api.perplexity.ai`
 - `fireworks` - Fireworks AI; key `FIREWORKS_API_KEY`; `https://api.fireworks.ai/inference/v1`
 - `huggingface` - Hugging Face router; key `HF_TOKEN`; `https://router.huggingface.co/v1`
 - `nvidia` - NVIDIA NIM; key `NVIDIA_API_KEY`; `https://integrate.api.nvidia.com/v1`
@@ -107,9 +107,9 @@ Journey records as `AI provider responded 400` for that plan. A connection error
 ## Credentials and privacy
 
 - Keys are sent only in the selected provider's authentication header on each request. Journey
-  sends `authorization: Bearer ...` for OpenAI-compatible providers, OpenAI and Anthropic Messages,
-  `x-goog-api-key` for Gemini, `api-key` for Azure OpenAI, and the provider's documented header for
-  other adapters.
+  sends `authorization: Bearer ...` for OpenAI-compatible providers and OpenAI, `x-api-key` for
+  Anthropic Messages, `x-goog-api-key` for Gemini, `api-key` for Azure OpenAI, and the provider's
+  documented header for other adapters.
 - Keys are not written to logs, error messages, projects, run artifacts, session files, benchmark
   reports or Studio health output. The CLI and Studio health output show only the endpoint origin.
 - The browser AI planner sends the objective and the discovered application map; the desktop agent
@@ -150,8 +150,8 @@ export JOURNEY_AI_MODEL=claude-sonnet-5-6
 
 - **Endpoint:** `https://api.anthropic.com/v1/messages`; override with `JOURNEY_AI_BASE_URL` only
   when using a compatible proxy.
-- **Auth:** `Authorization: Bearer $ANTHROPIC_API_KEY` (or `JOURNEY_AI_API_KEY`) and
-  `anthropic-version: 2026-10-21`.
+- **Auth:** `x-api-key: $ANTHROPIC_API_KEY` (or `JOURNEY_AI_API_KEY`) and
+  `anthropic-version: 2023-06-01`.
 - **Request:** the system prompt is sent in Anthropic's top-level `system` field, conversation
   messages use `user` and `assistant` roles, and `max_tokens` is required by the API. Journey does
   not send `response_format`; the prompt asks for JSON and the normal validation repair applies.
@@ -290,8 +290,8 @@ export XAI_API_KEY=...
 export JOURNEY_AI_MODEL=grok-4.7
 ```
 
-- **Endpoint:** `https://api.grok.com/v1/chat/completions`; override with `JOURNEY_AI_BASE_URL` for
-  a proxy.
+- **Endpoint:** `https://api.x.ai/v1/chat/completions`; override with `JOURNEY_AI_BASE_URL` for a
+  proxy.
 - **Auth:** `Authorization: Bearer $XAI_API_KEY` (or `JOURNEY_AI_API_KEY`).
 - **Request:** OpenAI-compatible Chat Completions with `response_format: { "type": "json_object" }`.
 - **Model examples:** `grok-4.7`, `grok-4.6` or another model available to your account.
@@ -305,8 +305,8 @@ export TOGETHER_API_KEY=...
 export JOURNEY_AI_MODEL=MiniMaxAI/MiniMax-M3.1-Flash
 ```
 
-- **Endpoint:** `https://api.together.ai/v1/chat/completions`; override with `JOURNEY_AI_BASE_URL`
-  for a proxy.
+- **Endpoint:** `https://api.together.xyz/v1/chat/completions`; override with
+  `JOURNEY_AI_BASE_URL` for a proxy.
 - **Auth:** `Authorization: Bearer $TOGETHER_API_KEY` (or `JOURNEY_AI_API_KEY`).
 - **Request:** OpenAI-compatible Chat Completions without `response_format`; Journey requests JSON
   in the prompt and checks it with validation.
@@ -322,16 +322,13 @@ export PERPLEXITY_API_KEY=...
 export JOURNEY_AI_MODEL=perplexity/glm-5.3
 ```
 
-- **Endpoint:** `https://api.perplexity.ai/orchestrator/v1/chat/completions`; override with
-  `JOURNEY_AI_BASE_URL` for a proxy.
+- **Endpoint:** `https://api.perplexity.ai/chat/completions`; override with `JOURNEY_AI_BASE_URL`
+  for a proxy.
 - **Auth:** `Authorization: Bearer $PERPLEXITY_API_KEY` (or `JOURNEY_AI_API_KEY`).
-- **API:** Perplexity ended the Sonar Chat Completions API on 27 September 2026. This adapter uses
-  the Orchestrator API, which exposes OpenAI-compatible `POST /orchestrator/v1/chat/completions`
-  with Bearer auth. The Agent API at `/v1/agent` is not a Chat Completions endpoint.
 - **Request:** OpenAI-compatible Chat Completions without `response_format`; Journey requests JSON
   in the prompt and checks it with validation.
-- **Model examples:** `perplexity/glm-5.3`, `perplexity/glm-5.3-flash` or another Orchestrator
-  model available to your account.
+- **Model examples:** `perplexity/glm-5.3`, `perplexity/glm-5.3-flash` or another chat model
+  available to your account.
 
 ## Fireworks AI
 
@@ -542,9 +539,12 @@ export JOURNEY_AI_MODEL=@cf/google/gemma-4-26b-a4b-it
 
 ## Status and verification
 
-Provider adapters are tested with local protocol stubs. Native providers (Anthropic, Google,
-Azure OpenAI, Cohere) and the shared transport have stub tests that assert the request URL,
-headers, body and response parsing; OpenAI-compatible clouds are covered by registry tests for
-endpoint and Bearer auth, plus tests for their JSON-mode behavior. They are not live-qualified
-against paid services, and plan quality with a real model is separate from connectivity. See
+Provider adapters are fixture-tested with local protocol stubs. Native providers (Anthropic,
+Google, Azure OpenAI, Cohere) and the shared transport have stub tests that assert the request
+URL, headers, body and response parsing; OpenAI-compatible clouds are covered by registry tests
+for endpoint and Bearer auth, plus tests for their JSON-mode behavior. The Anthropic adapter uses
+`x-api-key` with `anthropic-version: 2023-06-01`; default endpoints for xAI, Perplexity and Together
+were corrected from an earlier audit. These checks do not constitute live qualification: no
+provider here has been connectivity-tested or quality-evaluated with a real account in this
+repository. Plan quality with a real model is separate from connectivity. See
 [AI qualification](../engineering/ai-qualification.md).

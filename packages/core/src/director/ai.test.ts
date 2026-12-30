@@ -676,9 +676,9 @@ describe('Anthropic provider protocol', () => {
     expect(requests).toHaveLength(1);
     const request = requests[0]!;
     expect(request.url).toBe('/v1/messages');
-    expect(request.headers.authorization).toBe('Bearer anthropic-secret-key');
-    expect(request.headers['x-api-key']).toBeUndefined();
-    expect(request.headers['anthropic-version']).toBe('2026-10-21');
+    expect(request.headers.authorization).toBeUndefined();
+    expect(request.headers['x-api-key']).toBe('anthropic-secret-key');
+    expect(request.headers['anthropic-version']).toBe('2023-06-01');
     expect(request.body.model).toBe('claude-test');
     expect(request.body.max_tokens).toBe(2_000);
     expect(request.body.response_format).toBeUndefined();
@@ -891,6 +891,33 @@ describe('AI provider registry', () => {
       if (spec.defaultBaseUrl !== undefined) {
         expect(spec.defaultBaseUrl).toMatch(/^https:\/\//);
       }
+    }
+  });
+
+  it('uses the documented default endpoints for audited OpenAI-compatible providers', () => {
+    const expected: Record<string, string> = {
+      anthropic: 'https://api.anthropic.com/v1',
+      xai: 'https://api.x.ai/v1',
+      perplexity: 'https://api.perplexity.ai',
+      together: 'https://api.together.xyz/v1',
+    };
+    for (const [id, baseUrl] of Object.entries(expected)) {
+      const spec = AI_PROVIDER_SPECS.find((candidate) => candidate.id === id);
+      expect(spec?.defaultBaseUrl, id).toBe(baseUrl);
+    }
+    for (const id of ['xai', 'perplexity', 'together']) {
+      const spec = AI_PROVIDER_SPECS.find((candidate) => candidate.id === id)!;
+      const request = spec.buildRequest(
+        {
+          provider: id,
+          baseUrl: spec.defaultBaseUrl,
+          apiKey: 'provider-key',
+          model: 'model-name',
+        },
+        [{ role: 'user', content: 'hello' }],
+        { json: true },
+      );
+      expect(request.url, id).toBe(`${spec.defaultBaseUrl}/chat/completions`);
     }
   });
 

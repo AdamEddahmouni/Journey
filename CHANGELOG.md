@@ -4,6 +4,11 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+- Corrected fixture-tested AI provider adapters for the next milestone: Anthropic Messages now
+  sends `x-api-key` with `anthropic-version: 2023-06-01` instead of a Bearer token, and the default
+  endpoints for xAI, Perplexity and Together now match their documented OpenAI-compatible URLs.
+  Providers remain fixture-tested only, not live-qualified.
+
 ## [0.4.0] - 2026-12-30
 
 Release candidate for the integrated browser product; untagged and unpublished. Desktop agent work remains experimental and is not part of the qualified browser surface. See [docs/release/v0.4.0.md](docs/release/v0.4.0.md).

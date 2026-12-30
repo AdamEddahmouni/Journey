@@ -4,7 +4,7 @@ import { openAiCompatibleProviderSpec } from '../ai-provider-core.js';
 export const perplexityProvider = openAiCompatibleProviderSpec({
   id: 'perplexity',
   label: 'Perplexity',
-  baseUrl: 'https://api.perplexity.ai/orchestrator/v1',
+  baseUrl: 'https://api.perplexity.ai',
   keyEnv: ['PERPLEXITY_API_KEY'],
   jsonMode: false,
 });
