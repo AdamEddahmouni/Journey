@@ -8,6 +8,10 @@ import {
 } from '@journey/protocol';
 import { useRef, useState } from 'react';
 import type { LogoPosition } from '../lib/brand-profile.js';
+import {
+  elementEditCoalesceKey,
+  type PresentationChangeOptions,
+} from '../lib/presentation-edit.js';
 import { BrandProfileControls } from './BrandProfileControls.js';
 
 // min-w-0 lets a field shrink inside a flex row instead of forcing the page wide.
@@ -55,7 +59,10 @@ export function PresentationElements({
   title: string;
   /** Approximate composition length, used to place template elements. */
   compositionMs: number;
-  onChange: (patch: Partial<JourneyProject['presentation']>) => void;
+  onChange: (
+    patch: Partial<JourneyProject['presentation']>,
+    options?: PresentationChangeOptions,
+  ) => void;
 }) {
   const elements = presentation.elements ?? [];
   const brand = presentation.brand;
@@ -65,14 +72,15 @@ export function PresentationElements({
   const [newKind, setNewKind] = useState<PresentationElement['kind']>('chapter');
   const [logoImageMessage, setLogoImageMessage] = useState('');
 
-  const setElements = (next: PresentationElement[]) =>
-    onChange({ elements: next.length === 0 ? undefined : next.slice(0, 40) });
+  const setElements = (next: PresentationElement[], coalesce: string | null = null) =>
+    onChange({ elements: next.length === 0 ? undefined : next.slice(0, 40) }, { coalesce });
 
   const update = (id: string, patch: Record<string, unknown>) =>
     setElements(
       elements.map((element) =>
         element.id === id ? ({ ...element, ...patch } as PresentationElement) : element,
       ),
+      elementEditCoalesceKey(id, patch),
     );
 
   const add = () => {

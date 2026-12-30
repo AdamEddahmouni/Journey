@@ -42,6 +42,7 @@ import { useTheme } from '@/hooks/useTheme';
 import { api, postJson } from '@/lib/api';
 import type { MapSnapshot } from '@/lib/app-map';
 import { loadSavedPlanning, planningUrlKey, saveSavedPlanning } from '@/lib/planning-store';
+import { presentationCoalesceKey, type PresentationChangeOptions } from '@/lib/presentation-edit';
 import { stepsChangeKey } from '@/lib/steps';
 import { errorMessage } from '@/lib/utils';
 
@@ -592,11 +593,14 @@ export default function App() {
     return () => window.removeEventListener('beforeunload', handler);
   }, [dirty]);
 
-  const updatePresentation = (patch: Partial<JourneyProject['presentation']>) => {
+  const updatePresentation = (
+    patch: Partial<JourneyProject['presentation']>,
+    options?: PresentationChangeOptions,
+  ) => {
     if (!project) return;
     updateProject(
       { presentation: { ...project.presentation, ...patch } },
-      `presentation:${Object.keys(patch).sort().join(',')}`,
+      presentationCoalesceKey(patch, options),
     );
   };
 
