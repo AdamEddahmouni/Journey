@@ -231,9 +231,9 @@ describe('compareGraphs', () => {
 
   it('fails closed on uncovered packages or version drift', () => {
     expect(() => assertInstalledMatchesPinned({ uncovered: [], versionDrift: [] })).not.toThrow();
-    expect(() => assertInstalledMatchesPinned({ uncovered: ['extra@1.0.0'], versionDrift: [] })).toThrow(
-      /does not cover installed packages: extra@1.0.0/,
-    );
+    expect(() =>
+      assertInstalledMatchesPinned({ uncovered: ['extra@1.0.0'], versionDrift: [] }),
+    ).toThrow(/does not cover installed packages: extra@1.0.0/);
     expect(() =>
       assertInstalledMatchesPinned({
         uncovered: [],
