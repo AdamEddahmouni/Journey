@@ -28,6 +28,7 @@ import type {
 } from './types.js';
 import { redactDiagnosticText } from '../replay/failure.js';
 import { DriftError, MAX_FRAME_EDGE } from './types.js';
+import { safeChild, safeRoot } from './paths.js';
 import type { DriftCaptureMetadata, DriftRecordingConfig } from './types.js';
 import { projectDigest } from './manifest.js';
 import type { RunManifestInfo } from './manifest.js';
@@ -67,6 +68,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function readJson(path: string, code: string, label: string): unknown {
+  path = safeRoot(path);
   assertRegularFile(path, code, label);
   let raw: string;
   try {
@@ -565,6 +567,7 @@ function parseOutcomes(value: unknown): DriftStepOutcome[] {
 
 /** Throw when an existing path is a symbolic link, junction or non-directory. */
 export function assertRealDirectory(path: string, code: string, label: string): void {
+  path = safeRoot(path);
   let stats;
   try {
     stats = lstatSync(path);
@@ -581,6 +584,7 @@ export function assertRealDirectory(path: string, code: string, label: string): 
 
 /** Create a directory if needed and refuse an existing link or non-directory. */
 export function ensureRealDirectory(path: string, code = 'fs.unsafe-path'): void {
+  path = safeRoot(path);
   if (existsSync(path)) {
     assertRealDirectory(path, code, 'Directory');
     return;
@@ -591,6 +595,7 @@ export function ensureRealDirectory(path: string, code = 'fs.unsafe-path'): void
 
 /** Refuse symbolic links, junctions and non-files before reading untrusted input. */
 export function assertRegularFile(path: string, code: string, label: string): void {
+  path = safeRoot(path);
   let stats;
   try {
     stats = lstatSync(path);
@@ -607,7 +612,7 @@ export function assertRegularFile(path: string, code: string, label: string): vo
 
 /** Read and validate the artifacts of one recorded Journey run. */
 export function readRun(runDirInput: string): LoadedRun {
-  const runDir = runDirInput;
+  const runDir = safeRoot(runDirInput);
   if (!existsSync(runDir)) {
     throw new DriftError('run.not-found', `Run directory not found: ${runDir}`);
   }
@@ -666,10 +671,11 @@ export function framePath(framesDir: string, file: string): string {
   if (!FRAME_FILE_PATTERN.test(file)) {
     throw new DriftError('run.invalid-frames', `Unsafe frame file name "${file}".`);
   }
-  return join(framesDir, file);
+  return safeChild(framesDir, file);
 }
 
 function assertFrameFile(path: string): void {
+  path = safeRoot(path);
   if (!existsSync(path)) {
     throw new DriftError('frame.missing', `Frame file not found: ${path}`);
   }
@@ -692,11 +698,13 @@ function assertFrameFile(path: string): void {
 }
 
 export function sha256File(path: string): string {
+  path = safeRoot(path);
   assertFrameFile(path);
   return createHash('sha256').update(readFileSync(path)).digest('hex');
 }
 
 export function readFrameBytes(path: string): Buffer {
+  path = safeRoot(path);
   assertFrameFile(path);
   return readFileSync(path);
 }
@@ -720,6 +728,7 @@ function toRgb(
 
 /** Decode a frame image (JPEG, PNG or WebP) to tightly packed RGB bytes. */
 export async function loadRgbImage(path: string): Promise<RgbImage> {
+  path = safeRoot(path);
   assertFrameFile(path);
   const canvasModule = await import('@napi-rs/canvas');
   let image: Awaited<ReturnType<typeof canvasModule.loadImage>>;
@@ -756,6 +765,7 @@ let tempCounter = 0;
 
 /** Write a file in one rename so a crash cannot leave a half-written baseline. */
 export function writeFileAtomic(path: string, data: string | Uint8Array): void {
+  path = safeRoot(path);
   const directory = dirname(path);
   ensureRealDirectory(directory);
   if (existsSync(path)) {

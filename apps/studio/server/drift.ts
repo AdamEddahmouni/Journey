@@ -11,7 +11,7 @@
  */
 
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
-import { basename, isAbsolute, join, relative } from 'node:path';
+import { basename, isAbsolute, relative } from 'node:path';
 import {
   acceptBaseline,
   applyRepairProposal,
@@ -29,6 +29,8 @@ import {
   readReviewLog,
   regenerateSelectively,
   rollbackBaseline,
+  safeChild,
+  safeRoot,
   writeFileAtomic,
   type BaselineReviewRecord,
   type DriftBaseline,
@@ -220,7 +222,7 @@ function containedPath(
 ): string | null {
   if (segments.length === 0) return null;
   try {
-    let current = realpathSync(root);
+    let current = realpathSync(safeRoot(root));
     for (let index = 0; index < segments.length; index += 1) {
       const segment = segments[index]!;
       if (
@@ -244,7 +246,7 @@ function containedPath(
             : candidate.isDirectory()),
       );
       if (entry === undefined) return null;
-      const next = join(current, entry.name);
+      const next = safeChild(current, entry.name);
       const real = realpathSync(next);
       if (relative(current, real) !== entry.name) return null;
       current = real;
@@ -256,6 +258,7 @@ function containedPath(
 }
 
 function readSmallJson(path: string): unknown {
+  path = safeRoot(path);
   const stats = statSync(path);
   if (!stats.isFile() || stats.size > MAX_STORED_JSON_BYTES) {
     throw new DriftError('drift.file-too-large', 'The drift record is too large to load.');
@@ -281,23 +284,28 @@ function contentTypeForFrame(file: string): string {
 }
 
 export class StudioDriftWorkspace {
-  constructor(
-    private readonly runsDir: string,
-    private readonly projectsDir: string,
-    private readonly driftDir: string,
-    private readonly projects: ProjectStore,
-  ) {}
+  private readonly runsDir: string;
+  private readonly projectsDir: string;
+  private readonly driftDir: string;
+  private readonly projects: ProjectStore;
+
+  constructor(runsDir: string, projectsDir: string, driftDir: string, projects: ProjectStore) {
+    this.runsDir = safeRoot(runsDir);
+    this.projectsDir = safeRoot(projectsDir);
+    this.driftDir = safeRoot(driftDir);
+    this.projects = projects;
+  }
 
   private get baselinesDir(): string {
-    return join(this.driftDir, 'baselines');
+    return safeChild(this.driftDir, 'baselines');
   }
 
   private get repairsDir(): string {
-    return join(this.driftDir, 'repairs');
+    return safeChild(this.driftDir, 'repairs');
   }
 
   private get regenerationsDir(): string {
-    return join(this.driftDir, 'regenerations');
+    return safeChild(this.driftDir, 'regenerations');
   }
 
   private roots(): string[] {
@@ -342,7 +350,7 @@ export class StudioDriftWorkspace {
       if (shadow !== undefined) {
         throw new DriftError('fs.unsafe-path', 'Drift baseline path must not be a symbolic link.');
       }
-      return join(realRoot, baselineId);
+      return safeChild(realRoot, baselineId);
     }
     if (!existsSync(this.baselinesDir)) {
       throw new DriftError('baseline.not-found', `Drift baseline "${baselineId}" was not found.`);
@@ -591,7 +599,7 @@ export class StudioDriftWorkspace {
     if (shadow !== undefined && (shadow.isSymbolicLink() || !shadow.isDirectory())) {
       throw new DriftError('fs.unsafe-path', 'Repair directory must be a real directory.');
     }
-    const repairsRoot = join(realRepairsRoot, baselineId);
+    const repairsRoot = safeChild(realRepairsRoot, baselineId);
     ensureRealDirectory(repairsRoot, 'fs.unsafe-path');
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
     const outputName = `repaired-${stamp}.journey.json`;
@@ -601,7 +609,7 @@ export class StudioDriftWorkspace {
     if (existing !== undefined) {
       throw new DriftError('fs.exists', 'A repaired project already exists for this instant.');
     }
-    const outPath = join(repairsRoot, outputName);
+    const outPath = safeChild(repairsRoot, outputName);
     const applied = applyRepairProposal(projectPath, proposal, {
       outPath,
       ...(body.reviewer === undefined ? {} : { reviewer: body.reviewer }),
@@ -782,7 +790,9 @@ export class StudioDriftWorkspace {
     body: z.infer<typeof regenerateSchema>,
     jobs: JobManager,
   ): DriftRegenerateResponse {
-    readBaseline(this.baselineDir(baselineId));
+    const baselineDir = this.baselineDir(baselineId);
+    readBaseline(baselineDir);
+    const safeBaselineId = basename(baselineDir);
     const sourceRunDir = this.requireRunDir(body.sourceRunId);
     let project: JourneyProject;
     if (body.project !== undefined) {
@@ -828,11 +838,11 @@ export class StudioDriftWorkspace {
       .toISOString()
       .replace(/[-:]/g, '')
       .replace(/\.\d+Z$/, 'z');
-    let runId = `drift-${stamp}-${baselineId}`;
-    for (let suffix = 2; existsSync(join(this.runsDir, runId)); suffix += 1) {
-      runId = `drift-${stamp}-${baselineId}-${suffix}`;
+    let runId = `drift-${stamp}-${safeBaselineId}`;
+    for (let suffix = 2; existsSync(safeChild(this.runsDir, runId)); suffix += 1) {
+      runId = `drift-${stamp}-${safeBaselineId}-${suffix}`;
     }
-    const outDir = join(this.runsDir, runId);
+    const outDir = safeChild(this.runsDir, runId);
     const job = jobs.create('regenerate');
     jobs.emit(job, {
       type: 'log',
@@ -860,7 +870,7 @@ export class StudioDriftWorkspace {
           this.ensureDriftRoot();
           ensureRealDirectory(this.regenerationsDir, 'fs.unsafe-path');
           writeFileAtomic(
-            join(this.regenerationsDir, `${runId}.json`),
+            safeChild(this.regenerationsDir, `${runId}.json`),
             `${JSON.stringify(
               {
                 schemaVersion: 1,
@@ -878,7 +888,7 @@ export class StudioDriftWorkspace {
           let manifest: Record<string, unknown> | null = null;
           try {
             const raw = JSON.parse(
-              readFileSync(join(result.runDir ?? outDir, 'run.json'), 'utf8'),
+              readFileSync(safeChild(result.runDir ?? outDir, 'run.json'), 'utf8'),
             ) as unknown;
             if (isRecord(raw)) manifest = raw;
           } catch {
@@ -1003,7 +1013,7 @@ export function registerDriftRoutes(app: FastifyInstance, deps: DriftRouteDeps):
         return reply
           .header('cache-control', 'no-store')
           .type(contentTypeForFrame(frame.file))
-          .send(readFileSync(frame.path));
+          .send(readFileSync(safeRoot(frame.path)));
       } catch (error) {
         return sendDriftError(reply, error, roots);
       }

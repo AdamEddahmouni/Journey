@@ -49,6 +49,7 @@ import {
   type DriftProjectStep,
   type DriftTimelineInput,
 } from './types.js';
+import { safeRoot } from './paths.js';
 
 export const DRIFT_REGENERATION_PLAN_KIND = 'journey.drift.regeneration-plan' as const;
 export const DRIFT_REGENERATION_KIND = 'journey.drift.regeneration' as const;
@@ -606,6 +607,7 @@ function extensionForFrame(file: string): string {
 }
 
 function ensureSafeOutDir(outDir: string, replace: boolean): void {
+  outDir = safeRoot(outDir);
   const parent = dirname(outDir);
   ensureRealDirectory(parent);
   if (existsSync(outDir)) {
@@ -620,6 +622,8 @@ function ensureSafeOutDir(outDir: string, replace: boolean): void {
 }
 
 function commitStagedDirectory(stagedDir: string, outDir: string, replace: boolean): void {
+  stagedDir = safeRoot(stagedDir);
+  outDir = safeRoot(outDir);
   const parent = dirname(outDir);
   ensureRealDirectory(parent);
   if (!existsSync(outDir)) {
@@ -868,7 +872,8 @@ async function fullReplayFallback(input: {
   signal: AbortSignal | undefined;
   onProgress: ((message: string, fraction?: number) => void) | undefined;
 }): Promise<RegenerateSelectivelyResult> {
-  const { project, source, outDir, replace, workDir, startedAt } = input;
+  const { project, source, replace, workDir, startedAt } = input;
+  const outDir = safeRoot(input.outDir);
   const recorded = await recordProject(project, {
     outputDir: workDir,
     theme: recordingTheme(project, source),
@@ -947,8 +952,8 @@ export async function regenerateSelectively(
     throw new DriftError('regeneration.cancelled', 'Regeneration was cancelled.');
   }
   const startedAt = performance.now();
-  const sourceRunDir = resolve(options.sourceRunDir);
-  const outDir = resolve(options.outDir);
+  const sourceRunDir = safeRoot(options.sourceRunDir);
+  const outDir = safeRoot(options.outDir);
   const project = readProjectInput(options);
   const source = readRun(sourceRunDir);
   if (source.project.kind === 'desktop' || source.project.schemaVersion !== 1) {

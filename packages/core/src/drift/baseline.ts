@@ -24,6 +24,7 @@ import {
   rmSync,
 } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { safeChild, safeRoot } from './paths.js';
 import type { AlignedStep, BaselineReviewLog, BaselineReviewRecord } from './types.js';
 import type {
   AcceptBaselineOptions,
@@ -102,6 +103,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function rejectLink(path: string, label: string): void {
+  path = safeRoot(path);
   if (!existsSync(path)) return;
   if (lstatSync(path).isSymbolicLink()) {
     throw new DriftError('fs.unsafe-path', `${label} must not be a symbolic link: ${path}`);
@@ -145,7 +147,8 @@ function defaultRerunCommand(baselineDir: string, runDir: string): string {
 
 /** Read and validate a baseline directory's manifest. */
 export function readBaseline(baselineDir: string): DriftBaseline {
-  const path = join(baselineDir, BASELINE_FILE);
+  baselineDir = safeRoot(baselineDir);
+  const path = safeChild(baselineDir, BASELINE_FILE);
   if (!existsSync(path)) {
     throw new DriftError(
       'baseline.not-found',
@@ -154,7 +157,7 @@ export function readBaseline(baselineDir: string): DriftBaseline {
   }
   assertRealDirectory(baselineDir, 'baseline.unsafe-path', 'Baseline directory');
   assertRegularFile(path, 'baseline.invalid', BASELINE_FILE);
-  const framesDir = join(baselineDir, FRAMES_DIR);
+  const framesDir = safeChild(baselineDir, FRAMES_DIR);
   if (existsSync(framesDir)) {
     assertRealDirectory(framesDir, 'baseline.unsafe-path', 'Baseline frames directory');
   }
@@ -173,7 +176,8 @@ export function readBaseline(baselineDir: string): DriftBaseline {
 
 /** Read the review log; a missing log is an empty one. */
 export function readReviewLog(baselineDir: string): BaselineReviewLog {
-  const path = join(baselineDir, REVIEW_FILE);
+  baselineDir = safeRoot(baselineDir);
+  const path = safeChild(baselineDir, REVIEW_FILE);
   const empty: BaselineReviewLog = {
     schemaVersion: 1,
     kind: DRIFT_REVIEWS_KIND,
@@ -202,13 +206,14 @@ export function readReviewLog(baselineDir: string): BaselineReviewLog {
 }
 
 function appendReview(baselineDir: string, record: BaselineReviewRecord): void {
+  baselineDir = safeRoot(baselineDir);
   const log = readReviewLog(baselineDir);
   const next: BaselineReviewLog = {
     schemaVersion: 1,
     kind: DRIFT_REVIEWS_KIND,
     reviews: [...log.reviews, record],
   };
-  writeFileAtomic(join(baselineDir, REVIEW_FILE), `${JSON.stringify(next, null, 2)}\n`);
+  writeFileAtomic(safeChild(baselineDir, REVIEW_FILE), `${JSON.stringify(next, null, 2)}\n`);
 }
 
 /**
@@ -219,7 +224,8 @@ export async function createBaseline(
   runDir: string,
   options: CreateBaselineOptions,
 ): Promise<DriftBaseline> {
-  const outDir = resolve(options.outDir);
+  runDir = safeRoot(runDir);
+  const outDir = safeRoot(options.outDir);
   let existed = false;
   if (existsSync(outDir)) {
     existed = true;
@@ -246,7 +252,7 @@ export async function createBaseline(
     });
     const masks = (options.masks ?? []).map(cloneMask);
     ensureRealDirectory(outDir);
-    const framesDir = join(outDir, FRAMES_DIR);
+    const framesDir = safeChild(outDir, FRAMES_DIR);
     ensureRealDirectory(framesDir);
     createdPaths.push(framesDir);
 
@@ -274,13 +280,13 @@ export async function createBaseline(
         });
         continue;
       }
-      const source = framePath(join(runDir, FRAMES_DIR), aligned.frame.file);
+      const source = framePath(safeChild(runDir, FRAMES_DIR), aligned.frame.file);
       const destinationName = baselineFrameFileName(
         aligned.index,
         aligned.stepId,
         aligned.frame.file,
       );
-      const destination = join(framesDir, destinationName);
+      const destination = safeChild(framesDir, destinationName);
       const bytes = copyFrameAtomic(source, destination);
       createdPaths.push(destination);
       const image = await loadRgbImage(source);
@@ -342,7 +348,7 @@ export async function createBaseline(
     };
     const manifest: DriftBaseline = { ...body, digest: baselineDigest(body) };
     validateBaseline(manifest);
-    const manifestPath = join(outDir, BASELINE_FILE);
+    const manifestPath = safeChild(outDir, BASELINE_FILE);
     writeFileAtomic(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
     createdPaths.push(manifestPath);
     return manifest;
@@ -699,29 +705,33 @@ function sameFile(a: string, b: string): boolean {
 }
 
 function snapshotBaseline(baselineDir: string, destination: string): void {
+  baselineDir = safeRoot(baselineDir);
+  destination = safeRoot(destination);
   rejectLink(destination, 'Baseline backup path');
   rejectLink(dirname(destination), 'Baseline backup parent');
   ensureRealDirectory(dirname(destination));
   rmSync(destination, { recursive: true, force: true });
   mkdirSync(destination);
-  copyFileSync(join(baselineDir, BASELINE_FILE), join(destination, BASELINE_FILE));
-  const framesDir = join(baselineDir, FRAMES_DIR);
+  copyFileSync(safeChild(baselineDir, BASELINE_FILE), safeChild(destination, BASELINE_FILE));
+  const framesDir = safeChild(baselineDir, FRAMES_DIR);
   if (existsSync(framesDir)) {
     assertRealDirectory(framesDir, 'baseline.unsafe-path', 'Baseline frames directory');
-    cpSync(framesDir, join(destination, FRAMES_DIR), { recursive: true });
+    cpSync(framesDir, safeChild(destination, FRAMES_DIR), { recursive: true });
   }
 }
 
 function restoreSnapshot(snapshotDir: string, baselineDir: string): void {
-  const framesDir = join(baselineDir, FRAMES_DIR);
+  snapshotDir = safeRoot(snapshotDir);
+  baselineDir = safeRoot(baselineDir);
+  const framesDir = safeChild(baselineDir, FRAMES_DIR);
   rejectLink(framesDir, 'Baseline frames directory');
   rmSync(framesDir, { recursive: true, force: true });
-  const snapshotFrames = join(snapshotDir, FRAMES_DIR);
+  const snapshotFrames = safeChild(snapshotDir, FRAMES_DIR);
   if (existsSync(snapshotFrames)) {
     assertRealDirectory(snapshotFrames, 'baseline.unsafe-path', 'Baseline backup frames');
     cpSync(snapshotFrames, framesDir, { recursive: true });
   }
-  copyFileSync(join(snapshotDir, BASELINE_FILE), join(baselineDir, BASELINE_FILE));
+  copyFileSync(safeChild(snapshotDir, BASELINE_FILE), safeChild(baselineDir, BASELINE_FILE));
 }
 
 function mergeMetadataForAccept(
@@ -778,7 +788,8 @@ export async function acceptBaseline(
       'Accepting a baseline needs an explicit reviewer name (--reviewer).',
     );
   }
-  const baselineDir = resolve(baselineDirInput);
+  const baselineDir = safeRoot(baselineDirInput);
+  candidateRunDir = safeRoot(candidateRunDir);
   const baseline = readBaseline(baselineDir);
   readReviewLog(baselineDir); // Fail before changing anything if the log is corrupt.
   if (sameFile(baselineDir, candidateRunDir)) {
@@ -852,13 +863,14 @@ export async function acceptBaseline(
     snapshotBaseline(baselineDir, backupRoot);
 
     try {
-      rmSync(join(baselineDir, FRAMES_DIR), { recursive: true, force: true });
-      const nextFrames = join(staging, 'merged', FRAMES_DIR);
+      const baselineFramesDir = safeChild(baselineDir, FRAMES_DIR);
+      rmSync(baselineFramesDir, { recursive: true, force: true });
+      const nextFrames = safeChild(staging, 'merged', FRAMES_DIR);
       if (existsSync(nextFrames)) {
-        cpSync(nextFrames, join(baselineDir, FRAMES_DIR), { recursive: true });
+        cpSync(nextFrames, baselineFramesDir, { recursive: true });
       }
       const nextManifest = `${JSON.stringify(mergedNext, null, 2)}\n`;
-      writeFileAtomic(join(baselineDir, BASELINE_FILE), nextManifest);
+      writeFileAtomic(safeChild(baselineDir, BASELINE_FILE), nextManifest);
     } catch (error) {
       restoreSnapshot(backupRoot, baselineDir);
       throw error;
@@ -912,11 +924,12 @@ export async function acceptBaseline(
 }
 
 function hasBackup(baselineDir: string): boolean {
-  return existsSync(join(baselineDir, BACKUP_DIR, BASELINE_FILE));
+  baselineDir = safeRoot(baselineDir);
+  return existsSync(safeChild(baselineDir, BACKUP_DIR, BASELINE_FILE));
 }
 
 export function hasBaselineBackup(baselineDir: string): boolean {
-  return hasBackup(resolve(baselineDir));
+  return hasBackup(safeRoot(baselineDir));
 }
 
 /**
@@ -927,21 +940,21 @@ export async function rollbackBaseline(
   baselineDirInput: string,
   options: RollbackBaselineOptions = {},
 ): Promise<RollbackBaselineResult> {
-  const baselineDir = resolve(baselineDirInput);
+  const baselineDir = safeRoot(baselineDirInput);
   const current = readBaseline(baselineDir);
   readReviewLog(baselineDir); // Fail before changing anything if the log is corrupt.
-  const backupRoot = join(baselineDir, BACKUP_DIR);
+  const backupRoot = safeChild(baselineDir, BACKUP_DIR);
   if (!hasBackup(baselineDir)) {
     throw new DriftError(
       'baseline.no-backup',
       `No previous baseline backup exists at ${backupRoot}.`,
     );
   }
-  rejectLink(join(baselineDir, 'backup'), 'Baseline backup directory');
+  rejectLink(safeChild(baselineDir, 'backup'), 'Baseline backup directory');
   assertRealDirectory(backupRoot, 'baseline.unsafe-path', 'Baseline backup directory');
-  const backupManifest = join(backupRoot, BASELINE_FILE);
+  const backupManifest = safeChild(backupRoot, BASELINE_FILE);
   assertRegularFile(backupManifest, 'baseline.backup-invalid', 'Baseline backup manifest');
-  const backupFrames = join(backupRoot, FRAMES_DIR);
+  const backupFrames = safeChild(backupRoot, FRAMES_DIR);
   if (existsSync(backupFrames)) {
     assertRealDirectory(backupFrames, 'baseline.unsafe-path', 'Baseline backup frames');
   }
@@ -966,8 +979,9 @@ export async function rollbackBaseline(
       restoreSnapshot(join(baselineDir, BACKUP_DIR), baselineDir);
       throw error;
     }
-    rmSync(join(baselineDir, BACKUP_DIR), { recursive: true, force: true });
-    const backupParent = dirname(join(baselineDir, BACKUP_DIR));
+    const backupRootForCleanup = safeChild(baselineDir, BACKUP_DIR);
+    rmSync(backupRootForCleanup, { recursive: true, force: true });
+    const backupParent = dirname(backupRootForCleanup);
     if (existsSync(backupParent) && readdirSync(backupParent).length === 0) {
       rmSync(backupParent, { recursive: true, force: true });
     }
@@ -990,10 +1004,11 @@ export async function rollbackBaseline(
 
 /** List the frame files currently stored in a baseline directory. */
 export function listBaselineFrames(baselineDir: string): string[] {
-  const framesDir = join(baselineDir, FRAMES_DIR);
+  baselineDir = safeRoot(baselineDir);
+  const framesDir = safeChild(baselineDir, FRAMES_DIR);
   if (!existsSync(framesDir)) return [];
   assertRealDirectory(framesDir, 'baseline.unsafe-path', 'Baseline frames directory');
   return readdirSync(framesDir)
-    .filter((name) => !lstatSync(join(framesDir, name)).isSymbolicLink())
+    .filter((name) => !lstatSync(safeChild(framesDir, name)).isSymbolicLink())
     .sort();
 }

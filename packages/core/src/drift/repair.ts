@@ -9,10 +9,11 @@
  */
 
 import { existsSync, lstatSync, readFileSync, unlinkSync } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname } from 'node:path';
 import { projectSchema } from '@journey/protocol';
 import { redactDiagnosticText } from '../replay/failure.js';
 import { assertRegularFile, ensureRealDirectory, readRun, writeFileAtomic } from './run.js';
+import { safeChild, safeRoot } from './paths.js';
 import { projectDigest, normalizeOptionalString, projectIdentity } from './manifest.js';
 import {
   DRIFT_REPAIR_HISTORY_KIND,
@@ -60,7 +61,7 @@ function sanitizeOutcome(outcome: DriftStepOutcome): DriftStepOutcome {
 }
 
 function readProjectDocument(projectPath: string): Record<string, unknown> {
-  const resolved = resolve(projectPath);
+  const resolved = safeRoot(projectPath);
   if (!existsSync(resolved)) {
     throw new DriftError('repair.project-not-found', `Project file not found: ${resolved}`);
   }
@@ -274,6 +275,7 @@ function validateProposal(value: unknown): DriftRepairProposal {
 }
 
 function readHistory(path: string): DriftRepairHistoryLog {
+  path = safeRoot(path);
   const empty: DriftRepairHistoryLog = {
     schemaVersion: 1,
     kind: DRIFT_REPAIR_HISTORY_KIND,
@@ -322,7 +324,7 @@ function readHistory(path: string): DriftRepairHistoryLog {
 
 /** Path of the repair history log stored next to a project. */
 export function repairHistoryPath(projectPath: string): string {
-  return `${resolve(projectPath)}.repairs.json`;
+  return `${safeRoot(projectPath)}.repairs.json`;
 }
 
 /** Read the append-only repair history for a project (an empty log when absent). */
@@ -340,7 +342,8 @@ export function applyRepairProposal(
   options: ApplyRepairOptions,
 ): ApplyRepairResult {
   const proposal = validateProposal(proposalInput);
-  const projectPath = resolve(projectPathInput);
+  const projectPath = safeRoot(projectPathInput);
+  const outPath = safeRoot(options.outPath);
   const document = readProjectDocument(projectPath);
   const currentDigest = projectDigest(document);
   if (currentDigest !== proposal.sourceProjectDigest) {
@@ -387,7 +390,6 @@ export function applyRepairProposal(
     );
   }
 
-  const outPath = resolve(options.outPath);
   if (existsSync(outPath)) {
     const stats = lstatSync(outPath);
     if (stats.isSymbolicLink()) {
@@ -405,11 +407,11 @@ export function applyRepairProposal(
   }
   ensureRealDirectory(dirname(outPath), 'repair.unsafe-path');
   const now = options.now ?? new Date();
-  const inPlace = resolve(projectPath) === outPath;
+  const inPlace = projectPath === outPath;
   let backupPath: string | null = null;
   if (existsSync(outPath)) {
     const stamp = now.toISOString().replace(/[:.]/g, '-');
-    backupPath = join(dirname(outPath), `${basename(outPath)}.pre-repair-${stamp}.bak`);
+    backupPath = safeChild(dirname(outPath), `${basename(outPath)}.pre-repair-${stamp}.bak`);
     writeFileAtomic(backupPath, readFileSync(outPath));
   }
   writeFileAtomic(outPath, `${JSON.stringify(nextDocument, null, 2)}\n`);
@@ -472,7 +474,7 @@ export function undoLastRepair(
   projectPathInput: string,
   options: UndoRepairOptions = {},
 ): UndoRepairResult {
-  const projectPath = resolve(projectPathInput);
+  const projectPath = safeRoot(projectPathInput);
   const document = readProjectDocument(projectPath);
   const currentDigest = projectDigest(document);
   const historyPath = repairHistoryPath(projectPath);
@@ -506,7 +508,7 @@ export function undoLastRepair(
         'Repair backup name is not a plain file name.',
       );
     }
-    const backupPath = join(dirname(projectPath), last.backupFile);
+    const backupPath = safeChild(dirname(projectPath), last.backupFile);
     assertRegularFile(backupPath, 'repair.unsafe-path', 'Repair backup');
     const backupText = readFileSync(backupPath, 'utf8');
     let restoredDocument: unknown;

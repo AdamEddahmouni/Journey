@@ -15,3 +15,4 @@ export * from './candidates.js';
 export * from './repair.js';
 export * from './regeneration.js';
 export * from './visual.js';
+export * from './paths.js';
