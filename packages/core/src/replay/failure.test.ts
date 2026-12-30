@@ -166,7 +166,7 @@ describe('structured run failures', () => {
       action: 'navigate',
       url: rawUrl,
     } as const satisfies JourneyStep;
-    const message = `page.goto failed for ${rawUrl} with Bearer CANARY_BEARER_TOKEN and sk-CANARY1234567890, user alice@example.test at /home/alice/private/notes.txt, key=ACC-123456789`;
+    const message = `page.goto failed for ${rawUrl} with Bearer CANARY_BEARER_TOKEN and sk-CANARY1234567890, user alice@example.test at /home/alice/private/notes.txt, reference ACC-123456789`;
     const failure = describeRunFailure(new Error(message), {
       stage: 'capture',
       step: { index: 0, step: navigateStep },

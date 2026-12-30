@@ -1,0 +1,6 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Synthetic redaction canaries in failure diagnostic tests"
+paths = ['''^packages/core/src/replay/failure\.test\.ts$''']

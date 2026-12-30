@@ -3,13 +3,12 @@ import { spawn, spawnSync } from 'node:child_process';
 import {
   createReadStream,
   existsSync,
-  lstatSync,
   readFileSync,
   readdirSync,
   realpathSync,
   statSync,
 } from 'node:fs';
-import { basename, extname, isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import rateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
@@ -734,11 +733,11 @@ export async function createStudioServer(
   app.post<{ Params: { id: string } }>('/api/sessions/:id/open', async (request, reply) => {
     const id = request.params.id;
     if (!RUN_ID_PATTERN.test(id)) return reply.code(400).send({ error: 'Invalid session id.' });
-    const runDir = resolve(runsDir, id);
     // Session files can be symlinks or junctions too: resolve them through the
     // same containment check as stored browser projects.
     const sessionPath = containedRunFile(runsDir, id, 'session.json');
     if (sessionPath === null) return reply.code(404).send({ error: 'Session not found.' });
+    const runDir = dirname(sessionPath);
     try {
       const projectPath = containedRunFile(runsDir, id, 'demo.journey.json');
       if (projectPath !== null) {
@@ -1032,15 +1031,22 @@ const SERVED_MEDIA_EXTENSIONS = new Set(['.mp4', '.webm', '.gif']);
  */
 function containedRunFile(runsDir: string, id: string, name: string): string | null {
   if (!RUN_ID_PATTERN.test(id)) return null;
-  const runDir = resolve(runsDir, id);
   try {
     const realRunsDir = realpathSync(runsDir);
-    if (!lstatSync(runDir).isDirectory()) return null;
+    // Find the run and file by scanning real directory entries instead of
+    // joining a request value into a path, and reject links before reading.
+    const runEntry = readdirSync(realRunsDir, { withFileTypes: true }).find(
+      (entry) => entry.name === id && entry.isDirectory() && !entry.isSymbolicLink(),
+    );
+    if (runEntry === undefined) return null;
+    const runDir = join(realRunsDir, runEntry.name);
     const realRunDir = realpathSync(runDir);
-    if (relative(realRunsDir, realRunDir) !== id) return null;
-    const candidate = join(runDir, name);
-    if (!lstatSync(candidate).isFile()) return null;
-    const realFile = realpathSync(candidate);
+    if (relative(realRunsDir, realRunDir) !== runEntry.name) return null;
+    const fileEntry = readdirSync(runDir, { withFileTypes: true }).find(
+      (entry) => entry.name === name && entry.isFile() && !entry.isSymbolicLink(),
+    );
+    if (fileEntry === undefined) return null;
+    const realFile = realpathSync(join(runDir, fileEntry.name));
     if (relative(realRunDir, realFile) !== name) return null;
     return realFile;
   } catch {
