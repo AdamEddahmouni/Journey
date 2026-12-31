@@ -1,7 +1,12 @@
 /** Scene thumbnails, playhead preview and composed preview helpers (pure). */
 
 import type { Presentation } from '@journey/protocol';
-import type { ExportSettingArea, PreviewCaptionCheck, PreviewFrameResponse } from '@shared/types';
+import type {
+  ClipCleanupResponse,
+  ExportSettingArea,
+  PreviewCaptionCheck,
+  PreviewFrameResponse,
+} from '@shared/types';
 
 export interface PreviewFrame {
   file: string;
@@ -247,6 +252,28 @@ export function clipRangeForScene(
   endMs = clamp(Math.round(endMs), startMs + 1, durationMs);
   const length = endMs - startMs;
   return length >= MIN_CLIP_MS && length <= MAX_CLIP_MS ? { startMs, endMs } : null;
+}
+
+/** Human-readable size for clip cleanup messages. */
+export function formatClipBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  if (bytes < 1024) return `${Math.round(bytes)} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/** Plain-language summary of a clip cleanup result. */
+export function clipCleanupMessage(result: ClipCleanupResponse): string {
+  const removedNoun = result.removed === 1 ? 'clip' : 'clips';
+  const failedNoun = result.failed === 1 ? 'clip' : 'clips';
+  const parts: string[] = [];
+  if (result.removed > 0) {
+    parts.push(`Removed ${result.removed} ${removedNoun} (${formatClipBytes(result.bytes)}).`);
+  }
+  if (result.failed > 0) {
+    parts.push(`${result.failed} ${failedNoun} could not be removed.`);
+  }
+  return parts.length > 0 ? parts.join(' ') : 'No exported clips to remove.';
 }
 
 /** Run-clock clip range for the transition active in a composed preview frame. */

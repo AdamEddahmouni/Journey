@@ -7,6 +7,7 @@ import {
   type JourneyStep,
 } from '@journey/protocol';
 import type {
+  ClipCleanupResponse,
   CreateRunResponse,
   ExportResponse,
   HealthCapabilities,
@@ -395,6 +396,29 @@ export default function App() {
       startJob('export', response.jobId);
     } catch (cause) {
       setError(errorMessage(cause));
+    }
+  };
+
+  const cleanupClips = async (runId: string): Promise<ClipCleanupResponse> => {
+    setError(null);
+    try {
+      const result = await postJson<ClipCleanupResponse>(
+        `/api/runs/${encodeURIComponent(runId)}/clips/cleanup`,
+        {},
+      );
+      // A deleted clip can no longer play in the video panel. Keep the panel
+      // when every removal failed, so the displayed clip stays available.
+      if (result.removed > 0) {
+        setVideoUrl((current) =>
+          current !== null && current.startsWith(`/api/runs/${encodeURIComponent(runId)}/clips/`)
+            ? null
+            : current,
+        );
+      }
+      return result;
+    } catch (cause) {
+      setError(errorMessage(cause));
+      throw cause;
     }
   };
 
@@ -915,6 +939,7 @@ export default function App() {
                   exportFormat={exportFormat}
                   onReExport={(runId) => void startExport(runId)}
                   onExportClip={(clip) => void startClipExport(clip)}
+                  onCleanupClips={(runId) => cleanupClips(runId)}
                   exporting={jobRunning}
                   exportStateKey={exportRefresh}
                   runId={previewRunId}

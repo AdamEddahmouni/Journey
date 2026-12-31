@@ -1,10 +1,13 @@
 import type { Presentation } from '@journey/protocol';
 import type {
+  ClipCleanupResponse,
+  ExportedClipSummary,
   ExportStateRequest,
   ExportStateResponse,
   PreviewFrameResponse,
   PreviewFramesRequest,
   PreviewFramesResponse,
+  RunClipsResponse,
   RunFramesResponse,
 } from '@shared/types';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -13,10 +16,12 @@ import {
   PREVIEW_CACHE_LIMIT,
   PREVIEW_SLOT_MS,
   captionCheckMessages,
+  clipCleanupMessage,
   clipRangeForScene,
   clipRangeForTransition,
   containRectPercent,
   exportChangeLabels,
+  formatClipBytes,
   linkRecordedScenes,
   nearestCachedPreviewTime,
   nearestPreviewFrame,
@@ -418,9 +423,9 @@ interface FrameState {
  * pre-renders ahead and caches frames for the current settings; scrubbing back
  * is instant. The preview can be compared with the recorded frame, shows
  * safe-area guides and caption fit checks, reports edits that are not exported
- * yet with a one-click re-export, and exports the current scene or transition
- * as a short clip. If composition fails, the matching recorded frame is shown
- * instead with the reason.
+ * yet with a one-click re-export, exports the current scene or transition as
+ * a short clip, and can remove old exported clips from the run. If composition
+ * fails, the matching recorded frame is shown instead with the reason.
  *
  * The playhead and scene thumbnails share the timeline's planning clock;
  * frames are matched by recorded scene span when the run carries scene labels,
@@ -443,6 +448,7 @@ export function ScenePreview({
   exportFormat,
   onReExport,
   onExportClip,
+  onCleanupClips,
   exporting = false,
   exportStateKey = 0,
 }: {
@@ -469,6 +475,8 @@ export function ScenePreview({
   onReExport?: ((runId: string) => void) | undefined;
   /** Export a run-clock clip range as a short video. */
   onExportClip?: ((clip: { startMs: number; endMs: number }) => void) | undefined;
+  /** Remove exported clips for the linked run; the main video stays. */
+  onCleanupClips?: ((runId: string) => Promise<ClipCleanupResponse>) | undefined;
   /** True while an export job runs; clip and re-export actions wait. */
   exporting?: boolean | undefined;
   /** Bumped when an export finishes, so the export-state check runs again. */
@@ -625,6 +633,96 @@ export function ScenePreview({
     format: exportFormat,
     refreshKey: exportStateKey,
   });
+  const [runClips, setRunClips] = useState<ExportedClipSummary[]>([]);
+  const [clipsTotalBytes, setClipsTotalBytes] = useState(0);
+  const [clipsRefresh, setClipsRefresh] = useState(0);
+  const [confirmCleanup, setConfirmCleanup] = useState(false);
+  const [cleanupBusy, setCleanupBusy] = useState(false);
+  const [cleanupMessage, setCleanupMessage] = useState<string | null>(null);
+  const activeRunId = useRef(runId);
+  activeRunId.current = runId;
+  const cleanupButtonRef = useRef<HTMLButtonElement | null>(null);
+  const keepButtonRef = useRef<HTMLButtonElement | null>(null);
+  const cleanupStatusRef = useRef<HTMLSpanElement | null>(null);
+  const wasConfirming = useRef(false);
+
+  useEffect(() => {
+    if (!linked || !runId) {
+      setRunClips([]);
+      setClipsTotalBytes(0);
+      return;
+    }
+    const controller = new AbortController();
+    void api<RunClipsResponse>(`/api/runs/${encodeURIComponent(runId)}/clips`, {
+      signal: controller.signal,
+    })
+      .then((payload) => {
+        if (controller.signal.aborted) return;
+        const clips = Array.isArray(payload.clips)
+          ? payload.clips.filter(
+              (clip) =>
+                clip !== null &&
+                typeof clip === 'object' &&
+                typeof clip.file === 'string' &&
+                typeof clip.bytes === 'number' &&
+                Number.isFinite(clip.bytes),
+            )
+          : [];
+        setRunClips(clips);
+        setClipsTotalBytes(
+          typeof payload.totalBytes === 'number' && Number.isFinite(payload.totalBytes)
+            ? payload.totalBytes
+            : clips.reduce((sum, clip) => sum + clip.bytes, 0),
+        );
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setRunClips([]);
+          setClipsTotalBytes(0);
+        }
+      });
+    return () => controller.abort();
+  }, [linked, runId, exportStateKey, clipsRefresh]);
+
+  useEffect(() => {
+    setConfirmCleanup(false);
+    setCleanupBusy(false);
+    setCleanupMessage(null);
+  }, [runId]);
+
+  useEffect(() => {
+    setCleanupMessage(null);
+  }, [exportStateKey]);
+
+  // The cleanup button and its confirmation buttons replace each other: move
+  // focus deliberately so keyboard and screen-reader users do not lose it.
+  useEffect(() => {
+    if (confirmCleanup) {
+      keepButtonRef.current?.focus();
+    } else if (wasConfirming.current) {
+      if (cleanupMessage !== null) cleanupStatusRef.current?.focus();
+      else cleanupButtonRef.current?.focus();
+    }
+    wasConfirming.current = confirmCleanup;
+  }, [confirmCleanup, cleanupMessage]);
+
+  const removeClips = async (targetRunId: string) => {
+    if (!onCleanupClips) return;
+    setCleanupBusy(true);
+    setCleanupMessage(null);
+    try {
+      const result = await onCleanupClips(targetRunId);
+      if (activeRunId.current !== targetRunId) return;
+      setCleanupMessage(clipCleanupMessage(result));
+      setConfirmCleanup(false);
+      setClipsRefresh((value) => value + 1);
+    } catch (cause) {
+      if (activeRunId.current !== targetRunId) return;
+      setCleanupMessage(errorMessage(cause));
+    } finally {
+      if (activeRunId.current === targetRunId) setCleanupBusy(false);
+    }
+  };
 
   const clipDurationMs = composedFrame?.durationMs ?? recordedDurationMs;
   const sceneClip = useMemo(
@@ -873,6 +971,65 @@ export function ScenePreview({
             >
               {`Export transition clip (${formatTime(transitionClip.endMs - transitionClip.startMs)})`}
             </button>
+          )}
+        </div>
+      )}
+
+      {linked && runId && onCleanupClips && (runClips.length > 0 || cleanupMessage !== null) && (
+        <div
+          role="group"
+          aria-label="Exported clip cleanup"
+          className="flex flex-wrap items-center gap-1.5 text-[11px]"
+        >
+          {runClips.length > 0 &&
+            (confirmCleanup ? (
+              <>
+                <span role="alert" className="text-warning">
+                  {`Remove ${runClips.length} exported ${runClips.length === 1 ? 'clip' : 'clips'} (${formatClipBytes(clipsTotalBytes)})? The main video and export record stay.`}
+                </span>
+                <button
+                  type="button"
+                  className={previewToggleBase}
+                  disabled={exporting || cleanupBusy}
+                  onClick={() => void removeClips(runId)}
+                >
+                  {cleanupBusy ? 'Removing...' : 'Remove clips'}
+                </button>
+                <button
+                  ref={keepButtonRef}
+                  type="button"
+                  className={previewToggleBase}
+                  disabled={cleanupBusy}
+                  onClick={() => setConfirmCleanup(false)}
+                >
+                  Keep
+                </button>
+              </>
+            ) : (
+              <button
+                ref={cleanupButtonRef}
+                type="button"
+                className={previewToggleBase}
+                disabled={exporting}
+                aria-label={`Clean up exported clips for run ${runId}`}
+                title="Remove old exported clips from this run. The main video and last-export record stay."
+                onClick={() => {
+                  setCleanupMessage(null);
+                  setConfirmCleanup(true);
+                }}
+              >
+                {`Clean up clips (${runClips.length})`}
+              </button>
+            ))}
+          {cleanupMessage !== null && (
+            <span
+              ref={cleanupStatusRef}
+              role="status"
+              tabIndex={-1}
+              className="text-muted focus:outline-none"
+            >
+              {cleanupMessage}
+            </span>
           )}
         </div>
       )}

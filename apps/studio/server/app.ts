@@ -53,6 +53,7 @@ import {
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type {
+  ClipCleanupResponse,
   CreateRunRequest,
   CreateRunResponse,
   ExportClipRequest,
@@ -69,6 +70,7 @@ import type {
   PreviewFrameResponse,
   PreviewFramesRequest,
   PreviewFramesResponse,
+  RunClipsResponse,
   RunFramesResponse,
   RunSummary,
   SessionSummary,
@@ -80,6 +82,7 @@ import {
   StudioBatchNotFoundError,
   StudioBatchValidationError,
 } from './batches.js';
+import { cleanupRunClips, listRunClips, resolveRunClip, resolveRunDirectory } from './clips.js';
 import { registerDriftRoutes } from './drift.js';
 import { JobManager, type Job } from './jobs.js';
 import { ProjectStore } from './projects.js';
@@ -580,13 +583,50 @@ export async function createStudioServer(
     },
   );
 
+  app.get<{ Params: { id: string } }>(
+    '/api/runs/:id/clips',
+    { config: { rateLimit: fileRouteRateLimit } },
+    (request, reply) => {
+      const manifest = findRun(request.params.id);
+      if (!manifest) return reply.code(404).send({ error: 'Run not found.' });
+      const response: RunClipsResponse = listRunClips(
+        runsDir,
+        manifest.id,
+        resolveRunVideo(runsDir, manifest),
+      );
+      return reply.header('cache-control', 'no-store').send(response);
+    },
+  );
+
+  app.post<{ Params: { id: string } }>(
+    '/api/runs/:id/clips/cleanup',
+    { config: { rateLimit: fileRouteRateLimit } },
+    (request, reply) => {
+      const manifest = findRun(request.params.id);
+      if (!manifest) return reply.code(404).send({ error: 'Run not found.' });
+      // A clip can be writing its output file while a cleanup runs: wait so
+      // cleanup never removes an export that is still in progress.
+      if (jobs.runningJobs().some((job) => job.kind === 'export')) {
+        return reply
+          .code(409)
+          .send({ error: 'Wait for the running export to finish before cleaning up clips.' });
+      }
+      const response: ClipCleanupResponse = cleanupRunClips(
+        runsDir,
+        manifest.id,
+        resolveRunVideo(runsDir, manifest),
+      );
+      return reply.header('cache-control', 'no-store').send(response);
+    },
+  );
+
   app.get<{ Params: { id: string; file: string } }>(
     '/api/runs/:id/clips/:file',
     { config: { rateLimit: fileRouteRateLimit } },
     (request, reply) => {
       const manifest = findRun(request.params.id);
       if (!manifest) return reply.code(404).send({ error: 'Run not found.' });
-      const clipPath = resolveRunClip(runsDir, manifest, request.params.file);
+      const clipPath = resolveRunClip(runsDir, manifest.id, request.params.file);
       if (!clipPath) return reply.code(404).send({ error: 'Clip not found.' });
       return sendVideo(request, reply, clipPath);
     },
@@ -1341,22 +1381,16 @@ const SERVED_MEDIA_EXTENSIONS = new Set(['.mp4', '.webm', '.gif']);
  */
 function containedRunFile(runsDir: string, id: string, name: string): string | null {
   if (!RUN_ID_PATTERN.test(id)) return null;
+  // Find the file by scanning real directory entries instead of joining a
+  // request value into a path, and reject links before reading.
+  const realRunDir = resolveRunDirectory(runsDir, id);
+  if (realRunDir === null) return null;
   try {
-    const realRunsDir = realpathSync(runsDir);
-    // Find the run and file by scanning real directory entries instead of
-    // joining a request value into a path, and reject links before reading.
-    const runEntry = readdirSync(realRunsDir, { withFileTypes: true }).find(
-      (entry) => entry.name === id && entry.isDirectory() && !entry.isSymbolicLink(),
-    );
-    if (runEntry === undefined) return null;
-    const runDir = join(realRunsDir, runEntry.name);
-    const realRunDir = realpathSync(runDir);
-    if (relative(realRunsDir, realRunDir) !== runEntry.name) return null;
-    const fileEntry = readdirSync(runDir, { withFileTypes: true }).find(
+    const fileEntry = readdirSync(realRunDir, { withFileTypes: true }).find(
       (entry) => entry.name === name && entry.isFile() && !entry.isSymbolicLink(),
     );
     if (fileEntry === undefined) return null;
-    const realFile = realpathSync(join(runDir, fileEntry.name));
+    const realFile = realpathSync(join(realRunDir, fileEntry.name));
     if (relative(realRunDir, realFile) !== name) return null;
     return realFile;
   } catch {
@@ -1497,33 +1531,6 @@ function readCompositionDurationMs(
   } catch {
     return undefined;
   }
-}
-
-/** Output clip names produced by `exportRun`; one plain path segment. */
-const CLIP_FILE_PATTERN = /^clip-[A-Za-z0-9._-]+\.(mp4|webm|gif)$/;
-
-/** Resolve an exported clip inside a run directory, refusing traversal and links. */
-function resolveRunClip(runsDir: string, manifest: RunManifest, file: string): string | null {
-  if (!CLIP_FILE_PATTERN.test(file) || !RUN_ID_PATTERN.test(manifest.id)) return null;
-  const runDir = resolve(runsDir, manifest.id);
-  const candidate = resolve(runDir, file);
-  let realRunDir: string;
-  let realCandidate: string;
-  try {
-    realRunDir = realpathSync(runDir);
-    realCandidate = realpathSync(candidate);
-  } catch {
-    return null;
-  }
-  const relativePath = relative(realRunDir, realCandidate);
-  if (relativePath === '' || relativePath.startsWith('..') || isAbsolute(relativePath)) return null;
-  if (!SERVED_MEDIA_EXTENSIONS.has(extname(realCandidate).toLowerCase())) return null;
-  try {
-    if (!statSync(realCandidate).isFile()) return null;
-  } catch {
-    return null;
-  }
-  return realCandidate;
 }
 
 function resolveRunVideo(runsDir: string, manifest: RunManifest): string | null {
