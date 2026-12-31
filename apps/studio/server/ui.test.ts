@@ -430,7 +430,7 @@ describe.skipIf(!hasUi)('Studio UI', () => {
     });
   }, 120_000);
 
-  it('caches and prefetches composed preview frames during playback', async () => {
+  it('supports compare, guides, caption checks and prefetch cache', async () => {
     const runId = 'run-preview-tools';
     const runDir = join(directory, 'runs', runId);
     mkdirSync(join(runDir, 'frames'), { recursive: true });
@@ -515,8 +515,10 @@ describe.skipIf(!hasUi)('Studio UI', () => {
       await page.getByRole('button', { name: `Open project of run ${runId}` }).click();
       await poll(() => page.getByLabel('Project name').inputValue()).toBe('Preview tools project');
 
+      const preview = page.getByLabel('Playback preview');
       const composedImage = () =>
         page.locator('img[aria-label="Playhead preview frame"][data-preview-kind="composed"]');
+      const previewText = async () => (await preview.textContent()) ?? '';
       const range = page.getByLabel('Timeline position');
       const setRange = async (value: number) => {
         await range.evaluate((node, next) => {
@@ -548,6 +550,43 @@ describe.skipIf(!hasUi)('Studio UI', () => {
       await poll(() => requests.some((entry) => (entry.timesMs?.length ?? 0) > 1)).toBe(true);
       await page.getByRole('button', { name: 'Pause timeline' }).click();
       await poll(() => composedImage().count()).toBe(1);
+
+      // Safe-area guides and the recorded comparison view are opt-in toggles.
+      await page.getByRole('button', { name: 'Safe-area guides' }).click();
+      await poll(() => preview.locator('[data-safe-area="action"]').count()).toBe(1);
+      expect(await preview.locator('[data-safe-area="title"]').count()).toBe(1);
+      await page.getByRole('button', { name: 'Safe-area guides' }).click();
+      await poll(() => preview.locator('[data-safe-area="action"]').count()).toBe(0);
+
+      await page.getByRole('button', { name: 'Compare with recorded' }).click();
+      await poll(() => preview.locator('[data-compare="split"]').count()).toBe(1);
+      expect(await preview.locator('img[aria-label="Recorded comparison frame"]').count()).toBe(1);
+      expect(await composedImage().count()).toBe(1);
+      await page.getByRole('button', { name: 'Compare with recorded' }).click();
+      await poll(() => preview.locator('[data-compare="split"]').count()).toBe(0);
+
+      // Caption checks report truncated text and clear when it fits.
+      await page.getByRole('button', { name: 'Thumbnail Intro: seek to 0:00.0' }).click();
+      await page.getByRole('button', { name: 'Add caption' }).click();
+      await poll(() => page.getByLabel('Caption 1 text').count()).toBe(1);
+      await page
+        .getByLabel('Caption 1 text')
+        .fill(
+          'This caption is much too long to fit on one line and will be cut off in the exported video. '.repeat(
+            2,
+          ),
+        );
+      await page.getByLabel('Caption 1 start').fill('0');
+      await page.getByLabel('Caption 1 duration').fill('2000');
+      await setRange(500);
+      await poll(async () => (await previewText()).includes('Caption cut off in the export')).toBe(
+        true,
+      );
+      await page.getByLabel('Caption 1 text').fill('Short caption');
+      await poll(async () =>
+        (await previewText()).includes('Caption fits the title-safe area'),
+      ).toBe(true);
+      await poll(() => preview.getByLabel('Caption checks').count()).toBe(1);
     } finally {
       page.off('request', onRequest);
     }

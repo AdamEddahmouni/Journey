@@ -1,7 +1,7 @@
 /** Scene thumbnails, playhead preview and composed preview helpers (pure). */
 
 import type { Presentation } from '@journey/protocol';
-import type { PreviewFrameResponse } from '@shared/types';
+import type { PreviewCaptionCheck, PreviewFrameResponse } from '@shared/types';
 
 export interface PreviewFrame {
   file: string;
@@ -177,6 +177,30 @@ export function previewPrefetchTimes(
   return times;
 }
 
+/**
+ * Where an object contained in a box sits, as percentages of the box. Used to
+ * align preview safe-area guides with the stage image on any aspect ratio.
+ */
+export function containRectPercent(
+  boxAspect: number,
+  stageAspect: number,
+): { left: number; top: number; width: number; height: number } {
+  if (
+    !Number.isFinite(boxAspect) ||
+    !Number.isFinite(stageAspect) ||
+    boxAspect <= 0 ||
+    stageAspect <= 0
+  ) {
+    return { left: 0, top: 0, width: 100, height: 100 };
+  }
+  if (stageAspect > boxAspect) {
+    const height = (boxAspect / stageAspect) * 100;
+    return { left: 0, top: (100 - height) / 2, width: 100, height };
+  }
+  const width = (stageAspect / boxAspect) * 100;
+  return { left: (100 - width) / 2, top: 0, width, height: 100 };
+}
+
 /** Nearest cached frame time, preferring the earlier time on a tie. */
 export function nearestCachedPreviewTime(
   times: readonly number[],
@@ -193,6 +217,41 @@ export function nearestCachedPreviewTime(
     }
   }
   return best !== null && bestDistance <= maxDistanceMs ? best : null;
+}
+
+/** One caption fit or safe-area check shown under the preview. */
+export interface CaptionCheckMessage {
+  id: string;
+  severity: 'ok' | 'warning';
+  message: string;
+}
+
+/** Turn server-measured caption checks into short review messages. */
+export function captionCheckMessages(
+  captions: readonly PreviewCaptionCheck[],
+): CaptionCheckMessage[] {
+  return captions.map((caption) => {
+    const label = clipCaption(caption.text);
+    if (!caption.fits) {
+      return {
+        id: caption.id,
+        severity: 'warning',
+        message: `Caption cut off in the export: "${label}". Shorten it to fit.`,
+      };
+    }
+    if (!caption.insideTitleSafe) {
+      return {
+        id: caption.id,
+        severity: 'warning',
+        message: `Caption outside the title-safe area: "${label}". Move it inward.`,
+      };
+    }
+    return {
+      id: caption.id,
+      severity: 'ok',
+      message: `Caption fits the title-safe area: "${label}".`,
+    };
+  });
 }
 
 /** One applied edit shown under the preview, with its current value. */

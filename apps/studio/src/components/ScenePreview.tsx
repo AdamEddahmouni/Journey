@@ -10,6 +10,8 @@ import { api } from '@/lib/api';
 import {
   PREVIEW_CACHE_LIMIT,
   PREVIEW_SLOT_MS,
+  captionCheckMessages,
+  containRectPercent,
   linkRecordedScenes,
   nearestCachedPreviewTime,
   nearestPreviewFrame,
@@ -30,6 +32,9 @@ const activeThumb = 'ring-2 ring-accent ring-offset-2 ring-offset-canvas';
 const COMPOSED_DEBOUNCE_MS = 90;
 const COMPOSED_RETRY_MS = 500;
 const COMPOSED_MAX_RETRIES = 2;
+const previewToggleBase =
+  'inline-flex min-h-7 items-center rounded border border-line-strong px-2 text-[11px] font-medium hover:border-line-hover disabled:cursor-not-allowed disabled:opacity-40';
+const previewToggleOn = 'border-accent bg-accent text-accent-ink';
 
 interface ComposedPreviewState {
   runId: string | null;
@@ -338,8 +343,9 @@ interface FrameState {
  * compositor, so transitions, captions/overlays and camera/cursor pacing from
  * the current edits are visible before a re-export. Composed playback
  * pre-renders ahead and caches frames for the current settings; scrubbing back
- * is instant. If composition fails, the matching recorded frame is shown
- * instead with the reason.
+ * is instant. The preview can be compared with the recorded frame, shows
+ * safe-area guides and caption fit checks. If composition fails, the matching
+ * recorded frame is shown instead with the reason.
  *
  * The playhead and scene thumbnails share the timeline's planning clock;
  * frames are matched by recorded scene span when the run carries scene labels,
@@ -386,6 +392,8 @@ export function ScenePreview({
     compositionDurationMs: undefined,
     scenes: [],
   });
+  const [compare, setCompare] = useState(false);
+  const [guides, setGuides] = useState(false);
 
   useEffect(() => {
     if (!runId) {
@@ -514,6 +522,14 @@ export function ScenePreview({
     () => previewEffectSummary(summaryPresentation, composedFrame),
     [summaryPresentation, composedFrame],
   );
+  const captionMessages = useMemo(
+    () => (composedFrame ? captionCheckMessages(composedFrame.captions ?? []) : []),
+    [composedFrame],
+  );
+  const showCompare = compare && composedFrame !== null && playheadFrame !== null && runId !== null;
+  const guideStage =
+    composedFrame?.stage ??
+    (presentation ? { width: presentation.width, height: presentation.height } : null);
   const statusText =
     runId === null
       ? 'Storyboard preview'
@@ -545,8 +561,61 @@ export function ScenePreview({
         </span>
       </div>
 
+      {hasRecordedFrames && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            aria-pressed={showCompare}
+            disabled={!composedFrame || !playheadFrame || composed.error !== null}
+            onClick={() => setCompare((value) => !value)}
+            className={`${previewToggleBase} ${showCompare ? previewToggleOn : 'text-strong'}`}
+          >
+            Compare with recorded
+          </button>
+          <button
+            type="button"
+            aria-pressed={guides}
+            onClick={() => setGuides((value) => !value)}
+            className={`${previewToggleBase} ${guides ? previewToggleOn : 'text-strong'}`}
+          >
+            Safe-area guides
+          </button>
+        </div>
+      )}
+
       <div className="relative aspect-video w-full overflow-hidden rounded border border-line bg-black">
-        {composedFrame && runId ? (
+        {showCompare && composedFrame && playheadFrame && runId ? (
+          <div data-compare="split" className="grid h-full w-full grid-cols-2">
+            <div className="relative h-full min-w-0 overflow-hidden">
+              <img
+                aria-label="Recorded comparison frame"
+                data-preview-kind="recorded-before"
+                src={previewFrameUrl(runId, playheadFrame.file)}
+                alt={`Recorded comparison at ${formatTime(playheadMs)}`}
+                className="block h-full w-full object-contain"
+                draggable={false}
+              />
+              <span className="absolute left-2 top-2 rounded bg-black/65 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-white">
+                Recorded
+              </span>
+            </div>
+            <div className="relative h-full min-w-0 overflow-hidden border-l border-white/50">
+              <img
+                aria-label="Playhead preview frame"
+                data-preview-kind="composed"
+                data-preview-t={composedFrame.tMs}
+                src={composedFrame.image}
+                alt={`Composed preview at ${formatTime(playheadMs)}`}
+                className="block h-full w-full object-contain"
+                draggable={false}
+              />
+              <span className="absolute left-2 top-2 rounded bg-black/65 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-white">
+                Composed
+              </span>
+              {guides && guideStage && <SafeAreaGuides stage={guideStage} boxAspect={8 / 9} />}
+            </div>
+          </div>
+        ) : composedFrame && runId ? (
           <img
             key={`composed-${composedFrame.tMs}-${composedFrame.width}`}
             aria-label="Playhead preview frame"
@@ -585,9 +654,14 @@ export function ScenePreview({
             </div>
           </div>
         )}
-        <span className="pointer-events-none absolute left-2 top-2 rounded bg-black/65 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-white">
-          {composedFrame ? 'Composed' : hasRecordedFrames ? 'Recorded' : 'Storyboard'}
-        </span>
+        {!showCompare && (
+          <span className="pointer-events-none absolute left-2 top-2 rounded bg-black/65 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-white">
+            {composedFrame ? 'Composed' : hasRecordedFrames ? 'Recorded' : 'Storyboard'}
+          </span>
+        )}
+        {!showCompare && guides && guideStage && (
+          <SafeAreaGuides stage={guideStage} boxAspect={16 / 9} />
+        )}
         {activeScene && (
           <span
             aria-label={`Preview segment: ${activeScene.label}`}
@@ -597,6 +671,11 @@ export function ScenePreview({
           </span>
         )}
       </div>
+      {guides && (
+        <p className="text-[10px] text-muted">
+          Guides: 90% action safe (outer) and 80% title safe (inner).
+        </p>
+      )}
       {composedFrame && (
         <p className="font-mono text-[10px] text-muted">
           Composed time {formatTime(composedFrame.tMs)} / {formatTime(composedFrame.durationMs)}
@@ -618,6 +697,8 @@ export function ScenePreview({
           ))}
         </ul>
       )}
+
+      {compositionCaptionChecks(captionMessages)}
 
       {composed.error && hasRecordedFrames && (
         <p className="truncate text-[11px] text-muted" title={composed.error}>
@@ -682,5 +763,58 @@ export function ScenePreview({
         </ol>
       )}
     </div>
+  );
+}
+
+/** Safe-area rectangles aligned with the contained stage image, not the box. */
+function SafeAreaGuides({
+  stage,
+  boxAspect,
+}: {
+  stage: { width: number; height: number };
+  boxAspect: number;
+}) {
+  const rect = containRectPercent(boxAspect, stage.width / stage.height);
+  return (
+    <div aria-label="Safe-area guides" className="pointer-events-none absolute inset-0">
+      <div
+        data-safe-area-frame
+        className="absolute"
+        style={{
+          left: `${rect.left}%`,
+          top: `${rect.top}%`,
+          width: `${rect.width}%`,
+          height: `${rect.height}%`,
+        }}
+      >
+        <div
+          data-safe-area="action"
+          className="absolute inset-[5%] border border-dashed border-white/50"
+        />
+        <div
+          data-safe-area="title"
+          className="absolute inset-[10%] border border-dashed border-white/40"
+        />
+      </div>
+    </div>
+  );
+}
+
+function compositionCaptionChecks(
+  messages: Array<{ id: string; severity: 'ok' | 'warning'; message: string }>,
+) {
+  if (messages.length === 0) return null;
+  return (
+    <ul aria-label="Caption checks" className="grid gap-1 text-[11px]">
+      {messages.map((check) => (
+        <li
+          key={check.id}
+          data-caption-check={check.severity}
+          className={check.severity === 'warning' ? 'text-warning' : 'text-muted'}
+        >
+          {check.message}
+        </li>
+      ))}
+    </ul>
   );
 }

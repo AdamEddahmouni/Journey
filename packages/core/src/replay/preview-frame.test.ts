@@ -336,7 +336,7 @@ describe('renderExportPreviewFrame', () => {
     ).rejects.toThrow(/no recorded timeline or frames/);
   });
 
-  it('renders a prefetch batch with one pipeline', async () => {
+  it('renders a prefetch batch with one pipeline and reports caption fit checks', async () => {
     const runDir = previewRun('caption-checks', {
       steps: [
         { id: 'step-001', action: 'navigate', url: 'http://app.test/' },
@@ -380,13 +380,27 @@ describe('renderExportPreviewFrame', () => {
       presentation,
     });
     expect(batch.map((frame) => frame.tMs)).toEqual([400, 1_000]);
+    expect(batch[0]!.captions.map((caption) => caption.id)).toEqual(['long-cap']);
     const both = batch[1]!;
     const single = await renderExportPreviewFrame(runDir, { tMs: 1_000, presentation });
     expect(both.transition).toEqual(single.transition);
     expect(both.elements).toEqual(single.elements);
+    expect(both.captions).toEqual(single.captions);
     const batchPixels = await decode(both.image);
     const singlePixels = await decode(single.image);
     expect(meanAbsDiff(batchPixels.data, singlePixels.data)).toBeLessThan(1);
+
+    const longCheck = both.captions.find((caption) => caption.id === 'long-cap');
+    expect(longCheck?.fits).toBe(false);
+    expect(longCheck?.renderedText.endsWith('…')).toBe(true);
+    // A caption that spans the full 86% width reaches past the 80% title-safe area.
+    expect(longCheck?.insideTitleSafe).toBe(false);
+    const fitsCheck = both.captions.find((caption) => caption.id === 'fits-cap');
+    expect(fitsCheck?.fits).toBe(true);
+    expect(fitsCheck?.insideTitleSafe).toBe(true);
+    const lowCheck = both.captions.find((caption) => caption.id === 'low-cap');
+    expect(lowCheck?.fits).toBe(true);
+    expect(lowCheck?.insideTitleSafe).toBe(false);
   });
 
   it('rejects empty, oversized and out-of-range prefetch batches', async () => {

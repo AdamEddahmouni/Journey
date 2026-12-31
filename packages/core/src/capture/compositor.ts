@@ -338,6 +338,8 @@ interface CompositionRenderer {
   planned: { camera: CameraKeyframe[]; cursor: CursorPlan };
   /** Draw the stage at run-clock time `t`; the next call may reuse decoded images. */
   drawFrame(t: number): Promise<RenderedSceneFrame>;
+  /** Caption fit and safe-area checks for the captions visible at `t`. */
+  captionChecks(t: number): CaptionCheck[];
 }
 
 /**
@@ -487,6 +489,37 @@ async function createCompositionRenderer(
           : null,
     };
   };
+  const captionState: ElementDrawState = {
+    layout,
+    theme,
+    ...(options.appearance ? { appearance: options.appearance } : {}),
+    ...(options.brand ? { brand: options.brand } : {}),
+  };
+  const captionChecks = (t: number): CaptionCheck[] => {
+    if (elements.length === 0) return [];
+    const context = canvas.getContext('2d');
+    const safe = layout.titleSafeArea;
+    const checks: CaptionCheck[] = [];
+    for (const element of elements) {
+      if (element.kind !== 'caption') continue;
+      if (elementOpacity(element.startMs, element.endMs, t) <= 0) continue;
+      const box = captionBox(context, captionState, element);
+      const margin = 1;
+      const insideTitleSafe =
+        box.x >= safe.x - margin &&
+        box.y >= safe.y - margin &&
+        box.x + box.width <= safe.x + safe.width + margin &&
+        box.y + box.height <= safe.y + safe.height + margin;
+      checks.push({
+        id: element.id,
+        text: element.text,
+        renderedText: box.text,
+        fits: !box.truncated,
+        insideTitleSafe,
+      });
+    }
+    return checks;
+  };
   return {
     canvas,
     durationMs,
@@ -494,6 +527,7 @@ async function createCompositionRenderer(
     profile,
     planned: { camera: planned.camera, cursor: planned.cursor },
     drawFrame,
+    captionChecks,
   };
 }
 
@@ -807,6 +841,19 @@ export interface RenderComposedFramesOptions extends CompositionSceneOptions {
   quality?: number | undefined;
 }
 
+/** Fit and placement checks for one caption visible in a preview frame. */
+export interface CaptionCheck {
+  id: string;
+  /** Full caption text from the presentation. */
+  text: string;
+  /** Text actually drawn; ends with an ellipsis when it does not fit. */
+  renderedText: string;
+  /** True when the full text fits without truncation. */
+  fits: boolean;
+  /** True when the drawn caption box stays inside the 80% title-safe area. */
+  insideTitleSafe: boolean;
+}
+
 export interface RenderedCompositionFrame {
   image: Buffer;
   contentType: 'image/jpeg';
@@ -831,6 +878,8 @@ export interface RenderedCompositionFrame {
   camera: { zoom: number };
   /** Planned cursor at this time, after cursor pacing is applied. */
   cursor: { x: number; y: number; opacity: number };
+  /** Active captions with their measured fit and safe-area checks. */
+  captions: CaptionCheck[];
 }
 
 const DEFAULT_PREVIEW_MAX_SIDE = 960;
@@ -894,6 +943,7 @@ async function encodePreviewFrame(
     elements: activeElements,
     camera: { zoom: camera.zoom },
     cursor: { x: cursor.x, y: cursor.y, opacity: cursor.opacity },
+    captions: renderer.captionChecks(t),
   };
 }
 
@@ -1397,6 +1447,50 @@ export function wrapText(
   });
 }
 
+/**
+ * The drawn caption box: the same truncation, sizing and placement used by
+ * `drawPresentationElement` and by the preview caption checks, so the stated
+ * fit of a caption always matches the pixels. The caller sets the font.
+ */
+function captionBox(
+  ctx: SKRSContext2D,
+  state: ElementDrawState,
+  element: ResolvedPresentationElement,
+): {
+  text: string;
+  width: number;
+  x: number;
+  y: number;
+  height: number;
+  truncated: boolean;
+} {
+  const { stage, scale, orientation } = state.layout;
+  const bounds = overlayBounds(state);
+  ctx.font = elementFont(state, 18, 500);
+  const maxWidth = Math.min(stage.width * 0.86, bounds.width);
+  const sourceText = 'text' in element && typeof element.text === 'string' ? element.text : '';
+  const text = truncateText(ctx, sourceText, maxWidth - 30 * scale);
+  const width = Math.min(maxWidth, ctx.measureText(text).width + 30 * scale);
+  const cx = clamp(
+    stage.width * (element.x ?? 0.5),
+    bounds.x + width / 2,
+    bounds.x + bounds.width - width / 2,
+  );
+  const y = clamp(
+    stage.height * (element.y ?? (orientation === 'portrait' ? 0.82 : 0.87)),
+    bounds.y + 17 * scale,
+    bounds.y + bounds.height - 17 * scale,
+  );
+  return {
+    text,
+    width,
+    x: cx - width / 2,
+    y: y - 17 * scale,
+    height: 34 * scale,
+    truncated: text !== sourceText,
+  };
+}
+
 /** A translucent plate behind text, readable on both themes. */
 function scrim(
   ctx: SKRSContext2D,
@@ -1420,7 +1514,7 @@ function scrim(
  * square) keep text and controls inside the 80% title-safe area; landscape
  * keeps the original full-stage placement for backward-compatible output.
  */
-function overlayBounds(state: DrawState): Box {
+function overlayBounds(state: ElementDrawState): Box {
   const { stage, orientation, titleSafeArea } = state.layout;
   return orientation === 'landscape'
     ? { x: 0, y: 0, width: stage.width, height: stage.height }
@@ -1540,25 +1634,12 @@ function drawPresentationElement(
       break;
     }
     case 'caption': {
-      ctx.font = elementFont(state, 18, 500);
+      const box = captionBox(ctx, state, element);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      const maxWidth = Math.min(stage.width * 0.86, bounds.width);
-      const text = truncateText(ctx, element.text, maxWidth - 30 * scale);
-      const width = Math.min(maxWidth, ctx.measureText(text).width + 30 * scale);
-      const cx = clamp(
-        stage.width * (element.x ?? 0.5),
-        bounds.x + width / 2,
-        bounds.x + bounds.width - width / 2,
-      );
-      const y = clamp(
-        stage.height * (element.y ?? (orientation === 'portrait' ? 0.82 : 0.87)),
-        bounds.y + 17 * scale,
-        bounds.y + bounds.height - 17 * scale,
-      );
-      scrim(ctx, state, cx - width / 2, y - 17 * scale, width, 34 * scale, 8 * scale, 0.66);
+      scrim(ctx, state, box.x, box.y, box.width, box.height, 8 * scale, 0.66);
       ctx.fillStyle = inkOf(state);
-      ctx.fillText(text, cx, y);
+      ctx.fillText(box.text, box.x + box.width / 2, box.y + box.height / 2);
       break;
     }
     case 'lower-third': {

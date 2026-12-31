@@ -244,6 +244,17 @@ export interface PreviewFramesResponse {
   frames: PreviewFrameResponse[];
 }
 
+/** Fit and placement check for one caption visible in a preview frame. */
+export interface PreviewCaptionCheck {
+  id: string;
+  text: string;
+  /** Text actually drawn; ends with an ellipsis when it does not fit. */
+  renderedText: string;
+  fits: boolean;
+  /** True when the drawn caption stays inside the 80% title-safe area. */
+  insideTitleSafe: boolean;
+}
+
 export interface PreviewFrameResponse {
   /** JPEG preview encoded as a data URL. */
   image: string;
@@ -262,6 +273,8 @@ export interface PreviewFrameResponse {
   camera: { zoom: number };
   /** Planned cursor after cursor pacing is applied. */
   cursor: { x: number; y: number; opacity: number };
+  /** Active captions with measured fit and title-safe placement checks. */
+  captions: PreviewCaptionCheck[];
 }
 
 export interface ApiError {
