@@ -175,6 +175,12 @@ The timeline above the step list is a working editing surface, not a mockup:
   ahead of the playhead in batched requests (one shared server renderer per batch). Rendered
   frames stay in memory for the run and are cleared only when a run or presentation setting
   changes, so scrubbing back to a visited time is instant. Paused seeks fetch the exact time.
+- Compare and guides: **Compare with recorded** splits the preview between the raw recorded frame
+  and the composed frame, so an edit can be judged against the original. **Safe-area guides** draws
+  the 90% action-safe and 80% title-safe rectangles over the preview.
+- Caption checks: for each caption visible at the playhead, the preview measures the text with the
+  same layout and font as the export and reports whether it fits without an ellipsis and whether
+  the drawn box stays inside the 80% title-safe area. Warnings name the caption and what to fix.
 - Edits are ordinary project edits: they mark the project dirty and are undoable.
 
 ## Application map

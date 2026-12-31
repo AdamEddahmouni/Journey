@@ -1,6 +1,8 @@
 import type { Presentation } from '@journey/protocol';
 import { describe, expect, it } from 'vitest';
 import {
+  captionCheckMessages,
+  containRectPercent,
   linkRecordedScenes,
   nearestCachedPreviewTime,
   nearestFrameIndex,
@@ -194,7 +196,7 @@ describe('previewEffectSummary', () => {
   });
 });
 
-describe('composed preview cache helpers', () => {
+describe('composed preview cache and caption helpers', () => {
   it('builds prefetch times on a grid, skipping cached frames and bounding the window', () => {
     expect(previewPrefetchTimes(250, 2_000, [], { slotMs: 100, windowMs: 400, limit: 4 })).toEqual([
       200, 300, 400, 500,
@@ -234,5 +236,51 @@ describe('composed preview cache helpers', () => {
     expect(nearestCachedPreviewTime([100, 200, 300], 160)).toBe(200);
     expect(nearestCachedPreviewTime([100, 200, 300], 900, 100)).toBeNull();
     expect(nearestCachedPreviewTime([], 10)).toBeNull();
+  });
+
+  it('aligns guides with the contained stage rectangle on any aspect ratio', () => {
+    expect(containRectPercent(16 / 9, 16 / 9)).toEqual({
+      left: 0,
+      top: 0,
+      width: 100,
+      height: 100,
+    });
+    const square = containRectPercent(16 / 9, 1);
+    expect(square.width).toBeCloseTo(56.25);
+    expect(square.height).toBe(100);
+    expect(square.left).toBeCloseTo(21.875);
+    expect(square.top).toBe(0);
+    const portrait = containRectPercent(16 / 9, 9 / 16);
+    expect(portrait.width).toBeCloseTo(31.640625);
+    expect(portrait.left).toBeCloseTo((100 - 31.640625) / 2);
+    const half = containRectPercent(8 / 9, 16 / 9);
+    expect(half.width).toBe(100);
+    expect(half.height).toBeCloseTo(50);
+    expect(half.top).toBeCloseTo(25);
+    expect(containRectPercent(0, 1)).toEqual({ left: 0, top: 0, width: 100, height: 100 });
+  });
+
+  it('labels caption checks in plain words', () => {
+    const ok = captionCheckMessages([
+      { id: 'a', text: 'Short', renderedText: 'Short', fits: true, insideTitleSafe: true },
+    ])[0];
+    expect(ok?.severity).toBe('ok');
+    expect(ok?.message).toContain('fits the title-safe area');
+    const cut = captionCheckMessages([
+      {
+        id: 'b',
+        text: 'A caption that is too long for one line',
+        renderedText: 'A caption that is too long…',
+        fits: false,
+        insideTitleSafe: true,
+      },
+    ])[0];
+    expect(cut?.severity).toBe('warning');
+    expect(cut?.message).toContain('cut off');
+    const edge = captionCheckMessages([
+      { id: 'c', text: 'Edge', renderedText: 'Edge', fits: true, insideTitleSafe: false },
+    ])[0];
+    expect(edge?.severity).toBe('warning');
+    expect(edge?.message).toContain('outside the title-safe area');
   });
 });

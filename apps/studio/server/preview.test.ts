@@ -307,7 +307,7 @@ describe('run composed preview frame', () => {
     ]);
   });
 
-  it('renders a bounded prefetch batch', async () => {
+  it('renders a bounded prefetch batch with caption checks', async () => {
     const presentation: Presentation = {
       ...basePresentation,
       elements: [
@@ -322,10 +322,21 @@ describe('run composed preview frame', () => {
     expect(response.headers['cache-control']).toBe('no-store');
     const payload = response.json() as PreviewFramesResponse;
     expect(payload.frames.map((frame) => frame.tMs)).toEqual([600, 1_000]);
+    expect(payload.frames[0]!.captions).toEqual([]);
+    expect(payload.frames[1]!.captions).toEqual([
+      {
+        id: 'cap',
+        text: 'Batch caption',
+        renderedText: 'Batch caption',
+        fits: true,
+        insideTitleSafe: true,
+      },
+    ]);
     expect(payload.frames[1]!.image.startsWith('data:image/jpeg;base64,')).toBe(true);
     const single = await preview('editable', { tMs: 1_000, presentation });
     const singleFrame = single.json() as PreviewFrameResponse;
     expect(singleFrame.image).toBe(payload.frames[1]!.image);
+    expect(singleFrame.captions).toEqual(payload.frames[1]!.captions);
 
     expect(
       (
