@@ -12,7 +12,13 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
-import { SCENE_TRIM_STEP_MS, groupScenes, moveScene, trimSceneHold } from '@/lib/scenes';
+import {
+  SCENE_TRIM_STEP_MS,
+  groupScenes,
+  moveScene,
+  stepHoldMs,
+  trimSceneHold,
+} from '@/lib/scenes';
 import {
   activeStepIndex,
   formatTime,
@@ -320,7 +326,7 @@ export function Timeline({
       else {
         const step = steps[command.index];
         if (!step) continue;
-        setHold(command.index, stepDuration(step) + command.deltaMs);
+        setHold(command.index, stepHoldMs(step) + command.deltaMs);
       }
     }
   };
@@ -616,11 +622,7 @@ export function Timeline({
                 max={5_000}
                 step={50}
                 className="min-h-8 w-28 rounded border border-line-strong bg-input px-2 text-sm text-ink focus:border-line-focus focus:outline-none"
-                value={
-                  selected.action === 'wait'
-                    ? selected.durationMs
-                    : (selected.motion?.durationMs ?? stepDuration(selected))
-                }
+                value={stepHoldMs(selected)}
                 onChange={(event) => setHold(selectedIndex, Number(event.target.value))}
               />
             </label>

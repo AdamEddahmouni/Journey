@@ -1,4 +1,9 @@
-import { stepSchema, type JourneyStep } from '@journey/protocol';
+import {
+  effectiveHoldMs,
+  estimateStepDurationMs,
+  stepSchema,
+  type JourneyStep,
+} from '@journey/protocol';
 import { describe, expect, it } from 'vitest';
 import {
   MAX_STEP_HOLD_MS,
@@ -162,14 +167,27 @@ describe('safe scene trimming', () => {
     expect(click.motion?.keyframes?.map((keyframe) => keyframe.atMs)).toEqual([200, 500]);
   });
 
-  it('starts from the estimated span when a non-wait step has no explicit hold', () => {
+  it('changes a non-wait step by the requested trim when no hold is explicit', () => {
     const click = step({
       action: 'click',
       scene: 'detail',
       target: { strategy: 'role', role: 'button', name: 'Save' },
     });
-    expect(stepHoldMs(click)).toBeGreaterThan(0);
+    const before = estimateStepDurationMs(click);
+    expect(stepHoldMs(click)).toBe(effectiveHoldMs(click));
     const extended = trimSceneHold([click], 0, SCENE_TRIM_STEP_MS);
-    expect(extended[0]!.motion?.durationMs).toBe(stepHoldMs(click) + SCENE_TRIM_STEP_MS);
+    expect(extended[0]!.motion?.durationMs).toBe(effectiveHoldMs(click) + SCENE_TRIM_STEP_MS);
+    expect(estimateStepDurationMs(extended[0]!)).toBe(before + SCENE_TRIM_STEP_MS);
+    const shortened = trimSceneHold([click], 0, -SCENE_TRIM_STEP_MS);
+    expect(estimateStepDurationMs(shortened[0]!)).toBe(before - SCENE_TRIM_STEP_MS);
+
+    const scroll = step({
+      action: 'scroll',
+      scene: 'detail',
+      target: { strategy: 'role', role: 'button', name: 'Feed' },
+    });
+    const scrollBefore = estimateStepDurationMs(scroll);
+    const scrollShort = trimSceneHold([scroll], 0, -SCENE_TRIM_STEP_MS);
+    expect(estimateStepDurationMs(scrollShort[0]!)).toBe(scrollBefore - SCENE_TRIM_STEP_MS);
   });
 });

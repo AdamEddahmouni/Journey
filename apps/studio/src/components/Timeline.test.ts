@@ -1,4 +1,4 @@
-import { stepSchema, type JourneyStep } from '@journey/protocol';
+import { effectiveHoldMs, stepSchema, type JourneyStep } from '@journey/protocol';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
@@ -50,6 +50,26 @@ describe('Timeline component', () => {
     expect(markup).toContain('Selected step 2');
     expect(markup).toContain('Motion keyframes (1)');
     expect(markup).toContain('Keyframe 1 time');
+  });
+
+  it('shows the editable hold instead of the full estimated step span', () => {
+    const click = step({
+      action: 'click',
+      target: { strategy: 'role', role: 'button', name: 'Save' },
+    });
+    const markup = renderToStaticMarkup(
+      createElement(Timeline, {
+        steps: [click],
+        onChange: () => {},
+        selectedIndex: 0,
+        onSelect: () => {},
+      }),
+    );
+    expect(markup).toMatch(
+      new RegExp(
+        `aria-label="Selected step hold in milliseconds"[^>]*value="${effectiveHoldMs(click)}"`,
+      ),
+    );
   });
 
   it('renders each keyframe as its own draggable control and offers zoom', () => {

@@ -1,4 +1,4 @@
-import { clampKeyframesToSpan, type JourneyStep } from '@journey/protocol';
+import { clampKeyframesToSpan, effectiveHoldMs, type JourneyStep } from '@journey/protocol';
 import { stepDuration, stepDurations, stepStarts } from './timeline.js';
 
 /** The same hold bounds the timeline inspector uses, in milliseconds. */
@@ -91,9 +91,11 @@ export function moveScene(
   return slices.flat();
 }
 
-/** The editable trailing hold of one step, using the same rule as the inspector. */
+/** The editable trailing hold of one step: wait duration or explicit/effective hold. */
 export function stepHoldMs(step: JourneyStep): number {
-  return step.action === 'wait' ? step.durationMs : (step.motion?.durationMs ?? stepDuration(step));
+  return step.action === 'wait'
+    ? step.durationMs
+    : (step.motion?.durationMs ?? effectiveHoldMs(step));
 }
 
 /** The trailing hold of a scene's last step, or null for an invalid position. */
