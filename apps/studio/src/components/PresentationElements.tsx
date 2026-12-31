@@ -67,6 +67,11 @@ export function PresentationElements({
   const [template, setTemplate] = useState(PRESENTATION_TEMPLATES[0]?.id ?? '');
   const [newKind, setNewKind] = useState<PresentationElement['kind']>('chapter');
   const [logoImageMessage, setLogoImageMessage] = useState('');
+  const selectedTemplate = PRESENTATION_TEMPLATES.find((entry) => entry.id === template);
+  const remainingSlots = Math.max(0, 40 - elements.length);
+  const templateCount = selectedTemplate?.build(title, compositionMs).length ?? 0;
+  const canApplyTemplate =
+    selectedTemplate !== undefined && templateCount > 0 && templateCount <= remainingSlots;
 
   const setElements = (next: PresentationElement[]) =>
     onChange({ elements: next.length === 0 ? undefined : next.slice(0, 40) });
@@ -93,10 +98,9 @@ export function PresentationElements({
   };
 
   const applyTemplate = () => {
-    const chosen = PRESENTATION_TEMPLATES.find((entry) => entry.id === template);
-    if (!chosen || elements.length >= 40) return;
+    if (!selectedTemplate || !canApplyTemplate) return;
     const existing = new Set(elements.map((element) => element.id));
-    const generated = chosen
+    const generated = selectedTemplate
       .build(title, compositionMs)
       .map((element) =>
         existing.has(element.id) ? { ...element, id: newElementId(element.kind) } : element,
@@ -433,7 +437,12 @@ export function PresentationElements({
           type="button"
           className={smallButtonClass}
           onClick={applyTemplate}
-          disabled={elements.length >= 40}
+          disabled={!canApplyTemplate}
+          title={
+            canApplyTemplate
+              ? undefined
+              : `This template needs ${templateCount} element slots; ${remainingSlots} ${remainingSlots === 1 ? 'remains' : 'remain'}.`
+          }
         >
           Apply template
         </button>
