@@ -1,5 +1,5 @@
 import { clampKeyframesToSpan, effectiveHoldMs, type JourneyStep } from '@journey/protocol';
-import { stepDuration, stepDurations, stepStarts } from './timeline.js';
+import { stepDurations, stepStarts } from './timeline.js';
 
 /** The same hold bounds the timeline inspector uses, in milliseconds. */
 export const MAX_STEP_HOLD_MS = 5_000;
