@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { projectSchema } from '@journey/protocol';
@@ -143,6 +143,21 @@ describe('presentation-only regeneration validation', () => {
     await expect(
       regeneratePresentationOnly(sourceRunDir, { project, outDir: sourceRunDir }),
     ).rejects.toMatchObject({ code: 'presentation.invalid-output' });
+  });
+
+  it('refuses an output path reached through a symlink into the source run', async () => {
+    const dir = workspace();
+    const { sourceRunDir, sourceProject } = makeSourceRun(dir);
+    const link = join(dir, 'source-link');
+    symlinkSync(sourceRunDir, link, process.platform === 'win32' ? 'junction' : 'dir');
+    const outDir = join(link, 'new', 'output');
+    await expect(
+      regeneratePresentationOnly(sourceRunDir, {
+        project: editedProject(sourceProject),
+        outDir,
+      }),
+    ).rejects.toMatchObject({ code: 'presentation.invalid-output' });
+    expect(existsSync(join(sourceRunDir, 'new'))).toBe(false);
   });
 
   it('validates the target project and mutually exclusive project inputs', async () => {

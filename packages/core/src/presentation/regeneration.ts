@@ -211,12 +211,19 @@ function isSameOrInside(parent: string, child: string): boolean {
 }
 
 function canonicalTargetPath(path: string): string {
-  const parent = dirname(path);
-  if (!existsSync(parent)) return path;
+  const absolute = resolve(path);
+  const tail: string[] = [];
+  let current = absolute;
+  while (!existsSync(current)) {
+    const parent = dirname(current);
+    if (parent === current) return absolute;
+    tail.unshift(basename(current));
+    current = parent;
+  }
   try {
-    return join(realpathSync(parent), basename(path));
+    return join(realpathSync(current), ...tail);
   } catch {
-    return path;
+    return absolute;
   }
 }
 
