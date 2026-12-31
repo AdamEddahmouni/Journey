@@ -5,6 +5,7 @@ import {
   type Presentation,
   type PresentationElement,
 } from '@journey/protocol';
+import type { ClipRetentionRule, ClipRetentionSetting } from '@shared/clip-retention';
 import type { ClipCleanupResponse } from '@shared/types';
 import {
   useEffect,
@@ -58,6 +59,9 @@ export function Timeline({
   onReExport,
   onExportClip,
   onCleanupClips,
+  clipRetention,
+  onClipRetentionChange,
+  onApplyClipRetention,
   exporting = false,
   exportStateKey = 0,
   runId = null,
@@ -82,6 +86,13 @@ export function Timeline({
   onExportClip?: ((clip: { startMs: number; endMs: number }) => void) | undefined;
   /** Remove exported clips for the run without touching the main video. */
   onCleanupClips?: ((runId: string) => Promise<ClipCleanupResponse>) | undefined;
+  /** Saved automatic clip retention preference. */
+  clipRetention?: ClipRetentionSetting | undefined;
+  /** Change the saved automatic clip retention rule. */
+  onClipRetentionChange?: ((setting: ClipRetentionSetting) => void) | undefined;
+  /** Apply an automatic retention rule to a run. */
+  onApplyClipRetention?:
+    ((runId: string, rule: ClipRetentionRule) => Promise<ClipCleanupResponse>) | undefined;
   /** True while an export job runs. */
   exporting?: boolean | undefined;
   /** Bumped when an export finishes, so the export-state check runs again. */
@@ -449,6 +460,9 @@ export function Timeline({
           onReExport={onReExport}
           onExportClip={onExportClip}
           onCleanupClips={onCleanupClips}
+          clipRetention={clipRetention}
+          onClipRetentionChange={onClipRetentionChange}
+          onApplyClipRetention={onApplyClipRetention}
           exporting={exporting}
           exportStateKey={exportStateKey}
           scenes={scenes}
