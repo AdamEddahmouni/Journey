@@ -1,5 +1,5 @@
 import type { JourneyProject } from '@journey/protocol';
-import { useEffect, useState } from 'react';
+import { NumberField } from './NumberField.js';
 
 /**
  * Common presentation stages. Portrait and square presets carry a matching
@@ -44,56 +44,6 @@ const fieldClass =
 
 type Transition = NonNullable<JourneyProject['presentation']['sceneTransition']>;
 type Pacing = NonNullable<JourneyProject['presentation']['pacing']>;
-
-/**
- * A bounded numeric input that can actually be typed into. The committed value
- * only changes when the draft is a whole number inside the bounds; intermediate
- * text ("12" on the way to "1280") is kept locally instead of being rejected.
- */
-function NumberField({
-  label,
-  value,
-  min,
-  max,
-  onCommit,
-}: {
-  label: string;
-  value: number;
-  min: number;
-  max: number;
-  onCommit: (value: number) => void;
-}) {
-  const [draft, setDraft] = useState(String(value));
-  useEffect(() => setDraft(String(value)), [value]);
-  const commit = () => {
-    const parsed = Number(draft);
-    if (Number.isInteger(parsed) && parsed >= min && parsed <= max) onCommit(parsed);
-    else setDraft(String(value));
-  };
-  return (
-    <label className="grid min-w-0 gap-1 text-xs text-muted">
-      {label}
-      <input
-        aria-label={label}
-        type="number"
-        min={min}
-        max={max}
-        className={fieldClass}
-        value={draft}
-        onChange={(event) => setDraft(event.target.value)}
-        onBlur={commit}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter') {
-            event.preventDefault();
-            commit();
-          } else if (event.key === 'Escape') {
-            setDraft(String(value));
-          }
-        }}
-      />
-    </label>
-  );
-}
 
 /**
  * Presentation stage controls: the encoded output shape, independent of the

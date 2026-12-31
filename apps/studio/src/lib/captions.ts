@@ -1,13 +1,17 @@
-import { resolvePresentationElements, type PresentationElement } from '@journey/protocol';
+import {
+  DEFAULT_ELEMENT_DURATION_MS,
+  resolvePresentationElements,
+  type PresentationElement,
+} from '@journey/protocol';
 
 /** Shared element limit from the presentation schema. */
 export const MAX_PRESENTATION_ELEMENTS = 40;
 /** Default caption length used when appending a new caption. */
 export const NEW_CAPTION_DURATION_MS = 2_000;
-const MAX_START_MS = 3_600_000;
-const MIN_DURATION_MS = 100;
-const MAX_DURATION_MS = 120_000;
-const DEFAULT_CAPTION_DURATION_MS = 3_000;
+export const MAX_START_MS = 3_600_000;
+export const MIN_DURATION_MS = 100;
+export const MAX_DURATION_MS = 120_000;
+const DEFAULT_CAPTION_DURATION_MS = DEFAULT_ELEMENT_DURATION_MS.caption;
 
 /** One caption resolved against the composition clock, in start-time order. */
 export interface CaptionRow {
@@ -150,4 +154,13 @@ export function updateCaptionDuration(
     ...element,
     durationMs: clampDuration(durationMs, element.durationMs ?? DEFAULT_CAPTION_DURATION_MS),
   } as PresentationElement;
+}
+
+/** Change a caption's anchor without changing its stored timing fields. */
+export function updateCaptionAnchor(
+  element: PresentationElement,
+  anchor: 'start' | 'end',
+): PresentationElement {
+  const { anchor: _anchor, ...base } = element;
+  return (anchor === 'end' ? { ...base, anchor: 'end' } : base) as PresentationElement;
 }

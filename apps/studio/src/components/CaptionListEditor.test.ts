@@ -41,6 +41,11 @@ describe('CaptionListEditor', () => {
     expect(markup).toContain('aria-label="Caption 1 text"');
     expect(markup).toContain('aria-label="Caption 1 start"');
     expect(markup).toContain('aria-label="Caption 1 duration"');
+    expect(markup).toContain('aria-label="Caption 1 anchor"');
+    expect(markup).toContain('aria-label="Caption 1 layer"');
+    expect(markup).toContain('aria-label="Caption 1 X"');
+    expect(markup).toContain('aria-label="Caption 1 Y"');
+    expect(markup).toContain('placeholder="auto"');
     expect(markup).toContain('aria-label="Duplicate caption 1"');
     expect(markup).toContain('aria-label="Remove caption 1"');
     expect(markup).toContain('value="First"');
@@ -60,6 +65,28 @@ describe('CaptionListEditor', () => {
     ]);
     expect(markup).toContain('value="17000"');
     expect(markup).toContain('Ends 0:20.0');
+    expect(markup).toContain('aria-label="Caption 1 anchor"');
+    expect(markup).toMatch(/<option value="end"[^>]*>End<\/option>/);
+  });
+
+  it('shows anchor, layer and position values', () => {
+    const markup = render([
+      caption({
+        id: 'styled',
+        fromMs: 0,
+        durationMs: 2_000,
+        anchor: 'end',
+        layer: 3,
+        x: 0.25,
+      }),
+    ]);
+    const layer = markup.match(/<input[^>]*aria-label="Caption 1 layer"[^>]*>/)?.[0] ?? '';
+    const x = markup.match(/<input[^>]*aria-label="Caption 1 X"[^>]*>/)?.[0] ?? '';
+    const y = markup.match(/<input[^>]*aria-label="Caption 1 Y"[^>]*>/)?.[0] ?? '';
+    expect(layer).toContain('value="3"');
+    expect(x).toContain('value="0.25"');
+    expect(y).toContain('value=""');
+    expect(y).toContain('placeholder="auto"');
   });
 
   it('disables adding and duplicating at the presentation element limit', () => {

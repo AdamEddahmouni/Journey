@@ -4,6 +4,7 @@ import {
   captionRows,
   newCaptionElement,
   nextCaptionStartMs,
+  updateCaptionAnchor,
   updateCaptionDuration,
   updateCaptionStart,
 } from './captions.js';
@@ -88,5 +89,22 @@ describe('caption list helpers', () => {
     expect(updated).toMatchObject({ anchor: 'end', durationMs: 1_500 });
     // Original element is not mutated.
     expect(element.durationMs).toBe(2_000);
+    expect(updateCaptionDuration(caption({ id: 'bare' }), Number.NaN).durationMs).toBe(2_000);
+  });
+
+  it('falls back to the protocol default caption duration when start clears an end anchor', () => {
+    const bare = caption({ id: 'bare', anchor: 'end' });
+    expect(updateCaptionStart(bare, 500)).toMatchObject({ fromMs: 500, durationMs: 2_000 });
+    const invalid = caption({ id: 'invalid', anchor: 'end', durationMs: Number.NaN });
+    expect(updateCaptionStart(invalid, 500)).toMatchObject({ fromMs: 500, durationMs: 2_000 });
+  });
+
+  it('updates the anchor independently of stored timing fields', () => {
+    const start = caption({ id: 'a', fromMs: 500, durationMs: 1_500, layer: 3 });
+    const end = updateCaptionAnchor(start, 'end');
+    expect(end).toEqual({ ...start, anchor: 'end' });
+    const back = updateCaptionAnchor(end, 'start');
+    expect(back).toEqual(start);
+    expect('anchor' in back).toBe(false);
   });
 });

@@ -1,12 +1,17 @@
 import type { PresentationElement } from '@journey/protocol';
 import {
+  MAX_DURATION_MS,
   MAX_PRESENTATION_ELEMENTS,
+  MAX_START_MS,
+  MIN_DURATION_MS,
   NEW_CAPTION_DURATION_MS,
   captionRows,
   newCaptionElement,
+  updateCaptionAnchor,
   updateCaptionDuration,
   updateCaptionStart,
 } from '../lib/captions.js';
+import { NumberField } from './NumberField.js';
 
 const fieldClass =
   'min-h-8 min-w-0 rounded-md border border-line-strong bg-input px-2 py-1 text-sm text-ink placeholder:text-muted focus:border-line-focus focus:outline-none focus-visible:ring-2 focus-visible:ring-line-focus';
@@ -33,9 +38,9 @@ function clampText(value: string): string {
 
 /**
  * Caption-list editor: timed caption elements in start-time order, with
- * inline text, start and duration editing. Every change goes through the
- * project's own element list, so validation, persistence and undo are shared
- * with the rest of the editor.
+ * inline text, timing, anchor, layer and position editing. Every change goes
+ * through the project's own element list, so validation, persistence and undo
+ * are shared with the rest of the editor.
  */
 export function CaptionListEditor({
   elements,
@@ -81,7 +86,9 @@ export function CaptionListEditor({
   const updateStart = (row: (typeof rows)[number], value: number) => {
     const next = updateCaptionStart(row.element, value, row.durationMs);
     onChange(
-      elements.map((element) => (element.id === row.id ? next : element)),
+      elements.map((element) =>
+        element.id === row.id && element.kind === 'caption' ? next : element,
+      ),
       `caption:${row.id}:start`,
     );
   };
@@ -89,8 +96,32 @@ export function CaptionListEditor({
   const updateDuration = (row: (typeof rows)[number], value: number) => {
     const next = updateCaptionDuration(row.element, value);
     onChange(
-      elements.map((element) => (element.id === row.id ? next : element)),
+      elements.map((element) =>
+        element.id === row.id && element.kind === 'caption' ? next : element,
+      ),
       `caption:${row.id}:duration`,
+    );
+  };
+
+  const updateAnchor = (row: (typeof rows)[number], anchor: 'start' | 'end') => {
+    onChange(
+      elements.map((element) =>
+        element.id === row.id && element.kind === 'caption'
+          ? updateCaptionAnchor(element, anchor)
+          : element,
+      ),
+      `caption:${row.id}:anchor`,
+    );
+  };
+
+  const updateField = (id: string, patch: Record<string, unknown>, coalesce: string) => {
+    onChange(
+      elements.map((element) =>
+        element.id === id && element.kind === 'caption'
+          ? ({ ...element, ...patch } as PresentationElement)
+          : element,
+      ),
+      coalesce,
     );
   };
 
@@ -140,7 +171,7 @@ export function CaptionListEditor({
       </div>
       <p className="text-xs text-muted">
         Timed captions on the composition clock. End-anchored captions follow the end of the
-        composition.
+        composition; changing Start anchors the caption at the new start time.
       </p>
 
       {rows.length === 0 ? (
@@ -165,32 +196,28 @@ export function CaptionListEditor({
                 />
               </div>
               <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
-                <label className="flex items-center gap-1">
-                  Start (ms)
-                  <input
-                    aria-label={`Caption ${index + 1} start`}
-                    type="number"
-                    min={0}
-                    max={3_600_000}
-                    step={100}
-                    className={`${fieldClass} w-24`}
-                    value={row.startMs}
-                    onChange={(event) => updateStart(row, Number(event.target.value))}
-                  />
-                </label>
-                <label className="flex items-center gap-1">
-                  Hold (ms)
-                  <input
-                    aria-label={`Caption ${index + 1} duration`}
-                    type="number"
-                    min={100}
-                    max={120_000}
-                    step={100}
-                    className={`${fieldClass} w-24`}
-                    value={row.durationMs}
-                    onChange={(event) => updateDuration(row, Number(event.target.value))}
-                  />
-                </label>
+                <NumberField
+                  label="Start (ms)"
+                  ariaLabel={`Caption ${index + 1} start`}
+                  value={row.startMs}
+                  min={0}
+                  max={MAX_START_MS}
+                  step={100}
+                  className="flex items-center gap-1 text-xs text-muted"
+                  inputClassName={`${fieldClass} w-24`}
+                  onCommit={(value) => updateStart(row, value)}
+                />
+                <NumberField
+                  label="Hold (ms)"
+                  ariaLabel={`Caption ${index + 1} duration`}
+                  value={row.durationMs}
+                  min={MIN_DURATION_MS}
+                  max={MAX_DURATION_MS}
+                  step={100}
+                  className="flex items-center gap-1 text-xs text-muted"
+                  inputClassName={`${fieldClass} w-24`}
+                  onCommit={(value) => updateDuration(row, value)}
+                />
                 <span className="font-mono text-[11px] text-muted">
                   Ends {formatClock(row.endMs)}
                 </span>
@@ -215,6 +242,60 @@ export function CaptionListEditor({
                     ✕
                   </button>
                 </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
+                <label className="flex items-center gap-1">
+                  Anchor
+                  <select
+                    aria-label={`Caption ${index + 1} anchor`}
+                    className={`${fieldClass} w-24`}
+                    value={row.element.anchor === 'end' ? 'end' : 'start'}
+                    onChange={(event) =>
+                      updateAnchor(row, event.target.value === 'end' ? 'end' : 'start')
+                    }
+                  >
+                    <option value="start">Start</option>
+                    <option value="end">End</option>
+                  </select>
+                </label>
+                <NumberField
+                  label="Layer"
+                  ariaLabel={`Caption ${index + 1} layer`}
+                  value={row.element.layer ?? 0}
+                  min={0}
+                  max={20}
+                  className="flex items-center gap-1 text-xs text-muted"
+                  inputClassName={`${fieldClass} w-20`}
+                  onCommit={(layer) => updateField(row.id, { layer }, `caption:${row.id}:layer`)}
+                />
+                <NumberField
+                  label="X"
+                  ariaLabel={`Caption ${index + 1} X`}
+                  value={row.element.x}
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  integer={false}
+                  placeholder="auto"
+                  className="flex items-center gap-1 text-xs text-muted"
+                  inputClassName={`${fieldClass} w-20`}
+                  onCommit={(x) => updateField(row.id, { x }, `caption:${row.id}:x`)}
+                  onClear={() => updateField(row.id, { x: undefined }, `caption:${row.id}:x`)}
+                />
+                <NumberField
+                  label="Y"
+                  ariaLabel={`Caption ${index + 1} Y`}
+                  value={row.element.y}
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  integer={false}
+                  placeholder="auto"
+                  className="flex items-center gap-1 text-xs text-muted"
+                  inputClassName={`${fieldClass} w-20`}
+                  onCommit={(y) => updateField(row.id, { y }, `caption:${row.id}:y`)}
+                  onClear={() => updateField(row.id, { y: undefined }, `caption:${row.id}:y`)}
+                />
               </div>
             </li>
           ))}
