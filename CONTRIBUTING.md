@@ -79,7 +79,9 @@ and watch the result.
 ## Make a change
 
 1. Open or find an issue and say you are taking it (for anything non-trivial).
-2. Branch from `main`: `git switch -c fix/short-slug`.
+2. Branch from `main` (or from the parent branch for a stacked PR): `git switch -c fix/short-slug`. If
+   the work needs several PRs, split it by outcome before coding; see
+   [splitting and stacking PRs](docs/engineering/development-workflow.md#splitting-work-into-prs).
 3. Implement the smallest correct change. Add a test that protects the behavior.
 4. Run `pnpm verify` (and `pnpm record:e2e` when relevant).
 5. Read your own full diff. Remove debug output and unrelated edits.
@@ -88,7 +90,7 @@ and watch the result.
    visible changes.
 
 Reviewers look for correctness, scope, tests, readability and honest evidence. Keep the PR focused - one
-change per PR. See [docs/engineering](docs/engineering/README.md) for the full standard, workflow and
+outcome per PR. See [docs/engineering](docs/engineering/README.md) for the full standard, workflow and
 procedures.
 
 ## Commit messages
@@ -110,6 +112,12 @@ fix(protocol)!: rename the step timeout field
 
 ## Pull request expectations
 
+- Keep each PR to one outcome and the size guide in
+  [development-workflow.md §5](docs/engineering/development-workflow.md#5-pull-requests). Split
+  refactors, cleanup, unrelated fixes and follow-up features into their own PRs.
+- If a PR is stacked, follow [development-workflow.md §5](docs/engineering/development-workflow.md#5-pull-requests)
+  for the stack-depth limit and base rules. Name the parent PR, review order and out-of-scope slices in
+  the body.
 - CI must be green; a red PR is not ready for review.
 - The PR title follows the commit convention - it becomes the squash commit message. The Conventional Commits GitHub Actions check uses commitlint on the title, including title edits. Keep breaking-change footers in the squash commit body.
 - Explain how you tested it - real command output, not a description of intent.

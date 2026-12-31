@@ -6,6 +6,16 @@
 
 <!-- What changed, in one or two sentences. Link the issue: Fixes #12 -->
 
+## Scope and stack
+
+<!-- One PR delivers one reviewable outcome. If this PR exceeds the size guide or stack rules in
+     docs/engineering/development-workflow.md#5-pull-requests, explain the exception or link the split plan. -->
+
+- Target branch:
+- Parent PR / depends on: none
+- Child PRs / review order: none
+- Not in this PR / follow-ups:
+
 ## Motivation
 
 <!-- The problem this solves and why it is worth solving. -->
@@ -41,6 +51,8 @@ Run: `pnpm verify`
 
 <!-- Known limitations, follow-ups, or open questions. -->
 
+- [ ] This PR is one reviewable outcome and follows the split and size guide, or the exception is explained above
+- [ ] If stacked, the target branch, parent PR and review order are stated and this PR contains only its slice
 - [ ] I understand the change and can answer review questions about it (including AI-assisted work)
 - [ ] No secrets, customer data or generated artifacts (`artifacts/`) are committed
 - [ ] Docs updated when behavior or commands changed

@@ -43,6 +43,8 @@ ledger, is enough. Do not put private records or internal references in the publ
   "baseSha": "c0998e0242278878d9c67db65539384cd9263061",
   "headSha": "696cf79b6214f21a1d342f9194704c324d68d784",
   "branch": "fix/actor-ambiguity-contract",
+  "baseBranch": "main",
+  "parentPr": null,
   "worktree": "isolated checkout outside the main tree",
   "claimedPaths": [
     "packages/core/src/actor",
@@ -73,8 +75,11 @@ Field notes:
   independently reviewed; "unassigned" is honest.
 - `class` - trivial, standard, significant, critical or release, from `development-workflow.md`.
 - `baseSha` / `headSha` - exact commits; the reviewer evaluates `headSha`, and a moved head needs re-review.
+- `baseBranch` / `parentPr` - the branch this task's PR targets and, for stacked work, the parent PR that
+  must be reviewed first. Use the default branch and `null` when the PR is not stacked.
 - `claimedPaths` - files or modules the owner will write. Shared surfaces need explicit coordination.
-- `dependsOn` - PRs, tasks or branches that must land first; note competing PRs that touch the same surface.
+- `dependsOn` - PRs, tasks or branches that must land first; for a stack, include the parent PR and base
+  branch, and note competing PRs that touch the same surface.
 - `evidence` - commands with versions and actual results, or a link to where they are recorded.
 - `nextSafeAction` - the smallest next step someone can take without re-discovering context.
 
@@ -91,12 +96,24 @@ Field notes:
 - If a task must be split, every extracted piece keeps a link to its source branch and commit so authorship
   and evidence are preserved.
 
-## Parallel work limits
+## Parallel work limits and PR boundaries
 
-Start small: at most four `Active` tasks and two tasks waiting in `Review`, with one integration coordinator.
-Raise concurrency only when review and verification capacity can keep up with it. Prefer one reviewable
-change over a deep stack of dependent PRs; when a stack is unavoidable, base each follow-up on its parent
-branch and say so in the PR body.
+Start small: at most four `Active` tasks and two tasks waiting in `Review`, with one integration
+coordinator. Raise concurrency only when review and verification capacity can keep up with it.
+
+- One active task maps to one PR outcome. Split a task that needs several outcomes into linked task
+  records before coding, each with its own branch, acceptance criteria and PR. Record the order in
+  `dependsOn`.
+- Follow the split and stack rules in
+  [development-workflow.md §5](development-workflow.md#5-pull-requests), including its stack-depth
+  limit. Base each child on its parent branch and record the parent PR and review order in the task
+  record and PR body.
+- For stacked work, keep `baseBranch`, `parentPr` and `headSha` current. Update them when a parent
+  merges or the base branch changes. Do not let a task record point at a stale parent or a head that
+  was replaced by a squash merge.
+- When a consolidated or integration PR replaces several open PRs, mark the old PRs as superseded with
+  a link to the replacement, close them once the replacement is confirmed, and record the replacement
+  in the campaign ledger. Do not leave duplicate stacks open.
 
 ## Handoff and resumption
 
