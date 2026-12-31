@@ -317,6 +317,23 @@ export interface ExportClipRequest {
   endMs: number;
 }
 
+/** One exported clip file stored inside a run directory. */
+export interface ExportedClipSummary {
+  file: string;
+  bytes: number;
+}
+
+export interface RunClipsResponse {
+  clips: ExportedClipSummary[];
+  totalBytes: number;
+}
+
+export interface ClipCleanupResponse {
+  removed: number;
+  bytes: number;
+  failed: number;
+}
+
 export interface ApiError {
   error: string;
 }

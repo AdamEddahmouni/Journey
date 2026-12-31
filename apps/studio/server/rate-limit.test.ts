@@ -70,6 +70,13 @@ describe('Studio request rate limiting', () => {
         headers: { ...host, 'x-journey-token': token },
         payload: {},
       },
+      { method: 'GET' as const, url: '/api/runs/valid/clips', headers: host },
+      {
+        method: 'POST' as const,
+        url: '/api/runs/valid/clips/cleanup',
+        headers: { ...host, 'x-journey-token': token },
+        payload: {},
+      },
       {
         method: 'GET' as const,
         url: '/api/batches/batch-test-0001/outputs/run-a/output-1',
