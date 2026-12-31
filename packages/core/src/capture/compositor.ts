@@ -798,6 +798,15 @@ export interface RenderComposedFrameOptions extends CompositionSceneOptions {
   quality?: number | undefined;
 }
 
+export interface RenderComposedFramesOptions extends CompositionSceneOptions {
+  /** Run-clock times to draw, in milliseconds; each is clamped to the composition. */
+  timesMs: number[];
+  /** Longest side of each encoded preview image; defaults to 960 px. */
+  previewMaxSide?: number | undefined;
+  /** JPEG quality from 1 to 100; defaults to 85. */
+  quality?: number | undefined;
+}
+
 export interface RenderedCompositionFrame {
   image: Buffer;
   contentType: 'image/jpeg';
@@ -826,20 +835,17 @@ export interface RenderedCompositionFrame {
 
 const DEFAULT_PREVIEW_MAX_SIDE = 960;
 const DEFAULT_PREVIEW_QUALITY = 85;
+/** Bound one batch request so a preview loop cannot hold unbounded memory. */
+export const MAX_PREVIEW_FRAMES_PER_REQUEST = 24;
 
-/**
- * Render one composed frame with the same layout, motion plan, transition,
- * overlay and brand drawing as `composeVideo`. Studio uses this for its
- * in-editor preview, so transitions, captions and pacing can be reviewed
- * before a re-export. The stage is drawn at full size and scaled down for
- * transport, keeping overlay positions proportional to the export.
- */
-export async function renderComposedFrame(
-  options: RenderComposedFrameOptions,
+/** Draw, downscale and encode one frame from an existing composition renderer. */
+async function encodePreviewFrame(
+  renderer: CompositionRenderer,
+  options: { previewMaxSide?: number | undefined; quality?: number | undefined },
+  requestedMs: number,
 ): Promise<RenderedCompositionFrame> {
-  const renderer = await createCompositionRenderer(options);
   const t = clamp(
-    Number.isFinite(options.tMs) ? options.tMs : 0,
+    Number.isFinite(requestedMs) ? requestedMs : 0,
     0,
     Math.max(0, renderer.durationMs - 1),
   );
@@ -889,6 +895,50 @@ export async function renderComposedFrame(
     camera: { zoom: camera.zoom },
     cursor: { x: cursor.x, y: cursor.y, opacity: cursor.opacity },
   };
+}
+
+/**
+ * Render composed frames with the same layout, motion plan, transition,
+ * overlay and brand drawing as `composeVideo`. One renderer serves every
+ * time in the batch, so decoding, layout and motion planning happen once.
+ * The stage is drawn at full size and scaled down for transport, keeping
+ * overlay positions proportional to the export.
+ */
+export async function renderComposedFrames(
+  options: RenderComposedFramesOptions,
+): Promise<RenderedCompositionFrame[]> {
+  if (!Array.isArray(options.timesMs) || options.timesMs.length === 0) {
+    throw new Error('At least one preview time is required.');
+  }
+  if (options.timesMs.length > MAX_PREVIEW_FRAMES_PER_REQUEST) {
+    throw new Error(
+      `At most ${MAX_PREVIEW_FRAMES_PER_REQUEST} preview frames can be rendered per request.`,
+    );
+  }
+  for (const t of options.timesMs) {
+    if (typeof t !== 'number' || !Number.isFinite(t)) {
+      throw new Error('Preview times must be finite numbers.');
+    }
+  }
+  const renderer = await createCompositionRenderer(options);
+  const frames: RenderedCompositionFrame[] = [];
+  for (const time of options.timesMs) {
+    frames.push(await encodePreviewFrame(renderer, options, time));
+  }
+  return frames;
+}
+
+/**
+ * Render one composed frame with the same layout, motion plan, transition,
+ * overlay and brand drawing as `composeVideo`. Studio uses this for its
+ * in-editor preview, so transitions, captions and pacing can be reviewed
+ * before a re-export.
+ */
+export async function renderComposedFrame(
+  options: RenderComposedFrameOptions,
+): Promise<RenderedCompositionFrame> {
+  const [frame] = await renderComposedFrames({ ...options, timesMs: [options.tMs] });
+  return frame!;
 }
 
 export interface StageTransition {
@@ -1251,7 +1301,14 @@ function drawCursor(
 // Structured presentation elements and branding
 // ---------------------------------------------------------------------------
 
-function elementFont(state: DrawState, sizePx: number, weight = 600): string {
+interface ElementDrawState {
+  layout: StageLayout;
+  theme: Theme;
+  appearance?: StageAppearance | undefined;
+  brand?: Brand | undefined;
+}
+
+function elementFont(state: ElementDrawState, sizePx: number, weight = 600): string {
   const family =
     state.brand?.font === 'serif'
       ? 'Georgia, "Times New Roman", serif'
@@ -1261,7 +1318,7 @@ function elementFont(state: DrawState, sizePx: number, weight = 600): string {
   return `${weight} ${Math.max(8, Math.round(sizePx * state.layout.scale))}px ${family}`;
 }
 
-function accentOf(state: DrawState): string {
+function accentOf(state: ElementDrawState): string {
   return state.brand?.accent ?? state.theme.accent;
 }
 
@@ -1270,18 +1327,18 @@ function accentOf(state: DrawState): string {
  * pin the background independently of the theme, and overlay contrast must
  * follow what is drawn, not what the theme is called.
  */
-function isDarkStage(state: DrawState): boolean {
+function isDarkStage(state: ElementDrawState): boolean {
   const background = state.appearance?.background;
   if (background === 'light') return false;
   if (background === 'dark') return true;
   return state.theme.dark;
 }
 
-function inkOf(state: DrawState): string {
+function inkOf(state: ElementDrawState): string {
   return isDarkStage(state) ? '#f8fafc' : '#0f172a';
 }
 
-function mutedInkOf(state: DrawState): string {
+function mutedInkOf(state: ElementDrawState): string {
   return isDarkStage(state) ? 'rgba(248, 250, 252, 0.72)' : 'rgba(15, 23, 42, 0.7)';
 }
 

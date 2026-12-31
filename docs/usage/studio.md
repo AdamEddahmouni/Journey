@@ -144,9 +144,16 @@ The timeline above the step list is a working editing surface, not a mockup:
   edits are visible before a re-export. The preview updates as you scrub, edit or play, and the
   row under it lists the applied transition, caption, camera and cursor state. The scene
   thumbnails still show raw recorded frames for seeking. If a composed frame cannot be rendered,
-  the preview falls back to the recorded frame and shows the reason. Preview mapping between the
-  planning clock and the recorded clock is approximate: scenes are matched by recorded scene span
-  when the run carries scene labels, and by overall time otherwise.
+  the preview falls back to the recorded frame and shows the reason.
+- One composition clock: the preview maps the planning playhead onto the same composition length
+  the export compositor uses (the recorded timeline plus the final hold), and the composed time
+  readout shows the exact run-clock time and length of the displayed frame. Scenes are matched by
+  recorded scene span when the run carries scene labels, and by overall time otherwise, so scene
+  boundaries and transitions line up with the export.
+- Smooth composed playback and frame cache: while playing, the preview pre-renders a short window
+  ahead of the playhead in batched requests (one shared server renderer per batch). Rendered
+  frames stay in memory for the run and are cleared only when a run or presentation setting
+  changes, so scrubbing back to a visited time is instant. Paused seeks fetch the exact time.
 - Edits are ordinary project edits: they mark the project dirty and are undoable.
 
 ## Application map
@@ -347,7 +354,8 @@ checks); `GET /api/session`; `GET /api/demo/signal`, `GET /signal` (redirects to
 `GET /signal/` and `GET /signal/index.html` for the packaged Signal sample; `POST /api/plan`, `POST /api/discover`, `GET /api/runs` (each run
 marks `recoverable` when capture completed without a video or export stopped), `POST /api/runs`,
 `GET /api/runs/:id`, `GET /api/runs/:id/video`, `GET /api/runs/:id/frames/:file`, `POST
-/api/runs/:id/export`, `GET /api/runs/:id/project`, `POST /api/runs/:id/retry`; `GET /api/jobs`, `GET /api/jobs/:id`, `POST
+/api/runs/:id/export`, `POST /api/runs/:id/preview-frame`, `POST /api/runs/:id/preview-frames`,
+`GET /api/runs/:id/project`, `POST /api/runs/:id/retry`; `GET /api/jobs`, `GET /api/jobs/:id`, `POST
 /api/jobs/:id/cancel`, `GET /api/jobs/:id/events`; `GET /api/batches`, `POST /api/batches`, `GET
 /api/batches/:id`, `POST /api/batches/:id/cancel`, `POST /api/batches/:id/resume`, `GET
 /api/batches/:id/outputs/:jobId/:outputName`; `GET /api/sessions`, `POST /api/sessions/:id/open`;
@@ -369,5 +377,7 @@ repair application and regeneration, and baseline/repair paths come only from va
 inside the configured drift and run roots. Regeneration runs as a background `regenerate` job.
 The run video, run frame, project, retry, every batch route and every drift route declare a
 tighter per-route rate limit (120 requests per minute by default) in addition to the global
-Studio limit (600 per minute). The project route reads only a regular `demo.journey.json` inside
+Studio limit (600 per minute); preview-frame requests use a separate 1,800 per minute budget,
+and batched preview-frames requests use 300 per minute, so playback is not blocked by the global
+limit. The project route reads only a regular `demo.journey.json` inside
 a real run folder; symlinks, junctions and traversal are refused.

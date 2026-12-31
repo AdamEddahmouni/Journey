@@ -212,6 +212,12 @@ export interface RunFramesResponse {
   frames: Array<{ file: string; tMs: number }>;
   /** Recorded scene spans present only when timeline events carry scene labels. */
   scenes?: RecordedSceneSpan[];
+  /**
+   * Planned composition length used by the export compositor and the composed
+   * preview (run clock, including the final hold). Present when the run has a
+   * valid timeline and frames.
+   */
+  compositionDurationMs?: number;
 }
 
 /** One composed preview frame rendered from a run with the current edits. */
@@ -224,6 +230,18 @@ export interface PreviewFrameRequest {
   pace?: Pace | undefined;
   /** Run-clock time to render, in milliseconds. */
   tMs: number;
+}
+
+/** A batch of run-clock times rendered with one shared composition pipeline. */
+export interface PreviewFramesRequest {
+  presentation?: Presentation | undefined;
+  theme?: 'light' | 'dark' | undefined;
+  pace?: Pace | undefined;
+  timesMs: number[];
+}
+
+export interface PreviewFramesResponse {
+  frames: PreviewFrameResponse[];
 }
 
 export interface PreviewFrameResponse {

@@ -17,6 +17,7 @@ import {
   aiProviderFromEnv,
   applyDesktopProjectToRun,
   checkChromium,
+  composedRunDurationMs,
   DEFAULT_EXPLORER_OPTIONS,
   describeAiEndpoint,
   discover,
@@ -29,11 +30,14 @@ import {
   previewProject,
   recordProject,
   renderExportPreviewFrame,
+  renderExportPreviewFrames,
   resolveFreshReplayOptions,
   validateProject,
   writeDesktopProjection,
+  type CapturedFrame,
   type RecordingViewport,
   type RunManifest,
+  type Timeline,
 } from '@journey/core';
 import {
   DEFAULT_PRESENTATION,
@@ -59,6 +63,8 @@ import type {
   PlanRequest,
   PreviewFrameRequest,
   PreviewFrameResponse,
+  PreviewFramesRequest,
+  PreviewFramesResponse,
   RunFramesResponse,
   RunSummary,
   SessionSummary,
@@ -151,12 +157,23 @@ const MAX_FRAMES_MANIFEST_BYTES = 20 * 1024 * 1024;
 const MAX_PREVIEW_FRAMES = 5_000;
 const MAX_PREVIEW_FRAME_TIME_MS = 60 * 60 * 1_000;
 
-/** One composed preview frame; matches the re-export options Studio sends. */
-const previewFrameSchema = z.object({
+/** Shared preview options; they match the re-export options Studio sends. */
+const previewOptionsSchema = {
   presentation: presentationSchema.optional(),
   theme: z.enum(['light', 'dark']).optional(),
   pace: z.enum(['fast', 'normal', 'slow']).optional(),
+};
+
+/** One composed preview frame. */
+const previewFrameSchema = z.object({
+  ...previewOptionsSchema,
   tMs: z.number().finite().min(0).max(MAX_PREVIEW_FRAME_TIME_MS),
+});
+
+/** A bounded batch of composed preview frames rendered in one request. */
+const previewFramesSchema = z.object({
+  ...previewOptionsSchema,
+  timesMs: z.array(z.number().finite().min(0).max(MAX_PREVIEW_FRAME_TIME_MS)).min(1).max(24),
 });
 
 const retryRequestSchema = z.object({
@@ -540,14 +557,30 @@ export async function createStudioServer(
     },
   );
 
-  // The in-editor preview renders a single composed frame through the export
+  // The in-editor preview renders composed frames through the export
   // compositor, so transitions, captions and pacing can be reviewed before a
-  // re-export. Rendering is local and bounded to one preview-sized bitmap per
-  // request; its own route budget fits live playback without loosening the
-  // global limit, and the client keeps at most one request in flight.
+  // re-export. Rendering is local and bounded to preview-sized bitmaps; its
+  // own route budget fits live playback without loosening the global limit,
+  // and the client keeps at most one request in flight. The batch route
+  // serves a prefetch window with one shared renderer for smooth playback.
   const previewFrameRateLimit = {
     max: options.rateLimit?.max ?? 1_800,
     timeWindow: options.rateLimit?.timeWindow ?? 60_000,
+  };
+  // A batch renders up to 24 frames, so its own budget is lower; steady
+  // playback needs about two batches per second at most.
+  const previewBatchRateLimit = {
+    max: options.rateLimit?.max ?? 300,
+    timeWindow: options.rateLimit?.timeWindow ?? 60_000,
+  };
+  const previewResponse = (
+    frame: Awaited<ReturnType<typeof renderExportPreviewFrame>>,
+  ): PreviewFrameResponse => {
+    const { image, contentType, ...metadata } = frame;
+    return {
+      image: `data:${contentType};base64,${image.toString('base64')}`,
+      ...metadata,
+    };
   };
   app.post<{ Params: { id: string }; Body: PreviewFrameRequest }>(
     '/api/runs/:id/preview-frame',
@@ -564,11 +597,31 @@ export async function createStudioServer(
           ...(body.theme === undefined ? {} : { theme: body.theme }),
           ...(body.pace === undefined ? {} : { pace: body.pace }),
         });
-        const { image, contentType, ...metadata } = frame;
-        const response: PreviewFrameResponse = {
-          image: `data:${contentType};base64,${image.toString('base64')}`,
-          ...metadata,
-        };
+        return reply.header('cache-control', 'no-store').send(previewResponse(frame));
+      } catch (error) {
+        return reply
+          .code(422)
+          .send({ error: error instanceof Error ? error.message : String(error) });
+      }
+    },
+  );
+
+  app.post<{ Params: { id: string }; Body: PreviewFramesRequest }>(
+    '/api/runs/:id/preview-frames',
+    { config: { rateLimit: previewBatchRateLimit } },
+    async (request, reply) => {
+      const manifest = findRun(request.params.id);
+      if (!manifest) return reply.code(404).send({ error: 'Run not found.' });
+      const body = parseBody(previewFramesSchema, request.body ?? {}, reply);
+      if (!body) return;
+      try {
+        const frames = await renderExportPreviewFrames(join(runsDir, manifest.id), {
+          timesMs: body.timesMs,
+          ...(body.presentation === undefined ? {} : { presentation: body.presentation }),
+          ...(body.theme === undefined ? {} : { theme: body.theme }),
+          ...(body.pace === undefined ? {} : { pace: body.pace }),
+        });
+        const response: PreviewFramesResponse = { frames: frames.map(previewResponse) };
         return reply.header('cache-control', 'no-store').send(response);
       } catch (error) {
         return reply
@@ -1280,6 +1333,56 @@ function isMutating(method: string): boolean {
  * elsewhere are rejected; legacy manifests that recorded an absolute path
  * inside the run directory still work.
  */
+/**
+ * The composition clock used by the export compositor: the recorded timeline
+ * plus the final hold. The composed preview maps its playhead onto this same
+ * clock, so preview frames and exported frames share one time model.
+ */
+function readCompositionDurationMs(
+  runsDir: string,
+  id: string,
+  frames: readonly CapturedFrame[],
+): number | undefined {
+  if (frames.length === 0) return undefined;
+  const timelinePath = containedRunFile(runsDir, id, 'timeline.json');
+  if (!timelinePath) return undefined;
+  try {
+    const stats = statSync(timelinePath);
+    if (!stats.isFile() || stats.size > MAX_FRAMES_MANIFEST_BYTES) return undefined;
+    const parsed: unknown = JSON.parse(readFileSync(timelinePath, 'utf8'));
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined;
+    const record = parsed as { endedAtMs?: unknown; events?: unknown };
+    if (
+      typeof record.endedAtMs !== 'number' ||
+      !Number.isFinite(record.endedAtMs) ||
+      record.endedAtMs < 0 ||
+      record.endedAtMs > MAX_PREVIEW_FRAME_TIME_MS
+    ) {
+      return undefined;
+    }
+    if (!Array.isArray(record.events) || record.events.length > 10_000) return undefined;
+    const events: Array<{ type: string; tMs: number; scene?: string | null }> = [];
+    for (const raw of record.events) {
+      if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) continue;
+      const event = raw as { type?: unknown; tMs?: unknown; scene?: unknown };
+      if (typeof event.type !== 'string' || typeof event.tMs !== 'number') continue;
+      if (!Number.isFinite(event.tMs)) continue;
+      events.push({
+        type: event.type,
+        tMs: event.tMs,
+        ...(typeof event.scene === 'string' || event.scene === null ? { scene: event.scene } : {}),
+      });
+    }
+    const duration = composedRunDurationMs(
+      { endedAtMs: record.endedAtMs, events: events as Timeline['events'] },
+      frames,
+    );
+    return Number.isFinite(duration) && duration > 0 ? Math.round(duration) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function resolveRunVideo(runsDir: string, manifest: RunManifest): string | null {
   if (!manifest.video || !RUN_ID_PATTERN.test(manifest.id)) return null;
   const runDir = resolve(runsDir, manifest.id);
@@ -1321,9 +1424,17 @@ function readRunFrames(runsDir: string, manifest: RunManifest): RunFramesRespons
   const response = (
     durationMs: number,
     frames: Array<{ file: string; tMs: number }>,
+    compositionDurationMs?: number,
   ): RunFramesResponse => {
-    const scenes = readRunScenes(runsDir, manifest.id, durationMs);
-    return { durationMs, frames, ...(scenes.length > 0 ? { scenes } : {}) };
+    // Scene spans end on the shared composition clock when it is known, so the
+    // last scene matches the preview length.
+    const scenes = readRunScenes(runsDir, manifest.id, compositionDurationMs ?? durationMs);
+    return {
+      durationMs,
+      frames,
+      ...(scenes.length > 0 ? { scenes } : {}),
+      ...(compositionDurationMs === undefined ? {} : { compositionDurationMs }),
+    };
   };
   const framesPath = containedRunFile(runsDir, manifest.id, 'frames.json');
   if (!framesPath) return response(manifestDuration ?? 0, []);
@@ -1335,23 +1446,37 @@ function readRunFrames(runsDir: string, manifest: RunManifest): RunFramesRespons
     const parsed: unknown = JSON.parse(readFileSync(framesPath, 'utf8'));
     if (!Array.isArray(parsed)) return response(manifestDuration ?? 0, []);
     const frames: Array<{ file: string; tMs: number }> = [];
+    const compositionFrames: CapturedFrame[] = [];
     for (const entry of parsed) {
       if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) continue;
       const record = entry as Record<string, unknown>;
       if (!isSafeFrameFileName(record.file)) continue;
-      const rawTime =
+      const presentedAtMs =
         typeof record.presentedAtMs === 'number' && Number.isFinite(record.presentedAtMs)
           ? record.presentedAtMs
-          : record.tMs;
+          : undefined;
+      const rawTime = presentedAtMs ?? record.tMs;
       if (typeof rawTime !== 'number' || !Number.isFinite(rawTime)) continue;
       const tMs = Math.round(rawTime);
       if (tMs < 0 || tMs > MAX_PREVIEW_FRAME_TIME_MS) continue;
       frames.push({ file: record.file, tMs });
+      compositionFrames.push({
+        file: record.file,
+        tMs: rawTime,
+        ...(presentedAtMs === undefined ? {} : { presentedAtMs }),
+        width: manifest.viewport.width,
+        height: manifest.viewport.height,
+      });
     }
     frames.sort((a, b) => a.tMs - b.tMs || a.file.localeCompare(b.file));
     const capped = frames.slice(0, MAX_PREVIEW_FRAMES);
     const lastFrame = capped[capped.length - 1];
-    return response(manifestDuration ?? lastFrame?.tMs ?? 0, capped);
+    const compositionDurationMs = readCompositionDurationMs(
+      runsDir,
+      manifest.id,
+      compositionFrames,
+    );
+    return response(manifestDuration ?? lastFrame?.tMs ?? 0, capped, compositionDurationMs);
   } catch {
     return response(manifestDuration ?? 0, []);
   }
