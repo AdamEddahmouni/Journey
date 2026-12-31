@@ -2,6 +2,8 @@ import type { Presentation } from '@journey/protocol';
 import { describe, expect, it } from 'vitest';
 import {
   captionCheckMessages,
+  clipRangeForScene,
+  clipRangeForTransition,
   containRectPercent,
   exportChangeLabels,
   linkRecordedScenes,
@@ -197,7 +199,7 @@ describe('previewEffectSummary', () => {
   });
 });
 
-describe('composed preview cache and caption helpers', () => {
+describe('composed preview cache, clip and caption helpers', () => {
   it('builds prefetch times on a grid, skipping cached frames and bounding the window', () => {
     expect(previewPrefetchTimes(250, 2_000, [], { slotMs: 100, windowMs: 400, limit: 4 })).toEqual([
       200, 300, 400, 500,
@@ -237,6 +239,50 @@ describe('composed preview cache and caption helpers', () => {
     expect(nearestCachedPreviewTime([100, 200, 300], 160)).toBe(200);
     expect(nearestCachedPreviewTime([100, 200, 300], 900, 100)).toBeNull();
     expect(nearestCachedPreviewTime([], 10)).toBeNull();
+  });
+
+  it('maps a scene or active transition to a run-clock clip range', () => {
+    const linked = linkRecordedScenes(
+      [
+        {
+          label: 'Pricing',
+          scene: 'Pricing',
+          startMs: 2_000,
+          durationMs: 1_000,
+          endMs: 3_000,
+        },
+      ],
+      [{ scene: 'Pricing', startMs: 1_879, endMs: 2_694 }],
+    )[0]!;
+    expect(clipRangeForScene(linked, 4_000, 3_000)).toEqual({ startMs: 1_879, endMs: 2_694 });
+    expect(clipRangeForScene(scene(0, 2_000), 4_000, 2_000)).toEqual({
+      startMs: 0,
+      endMs: 1_000,
+    });
+    expect(clipRangeForScene(undefined, 4_000, 2_000)).toBeNull();
+    // Clips outside the 0.1 s to 60 s bounds are not offered.
+    expect(clipRangeForScene(scene(0, 50), 4_000, 2_000)).toBeNull();
+    expect(clipRangeForScene(scene(0, 10_000), 10_000, 70_000)).toBeNull();
+
+    const frame = {
+      tMs: 1_000,
+      durationMs: 2_400,
+      transition: { kind: 'fade' as const, progress: 0.5 },
+    };
+    expect(clipRangeForTransition(frame, 400)).toEqual({ startMs: 800, endMs: 1_200 });
+    expect(clipRangeForTransition({ ...frame, transition: null }, 400)).toBeNull();
+    expect(
+      clipRangeForTransition(
+        { tMs: 2_300, durationMs: 2_400, transition: { kind: 'fade', progress: 0.5 } },
+        400,
+      ),
+    ).toEqual({ startMs: 2_100, endMs: 2_400 });
+    expect(
+      clipRangeForTransition(
+        { tMs: 2_380, durationMs: 2_400, transition: { kind: 'fade', progress: 0.1 } },
+        500,
+      ),
+    ).toBeNull();
   });
 
   it('aligns guides with the contained stage rectangle on any aspect ratio', () => {

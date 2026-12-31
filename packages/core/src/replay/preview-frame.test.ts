@@ -432,9 +432,9 @@ describe('renderExportPreviewFrame', () => {
   });
 
   it.skipIf(!hasFfmpeg)(
-    'tracks the last export settings and reports unexported edits',
+    'exports a clip span without replacing the main export and tracks the last export settings',
     async () => {
-      const runDir = previewRun('export-status', {
+      const runDir = previewRun('clip-export', {
         steps: [{ id: 'step-001', action: 'navigate', url: 'http://app.test/' }],
         events: [{ type: 'navigate', tMs: 100, url: 'http://app.test/', scene: 'Intro' }],
         endedAtMs: 1_000,
@@ -444,6 +444,36 @@ describe('renderExportPreviewFrame', () => {
         ],
       });
       const manifestPath = join(runDir, 'run.json');
+      const clipPath = join(runDir, 'clip-test.mp4');
+      await expect(
+        exportRun(runDir, {
+          outputPath: clipPath,
+          format: 'mp4',
+          fps: 10,
+          presentation: basePresentation,
+          clip: { startMs: 1_200, endMs: 1_800 },
+        }),
+      ).resolves.toBe(clipPath);
+      const afterClip = JSON.parse(readFileSync(manifestPath, 'utf8')) as {
+        video: string | null;
+        lastExport?: { format: string };
+      };
+      expect(afterClip.video).toBeNull();
+      expect(afterClip.lastExport).toBeUndefined();
+      // The clip holds only the 0.6 s span at 10 fps, not the full run.
+      const decoded = spawnSync(
+        'ffmpeg',
+        ['-v', 'error', '-i', clipPath, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'],
+        { maxBuffer: 64 * 1024 * 1024 },
+      );
+      expect(decoded.status).toBe(0);
+      const frameCount =
+        decoded.stdout.length / (basePresentation.width * basePresentation.height * 3);
+      expect(frameCount).toBeGreaterThanOrEqual(5);
+      expect(frameCount).toBeLessThanOrEqual(7);
+      expect(
+        compareRunExportSettings(runDir, { presentation: basePresentation, format: 'mp4' }),
+      ).toEqual({ lastExport: null, matches: false, changes: [] });
 
       await exportRun(runDir, {
         outputPath: join(runDir, 'demo.mp4'),
@@ -479,4 +509,25 @@ describe('renderExportPreviewFrame', () => {
       expect(changed.changes).not.toContain('size');
     },
   );
+
+  it('rejects an invalid clip span before starting an encoder', async () => {
+    const runDir = previewRun('invalid-clip', {
+      steps: [{ id: 'step-001', action: 'navigate', url: 'http://app.test/' }],
+      events: [{ type: 'navigate', tMs: 100, url: 'http://app.test/', scene: 'Intro' }],
+      endedAtMs: 600,
+      frames: [{ file: '001.png', tMs: 100, paint: [30, 60, 90] }],
+    });
+    await expect(
+      exportRun(runDir, {
+        outputPath: join(runDir, 'bad.mp4'),
+        clip: { startMs: 500, endMs: 500 },
+      }),
+    ).rejects.toThrow(/later end/);
+    await expect(
+      exportRun(runDir, {
+        outputPath: join(runDir, 'bad.mp4'),
+        clip: { startMs: 99_000, endMs: 100_000 },
+      }),
+    ).rejects.toThrow(/outside the composition/);
+  });
 });

@@ -13,6 +13,8 @@ import {
   PREVIEW_CACHE_LIMIT,
   PREVIEW_SLOT_MS,
   captionCheckMessages,
+  clipRangeForScene,
+  clipRangeForTransition,
   containRectPercent,
   exportChangeLabels,
   linkRecordedScenes,
@@ -415,9 +417,10 @@ interface FrameState {
  * the current edits are visible before a re-export. Composed playback
  * pre-renders ahead and caches frames for the current settings; scrubbing back
  * is instant. The preview can be compared with the recorded frame, shows
- * safe-area guides and caption fit checks, and reports edits that are not
- * exported yet with a one-click re-export. If composition fails, the matching
- * recorded frame is shown instead with the reason.
+ * safe-area guides and caption fit checks, reports edits that are not exported
+ * yet with a one-click re-export, and exports the current scene or transition
+ * as a short clip. If composition fails, the matching recorded frame is shown
+ * instead with the reason.
  *
  * The playhead and scene thumbnails share the timeline's planning clock;
  * frames are matched by recorded scene span when the run carries scene labels,
@@ -439,6 +442,7 @@ export function ScenePreview({
   playing = false,
   exportFormat,
   onReExport,
+  onExportClip,
   exporting = false,
   exportStateKey = 0,
 }: {
@@ -463,7 +467,9 @@ export function ScenePreview({
   exportFormat?: 'mp4' | 'webm' | 'gif' | undefined;
   /** Start a full re-export of the linked run with the current edits. */
   onReExport?: ((runId: string) => void) | undefined;
-  /** True while an export job runs; re-export actions wait. */
+  /** Export a run-clock clip range as a short video. */
+  onExportClip?: ((clip: { startMs: number; endMs: number }) => void) | undefined;
+  /** True while an export job runs; clip and re-export actions wait. */
   exporting?: boolean | undefined;
   /** Bumped when an export finishes, so the export-state check runs again. */
   exportStateKey?: number | undefined;
@@ -619,6 +625,17 @@ export function ScenePreview({
     format: exportFormat,
     refreshKey: exportStateKey,
   });
+
+  const clipDurationMs = composedFrame?.durationMs ?? recordedDurationMs;
+  const sceneClip = useMemo(
+    () => (linked && activeScene ? clipRangeForScene(activeScene, totalMs, clipDurationMs) : null),
+    [linked, activeScene, totalMs, clipDurationMs],
+  );
+  const transitionClip = useMemo(() => {
+    const selected = presentation?.sceneTransition;
+    if (!selected || selected.kind === 'cut') return null;
+    return clipRangeForTransition(composedFrame, selected.durationMs ?? 500, clipDurationMs);
+  }, [composedFrame, presentation, clipDurationMs]);
 
   const showCompare = compare && composedFrame !== null && playheadFrame !== null && runId !== null;
   const guideStage =
@@ -831,6 +848,31 @@ export function ScenePreview({
             <span>Export status unavailable.</span>
           ) : (
             <span>Checking export status...</span>
+          )}
+        </div>
+      )}
+
+      {linked && onExportClip && (sceneClip || transitionClip) && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {sceneClip && (
+            <button
+              type="button"
+              className={previewToggleBase}
+              disabled={exporting}
+              onClick={() => onExportClip(sceneClip)}
+            >
+              {`Export scene clip (${formatTime(sceneClip.endMs - sceneClip.startMs)})`}
+            </button>
+          )}
+          {transitionClip && (
+            <button
+              type="button"
+              className={previewToggleBase}
+              disabled={exporting}
+              onClick={() => onExportClip(transitionClip)}
+            >
+              {`Export transition clip (${formatTime(transitionClip.endMs - transitionClip.startMs)})`}
+            </button>
           )}
         </div>
       )}

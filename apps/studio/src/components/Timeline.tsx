@@ -55,6 +55,7 @@ export function Timeline({
   previewPace,
   exportFormat,
   onReExport,
+  onExportClip,
   exporting = false,
   exportStateKey = 0,
   runId = null,
@@ -75,6 +76,8 @@ export function Timeline({
   exportFormat?: 'mp4' | 'webm' | 'gif' | undefined;
   /** Start a full re-export of the linked run with the current edits. */
   onReExport?: ((runId: string) => void) | undefined;
+  /** Export a run-clock clip range as a short video. */
+  onExportClip?: ((clip: { startMs: number; endMs: number }) => void) | undefined;
   /** True while an export job runs. */
   exporting?: boolean | undefined;
   /** Bumped when an export finishes, so the export-state check runs again. */
@@ -440,6 +443,7 @@ export function Timeline({
           playing={playing}
           exportFormat={exportFormat}
           onReExport={onReExport}
+          onExportClip={onExportClip}
           exporting={exporting}
           exportStateKey={exportStateKey}
           scenes={scenes}
