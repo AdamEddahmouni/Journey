@@ -1,4 +1,7 @@
-/** Scene thumbnails and playhead preview helpers (pure). */
+/** Scene thumbnails, playhead preview and composed preview helpers (pure). */
+
+import type { Presentation } from '@journey/protocol';
+import type { PreviewFrameResponse } from '@shared/types';
 
 export interface PreviewFrame {
   file: string;
@@ -119,4 +122,87 @@ export function scenePreviewFrame(
 /** Contained Studio URL for a recorded run frame. */
 export function previewFrameUrl(runId: string, file: string): string {
   return `/api/runs/${encodeURIComponent(runId)}/frames/${encodeURIComponent(file)}`;
+}
+
+/** One applied edit shown under the preview, with its current value. */
+export interface PreviewEffect {
+  key: 'transition' | 'captions' | 'camera' | 'cursor';
+  label: string;
+  value: string;
+}
+
+const TRANSITION_LABELS: Record<'cut' | 'fade' | 'wipe' | 'dip', string> = {
+  cut: 'Cut',
+  fade: 'Fade',
+  wipe: 'Wipe',
+  dip: 'Dip to backdrop',
+};
+const DEFAULT_TRANSITION_MS = 500;
+const CAMERA_LABELS: Record<'adaptive' | 'subject' | 'wide', string> = {
+  adaptive: 'Adaptive',
+  subject: 'Subject focus',
+  wide: 'Wide context',
+};
+const CURSOR_LABELS: Record<'snappy' | 'natural' | 'deliberate', string> = {
+  natural: 'Natural',
+  snappy: 'Snappy',
+  deliberate: 'Deliberate',
+};
+const MAX_CAPTION_PREVIEW_CHARS = 48;
+
+function clipCaption(text: string): string {
+  const clean = text.trim();
+  if (clean.length <= MAX_CAPTION_PREVIEW_CHARS) return clean;
+  return `${clean.slice(0, MAX_CAPTION_PREVIEW_CHARS - 1)}…`;
+}
+
+/**
+ * Describe the edits the in-Studio preview applies: transition, captions,
+ * camera framing and cursor pacing. Settings come from the open project; when
+ * a composed frame has arrived, its metadata adds the live transition
+ * progress, camera zoom, cursor visibility and active caption text.
+ */
+export function previewEffectSummary(
+  presentation:
+    Pick<Presentation, 'sceneTransition' | 'pacing' | 'elements' | 'motion'> | undefined,
+  frame: Pick<PreviewFrameResponse, 'transition' | 'elements' | 'camera' | 'cursor'> | null = null,
+): PreviewEffect[] {
+  if (!presentation) return [];
+  const kind = presentation.sceneTransition?.kind ?? 'cut';
+  let transitionValue = TRANSITION_LABELS[kind];
+  if (kind !== 'cut') {
+    const durationMs = presentation.sceneTransition?.durationMs ?? DEFAULT_TRANSITION_MS;
+    transitionValue += ` · ${durationMs} ms`;
+    if (frame?.transition) {
+      transitionValue += ` · ${Math.round(frame.transition.progress * 100)}%`;
+    }
+  }
+  const captionCount = (presentation.elements ?? []).filter(
+    (element) => element.kind === 'caption',
+  ).length;
+  let captionValue: string;
+  if (frame) {
+    const active = frame.elements
+      .filter((element) => element.kind === 'caption' && element.text?.trim())
+      .map((element) => clipCaption(element.text ?? ''));
+    captionValue =
+      active.length > 0 ? active.join(' / ') : captionCount > 0 ? 'None at this time' : 'None';
+  } else {
+    captionValue = captionCount > 0 ? `${captionCount} timed` : 'None';
+  }
+  const motionOff = presentation.motion === 'none';
+  const cameraSetting = presentation.pacing?.camera ?? 'adaptive';
+  let cameraValue = motionOff ? 'Reduced motion' : CAMERA_LABELS[cameraSetting];
+  if (frame && !motionOff) cameraValue += ` · ${frame.camera.zoom.toFixed(2)}×`;
+  const cursorSetting = presentation.pacing?.cursor ?? 'natural';
+  let cursorValue = motionOff ? 'Reduced motion' : CURSOR_LABELS[cursorSetting];
+  if (frame && !motionOff) {
+    cursorValue += frame.cursor.opacity > 0.05 ? ' · cursor visible' : ' · cursor hidden';
+  }
+  return [
+    { key: 'transition', label: 'Transition', value: transitionValue },
+    { key: 'captions', label: 'Captions', value: captionValue },
+    { key: 'camera', label: 'Camera', value: cameraValue },
+    { key: 'cursor', label: 'Cursor', value: cursorValue },
+  ];
 }

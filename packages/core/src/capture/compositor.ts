@@ -11,7 +11,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
-import { createCanvas, loadImage, type SKRSContext2D } from '@napi-rs/canvas';
+import { createCanvas, loadImage, type Canvas, type SKRSContext2D } from '@napi-rs/canvas';
 import {
   elementOpacity,
   resolvePresentationElements,
@@ -307,38 +307,61 @@ export function composedRunDurationMs(
   );
 }
 
-export async function composeVideo(options: ComposeOptions): Promise<ComposeResult> {
-  if (options.signal?.aborted) throw new Error('Export cancelled.');
-  const rebuildStartedAt = performance.now();
-  const { runDir, frames, timeline, outputPath } = options;
-  const fps = options.fps ?? 30;
-  // The protocol caps presentation fps at 120; an export override must not be
-  // able to turn a short clip into an effectively unbounded render loop.
-  if (!Number.isFinite(fps) || fps < 1 || fps > 120) {
-    throw new Error(`Export fps must be between 1 and 120, got ${fps}.`);
-  }
-  const frameMs = 1000 / fps;
-  const stage = options.stage ?? REFERENCE_STAGE;
+type LoadedImage = Awaited<ReturnType<typeof loadImage>>;
+
+/** Scene inputs shared by video composition and single-frame preview composition. */
+export interface CompositionSceneOptions {
+  runDir: string;
+  frames: CapturedFrame[];
+  timeline: Timeline;
+  theme: ThemeName;
+  stage: StageSize;
+  appearance?: StageAppearance | undefined;
+  /** Structured overlays (title cards, chapters, captions, callouts...). */
+  elements?: PresentationElement[] | undefined;
+  brand?: Brand | undefined;
+  /** Optional visual transition at recorded scene boundaries. */
+  transition?: SceneTransition | undefined;
+  profile?: MotionProfile | undefined;
+}
+
+interface RenderedSceneFrame {
+  /** Active scene transition metadata for this frame, if any. */
+  transition: { kind: VisualSceneTransitionKind; progress: number } | null;
+}
+
+interface CompositionRenderer {
+  canvas: Canvas;
+  durationMs: number;
+  elements: ResolvedPresentationElement[];
+  profile: MotionProfile;
+  planned: { camera: CameraKeyframe[]; cursor: CursorPlan };
+  /** Draw the stage at run-clock time `t`; the next call may reuse decoded images. */
+  drawFrame(t: number): Promise<RenderedSceneFrame>;
+}
+
+/**
+ * Build the shared composition pipeline: frame ordering, element and brand
+ * resolution, layout, motion plans, transition windows and the staged canvas.
+ * `composeVideo` and the Studio preview both draw through this, so what the
+ * preview shows is what an export renders.
+ */
+async function createCompositionRenderer(
+  options: CompositionSceneOptions,
+): Promise<CompositionRenderer> {
+  const stage = options.stage;
   assertSupportedStage(stage);
-  const format = options.format ?? videoFormatFromPath(outputPath) ?? 'mp4';
-  if (format === 'gif') {
-    if (stage.width > GIF_LIMITS.maxWidth || stage.height > GIF_LIMITS.maxHeight) {
-      throw new Error(
-        `GIF export is limited to ${GIF_LIMITS.maxWidth}x${GIF_LIMITS.maxHeight}; use a smaller --size or export MP4/WebM.`,
-      );
-    }
-    if (fps > GIF_LIMITS.maxFps) {
-      throw new Error(
-        `GIF export is limited to ${GIF_LIMITS.maxFps} fps; pass --fps ${GIF_LIMITS.maxFps} or lower, or export MP4/WebM.`,
-      );
-    }
-  }
-  const layout = stageLayout(stage, timeline.viewport, { radius: options.appearance?.radius });
-  const orderedFrames = applicationFrames(orderFramesForComposition(frames), timeline);
+  const theme = THEMES[options.theme];
+  const viewport = options.timeline.viewport;
+  const layout = stageLayout(stage, viewport, { radius: options.appearance?.radius });
+  const orderedFrames = applicationFrames(
+    orderFramesForComposition(options.frames),
+    options.timeline,
+  );
   const firstFrame = orderedFrames[0];
   if (!firstFrame) {
     throw new Error(
-      frames.length === 0
+      options.frames.length === 0
         ? 'No captured frames to compose.'
         : 'No captured frame has a usable timestamp.',
     );
@@ -351,21 +374,13 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
   if (lastFrameMs > MAX_FRAME_TIME_MS) {
     throw new Error(`Frame timestamp ${Math.round(lastFrameMs)} ms is outside the run bound.`);
   }
-  const durationMs = composedRunDurationMs(timeline, orderedFrames);
-  const totalFrames = Math.ceil(durationMs / frameMs);
-  if (format === 'gif' && durationMs > GIF_LIMITS.maxDurationMs) {
-    throw new Error(
-      `GIF export is limited to ${GIF_LIMITS.maxDurationMs / 1_000}s; this run is ${(durationMs / 1_000).toFixed(1)}s. Export MP4 or WebM instead.`,
-    );
-  }
-  const theme = THEMES[options.theme ?? 'dark'];
-  const viewport = timeline.viewport;
+  const durationMs = composedRunDurationMs(options.timeline, orderedFrames);
   // Resolve once: an end-anchored card needs the final composition length.
   const elements =
     options.elements && options.elements.length > 0
       ? resolvePresentationElements(options.elements, durationMs)
       : [];
-  let brandLogoImage: Awaited<ReturnType<typeof loadImage>> | null = null;
+  let brandLogoImage: LoadedImage | null = null;
   if (options.brand?.logo?.image) {
     const image = validateBrandLogoImage(options.brand.logo.image);
     if (!image.ok) throw new Error(`Brand logo image is invalid: ${image.error}`);
@@ -376,43 +391,25 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
     }
   }
 
-  const canvas = createCanvas(stage.width, stage.height);
-  const context = canvas.getContext('2d');
   const profile = options.profile ?? DEFAULT_MOTION_PROFILE;
   const resolvedTransition = resolveSceneTransition(options.transition);
-  const transitionWindows = sceneTransitionWindows(timeline.events, options.transition);
+  const transitionWindows = sceneTransitionWindows(options.timeline.events, options.transition);
   const transitionPreviousImages = new Map<string, LoadedImage>();
   // Per-step keyframes refine the planned motion; without any, both plans are
   // returned unchanged (ADR 0004).
   const planned = applyKeyframeMotion(
-    timeline.events,
-    planCamera(timeline.events, viewport, profile),
-    planCursor(timeline.events, viewport, profile),
+    options.timeline.events,
+    planCamera(options.timeline.events, viewport, profile),
+    planCursor(options.timeline.events, viewport, profile),
     viewport,
     profile,
   );
-  const cameraKeyframes = planned.camera;
-  const cursorPlan = planned.cursor;
-  const ripples = clickRipples(timeline.events);
-  const caption = new URL(timelineCaptionUrl(timeline)).host;
-  // FFmpeg writes a partial file that only replaces the real output after a
-  // successful encode: a cancelled or failed export never leaves a truncated
-  // video where a valid one used to be. The format suffix keeps FFmpeg's
-  // container inference correct for every supported format.
-  const partialPath = `${outputPath}.part.${format}`;
-  const palettePath = `${outputPath}.palette.png`;
-
-  // GIF palette strategy. The one-pass filter graph asks FFmpeg to buffer every
-  // frame until the palette exists, so its memory grows with clip length; the
-  // two-pass path derives the palette from a first deterministic render and
-  // then encodes, trading one extra compose pass for bounded memory. `auto`
-  // switches when the raw frame volume would exceed the documented bound.
-  const rawBytes = totalFrames * stage.width * stage.height * 4;
-  const gifTwoPass =
-    format === 'gif' && gifPaletteStrategy(rawBytes, options.gifPalette ?? 'auto') === 'two-pass';
-
+  const ripples = clickRipples(options.timeline.events);
+  const caption = new URL(timelineCaptionUrl(options.timeline)).host;
+  const canvas = createCanvas(stage.width, stage.height);
+  const context = canvas.getContext('2d');
   const readFrameImage = async (file: string): Promise<LoadedImage> => {
-    const framesDir = resolve(runDir, 'frames');
+    const framesDir = resolve(options.runDir, 'frames');
     const framePath = resolve(framesDir, assertSafeFrameFileName(file));
     if (framePath === framesDir || !framePath.startsWith(framesDir + sep)) {
       throw new Error(`Unsafe frame file name: ${JSON.stringify(file)}`);
@@ -439,7 +436,7 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
   };
   let currentImage: LoadedImage | null = null;
   let decodedFile: string | null = null;
-  const renderFrame = async (t: number): Promise<Buffer> => {
+  const drawFrame = async (t: number): Promise<RenderedSceneFrame> => {
     const source = sourceFrameAt(orderedFrames, t);
     if (source && source.file !== decodedFile) {
       currentImage = await readFrameImage(source.file);
@@ -474,8 +471,8 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
       theme,
       caption,
       profile,
-      cameraKeyframes,
-      cursorPlan,
+      cameraKeyframes: planned.camera,
+      cursorPlan: planned.cursor,
       ripples,
       ...(options.appearance ? { appearance: options.appearance } : {}),
       ...(elements.length > 0 ? { elements } : {}),
@@ -483,11 +480,91 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
       brandLogo: brandLogoImage,
       ...(transition ? { transition } : {}),
     });
+    return {
+      transition:
+        active && resolvedTransition
+          ? { kind: resolvedTransition.kind, progress: active.progress }
+          : null,
+    };
+  };
+  return {
+    canvas,
+    durationMs,
+    elements,
+    profile,
+    planned: { camera: planned.camera, cursor: planned.cursor },
+    drawFrame,
+  };
+}
+
+export async function composeVideo(options: ComposeOptions): Promise<ComposeResult> {
+  if (options.signal?.aborted) throw new Error('Export cancelled.');
+  const rebuildStartedAt = performance.now();
+  const { runDir, frames, timeline, outputPath } = options;
+  const fps = options.fps ?? 30;
+  // The protocol caps presentation fps at 120; an export override must not be
+  // able to turn a short clip into an effectively unbounded render loop.
+  if (!Number.isFinite(fps) || fps < 1 || fps > 120) {
+    throw new Error(`Export fps must be between 1 and 120, got ${fps}.`);
+  }
+  const frameMs = 1000 / fps;
+  const stage = options.stage ?? REFERENCE_STAGE;
+  assertSupportedStage(stage);
+  const format = options.format ?? videoFormatFromPath(outputPath) ?? 'mp4';
+  if (format === 'gif') {
+    if (stage.width > GIF_LIMITS.maxWidth || stage.height > GIF_LIMITS.maxHeight) {
+      throw new Error(
+        `GIF export is limited to ${GIF_LIMITS.maxWidth}x${GIF_LIMITS.maxHeight}; use a smaller --size or export MP4/WebM.`,
+      );
+    }
+    if (fps > GIF_LIMITS.maxFps) {
+      throw new Error(
+        `GIF export is limited to ${GIF_LIMITS.maxFps} fps; pass --fps ${GIF_LIMITS.maxFps} or lower, or export MP4/WebM.`,
+      );
+    }
+  }
+  const renderer = await createCompositionRenderer({
+    runDir,
+    frames,
+    timeline,
+    theme: options.theme ?? 'dark',
+    stage,
+    ...(options.appearance ? { appearance: options.appearance } : {}),
+    ...(options.elements ? { elements: options.elements } : {}),
+    ...(options.brand ? { brand: options.brand } : {}),
+    ...(options.transition ? { transition: options.transition } : {}),
+    ...(options.profile ? { profile: options.profile } : {}),
+  });
+  const durationMs = renderer.durationMs;
+  const totalFrames = Math.ceil(durationMs / frameMs);
+  if (format === 'gif' && durationMs > GIF_LIMITS.maxDurationMs) {
+    throw new Error(
+      `GIF export is limited to ${GIF_LIMITS.maxDurationMs / 1_000}s; this run is ${(durationMs / 1_000).toFixed(1)}s. Export MP4 or WebM instead.`,
+    );
+  }
+  // FFmpeg writes a partial file that only replaces the real output after a
+  // successful encode: a cancelled or failed export never leaves a truncated
+  // video where a valid one used to be. The format suffix keeps FFmpeg's
+  // container inference correct for every supported format.
+  const partialPath = `${outputPath}.part.${format}`;
+  const palettePath = `${outputPath}.palette.png`;
+
+  // GIF palette strategy. The one-pass filter graph asks FFmpeg to buffer every
+  // frame until the palette exists, so its memory grows with clip length; the
+  // two-pass path derives the palette from a first deterministic render and
+  // then encodes, trading one extra compose pass for bounded memory. `auto`
+  // switches when the raw frame volume would exceed the documented bound.
+  const rawBytes = totalFrames * stage.width * stage.height * 4;
+  const gifTwoPass =
+    format === 'gif' && gifPaletteStrategy(rawBytes, options.gifPalette ?? 'auto') === 'two-pass';
+
+  const renderFrame = async (t: number): Promise<Buffer> => {
+    await renderer.drawFrame(t);
     // The stage starts with an opaque full-frame background, so every pixel
     // is opaque and the canvas's stored (premultiplied) RGBA bytes are
     // exactly what FFmpeg expects. This avoids a per-frame getImageData
     // copy; the buffer is consumed before the next frame is drawn.
-    return canvas.data();
+    return renderer.canvas.data();
   };
 
   interface Encoder {
@@ -712,7 +789,107 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
   };
 }
 
-type LoadedImage = Awaited<ReturnType<typeof loadImage>>;
+export interface RenderComposedFrameOptions extends CompositionSceneOptions {
+  /** Run-clock time to draw, in milliseconds; clamped to the composition. */
+  tMs: number;
+  /** Longest side of the encoded preview image; defaults to 960 px. */
+  previewMaxSide?: number | undefined;
+  /** JPEG quality from 1 to 100; defaults to 85. */
+  quality?: number | undefined;
+}
+
+export interface RenderedCompositionFrame {
+  image: Buffer;
+  contentType: 'image/jpeg';
+  /** Encoded preview size, after optional downscaling. */
+  width: number;
+  height: number;
+  /** Full output stage size the preview represents. */
+  stage: StageSize;
+  /** Complete composition length on the run clock. */
+  durationMs: number;
+  /** The clamped run-clock time that was drawn. */
+  tMs: number;
+  /** Active scene transition at this time, with linear blend progress. */
+  transition: { kind: VisualSceneTransitionKind; progress: number } | null;
+  /** Presentation elements visible at this time. */
+  elements: Array<{
+    id: string;
+    kind: ResolvedPresentationElement['kind'];
+    text: string | null;
+  }>;
+  /** Planned camera at this time, after camera pacing is applied. */
+  camera: { zoom: number };
+  /** Planned cursor at this time, after cursor pacing is applied. */
+  cursor: { x: number; y: number; opacity: number };
+}
+
+const DEFAULT_PREVIEW_MAX_SIDE = 960;
+const DEFAULT_PREVIEW_QUALITY = 85;
+
+/**
+ * Render one composed frame with the same layout, motion plan, transition,
+ * overlay and brand drawing as `composeVideo`. Studio uses this for its
+ * in-editor preview, so transitions, captions and pacing can be reviewed
+ * before a re-export. The stage is drawn at full size and scaled down for
+ * transport, keeping overlay positions proportional to the export.
+ */
+export async function renderComposedFrame(
+  options: RenderComposedFrameOptions,
+): Promise<RenderedCompositionFrame> {
+  const renderer = await createCompositionRenderer(options);
+  const t = clamp(
+    Number.isFinite(options.tMs) ? options.tMs : 0,
+    0,
+    Math.max(0, renderer.durationMs - 1),
+  );
+  const { transition } = await renderer.drawFrame(t);
+  const stage = { width: renderer.canvas.width, height: renderer.canvas.height };
+  const longest = Math.max(stage.width, stage.height);
+  const maxSide = Math.round(
+    clamp(options.previewMaxSide ?? DEFAULT_PREVIEW_MAX_SIDE, 64, longest),
+  );
+  let output = renderer.canvas;
+  let width = stage.width;
+  let height = stage.height;
+  if (longest > maxSide) {
+    const scale = maxSide / longest;
+    width = Math.max(1, Math.round(stage.width * scale));
+    height = Math.max(1, Math.round(stage.height * scale));
+    const scaled = createCanvas(width, height);
+    const scaledContext = scaled.getContext('2d');
+    scaledContext.imageSmoothingEnabled = true;
+    scaledContext.imageSmoothingQuality = 'high';
+    scaledContext.drawImage(renderer.canvas, 0, 0, width, height);
+    output = scaled;
+  }
+  const image = output.toBuffer(
+    'image/jpeg',
+    Math.round(clamp(options.quality ?? DEFAULT_PREVIEW_QUALITY, 1, 100)),
+  );
+  const camera = cameraAt(renderer.planned.camera, t);
+  const cursor = cursorAt(renderer.planned.cursor, t, renderer.profile);
+  const activeElements = renderer.elements
+    .filter((element) => elementOpacity(element.startMs, element.endMs, t) > 0)
+    .map((element) => ({
+      id: element.id,
+      kind: element.kind,
+      text: 'text' in element && typeof element.text === 'string' ? element.text : null,
+    }));
+  return {
+    image,
+    contentType: 'image/jpeg',
+    width,
+    height,
+    stage,
+    durationMs: renderer.durationMs,
+    tMs: t,
+    transition,
+    elements: activeElements,
+    camera: { zoom: camera.zoom },
+    cursor: { x: cursor.x, y: cursor.y, opacity: cursor.opacity },
+  };
+}
 
 export interface StageTransition {
   kind: VisualSceneTransitionKind;

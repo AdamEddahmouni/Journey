@@ -1,9 +1,11 @@
-import type { RunFramesResponse } from '@shared/types';
-import { useEffect, useMemo, useState } from 'react';
+import type { Presentation } from '@journey/protocol';
+import type { PreviewFrameRequest, PreviewFrameResponse, RunFramesResponse } from '@shared/types';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import {
   linkRecordedScenes,
   nearestPreviewFrame,
+  previewEffectSummary,
   previewFrameUrl,
   previewTimeForPlayhead,
   previewTimeForScene,
@@ -13,8 +15,172 @@ import {
   type RecordedSceneSpan,
 } from '@/lib/preview';
 import { formatTime, sceneColor } from '@/lib/timeline';
+import { errorMessage } from '@/lib/utils';
 
 const activeThumb = 'ring-2 ring-accent ring-offset-2 ring-offset-canvas';
+const COMPOSED_MIN_INTERVAL_MS = 120;
+const COMPOSED_DEBOUNCE_MS = 90;
+const COMPOSED_RETRY_MS = 500;
+const COMPOSED_MAX_RETRIES = 2;
+
+interface ComposedPreviewState {
+  runId: string | null;
+  frame: PreviewFrameResponse | null;
+  /** Presentation snapshot that produced `frame`, so the summary matches it. */
+  presentation: Presentation | null;
+  error: string | null;
+}
+
+/**
+ * Render composed preview frames from the Studio server for the current
+ * playhead and edits. One request is in flight at a time: scrubbing and edits
+ * are debounced, and playback refreshes at a bounded cadence. Stale responses
+ * are ignored, and a failed request leaves the recorded-frame fallback in
+ * place, reports why, and retries twice while paused.
+ */
+function useComposedPreview({
+  runId,
+  enabled,
+  tMs,
+  presentation,
+  theme,
+  pace,
+  playing,
+}: {
+  runId: string | null;
+  enabled: boolean;
+  tMs: number;
+  presentation: Presentation | undefined;
+  theme: 'light' | 'dark' | undefined;
+  pace: 'fast' | 'normal' | 'slow' | undefined;
+  playing: boolean;
+}): {
+  frame: PreviewFrameResponse | null;
+  /** Presentation snapshot for `frame`; absent when no frame is displayed. */
+  presentation: Presentation | null;
+  error: string | null;
+} {
+  const [state, setState] = useState<ComposedPreviewState>({
+    runId: null,
+    frame: null,
+    presentation: null,
+    error: null,
+  });
+  const latest = useRef({ runId, enabled, tMs, presentation, theme, pace, playing });
+  latest.current = { runId, enabled, tMs, presentation, theme, pace, playing };
+  const version = useRef(0);
+  const retryCount = useRef(0);
+  const inFlight = useRef(false);
+  const pending = useRef(false);
+  const timer = useRef<number | null>(null);
+  const lastStartedAt = useRef(0);
+  const mounted = useRef(true);
+  const scheduleRef = useRef<() => void>(() => {});
+
+  const request = useCallback(() => {
+    const current = latest.current;
+    if (!current.enabled || !current.runId || !current.presentation) return;
+    if (inFlight.current) {
+      pending.current = true;
+      return;
+    }
+    inFlight.current = true;
+    pending.current = false;
+    lastStartedAt.current = performance.now();
+    const sentVersion = version.current;
+    const sentRunId = current.runId;
+    const sentPresentation = current.presentation;
+    const payload: PreviewFrameRequest = {
+      tMs: Math.max(0, Math.round(current.tMs)),
+      presentation: sentPresentation,
+      ...(current.theme ? { theme: current.theme } : {}),
+      ...(current.pace ? { pace: current.pace } : {}),
+    };
+    void api<PreviewFrameResponse>(`/api/runs/${encodeURIComponent(sentRunId)}/preview-frame`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    })
+      .then((frame) => {
+        if (!mounted.current || version.current !== sentVersion) return;
+        retryCount.current = 0;
+        setState({ runId: sentRunId, frame, presentation: sentPresentation, error: null });
+      })
+      .catch((cause: unknown) => {
+        if (!mounted.current || version.current !== sentVersion) return;
+        setState((previous) => ({
+          runId: sentRunId,
+          frame: previous.runId === sentRunId ? previous.frame : null,
+          presentation: previous.runId === sentRunId ? previous.presentation : null,
+          error: errorMessage(cause),
+        }));
+        // A transient failure while paused would otherwise leave the fallback
+        // in place until the next edit, seek or play; retry twice with a short
+        // backoff. Playback already retries on its next bounded refresh.
+        if (!latest.current.playing && retryCount.current < COMPOSED_MAX_RETRIES) {
+          retryCount.current += 1;
+          if (timer.current !== null) window.clearTimeout(timer.current);
+          timer.current = window.setTimeout(() => {
+            timer.current = null;
+            scheduleRef.current();
+          }, COMPOSED_RETRY_MS * retryCount.current);
+        }
+      })
+      .finally(() => {
+        inFlight.current = false;
+        if (!mounted.current) return;
+        if (pending.current || version.current !== sentVersion) {
+          scheduleRef.current();
+        }
+      });
+  }, []);
+
+  const schedule = useCallback(() => {
+    const current = latest.current;
+    if (timer.current !== null) {
+      window.clearTimeout(timer.current);
+      timer.current = null;
+    }
+    if (!current.enabled || !current.runId || !current.presentation) {
+      pending.current = false;
+      return;
+    }
+    if (inFlight.current) {
+      pending.current = true;
+      return;
+    }
+    const now = performance.now();
+    const delay = current.playing
+      ? Math.max(0, COMPOSED_MIN_INTERVAL_MS - (now - lastStartedAt.current))
+      : COMPOSED_DEBOUNCE_MS;
+    timer.current = window.setTimeout(() => {
+      timer.current = null;
+      request();
+    }, delay);
+  }, [request]);
+  scheduleRef.current = schedule;
+
+  useEffect(() => {
+    version.current += 1;
+    retryCount.current = 0;
+    pending.current = true;
+    schedule();
+  }, [runId, enabled, tMs, presentation, theme, pace, playing, schedule]);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      if (timer.current !== null) window.clearTimeout(timer.current);
+    };
+  }, []);
+
+  const current = state.runId === runId ? state : null;
+  return {
+    frame: enabled ? (current?.frame ?? null) : null,
+    presentation: enabled ? (current?.presentation ?? null) : null,
+    error: enabled ? (current?.error ?? null) : null,
+  };
+}
 
 interface FrameState {
   status: 'idle' | 'loading' | 'ready' | 'error';
@@ -26,10 +192,15 @@ interface FrameState {
 
 /**
  * Playback preview backed by real recorded frames when the open project is
- * linked to a run, and by an honest storyboard card otherwise. The playhead
- * and scene thumbnails share the timeline's planning clock; frames are matched
- * by recorded scene span when the run carries scene labels, and by overall
- * fraction otherwise.
+ * linked to a run, and by an honest storyboard card otherwise. With a linked
+ * run, each frame is composed by the Studio server through the export
+ * compositor, so transitions, captions/overlays and camera/cursor pacing from
+ * the current edits are visible before a re-export. If composition fails, the
+ * matching recorded frame is shown instead with the reason.
+ *
+ * The playhead and scene thumbnails share the timeline's planning clock;
+ * frames are matched by recorded scene span when the run carries scene labels,
+ * and by overall fraction otherwise.
  */
 export function ScenePreview({
   runId,
@@ -40,6 +211,10 @@ export function ScenePreview({
   totalMs,
   storyboard,
   onSeekScene,
+  presentation,
+  theme,
+  pace,
+  playing = false,
 }: {
   runId: string | null;
   scenes: PreviewScene[];
@@ -50,6 +225,14 @@ export function ScenePreview({
   totalMs: number;
   storyboard: { sceneLabel: string; scene: string | null; stepLabel: string };
   onSeekScene: (sceneIndex: number) => void;
+  /** Current project presentation applied to the composed preview frame. */
+  presentation?: Presentation | undefined;
+  /** Output theme override, matching the Studio re-export request. */
+  theme?: 'light' | 'dark' | undefined;
+  /** Demonstration pace override, matching the Studio re-export request. */
+  pace?: 'fast' | 'normal' | 'slow' | undefined;
+  /** True while the timeline transport is playing. */
+  playing?: boolean | undefined;
 }) {
   const [state, setState] = useState<FrameState>({
     status: 'idle',
@@ -129,6 +312,27 @@ export function ScenePreview({
   const activeScene = linkedScenes[activeSceneIndex];
   const hasSceneTiming = linkedScenes.some((scene) => scene.recordedSpan !== undefined);
 
+  const canCompose = linked && hasRecordedFrames && presentation !== undefined;
+  const composed = useComposedPreview({
+    runId,
+    enabled: canCompose,
+    tMs: playheadRecordedMs,
+    presentation,
+    theme,
+    pace,
+    playing,
+  });
+  const composedFrame = composed.frame && !composed.error ? composed.frame : null;
+  // Pair the summary with the edits that produced the shown frame; settings
+  // alone describe the next render only while no composed frame is shown.
+  const summaryPresentation = composedFrame
+    ? (composed.presentation ?? presentation)
+    : presentation;
+  const effects = useMemo(
+    () => previewEffectSummary(summaryPresentation, composedFrame),
+    [summaryPresentation, composedFrame],
+  );
+
   const statusText =
     runId === null
       ? 'Storyboard preview'
@@ -138,9 +342,13 @@ export function ScenePreview({
           ? 'Recorded frames unavailable. Showing the storyboard.'
           : frames.length === 0
             ? 'No recorded frames yet. Showing the storyboard.'
-            : hasSceneTiming
-              ? 'Recorded preview (matched to the timeline by scene timing).'
-              : 'Recorded preview (matched to the timeline by overall time).';
+            : composedFrame
+              ? 'Composed preview: current edits applied.'
+              : composed.error
+                ? 'Composed preview unavailable. Showing the recorded frame.'
+                : hasSceneTiming
+                  ? 'Recorded preview (matched to the timeline by scene timing).'
+                  : 'Recorded preview (matched to the timeline by overall time).';
 
   return (
     <div
@@ -157,10 +365,22 @@ export function ScenePreview({
       </div>
 
       <div className="relative aspect-video w-full overflow-hidden rounded border border-line bg-black">
-        {playheadFrame && runId ? (
+        {composedFrame && runId ? (
+          <img
+            key={`composed-${composedFrame.tMs}-${composedFrame.width}`}
+            aria-label="Playhead preview frame"
+            data-preview-kind="composed"
+            data-preview-t={composedFrame.tMs}
+            src={composedFrame.image}
+            alt={`Composed preview at ${formatTime(playheadMs)}`}
+            className="block h-full w-full object-contain"
+            draggable={false}
+          />
+        ) : playheadFrame && runId ? (
           <img
             key={playheadFrame.file}
             aria-label="Playhead preview frame"
+            data-preview-kind="recorded"
             src={previewFrameUrl(runId, playheadFrame.file)}
             alt={`Recorded frame at ${formatTime(playheadMs)}`}
             className="block h-full w-full object-contain"
@@ -185,7 +405,7 @@ export function ScenePreview({
           </div>
         )}
         <span className="pointer-events-none absolute left-2 top-2 rounded bg-black/65 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-white">
-          {hasRecordedFrames ? 'Recorded' : 'Storyboard'}
+          {composedFrame ? 'Composed' : hasRecordedFrames ? 'Recorded' : 'Storyboard'}
         </span>
         {activeScene && (
           <span
@@ -196,6 +416,27 @@ export function ScenePreview({
           </span>
         )}
       </div>
+
+      {presentation && (
+        <ul
+          aria-label={composedFrame ? 'Applied edits' : 'Preview edits'}
+          className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted"
+        >
+          {effects.map((effect) => (
+            <li key={effect.key} className="flex min-w-0 items-center gap-1">
+              <span>{`${effect.label}: `}</span>
+              <span className="max-w-64 truncate font-medium text-secondary" title={effect.value}>
+                {effect.value}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {composed.error && hasRecordedFrames && (
+        <p className="truncate text-[11px] text-muted" title={composed.error}>
+          {composed.error}
+        </p>
+      )}
 
       {linkedScenes.length > 0 && (
         <ol
