@@ -58,6 +58,9 @@ export function PresentationElements({
   onChange: (patch: Partial<JourneyProject['presentation']>) => void;
 }) {
   const elements = presentation.elements ?? [];
+  // Captions have their own dedicated list editor; keeping them out of the
+  // generic rows avoids two editors for the same element.
+  const overlays = elements.filter((element) => element.kind !== 'caption');
   const brand = presentation.brand;
   const brandRef = useRef(brand);
   brandRef.current = brand;
@@ -76,6 +79,7 @@ export function PresentationElements({
     );
 
   const add = () => {
+    if (elements.length >= 40) return;
     const element = {
       id: newElementId(newKind),
       kind: newKind,
@@ -90,7 +94,7 @@ export function PresentationElements({
 
   const applyTemplate = () => {
     const chosen = PRESENTATION_TEMPLATES.find((entry) => entry.id === template);
-    if (!chosen) return;
+    if (!chosen || elements.length >= 40) return;
     const existing = new Set(elements.map((element) => element.id));
     const generated = chosen
       .build(title, compositionMs)
@@ -165,7 +169,7 @@ export function PresentationElements({
     <div className="grid min-w-0 gap-3 rounded-md border border-line bg-surface p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-xs font-medium uppercase tracking-wide text-muted">
-          Presentation elements ({elements.length})
+          Presentation elements ({overlays.length})
         </span>
         <div className="flex flex-wrap items-center gap-2">
           <select
@@ -174,23 +178,33 @@ export function PresentationElements({
             value={newKind}
             onChange={(event) => setNewKind(event.target.value as PresentationElement['kind'])}
           >
-            {Object.entries(KIND_LABELS).map(([kind, label]) => (
-              <option key={kind} value={kind}>
-                {label}
-              </option>
-            ))}
+            {Object.entries(KIND_LABELS)
+              .filter(([kind]) => kind !== 'caption')
+              .map(([kind, label]) => (
+                <option key={kind} value={kind}>
+                  {label}
+                </option>
+              ))}
           </select>
-          <button type="button" className={smallButtonClass} onClick={add}>
+          <button
+            type="button"
+            className={smallButtonClass}
+            onClick={add}
+            disabled={elements.length >= 40}
+          >
             Add element
           </button>
         </div>
       </div>
 
-      {elements.length === 0 ? (
-        <p className="text-xs text-muted">No overlays yet. Add one, or apply a template below.</p>
+      {overlays.length === 0 ? (
+        <p className="text-xs text-muted">
+          No overlays yet. Add one, or apply a template below. Captions are edited in the caption
+          list.
+        </p>
       ) : (
         <ul className="grid gap-2">
-          {elements.map((element, index) => {
+          {overlays.map((element, index) => {
             // Fields are chosen by kind, not by which optional key happens to
             // exist: a title can always gain a subtitle and a step its text.
             const hasSubtitle =
@@ -415,7 +429,12 @@ export function PresentationElements({
             </option>
           ))}
         </select>
-        <button type="button" className={smallButtonClass} onClick={applyTemplate}>
+        <button
+          type="button"
+          className={smallButtonClass}
+          onClick={applyTemplate}
+          disabled={elements.length >= 40}
+        >
           Apply template
         </button>
         <span className="text-xs text-muted">

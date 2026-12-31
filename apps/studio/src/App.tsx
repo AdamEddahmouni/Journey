@@ -21,6 +21,7 @@ import type {
   StoredProjectSummary,
 } from '@shared/types';
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { CaptionListEditor } from '@/components/CaptionListEditor';
 import { JobPanel } from '@/components/JobPanel';
 import { ApplicationMap } from '@/components/ApplicationMap';
 import { DesktopProjectEditor } from '@/components/DesktopProjectEditor';
@@ -843,6 +844,16 @@ export default function App() {
                   title={project.name}
                   compositionMs={stepTimeline(project.steps).totalMs}
                   onChange={updatePresentation}
+                />
+                <CaptionListEditor
+                  elements={project.presentation.elements ?? []}
+                  compositionMs={stepTimeline(project.steps).totalMs}
+                  onChange={(elements, coalesce) =>
+                    updatePresentation(
+                      { elements: elements.length === 0 ? undefined : elements.slice(0, 40) },
+                      coalesce,
+                    )
+                  }
                 />
                 <Timeline
                   steps={project.steps}
