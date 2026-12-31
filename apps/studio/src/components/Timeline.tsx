@@ -34,6 +34,7 @@ import {
   timelineKeyCommands,
   timelineTotalMs,
 } from '@/lib/timeline';
+import { ScenePreview } from './ScenePreview';
 import { KeyframeEditor } from './StepList';
 
 const sceneControlButton =
@@ -48,6 +49,7 @@ const sceneControlButton =
 export function Timeline({
   steps,
   elements,
+  runId = null,
   onChange,
   selectedIndex,
   onSelect,
@@ -55,6 +57,8 @@ export function Timeline({
   steps: JourneyStep[];
   /** Presentation overlays, shown as a second lane against the same clock. */
   elements?: PresentationElement[] | undefined;
+  /** Linked recorded run whose frames supply the preview and thumbnails. */
+  runId?: string | null | undefined;
   onChange: (steps: JourneyStep[]) => void;
   selectedIndex: number | null;
   onSelect: (index: number | null) => void;
@@ -128,6 +132,28 @@ export function Timeline({
     [scenes, selectedIndex],
   );
   const activeScene = selectedScene >= 0 ? scenes[selectedScene] : undefined;
+  const playheadSceneIndex = useMemo(() => {
+    if (scenes.length === 0) return -1;
+    for (let index = 0; index < scenes.length; index += 1) {
+      const scene = scenes[index]!;
+      if (
+        playheadMs >= scene.startMs &&
+        (playheadMs < scene.endMs || index === scenes.length - 1)
+      ) {
+        return index;
+      }
+    }
+    return 0;
+  }, [scenes, playheadMs]);
+  const previewSceneIndex = selectedScene >= 0 ? selectedScene : Math.max(0, playheadSceneIndex);
+  const previewScene = scenes[previewSceneIndex];
+  const previewStep = activeIndex !== null ? steps[activeIndex] : undefined;
+  const seekScene = (sceneIndex: number) => {
+    const scene = scenes[sceneIndex];
+    if (!scene) return;
+    setPlayheadMs(Math.min(totalMs, Math.max(0, scene.startMs)));
+    onSelect(scene.startIndex);
+  };
   const chapters = useMemo(
     () => resolvedElements.filter((element) => element.kind === 'chapter'),
     [resolvedElements],
@@ -382,6 +408,26 @@ export function Timeline({
           </button>
         </div>
       </div>
+
+      {steps.length > 0 && scenes.length > 0 && (
+        <ScenePreview
+          runId={runId}
+          scenes={scenes}
+          selectedSceneIndex={previewSceneIndex}
+          playheadSceneIndex={Math.max(0, playheadSceneIndex)}
+          playheadMs={playheadMs}
+          totalMs={totalMs}
+          storyboard={{
+            sceneLabel: previewScene?.label ?? 'Overview',
+            scene: previewScene?.scene ?? null,
+            stepLabel:
+              activeIndex !== null && previewStep
+                ? `Step ${activeIndex + 1}: ${previewStep.action}`
+                : 'Overview',
+          }}
+          onSeekScene={seekScene}
+        />
+      )}
 
       {steps.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-2">

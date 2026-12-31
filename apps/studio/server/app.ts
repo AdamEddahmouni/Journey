@@ -22,6 +22,7 @@ import {
   discover,
   exportRun,
   FreshReplayPermissionError,
+  isSafeFrameFileName,
   listRuns,
   plan,
   planRunRecovery,
@@ -38,6 +39,7 @@ import {
   anyProjectSchema,
   desktopProjectSchema,
   parseAgentSession,
+  presentationSchema,
   projectSchema,
   type AnyJourneyProject,
   type JourneyProject,
@@ -54,6 +56,7 @@ import type {
   OpenSessionResponse,
   PlanJobResponse,
   PlanRequest,
+  RunFramesResponse,
   RunSummary,
   SessionSummary,
   SignalDemoResponse,
@@ -137,6 +140,7 @@ const exportSchema = z.object({
   pace: z.enum(['fast', 'normal', 'slow']).optional(),
   format: z.enum(['mp4', 'webm', 'gif']).optional(),
   fps: z.number().int().min(1).max(120).optional(),
+  presentation: presentationSchema.optional(),
 });
 
 const retryRequestSchema = z.object({
@@ -510,6 +514,16 @@ export async function createStudioServer(
     },
   );
 
+  app.get<{ Params: { id: string } }>(
+    '/api/runs/:id/frames',
+    { config: { rateLimit: fileRouteRateLimit } },
+    async (request, reply) => {
+      const manifest = findRun(request.params.id);
+      if (!manifest) return reply.code(404).send({ error: 'Run not found.' });
+      return readRunFrames(runsDir, manifest);
+    },
+  );
+
   app.post<{ Params: { id: string }; Body: ExportRequest }>(
     '/api/runs/:id/export',
     async (request, reply) => {
@@ -528,6 +542,7 @@ export async function createStudioServer(
               pace: body.pace,
               format: body.format,
               fps: body.fps,
+              ...(body.presentation === undefined ? {} : { presentation: body.presentation }),
               signal: job.controller.signal,
               onCache: (hit) => {
                 if (hit) {
@@ -1232,6 +1247,122 @@ function resolveRunVideo(runsDir: string, manifest: RunManifest): string | null 
     return null;
   }
   return realCandidate;
+}
+
+/** Upper bounds for reading the frame manifest and returning preview frames. */
+const MAX_FRAMES_MANIFEST_BYTES = 20 * 1024 * 1024;
+const MAX_PREVIEW_FRAMES = 5_000;
+const MAX_PREVIEW_FRAME_TIME_MS = 60 * 60 * 1_000;
+
+/**
+ * List the recorded frames of a run for scene thumbnails and scrubbing. The
+ * file is untrusted input: only safe plain frame names and bounded timestamps
+ * are returned, in presentation order, and a missing or malformed manifest is
+ * an empty list rather than an error.
+ */
+function readRunFrames(runsDir: string, manifest: RunManifest): RunFramesResponse {
+  const manifestDuration =
+    typeof manifest.durationMs === 'number' &&
+    Number.isFinite(manifest.durationMs) &&
+    manifest.durationMs >= 0
+      ? Math.round(manifest.durationMs)
+      : null;
+  // Derive scenes from the final clock: the manifest duration can be null,
+  // in which case the last valid frame time sets the run duration.
+  const response = (
+    durationMs: number,
+    frames: Array<{ file: string; tMs: number }>,
+  ): RunFramesResponse => {
+    const scenes = readRunScenes(runsDir, manifest.id, durationMs);
+    return { durationMs, frames, ...(scenes.length > 0 ? { scenes } : {}) };
+  };
+  const framesPath = containedRunFile(runsDir, manifest.id, 'frames.json');
+  if (!framesPath) return response(manifestDuration ?? 0, []);
+  try {
+    const stats = statSync(framesPath);
+    if (!stats.isFile() || stats.size > MAX_FRAMES_MANIFEST_BYTES) {
+      return response(manifestDuration ?? 0, []);
+    }
+    const parsed: unknown = JSON.parse(readFileSync(framesPath, 'utf8'));
+    if (!Array.isArray(parsed)) return response(manifestDuration ?? 0, []);
+    const frames: Array<{ file: string; tMs: number }> = [];
+    for (const entry of parsed) {
+      if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) continue;
+      const record = entry as Record<string, unknown>;
+      if (!isSafeFrameFileName(record.file)) continue;
+      const rawTime =
+        typeof record.presentedAtMs === 'number' && Number.isFinite(record.presentedAtMs)
+          ? record.presentedAtMs
+          : record.tMs;
+      if (typeof rawTime !== 'number' || !Number.isFinite(rawTime)) continue;
+      const tMs = Math.round(rawTime);
+      if (tMs < 0 || tMs > MAX_PREVIEW_FRAME_TIME_MS) continue;
+      frames.push({ file: record.file, tMs });
+    }
+    frames.sort((a, b) => a.tMs - b.tMs || a.file.localeCompare(b.file));
+    const capped = frames.slice(0, MAX_PREVIEW_FRAMES);
+    const lastFrame = capped[capped.length - 1];
+    return response(manifestDuration ?? lastFrame?.tMs ?? 0, capped);
+  } catch {
+    return response(manifestDuration ?? 0, []);
+  }
+}
+
+/**
+ * Group recorded timeline events by their `scene` label to derive real scene
+ * spans for thumbnail selection. Timelines without labels return no spans, so
+ * the UI falls back to overall-time matching. The timeline is untrusted input:
+ * malformed files or events are ignored rather than failing the frame list.
+ */
+function readRunScenes(
+  runsDir: string,
+  id: string,
+  durationMs: number,
+): NonNullable<RunFramesResponse['scenes']> {
+  if (durationMs <= 0) return [];
+  const timelinePath = containedRunFile(runsDir, id, 'timeline.json');
+  if (!timelinePath) return [];
+  try {
+    const stats = statSync(timelinePath);
+    if (!stats.isFile() || stats.size > MAX_FRAMES_MANIFEST_BYTES) return [];
+    const parsed: unknown = JSON.parse(readFileSync(timelinePath, 'utf8'));
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return [];
+    const events = (parsed as { events?: unknown }).events;
+    if (!Array.isArray(events) || events.length > 10_000) return [];
+    const spans: Array<{ scene: string | null; startMs: number; endMs: number }> = [];
+    let started = false;
+    let current: string | null = null;
+    let startMs = 0;
+    for (const raw of events) {
+      if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) continue;
+      const event = raw as { tMs?: unknown; scene?: unknown };
+      if (typeof event.tMs !== 'number' || !Number.isFinite(event.tMs) || event.tMs < 0) {
+        continue;
+      }
+      const atMs = Math.min(durationMs, Math.round(event.tMs));
+      const scene =
+        typeof event.scene === 'string' && event.scene.trim().length > 0
+          ? event.scene.trim().slice(0, 120)
+          : null;
+      if (!started) {
+        started = true;
+        current = scene;
+        startMs = 0;
+        continue;
+      }
+      if (scene !== current) {
+        if (atMs > startMs) spans.push({ scene: current, startMs, endMs: atMs });
+        current = scene;
+        startMs = Math.max(startMs, atMs);
+      }
+    }
+    if (started && durationMs > startMs) {
+      spans.push({ scene: current, startMs, endMs: durationMs });
+    }
+    return spans.slice(0, 500);
+  } catch {
+    return [];
+  }
 }
 
 function sendVideo(request: FastifyRequest, reply: FastifyReply, filePath: string): FastifyReply {

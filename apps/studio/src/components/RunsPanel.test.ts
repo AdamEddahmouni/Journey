@@ -182,5 +182,6 @@ describe('RunsPanel failure recovery', () => {
     const normal = render([runFor('completed')]);
     expect(normal).not.toContain('Failure details');
     expect(normal).not.toContain('Retry run');
+    expect(normal).toContain('aria-label="Open project of run completed"');
   });
 });
