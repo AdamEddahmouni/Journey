@@ -7,11 +7,10 @@ import {
 /** Shared element limit from the presentation schema. */
 export const MAX_PRESENTATION_ELEMENTS = 40;
 /** Default caption length used when appending a new caption. */
-export const NEW_CAPTION_DURATION_MS = 2_000;
+export const NEW_CAPTION_DURATION_MS = DEFAULT_ELEMENT_DURATION_MS.caption;
 export const MAX_START_MS = 3_600_000;
 export const MIN_DURATION_MS = 100;
 export const MAX_DURATION_MS = 120_000;
-const DEFAULT_CAPTION_DURATION_MS = DEFAULT_ELEMENT_DURATION_MS.caption;
 
 /** One caption resolved against the composition clock, in start-time order. */
 export interface CaptionRow {
@@ -134,8 +133,8 @@ export function updateCaptionStart(
   const nextDuration =
     element.anchor === 'end'
       ? clampDuration(
-          resolvedDurationMs ?? element.durationMs ?? DEFAULT_CAPTION_DURATION_MS,
-          DEFAULT_CAPTION_DURATION_MS,
+          resolvedDurationMs ?? element.durationMs ?? NEW_CAPTION_DURATION_MS,
+          NEW_CAPTION_DURATION_MS,
         )
       : element.durationMs;
   return {
@@ -152,7 +151,7 @@ export function updateCaptionDuration(
 ): PresentationElement {
   return {
     ...element,
-    durationMs: clampDuration(durationMs, element.durationMs ?? DEFAULT_CAPTION_DURATION_MS),
+    durationMs: clampDuration(durationMs, element.durationMs ?? NEW_CAPTION_DURATION_MS),
   } as PresentationElement;
 }
 

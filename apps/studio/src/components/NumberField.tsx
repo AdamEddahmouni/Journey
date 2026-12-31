@@ -46,8 +46,12 @@ export function NumberField({
   const commit = () => {
     const trimmed = draft.trim();
     if (trimmed === '') {
-      if (onClear) onClear();
-      else setDraft(formatValue(value));
+      if (onClear) {
+        if (value !== undefined) onClear();
+        else setDraft(formatValue(value));
+      } else {
+        setDraft(formatValue(value));
+      }
       return;
     }
     const parsed = Number(trimmed);
@@ -56,8 +60,12 @@ export function NumberField({
       (!integer || Number.isInteger(parsed)) &&
       parsed >= min &&
       parsed <= max;
-    if (valid) onCommit(parsed);
-    else setDraft(formatValue(value));
+    if (valid) {
+      setDraft(formatValue(parsed));
+      if (parsed !== value) onCommit(parsed);
+    } else {
+      setDraft(formatValue(value));
+    }
   };
   return (
     <label className={className}>

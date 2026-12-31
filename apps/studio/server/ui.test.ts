@@ -211,6 +211,24 @@ describe.skipIf(!hasUi)('Studio UI', () => {
     await x.fill('0.25');
     await x.press('Enter');
     await poll(() => x.inputValue()).toBe('0.25');
+    await x.fill('');
+    await x.press('Enter');
+    await poll(() => x.inputValue()).toBe('');
+  }, 120_000);
+
+  it('does not record undo entries for unchanged caption number fields', async () => {
+    await page.goto(baseUrl);
+    await importProject();
+    await page.getByRole('button', { name: 'Add caption' }).click();
+    await poll(() => page.getByLabel('Caption 1 duration').inputValue()).not.toBe('');
+    const layer = page.getByLabel('Caption 1 layer');
+    await layer.focus();
+    await layer.press('Tab');
+    const x = page.getByLabel('Caption 1 X');
+    await x.focus();
+    await x.press('Tab');
+    await page.getByRole('button', { name: 'Undo' }).click();
+    await poll(() => page.getByLabel('Caption 1 text').count()).toBe(0);
   }, 120_000);
 
   it('operates primary controls from the keyboard', async () => {
