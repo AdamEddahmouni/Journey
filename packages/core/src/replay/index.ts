@@ -232,6 +232,24 @@ export interface RunManifest {
 
 export const CAPTURE_VIEWPORT = APPLICATION_VIEWPORT;
 
+/**
+ * Map a project's presentation direction to the initial compositor options
+ * used by recording. Shared with tests so the record-time path covers scene
+ * transition and pacing wiring without starting a browser.
+ */
+export function recordComposeDirection(
+  presentation: Presentation,
+  pace: Pace = 'normal',
+): {
+  transition?: Presentation['sceneTransition'] | undefined;
+  profile: ReturnType<typeof motionProfileForMode>;
+} {
+  return {
+    ...(presentation.sceneTransition ? { transition: presentation.sceneTransition } : {}),
+    profile: motionProfileForMode(pace, presentation.motion, presentation.pacing),
+  };
+}
+
 export async function recordProject(
   projectInput: JourneyProject,
   options: RecordOptions,
@@ -561,7 +579,7 @@ export async function recordProject(
           },
           ...(project.presentation.elements ? { elements: project.presentation.elements } : {}),
           ...(project.presentation.brand ? { brand: project.presentation.brand } : {}),
-          profile: motionProfileForMode(options.pace ?? 'normal', project.presentation.motion),
+          ...recordComposeDirection(project.presentation, options.pace ?? 'normal'),
           signal: options.signal,
           onProgress: (fraction) =>
             options.onProgress?.('Composing video', Math.min(0.99, fraction)),
@@ -773,6 +791,8 @@ export interface ResolvedExportPresentation {
   appearance: StageAppearance;
   elements?: Presentation['elements'] | undefined;
   brand?: Presentation['brand'] | undefined;
+  sceneTransition?: Presentation['sceneTransition'] | undefined;
+  pacing?: Presentation['pacing'] | undefined;
 }
 
 /**
@@ -814,6 +834,8 @@ export function resolveExportPresentation(
     },
     elements: source?.elements,
     brand: source?.brand,
+    ...(source?.sceneTransition ? { sceneTransition: source.sceneTransition } : {}),
+    ...(source?.pacing ? { pacing: source.pacing } : {}),
   };
 }
 
@@ -844,7 +866,8 @@ export async function exportRun(runDirInput: string, options: ExportOptions = {}
   // influence presentation, and an explicit option always wins.
   const stored = readStoredPresentation(runDir);
   const resolved = resolveExportPresentation(stored, options);
-  const { theme, fps, motion, stage, appearance, elements, brand } = resolved;
+  const { theme, fps, motion, stage, appearance, elements, brand, sceneTransition, pacing } =
+    resolved;
   const fromPath = options.outputPath ? videoFormatFromPath(options.outputPath) : null;
   if (options.format && fromPath && options.format !== fromPath) {
     throw new Error(
@@ -893,6 +916,8 @@ export async function exportRun(runDirInput: string, options: ExportOptions = {}
       appearance: { ...appearance },
       elements: elements ?? [],
       brand: brand ?? null,
+      ...(sceneTransition ? { sceneTransition } : {}),
+      ...(pacing ? { pacing } : {}),
       timelineDigest: sha256(timelineRaw),
       framesDigest,
     });
@@ -931,7 +956,8 @@ export async function exportRun(runDirInput: string, options: ExportOptions = {}
       appearance,
       ...(elements ? { elements } : {}),
       ...(brand ? { brand } : {}),
-      profile: motionProfileForMode(pace, motion),
+      ...(sceneTransition ? { transition: sceneTransition } : {}),
+      profile: motionProfileForMode(pace, motion, pacing),
       signal: options.signal,
       onProgress: options.onProgress,
     });

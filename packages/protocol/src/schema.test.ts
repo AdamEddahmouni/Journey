@@ -64,6 +64,62 @@ describe('presentation appearance (additive)', () => {
   });
 });
 
+describe('scene transitions and pacing (additive)', () => {
+  const withDirection = (direction: Record<string, unknown>) => ({
+    ...exampleProject,
+    presentation: { ...exampleProject.presentation, ...direction },
+  });
+
+  it('accepts a scene transition and subject-aware pacing overrides', () => {
+    const project = parseProject(
+      withDirection({
+        sceneTransition: { kind: 'fade', durationMs: 600 },
+        pacing: { camera: 'subject', cursor: 'deliberate' },
+      }),
+    );
+    expect(project.presentation.sceneTransition).toEqual({ kind: 'fade', durationMs: 600 });
+    expect(project.presentation.pacing).toEqual({ camera: 'subject', cursor: 'deliberate' });
+  });
+
+  it('keeps projects without direction settings valid and unchanged', () => {
+    const project = parseProject(exampleProject);
+    expect(project.presentation.sceneTransition).toBeUndefined();
+    expect(project.presentation.pacing).toBeUndefined();
+  });
+
+  it('accepts partial pacing, cut transitions and omitted transition duration', () => {
+    expect(parseProject(withDirection({ pacing: { camera: 'wide' } })).presentation.pacing).toEqual(
+      {
+        camera: 'wide',
+      },
+    );
+    expect(
+      parseProject(withDirection({ sceneTransition: { kind: 'cut' } })).presentation
+        .sceneTransition,
+    ).toEqual({ kind: 'cut' });
+    expect(
+      parseProject(withDirection({ sceneTransition: { kind: 'dip', durationMs: 100 } }))
+        .presentation.sceneTransition,
+    ).toEqual({ kind: 'dip', durationMs: 100 });
+  });
+
+  it('rejects unsupported transition kinds, durations and pacing values', () => {
+    expect(safeParseProject(withDirection({ sceneTransition: { kind: 'spin' } })).success).toBe(
+      false,
+    );
+    expect(
+      safeParseProject(withDirection({ sceneTransition: { kind: 'fade', durationMs: 50 } }))
+        .success,
+    ).toBe(false);
+    expect(
+      safeParseProject(withDirection({ sceneTransition: { kind: 'fade', durationMs: 2_100 } }))
+        .success,
+    ).toBe(false);
+    expect(safeParseProject(withDirection({ pacing: { camera: 'macro' } })).success).toBe(false);
+    expect(safeParseProject(withDirection({ pacing: { cursor: 'instant' } })).success).toBe(false);
+  });
+});
+
 describe('native capture viewport presets', () => {
   it('round-trips a portrait capture viewport and exports matching presets', () => {
     const project = parseProject({

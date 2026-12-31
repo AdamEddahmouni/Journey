@@ -19,6 +19,7 @@ import {
   type Brand,
   type PresentationElement,
   type ResolvedPresentationElement,
+  type SceneTransition,
 } from '@journey/protocol';
 import {
   applyKeyframeMotion,
@@ -54,6 +55,12 @@ import {
   type StageLayout,
   type StageSize,
 } from './layout.js';
+import {
+  activeSceneTransition,
+  resolveSceneTransition,
+  sceneTransitionWindows,
+  type VisualSceneTransitionKind,
+} from './transitions.js';
 
 export type ThemeName = 'light' | 'dark';
 
@@ -213,6 +220,8 @@ export interface ComposeOptions {
   elements?: PresentationElement[] | undefined;
   /** Brand configuration for the elements and the persistent mark. */
   brand?: Brand | undefined;
+  /** Optional visual transition at recorded scene boundaries. */
+  transition?: SceneTransition | undefined;
   profile?: MotionProfile | undefined;
   onProgress?: ((fraction: number) => void) | undefined;
   signal?: AbortSignal | undefined;
@@ -370,6 +379,9 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
   const canvas = createCanvas(stage.width, stage.height);
   const context = canvas.getContext('2d');
   const profile = options.profile ?? DEFAULT_MOTION_PROFILE;
+  const resolvedTransition = resolveSceneTransition(options.transition);
+  const transitionWindows = sceneTransitionWindows(timeline.events, options.transition);
+  const transitionPreviousImages = new Map<string, LoadedImage>();
   // Per-step keyframes refine the planned motion; without any, both plans are
   // returned unchanged (ADR 0004).
   const planned = applyKeyframeMotion(
@@ -399,23 +411,60 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
   const gifTwoPass =
     format === 'gif' && gifPaletteStrategy(rawBytes, options.gifPalette ?? 'auto') === 'two-pass';
 
-  let currentImage: Awaited<ReturnType<typeof loadImage>> | null = null;
+  const readFrameImage = async (file: string): Promise<LoadedImage> => {
+    const framesDir = resolve(runDir, 'frames');
+    const framePath = resolve(framesDir, assertSafeFrameFileName(file));
+    if (framePath === framesDir || !framePath.startsWith(framesDir + sep)) {
+      throw new Error(`Unsafe frame file name: ${JSON.stringify(file)}`);
+    }
+    const realFramesDir = realpathSync(framesDir);
+    const realFramePath = realpathSync(framePath);
+    if (realFramePath === realFramesDir || !realFramePath.startsWith(realFramesDir + sep)) {
+      throw new Error(`Frame file escapes the frames directory: ${JSON.stringify(file)}`);
+    }
+    return loadImage(readFileSync(framePath));
+  };
+  const previousImage = async (file: string): Promise<LoadedImage> => {
+    const cached = transitionPreviousImages.get(file);
+    if (cached) return cached;
+    const loaded = await readFrameImage(file);
+    transitionPreviousImages.set(file, loaded);
+    // Only the handful of scene boundaries near the playhead need a snapshot;
+    // keep the cache bounded for long recordings with many scenes.
+    if (transitionPreviousImages.size > 8) {
+      const oldest = transitionPreviousImages.keys().next().value;
+      if (oldest !== undefined) transitionPreviousImages.delete(oldest);
+    }
+    return loaded;
+  };
+  let currentImage: LoadedImage | null = null;
   let decodedFile: string | null = null;
   const renderFrame = async (t: number): Promise<Buffer> => {
     const source = sourceFrameAt(orderedFrames, t);
     if (source && source.file !== decodedFile) {
-      const framesDir = resolve(runDir, 'frames');
-      const framePath = resolve(framesDir, assertSafeFrameFileName(source.file));
-      if (framePath === framesDir || !framePath.startsWith(framesDir + sep)) {
-        throw new Error(`Unsafe frame file name: ${JSON.stringify(source.file)}`);
-      }
-      const realFramesDir = realpathSync(framesDir);
-      const realFramePath = realpathSync(framePath);
-      if (realFramePath === realFramesDir || !realFramePath.startsWith(realFramesDir + sep)) {
-        throw new Error(`Frame file escapes the frames directory: ${JSON.stringify(source.file)}`);
-      }
-      currentImage = await loadImage(readFileSync(framePath));
+      currentImage = await readFrameImage(source.file);
       decodedFile = source.file;
+    }
+    let transition: StageTransition | undefined;
+    const active = activeSceneTransition(transitionWindows, t);
+    if (active && resolvedTransition) {
+      let before: LoadedImage | null = null;
+      if (resolvedTransition.kind !== 'dip') {
+        // The last frame of the previous scene anchors the blend; the new
+        // scene's frames are already being drawn underneath as they arrive.
+        const previousSource = sourceFrameAt(orderedFrames, active.startMs - 1);
+        if (previousSource) {
+          before =
+            previousSource.file === source?.file && currentImage
+              ? currentImage
+              : await previousImage(previousSource.file);
+        }
+      }
+      transition = {
+        kind: resolvedTransition.kind,
+        progress: active.progress,
+        previousImage: before,
+      };
     }
     drawStage(context, {
       image: source ? currentImage : null,
@@ -432,6 +481,7 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
       ...(elements.length > 0 ? { elements } : {}),
       ...(options.brand ? { brand: options.brand } : {}),
       brandLogo: brandLogoImage,
+      ...(transition ? { transition } : {}),
     });
     // The stage starts with an opaque full-frame background, so every pixel
     // is opaque and the canvas's stored (premultiplied) RGBA bytes are
@@ -662,9 +712,19 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
   };
 }
 
+type LoadedImage = Awaited<ReturnType<typeof loadImage>>;
+
+export interface StageTransition {
+  kind: VisualSceneTransitionKind;
+  /** Linear blend progress in [0, 1). */
+  progress: number;
+  /** Snapshot of the previous scene; unused by `dip`. */
+  previousImage: LoadedImage | null;
+}
+
 export interface DrawState {
   /** Null before the first captured frame: nothing is invented. */
-  image: Awaited<ReturnType<typeof loadImage>> | null;
+  image: LoadedImage | null;
   layout: StageLayout;
   viewport: ViewportSize;
   tMs: number;
@@ -680,7 +740,9 @@ export interface DrawState {
   elements?: ResolvedPresentationElement[] | undefined;
   brand?: Brand | undefined;
   /** Decoded brand logo image for this composition, when the brand has one. */
-  brandLogo?: Awaited<ReturnType<typeof loadImage>> | null | undefined;
+  brandLogo?: LoadedImage | null | undefined;
+  /** Active scene transition for this frame, when a boundary is blending. */
+  transition?: StageTransition | undefined;
 }
 
 export interface StageTransform {
@@ -743,13 +805,17 @@ export function drawStage(ctx: SKRSContext2D, state: DrawState): void {
   roundedRect(ctx, page.x, page.y, page.width, page.height, layout.cornerRadius);
   ctx.clip();
 
-  if (image) {
+  const drawFrame = (frameImage: LoadedImage): void => {
     ctx.save();
     ctx.translate(page.x + page.width / 2, page.y + page.height / 2);
     ctx.scale(scale, scale);
     ctx.translate(-cx, -cy);
-    ctx.drawImage(image, 0, 0, viewport.width, viewport.height);
+    ctx.drawImage(frameImage, 0, 0, viewport.width, viewport.height);
     ctx.restore();
+  };
+  if (image) drawFrame(image);
+  if (state.transition) {
+    drawSceneTransition(ctx, state.transition, page, theme, drawFrame);
   }
 
   drawTargetHighlights(ctx, state, toScreen);
@@ -774,6 +840,47 @@ export function drawStage(ctx: SKRSContext2D, state: DrawState): void {
   ctx.textAlign = 'right';
   ctx.fillText('Made with Journey', layout.captionRight, layout.captionY);
   ctx.textAlign = 'left';
+}
+
+/**
+ * Blend the previous scene into the current one. `fade` and `wipe` draw the
+ * previous-scene snapshot over the incoming frames; `dip` passes through the
+ * page backdrop so both scenes stay legible. Everything stays inside the
+ * page clip, while cursor and annotations remain on top.
+ */
+function drawSceneTransition(
+  ctx: SKRSContext2D,
+  transition: StageTransition,
+  page: Box,
+  theme: Theme,
+  drawFrame: (frameImage: LoadedImage) => void,
+): void {
+  const progress = clamp(transition.progress, 0, 1);
+  if (transition.kind === 'dip') {
+    const alpha = Math.sin(Math.PI * progress);
+    if (alpha <= 0) return;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = theme.pageBackdrop;
+    ctx.fillRect(page.x, page.y, page.width, page.height);
+    ctx.restore();
+    return;
+  }
+  const previous = transition.previousImage;
+  if (!previous) return;
+  const eased = progress * progress * (3 - 2 * progress);
+  ctx.save();
+  if (transition.kind === 'fade') {
+    ctx.globalAlpha = 1 - eased;
+  } else {
+    // Wipe: the old scene shrinks to the left while the new scene is revealed
+    // from the right.
+    ctx.beginPath();
+    ctx.rect(page.x, page.y, page.width * (1 - eased), page.height);
+    ctx.clip();
+  }
+  drawFrame(previous);
+  ctx.restore();
 }
 
 /**

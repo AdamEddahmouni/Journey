@@ -12,7 +12,7 @@
  * compositor owns the viewport-to-stage transform.
  */
 
-import type { EasingName, MotionKeyframe } from '@journey/protocol';
+import type { EasingName, MotionKeyframe, PresentationPacing } from '@journey/protocol';
 import type { Box, PointerActionEvent, TimelineEvent, ViewportSize } from '../timeline.js';
 
 export interface MotionProfile {
@@ -35,6 +35,8 @@ export interface MotionProfile {
   /** The camera is framed this long before the interaction happens. */
   cameraSettleMs: number;
   postInteractionHoldMs: number;
+  /** How tightly the camera frames interaction subjects. */
+  cameraFraming: 'adaptive' | 'subject' | 'wide';
   /** When false the camera stays at the overview (reduced motion). */
   cameraEnabled: boolean;
   /** When false the cursor jumps to each target instead of travelling. */
@@ -56,6 +58,7 @@ export const DEFAULT_MOTION_PROFILE: MotionProfile = {
   zoomHysteresis: 0.1,
   cameraSettleMs: 120,
   postInteractionHoldMs: 750,
+  cameraFraming: 'adaptive',
   cameraEnabled: true,
   cursorAnimated: true,
 };
@@ -83,9 +86,57 @@ export function motionProfileForPace(pace: Pace): MotionProfile {
   };
 }
 
-/** The presentation profile for a project's `motion` setting. */
-export function motionProfileForMode(pace: Pace, mode: 'smooth' | 'none'): MotionProfile {
-  const profile = motionProfileForPace(pace);
+/**
+ * The presentation profile for a project's `motion` and optional `pacing`
+ * settings. `motion: 'none'` always wins: camera and cursor animation stay
+ * disabled regardless of the chosen framing or cursor pacing.
+ */
+export function motionProfileForMode(
+  pace: Pace,
+  mode: 'smooth' | 'none',
+  pacing?: PresentationPacing | undefined,
+): MotionProfile {
+  let profile: MotionProfile = {
+    ...motionProfileForPace(pace),
+    ...(pacing?.camera ? { cameraFraming: pacing.camera } : {}),
+  };
+  if (pacing?.camera === 'subject') {
+    // Subject-aware framing reacts to smaller differences and settles on the
+    // target slightly faster, with a tighter frame (see cameraForBox).
+    profile = {
+      ...profile,
+      zoomMax: Math.max(profile.zoomMax, 1.8),
+      zoomHysteresis: Math.min(profile.zoomHysteresis, 0.06),
+      zoomTransitionMs: profile.zoomTransitionMs * 0.9,
+      cameraSettleMs: profile.cameraSettleMs * 1.05,
+    };
+  } else if (pacing?.camera === 'wide') {
+    // Wide framing keeps surrounding context visible instead of diving in.
+    profile = {
+      ...profile,
+      zoomMax: Math.min(profile.zoomMax, 1.3),
+      zoomTransitionMs: profile.zoomTransitionMs * 1.15,
+    };
+  }
+  if (pacing?.cursor === 'snappy') {
+    profile = {
+      ...profile,
+      cursorMinMs: profile.cursorMinMs * 0.65,
+      cursorMaxMs: profile.cursorMaxMs * 0.65,
+      cursorSettleMs: profile.cursorSettleMs * 0.8,
+      cursorFadeMs: profile.cursorFadeMs * 0.8,
+      clickHighlightMs: profile.clickHighlightMs * 0.8,
+    };
+  } else if (pacing?.cursor === 'deliberate') {
+    profile = {
+      ...profile,
+      cursorMinMs: profile.cursorMinMs * 1.3,
+      cursorMaxMs: profile.cursorMaxMs * 1.3,
+      cursorSettleMs: profile.cursorSettleMs * 1.15,
+      cursorFadeMs: profile.cursorFadeMs * 1.15,
+      clickHighlightMs: profile.clickHighlightMs * 1.15,
+    };
+  }
   if (mode === 'smooth') return profile;
   return { ...profile, cameraEnabled: false, cursorAnimated: false };
 }
@@ -212,10 +263,25 @@ export function cameraForBox(
   zoomOverride?: number,
   kind: ShotKind = 'follow',
 ): CameraState {
-  const base = kind === 'focus' ? 40 : 56;
-  const padding = kind === 'focus' ? 0.12 : kind === 'establish' ? 0.26 : 0.18;
-  const padX = clamp(base + box.width * padding, base, 180);
-  const padY = clamp(base + box.height * padding, base, 180);
+  const framing = profile.cameraFraming ?? 'adaptive';
+  const base = framing === 'subject' ? 28 : framing === 'wide' ? 76 : kind === 'focus' ? 40 : 56;
+  const padding =
+    framing === 'subject'
+      ? kind === 'focus'
+        ? 0.08
+        : 0.11
+      : framing === 'wide'
+        ? kind === 'focus'
+          ? 0.22
+          : 0.28
+        : kind === 'focus'
+          ? 0.12
+          : kind === 'establish'
+            ? 0.26
+            : 0.18;
+  const maxPad = framing === 'subject' ? 140 : framing === 'wide' ? 220 : 180;
+  const padX = clamp(base + box.width * padding, base, maxPad);
+  const padY = clamp(base + box.height * padding, base, maxPad);
   const neededWidth = Math.max(1, box.width + padX * 2);
   const neededHeight = Math.max(1, box.height + padY * 2);
   let zoom = Math.min(

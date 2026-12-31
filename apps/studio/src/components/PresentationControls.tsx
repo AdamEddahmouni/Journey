@@ -42,6 +42,9 @@ export function presetFor(width: number, height: number): string {
 const fieldClass =
   'min-h-9 w-full rounded-md border border-line-strong bg-input px-3 py-2 text-sm text-ink placeholder:text-muted focus:border-line-focus focus:outline-none focus-visible:ring-2 focus-visible:ring-line-focus';
 
+type Transition = NonNullable<JourneyProject['presentation']['sceneTransition']>;
+type Pacing = NonNullable<JourneyProject['presentation']['pacing']>;
+
 /**
  * A bounded numeric input that can actually be typed into. The committed value
  * only changes when the draft is a whole number inside the bounds; intermediate
@@ -110,6 +113,27 @@ export function PresentationControls({
   const preview = {
     width: Math.max(1, Math.round(presentation.width * scale)),
     height: Math.max(1, Math.round(presentation.height * scale)),
+  };
+  const transition = presentation.sceneTransition;
+  const updateTransition = (patch: Partial<Transition>) => {
+    const next: Transition = { ...(transition ?? { kind: 'cut' }), ...patch };
+    if (next.kind === 'cut') {
+      onChange({ sceneTransition: undefined });
+      return;
+    }
+    onChange({
+      sceneTransition: {
+        kind: next.kind,
+        ...(next.durationMs === undefined ? {} : { durationMs: next.durationMs }),
+      },
+    });
+  };
+  const updatePacing = (patch: Partial<Pacing>) => {
+    const next = { ...(presentation.pacing ?? {}), ...patch };
+    const cleaned: Pacing = {};
+    if (next.camera && next.camera !== 'adaptive') cleaned.camera = next.camera;
+    if (next.cursor && next.cursor !== 'natural') cleaned.cursor = next.cursor;
+    onChange({ pacing: Object.keys(cleaned).length > 0 ? cleaned : undefined });
   };
   return (
     <div className="grid min-w-0 gap-3 rounded-md border border-line bg-surface p-3">
@@ -215,6 +239,57 @@ export function PresentationControls({
             >
               <option value="arrow">Arrow</option>
               <option value="dot">Dot</option>
+            </select>
+          </label>
+          <label className="grid min-w-0 gap-1 text-xs text-muted">
+            Transition
+            <select
+              aria-label="Transition style"
+              className={fieldClass}
+              value={transition?.kind ?? 'cut'}
+              onChange={(event) =>
+                updateTransition({ kind: event.target.value as Transition['kind'] })
+              }
+            >
+              <option value="cut">Cut</option>
+              <option value="fade">Fade</option>
+              <option value="dip">Dip to backdrop</option>
+              <option value="wipe">Wipe</option>
+            </select>
+          </label>
+          {transition && transition.kind !== 'cut' && (
+            <NumberField
+              label="Transition duration (ms)"
+              value={transition.durationMs ?? 500}
+              min={100}
+              max={2_000}
+              onCommit={(durationMs) => updateTransition({ durationMs })}
+            />
+          )}
+          <label className="grid min-w-0 gap-1 text-xs text-muted">
+            Camera framing
+            <select
+              aria-label="Camera framing"
+              className={fieldClass}
+              value={presentation.pacing?.camera ?? 'adaptive'}
+              onChange={(event) => updatePacing({ camera: event.target.value as Pacing['camera'] })}
+            >
+              <option value="adaptive">Adaptive</option>
+              <option value="subject">Subject focus</option>
+              <option value="wide">Wide context</option>
+            </select>
+          </label>
+          <label className="grid min-w-0 gap-1 text-xs text-muted">
+            Cursor pacing
+            <select
+              aria-label="Cursor pacing"
+              className={fieldClass}
+              value={presentation.pacing?.cursor ?? 'natural'}
+              onChange={(event) => updatePacing({ cursor: event.target.value as Pacing['cursor'] })}
+            >
+              <option value="natural">Natural</option>
+              <option value="snappy">Snappy</option>
+              <option value="deliberate">Deliberate</option>
             </select>
           </label>
           <NumberField

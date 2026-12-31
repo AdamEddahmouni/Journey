@@ -950,6 +950,11 @@ export class Actor {
   }
 
   private record(event: TimelineEvent): void {
+    // Carry the scene label so composition can place scene transitions at
+    // real recorded boundaries. Steps without a scene stay unlabelled (null
+    // effectively), which still starts a new group after a named scene.
+    const scene = this.activeStep?.step.scene?.trim();
+    if (scene) event.scene = scene;
     this.events.push(event);
   }
 
