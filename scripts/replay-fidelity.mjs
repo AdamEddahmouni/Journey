@@ -61,7 +61,11 @@ const viewport = timeline.viewport;
 const stage = { width: project.presentation.width, height: project.presentation.height };
 const fps = project.presentation.fps;
 const layout = stageLayout(stage, viewport);
-const profile = motionProfileForMode('normal', project.presentation.motion);
+const profile = motionProfileForMode(
+  'normal',
+  project.presentation.motion,
+  project.presentation.pacing,
+);
 const cameraKeyframes = applyKeyframeMotion(
   timeline.events,
   planCamera(timeline.events, viewport, profile),

@@ -65,7 +65,11 @@ let camera = null;
 const coreEntry = join(root, 'packages', 'core', 'dist', 'index.js');
 if (!flag('--no-camera') && existsSync(coreEntry)) {
   const core = await import(pathToFileURL(coreEntry).href);
-  const profile = core.motionProfileForMode('normal', project?.presentation?.motion ?? 'smooth');
+  const profile = core.motionProfileForMode(
+    'normal',
+    project?.presentation?.motion ?? 'smooth',
+    project?.presentation?.pacing,
+  );
   const planned = core.applyKeyframeMotion(
     timeline.events,
     core.planCamera(timeline.events, viewport, profile),
