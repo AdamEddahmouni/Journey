@@ -440,8 +440,11 @@ describe('run composed preview frame', () => {
       endMs: 1_300,
     });
     expect(clip.statusCode).toBe(202);
-    // Cleanup waits while an export job is writing a clip.
+    // Cleanup and retention wait while an export job is writing a clip.
     expect((await post('/api/runs/editable/clips/cleanup', {})).statusCode).toBe(409);
+    expect(
+      (await post('/api/runs/editable/clips/retention', { mode: 'newest', keep: 5 })).statusCode,
+    ).toBe(409);
     const clipJob = await job((clip.json() as { jobId: string }).jobId);
     expect(clipJob.status).toBe('completed');
     expect(clipJob.error).toBeNull();
@@ -506,6 +509,42 @@ describe('run composed preview frame', () => {
     ).toBe(404);
   }, 60_000);
 
+  const manifestWithLastExport = (id: string, video: string) => ({
+    schemaVersion: 1,
+    id,
+    createdAt: '2026-12-30T00:00:00.000Z',
+    status: 'completed',
+    project: 'demo.journey.json',
+    video,
+    durationMs: 2_000,
+    frames: 1,
+    viewport: { width: 640, height: 360 },
+    lastExport: {
+      exportedAt: '2026-12-30T00:00:00.000Z',
+      format: 'mp4',
+      theme: 'dark',
+      pace: 'normal',
+      fps: 10,
+      motion: 'smooth',
+      width: 640,
+      height: 360,
+      signatures: {
+        format: 'mp4',
+        theme: 'dark',
+        pace: 'normal',
+        size: '640x360',
+        fps: '10',
+        motion: 'smooth',
+        appearance: '{}',
+        transition: 'cut',
+        captions: '[]',
+        brand: 'null',
+        pacing: '{}',
+      },
+      signature: 'test-signature',
+    },
+  });
+
   it('lists and cleans up exported clips without touching the main video or manifest', async () => {
     const id = 'clip-cleanup';
     const runDir = createRun({ id, frames: [{ file: '001.png', tMs: 100 }] });
@@ -519,41 +558,7 @@ describe('run composed preview frame', () => {
     writeFileSync(join(runDir, 'clip-notes.txt'), 'not a clip');
     mkdirSync(join(runDir, 'clip-folder.mp4'));
     symlinkSync(join(runDir, 'clip-main.mp4'), join(runDir, 'clip-link.mp4'), 'file');
-    const manifest = {
-      schemaVersion: 1,
-      id,
-      createdAt: '2026-12-30T00:00:00.000Z',
-      status: 'completed',
-      project: 'demo.journey.json',
-      video: 'clip-main.mp4',
-      durationMs: 2_000,
-      frames: 1,
-      viewport: { width: 640, height: 360 },
-      lastExport: {
-        exportedAt: '2026-12-30T00:00:00.000Z',
-        format: 'mp4',
-        theme: 'dark',
-        pace: 'normal',
-        fps: 10,
-        motion: 'smooth',
-        width: 640,
-        height: 360,
-        signatures: {
-          format: 'mp4',
-          theme: 'dark',
-          pace: 'normal',
-          size: '640x360',
-          fps: '10',
-          motion: 'smooth',
-          appearance: '{}',
-          transition: 'cut',
-          captions: '[]',
-          brand: 'null',
-          pacing: '{}',
-        },
-        signature: 'test-signature',
-      },
-    };
+    const manifest = manifestWithLastExport(id, 'clip-main.mp4');
     const manifestText = `${JSON.stringify(manifest, null, 2)}\n`;
     writeFileSync(join(runDir, 'run.json'), manifestText);
 
@@ -594,6 +599,7 @@ describe('run composed preview frame', () => {
       removed: 2,
       bytes: oldOne.length + oldTwo.length,
       failed: 0,
+      removedFiles: ['clip-2026-01-02T00-00-00-000Z.webm', 'clip-2026-01-01T00-00-00-000Z.mp4'],
     });
     expect(existsSync(join(runDir, 'clip-2026-01-01T00-00-00-000Z.mp4'))).toBe(false);
     expect(existsSync(join(runDir, 'clip-2026-01-02T00-00-00-000Z.webm'))).toBe(false);
@@ -630,7 +636,101 @@ describe('run composed preview frame', () => {
     expect((empty.json() as RunClipsResponse).clips).toEqual([]);
     const again = await post(`/api/runs/${id}/clips/cleanup`, {});
     expect(again.statusCode).toBe(200);
-    expect(again.json() as ClipCleanupResponse).toEqual({ removed: 0, bytes: 0, failed: 0 });
+    expect(again.json() as ClipCleanupResponse).toEqual({
+      removed: 0,
+      bytes: 0,
+      failed: 0,
+      removedFiles: [],
+    });
     expect((await post('/api/runs/absent/clips/cleanup', {})).statusCode).toBe(404);
+  });
+
+  it('applies newest-count and day-based clip retention with the same safety rules', async () => {
+    const id = 'clip-retention';
+    const runDir = createRun({ id, frames: [{ file: '001.png', tMs: 100 }] });
+    const now = Date.now();
+    const timestamp = (at: number): string =>
+      new Date(at).toISOString().replace(/[:.]/g, '-').slice(0, 23);
+    const newest = Buffer.from('newest clip');
+    const recent = Buffer.from('recent clip');
+    const old = Buffer.from('old clip');
+    const manual = Buffer.from('manual clip');
+    const mainVideo = Buffer.from('main video');
+    const newestName = `clip-${timestamp(now - 60 * 60 * 1_000)}.mp4`;
+    const recentName = `clip-${timestamp(now - 2 * 24 * 60 * 60 * 1_000)}.webm`;
+    const oldName = `clip-${timestamp(now - 10 * 24 * 60 * 60 * 1_000)}.gif`;
+    writeFileSync(join(runDir, newestName), newest);
+    writeFileSync(join(runDir, recentName), recent);
+    writeFileSync(join(runDir, oldName), old);
+    writeFileSync(join(runDir, 'clip-manual.mp4'), manual);
+    writeFileSync(join(runDir, 'clip-main.mp4'), mainVideo);
+    writeFileSync(join(runDir, 'export-2026-01-03T00-00-00-000Z.mp4'), 'other export');
+    writeFileSync(join(runDir, 'clip-notes.txt'), 'not a clip');
+    symlinkSync(join(runDir, 'clip-main.mp4'), join(runDir, 'clip-link.mp4'), 'file');
+    const manifest = manifestWithLastExport(id, 'clip-main.mp4');
+    const manifestText = `${JSON.stringify(manifest, null, 2)}\n`;
+    writeFileSync(join(runDir, 'run.json'), manifestText);
+
+    const noToken = await app.inject({
+      method: 'POST',
+      url: `/api/runs/${id}/clips/retention`,
+      headers: { ...host, 'content-type': 'application/json' },
+      payload: { mode: 'newest', keep: 1 },
+    });
+    expect(noToken.statusCode).toBe(403);
+
+    for (const invalid of [
+      { mode: 'off' },
+      { mode: 'newest', keep: 0 },
+      { mode: 'newest', keep: 1.5 },
+      { mode: 'newest', keep: 101 },
+      { mode: 'days', days: 0 },
+      { mode: 'days', days: 366 },
+      {},
+    ]) {
+      expect((await post(`/api/runs/${id}/clips/retention`, invalid)).statusCode).toBe(400);
+    }
+    expect(
+      (await post('/api/runs/absent/clips/retention', { mode: 'newest', keep: 1 })).statusCode,
+    ).toBe(404);
+
+    const byDays = await post(`/api/runs/${id}/clips/retention`, { mode: 'days', days: 3 });
+    expect(byDays.statusCode).toBe(200);
+    expect(byDays.headers['cache-control']).toBe('no-store');
+    expect(byDays.json() as ClipCleanupResponse).toEqual({
+      removed: 1,
+      bytes: old.length,
+      failed: 0,
+      removedFiles: [oldName],
+    });
+    expect(existsSync(join(runDir, oldName))).toBe(false);
+    expect(existsSync(join(runDir, recentName))).toBe(true);
+    expect(existsSync(join(runDir, newestName))).toBe(true);
+    expect(existsSync(join(runDir, 'clip-manual.mp4'))).toBe(true);
+
+    const byNewest = await post(`/api/runs/${id}/clips/retention`, { mode: 'newest', keep: 1 });
+    expect(byNewest.json() as ClipCleanupResponse).toEqual({
+      removed: 1,
+      bytes: recent.length,
+      failed: 0,
+      removedFiles: [recentName],
+    });
+    expect(existsSync(join(runDir, recentName))).toBe(false);
+    expect(existsSync(join(runDir, newestName))).toBe(true);
+    expect(existsSync(join(runDir, 'clip-manual.mp4'))).toBe(true);
+    const again = await post(`/api/runs/${id}/clips/retention`, { mode: 'newest', keep: 1 });
+    expect(again.json() as ClipCleanupResponse).toEqual({
+      removed: 0,
+      bytes: 0,
+      failed: 0,
+      removedFiles: [],
+    });
+
+    // The main video, links, other files and the manifest with lastExport stay.
+    expect(readFileSync(join(runDir, 'clip-main.mp4'))).toEqual(mainVideo);
+    expect(existsSync(join(runDir, 'clip-link.mp4'))).toBe(true);
+    expect(existsSync(join(runDir, 'export-2026-01-03T00-00-00-000Z.mp4'))).toBe(true);
+    expect(existsSync(join(runDir, 'clip-notes.txt'))).toBe(true);
+    expect(readFileSync(join(runDir, 'run.json'), 'utf8')).toBe(manifestText);
   });
 });

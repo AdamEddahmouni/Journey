@@ -52,6 +52,7 @@ import {
 } from '@journey/protocol';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import { clipRetentionRuleSchema, type ClipRetentionRule } from '../shared/clip-retention.js';
 import type {
   ClipCleanupResponse,
   CreateRunRequest,
@@ -82,7 +83,13 @@ import {
   StudioBatchNotFoundError,
   StudioBatchValidationError,
 } from './batches.js';
-import { cleanupRunClips, listRunClips, resolveRunClip, resolveRunDirectory } from './clips.js';
+import {
+  cleanupRunClips,
+  listRunClips,
+  pruneRunClips,
+  resolveRunClip,
+  resolveRunDirectory,
+} from './clips.js';
 import { registerDriftRoutes } from './drift.js';
 import { JobManager, type Job } from './jobs.js';
 import { ProjectStore } from './projects.js';
@@ -615,6 +622,30 @@ export async function createStudioServer(
         runsDir,
         manifest.id,
         resolveRunVideo(runsDir, manifest),
+      );
+      return reply.header('cache-control', 'no-store').send(response);
+    },
+  );
+
+  app.post<{ Params: { id: string }; Body: ClipRetentionRule }>(
+    '/api/runs/:id/clips/retention',
+    { config: { rateLimit: fileRouteRateLimit } },
+    (request, reply) => {
+      const manifest = findRun(request.params.id);
+      if (!manifest) return reply.code(404).send({ error: 'Run not found.' });
+      // Retention deletes clips too, so it waits while an export job writes one.
+      if (jobs.runningJobs().some((job) => job.kind === 'export')) {
+        return reply
+          .code(409)
+          .send({ error: 'Wait for the running export to finish before cleaning up clips.' });
+      }
+      const body = parseBody(clipRetentionRuleSchema, request.body ?? {}, reply);
+      if (!body) return;
+      const response: ClipCleanupResponse = pruneRunClips(
+        runsDir,
+        manifest.id,
+        resolveRunVideo(runsDir, manifest),
+        body,
       );
       return reply.header('cache-control', 'no-store').send(response);
     },

@@ -176,6 +176,15 @@ The timeline above the step list is a working editing surface, not a mockup:
   video, links, other exports, the project and the run manifest with its last-export record stay
   untouched. Cleanup waits while an export job is running, and a removed clip leaves the video
   panel.
+- Clip retention: **Automatic clip retention** is off by default. It can keep either the newest
+  clips (1 to 100) or clips exported in the last number of days (1 to 365) for each linked run.
+  Edits stay a draft until **Apply retention rule** is pressed, and both numbers are remembered
+  when switching modes. The rule is saved in this browser and uses the same safe removal path as
+  **Clean up clips** when applied, when a run preview loads, and after a clip export. Only clips
+  whose file name has a valid export timestamp (`clip-<timestamp>.<ext>`) are removed
+  automatically; other clip-named files stay for manual cleanup. The main video, links, other
+  files and the run manifest with its last-export record stay untouched. The video panel closes
+  only when the clip it shows was removed.
 - Edits are ordinary project edits: they mark the project dirty and are undoable.
 
 ## Application map
@@ -377,8 +386,9 @@ checks); `GET /api/session`; `GET /api/demo/signal`, `GET /signal` (redirects to
 marks `recoverable` when capture completed without a video or export stopped), `POST /api/runs`,
 `GET /api/runs/:id`, `GET /api/runs/:id/video`, `GET /api/runs/:id/frames/:file`, `POST
 /api/runs/:id/export`, `POST /api/runs/:id/export-clip`, `GET /api/runs/:id/clips`, `POST
-/api/runs/:id/clips/cleanup`, `GET /api/runs/:id/clips/:file`, `POST
-/api/runs/:id/export-state`, `POST /api/runs/:id/preview-frame`, `POST /api/runs/:id/preview-frames`,
+/api/runs/:id/clips/cleanup`, `POST /api/runs/:id/clips/retention`, `GET /api/runs/:id/clips/:file`,
+`POST /api/runs/:id/export-state`, `POST /api/runs/:id/preview-frame`, `POST
+/api/runs/:id/preview-frames`,
 `GET /api/runs/:id/project`, `POST /api/runs/:id/retry`; `GET /api/jobs`, `GET /api/jobs/:id`, `POST
 /api/jobs/:id/cancel`, `GET /api/jobs/:id/events`; `GET /api/batches`, `POST /api/batches`, `GET
 /api/batches/:id`, `POST /api/batches/:id/cancel`, `POST /api/batches/:id/resume`, `GET
@@ -399,8 +409,8 @@ through `POST /api/runs` accept browser schema v1; project storage and open/impo
 schema versions. Drift mutations require explicit confirmation fields for replacement, rollback,
 repair application and regeneration, and baseline/repair paths come only from validated ids
 inside the configured drift and run roots. Regeneration runs as a background `regenerate` job.
-The run video, run frame, clip list, clip cleanup, clip file, project, retry, every batch route and
-every drift route declare a tighter per-route rate limit (120 requests per minute by default) in
+The run video, run frame, clip list, clip cleanup, clip retention, clip file, project, retry, every
+batch route and every drift route declare a tighter per-route rate limit (120 requests per minute by default) in
 addition to the global Studio limit (600 per minute); preview-frame and export-state requests use
 a separate 1,800 per minute budget, and batched preview-frames requests use 300 per minute, so
 playback is not blocked by the global limit. The project route reads only a regular `demo.journey.json` inside
