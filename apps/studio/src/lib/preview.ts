@@ -1,7 +1,7 @@
 /** Scene thumbnails, playhead preview and composed preview helpers (pure). */
 
 import type { Presentation } from '@journey/protocol';
-import type { PreviewCaptionCheck, PreviewFrameResponse } from '@shared/types';
+import type { ExportSettingArea, PreviewCaptionCheck, PreviewFrameResponse } from '@shared/types';
 
 export interface PreviewFrame {
   file: string;
@@ -217,6 +217,25 @@ export function nearestCachedPreviewTime(
     }
   }
   return best !== null && bestDistance <= maxDistanceMs ? best : null;
+}
+
+const EXPORT_CHANGE_LABELS: Record<ExportSettingArea, string> = {
+  format: 'Format',
+  theme: 'Theme',
+  pace: 'Pace',
+  size: 'Size',
+  fps: 'Frame rate',
+  motion: 'Motion',
+  appearance: 'Stage style',
+  transition: 'Transition',
+  captions: 'Captions and overlays',
+  brand: 'Brand',
+  pacing: 'Camera and cursor',
+};
+
+/** Human labels for the export areas that differ from the last export. */
+export function exportChangeLabels(changes: readonly ExportSettingArea[]): string[] {
+  return changes.map((change) => EXPORT_CHANGE_LABELS[change] ?? change);
 }
 
 /** One caption fit or safe-area check shown under the preview. */

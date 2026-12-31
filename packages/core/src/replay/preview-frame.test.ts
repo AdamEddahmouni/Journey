@@ -6,7 +6,12 @@ import { createCanvas, loadImage } from '@napi-rs/canvas';
 import type { Presentation } from '@journey/protocol';
 import { afterAll, describe, expect, it } from 'vitest';
 import { makeRun, TEST_PRESENTATION } from '../drift/test-helpers.js';
-import { renderExportPreviewFrame, renderExportPreviewFrames } from './index.js';
+import {
+  compareRunExportSettings,
+  exportRun,
+  renderExportPreviewFrame,
+  renderExportPreviewFrames,
+} from './index.js';
 
 const hasFfmpeg = spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status === 0;
 
@@ -425,4 +430,53 @@ describe('renderExportPreviewFrame', () => {
       /outside the run bound/,
     );
   });
+
+  it.skipIf(!hasFfmpeg)(
+    'tracks the last export settings and reports unexported edits',
+    async () => {
+      const runDir = previewRun('export-status', {
+        steps: [{ id: 'step-001', action: 'navigate', url: 'http://app.test/' }],
+        events: [{ type: 'navigate', tMs: 100, url: 'http://app.test/', scene: 'Intro' }],
+        endedAtMs: 1_000,
+        frames: [
+          { file: '001.png', tMs: 100, paint: [20, 40, 200] },
+          { file: '002.png', tMs: 800, paint: [200, 40, 20] },
+        ],
+      });
+      const manifestPath = join(runDir, 'run.json');
+
+      await exportRun(runDir, {
+        outputPath: join(runDir, 'demo.mp4'),
+        format: 'mp4',
+        fps: 10,
+        presentation: basePresentation,
+      });
+      const afterFull = JSON.parse(readFileSync(manifestPath, 'utf8')) as {
+        video: string | null;
+        lastExport?: { format: string; signature: string };
+      };
+      expect(afterFull.video).toBe('demo.mp4');
+      expect(afterFull.lastExport?.format).toBe('mp4');
+      expect(afterFull.lastExport?.signature).toMatch(/^[a-f0-9]{64}$/);
+      const same = compareRunExportSettings(runDir, {
+        presentation: basePresentation,
+        format: 'mp4',
+      });
+      expect(same.matches).toBe(true);
+      expect(same.changes).toEqual([]);
+      expect(same.lastExport?.width).toBe(640);
+
+      const changed = compareRunExportSettings(runDir, {
+        presentation: {
+          ...basePresentation,
+          sceneTransition: { kind: 'fade', durationMs: 300 },
+          elements: [{ id: 'cap', kind: 'caption', text: 'Hello', fromMs: 0, durationMs: 500 }],
+        },
+        format: 'webm',
+      });
+      expect(changed.matches).toBe(false);
+      expect(changed.changes).toEqual(expect.arrayContaining(['format', 'transition', 'captions']));
+      expect(changed.changes).not.toContain('size');
+    },
+  );
 });

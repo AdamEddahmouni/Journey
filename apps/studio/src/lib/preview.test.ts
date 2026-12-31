@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   captionCheckMessages,
   containRectPercent,
+  exportChangeLabels,
   linkRecordedScenes,
   nearestCachedPreviewTime,
   nearestFrameIndex,
@@ -260,7 +261,13 @@ describe('composed preview cache and caption helpers', () => {
     expect(containRectPercent(0, 1)).toEqual({ left: 0, top: 0, width: 100, height: 100 });
   });
 
-  it('labels caption checks in plain words', () => {
+  it('labels export changes and caption checks in plain words', () => {
+    expect(exportChangeLabels(['format', 'transition', 'captions', 'pacing'])).toEqual([
+      'Format',
+      'Transition',
+      'Captions and overlays',
+      'Camera and cursor',
+    ]);
     const ok = captionCheckMessages([
       { id: 'a', text: 'Short', renderedText: 'Short', fits: true, insideTitleSafe: true },
     ])[0];

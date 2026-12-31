@@ -430,7 +430,7 @@ describe.skipIf(!hasUi)('Studio UI', () => {
     });
   }, 120_000);
 
-  it('supports compare, guides, caption checks and prefetch cache', async () => {
+  it('supports compare, guides, caption checks, prefetch cache and export status', async () => {
     const runId = 'run-preview-tools';
     const runDir = join(directory, 'runs', runId);
     mkdirSync(join(runDir, 'frames'), { recursive: true });
@@ -564,6 +564,28 @@ describe.skipIf(!hasUi)('Studio UI', () => {
       expect(await composedImage().count()).toBe(1);
       await page.getByRole('button', { name: 'Compare with recorded' }).click();
       await poll(() => preview.locator('[data-compare="split"]').count()).toBe(0);
+
+      // Export status starts unknown, then matches after a one-click re-export.
+      const exportStatus = page.getByLabel('Export status');
+      await poll(async () => (await exportStatus.textContent()) ?? '').toContain(
+        'No export record for this run yet.',
+      );
+      await page.getByRole('button', { name: 'Re-export with current edits' }).click();
+      await poll(async () => (await exportStatus.textContent()) ?? '').toContain(
+        'Matches the last export.',
+      );
+      const afterExport = JSON.parse(readFileSync(join(runDir, 'run.json'), 'utf8')) as {
+        video: string | null;
+        lastExport?: { format: string };
+      };
+      expect(afterExport.video).toMatch(/^export-.*\.mp4$/);
+      expect(afterExport.lastExport?.format).toBe('mp4');
+
+      // An edit marks the export as stale and names the area that changed.
+      await page.getByLabel('Transition style').selectOption('fade');
+      await poll(async () => (await exportStatus.textContent()) ?? '').toContain(
+        'Not exported yet: Transition.',
+      );
 
       // Caption checks report truncated text and clear when it fits.
       await page.getByRole('button', { name: 'Thumbnail Intro: seek to 0:00.0' }).click();

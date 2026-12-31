@@ -17,6 +17,7 @@ import {
   aiProviderFromEnv,
   applyDesktopProjectToRun,
   checkChromium,
+  compareRunExportSettings,
   composedRunDurationMs,
   DEFAULT_EXPLORER_OPTIONS,
   describeAiEndpoint,
@@ -56,6 +57,8 @@ import type {
   CreateRunResponse,
   ExportRequest,
   ExportResponse,
+  ExportStateRequest,
+  ExportStateResponse,
   HealthCapabilities,
   JobEvent,
   OpenSessionResponse,
@@ -174,6 +177,14 @@ const previewFrameSchema = z.object({
 const previewFramesSchema = z.object({
   ...previewOptionsSchema,
   timesMs: z.array(z.number().finite().min(0).max(MAX_PREVIEW_FRAME_TIME_MS)).min(1).max(24),
+});
+
+/** Current export settings compared with the run's recorded last export. */
+const exportStateSchema = z.object({
+  presentation: presentationSchema.optional(),
+  theme: z.enum(['light', 'dark']).optional(),
+  pace: z.enum(['fast', 'normal', 'slow']).optional(),
+  format: z.enum(['mp4', 'webm', 'gif']).optional(),
 });
 
 const retryRequestSchema = z.object({
@@ -623,6 +634,33 @@ export async function createStudioServer(
         });
         const response: PreviewFramesResponse = { frames: frames.map(previewResponse) };
         return reply.header('cache-control', 'no-store').send(response);
+      } catch (error) {
+        return reply
+          .code(422)
+          .send({ error: error instanceof Error ? error.message : String(error) });
+      }
+    },
+  );
+
+  // Compare the editor's current export settings with the run's recorded last
+  // full export. The same resolution runs here as in the export, so the UI can
+  // name exactly which edits a re-export would apply.
+  app.post<{ Params: { id: string }; Body: ExportStateRequest }>(
+    '/api/runs/:id/export-state',
+    { config: { rateLimit: previewFrameRateLimit } },
+    async (request, reply) => {
+      const manifest = findRun(request.params.id);
+      if (!manifest) return reply.code(404).send({ error: 'Run not found.' });
+      const body = parseBody(exportStateSchema, request.body ?? {}, reply);
+      if (!body) return;
+      try {
+        const result: ExportStateResponse = compareRunExportSettings(join(runsDir, manifest.id), {
+          ...(body.presentation === undefined ? {} : { presentation: body.presentation }),
+          ...(body.theme === undefined ? {} : { theme: body.theme }),
+          ...(body.pace === undefined ? {} : { pace: body.pace }),
+          ...(body.format === undefined ? {} : { format: body.format }),
+        });
+        return reply.header('cache-control', 'no-store').send(result);
       } catch (error) {
         return reply
           .code(422)

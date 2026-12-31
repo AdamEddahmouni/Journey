@@ -1,5 +1,7 @@
 import type { Presentation } from '@journey/protocol';
 import type {
+  ExportStateRequest,
+  ExportStateResponse,
   PreviewFrameResponse,
   PreviewFramesRequest,
   PreviewFramesResponse,
@@ -12,6 +14,7 @@ import {
   PREVIEW_SLOT_MS,
   captionCheckMessages,
   containRectPercent,
+  exportChangeLabels,
   linkRecordedScenes,
   nearestCachedPreviewTime,
   nearestPreviewFrame,
@@ -326,6 +329,74 @@ function useComposedPreview({
   };
 }
 
+interface ExportStateView {
+  runId: string | null;
+  status: 'idle' | 'loading' | 'ready' | 'error';
+  data: ExportStateResponse | null;
+}
+
+/** Ask the server whether the current settings match the run's last export. */
+function useExportState({
+  runId,
+  enabled,
+  presentation,
+  theme,
+  pace,
+  format,
+  refreshKey,
+}: {
+  runId: string | null;
+  enabled: boolean;
+  presentation: Presentation | undefined;
+  theme: 'light' | 'dark' | undefined;
+  pace: 'fast' | 'normal' | 'slow' | undefined;
+  format: 'mp4' | 'webm' | 'gif' | undefined;
+  refreshKey: number;
+}): { status: ExportStateView['status']; data: ExportStateResponse | null } {
+  const [state, setState] = useState<ExportStateView>({
+    runId: null,
+    status: 'idle',
+    data: null,
+  });
+  useEffect(() => {
+    if (!enabled || !runId || !presentation) {
+      setState({ runId: null, status: 'idle', data: null });
+      return;
+    }
+    const controller = new AbortController();
+    setState({ runId, status: 'loading', data: null });
+    const timer = window.setTimeout(() => {
+      const payload: ExportStateRequest = {
+        presentation,
+        ...(theme ? { theme } : {}),
+        ...(pace ? { pace } : {}),
+        ...(format ? { format } : {}),
+      };
+      void api<ExportStateResponse>(`/api/runs/${encodeURIComponent(runId)}/export-state`, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      })
+        .then((data) => {
+          if (!controller.signal.aborted) setState({ runId, status: 'ready', data });
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) {
+            setState({ runId, status: 'error', data: null });
+          }
+        });
+    }, 250);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [runId, enabled, presentation, theme, pace, format, refreshKey]);
+  return {
+    status: state.runId === runId ? state.status : 'loading',
+    data: state.runId === runId ? state.data : null,
+  };
+}
+
 interface FrameState {
   status: 'idle' | 'loading' | 'ready' | 'error';
   runId: string | null;
@@ -344,7 +415,8 @@ interface FrameState {
  * the current edits are visible before a re-export. Composed playback
  * pre-renders ahead and caches frames for the current settings; scrubbing back
  * is instant. The preview can be compared with the recorded frame, shows
- * safe-area guides and caption fit checks. If composition fails, the matching
+ * safe-area guides and caption fit checks, and reports edits that are not
+ * exported yet with a one-click re-export. If composition fails, the matching
  * recorded frame is shown instead with the reason.
  *
  * The playhead and scene thumbnails share the timeline's planning clock;
@@ -365,6 +437,10 @@ export function ScenePreview({
   theme,
   pace,
   playing = false,
+  exportFormat,
+  onReExport,
+  exporting = false,
+  exportStateKey = 0,
 }: {
   runId: string | null;
   scenes: PreviewScene[];
@@ -383,6 +459,14 @@ export function ScenePreview({
   pace?: 'fast' | 'normal' | 'slow' | undefined;
   /** True while the timeline transport is playing. */
   playing?: boolean | undefined;
+  /** Export container paired with the project, for the export-state check. */
+  exportFormat?: 'mp4' | 'webm' | 'gif' | undefined;
+  /** Start a full re-export of the linked run with the current edits. */
+  onReExport?: ((runId: string) => void) | undefined;
+  /** True while an export job runs; re-export actions wait. */
+  exporting?: boolean | undefined;
+  /** Bumped when an export finishes, so the export-state check runs again. */
+  exportStateKey?: number | undefined;
 }) {
   const [state, setState] = useState<FrameState>({
     status: 'idle',
@@ -526,6 +610,16 @@ export function ScenePreview({
     () => (composedFrame ? captionCheckMessages(composedFrame.captions ?? []) : []),
     [composedFrame],
   );
+  const exportState = useExportState({
+    runId,
+    enabled: linked && presentation !== undefined,
+    presentation,
+    theme,
+    pace,
+    format: exportFormat,
+    refreshKey: exportStateKey,
+  });
+
   const showCompare = compare && composedFrame !== null && playheadFrame !== null && runId !== null;
   const guideStage =
     composedFrame?.stage ??
@@ -704,6 +798,41 @@ export function ScenePreview({
         <p className="truncate text-[11px] text-muted" title={composed.error}>
           {composed.error}
         </p>
+      )}
+
+      {linked && presentation && (
+        <div
+          aria-label="Export status"
+          className="flex flex-wrap items-center gap-2 text-[11px] text-muted"
+        >
+          {exportState.status === 'ready' && exportState.data ? (
+            exportState.data.matches ? (
+              <span>Matches the last export.</span>
+            ) : (
+              <>
+                <span className="text-warning">
+                  {exportState.data.lastExport
+                    ? `Not exported yet: ${exportChangeLabels(exportState.data.changes).join(', ')}.`
+                    : 'No export record for this run yet.'}
+                </span>
+                {runId && onReExport && (
+                  <button
+                    type="button"
+                    className={previewToggleBase}
+                    disabled={exporting}
+                    onClick={() => onReExport(runId)}
+                  >
+                    Re-export with current edits
+                  </button>
+                )}
+              </>
+            )
+          ) : exportState.status === 'error' ? (
+            <span>Export status unavailable.</span>
+          ) : (
+            <span>Checking export status...</span>
+          )}
+        </div>
       )}
 
       {linkedScenes.length > 0 && (

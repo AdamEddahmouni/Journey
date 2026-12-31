@@ -1,10 +1,11 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Presentation } from '@journey/protocol';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type {
+  ExportStateResponse,
   PreviewFrameResponse,
   PreviewFramesResponse,
   RunFramesResponse,
@@ -184,6 +185,25 @@ describe('run composed preview frame', () => {
       payload: payload as never,
     });
 
+  const job = async (jobId: string) => {
+    const deadline = Date.now() + 30_000;
+    while (Date.now() < deadline) {
+      const response = await app.inject({
+        method: 'GET',
+        url: `/api/jobs/${encodeURIComponent(jobId)}`,
+        headers: host,
+      });
+      const summary = response.json() as {
+        status: string;
+        error: string | null;
+        result: { durationMs?: number } | null;
+      };
+      if (summary.status !== 'running') return summary;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    throw new Error('Job did not finish in time.');
+  };
+
   it('returns a composed JPEG with transition, caption and frame metadata', async () => {
     const response = await preview('editable', {
       tMs: 1_000,
@@ -356,4 +376,58 @@ describe('run composed preview frame', () => {
     ).toBe(400);
     expect((await post('/api/runs/absent/preview-frames', { timesMs: [10] })).statusCode).toBe(404);
   });
+
+  it('reports unexported edits', async () => {
+    const before = await post('/api/runs/editable/export-state', {
+      presentation: basePresentation,
+      format: 'mp4',
+    });
+    expect(before.statusCode).toBe(200);
+    expect((before.json() as ExportStateResponse).lastExport).toBeNull();
+
+    const fullExport = await post('/api/runs/editable/export', {
+      presentation: basePresentation,
+      format: 'mp4',
+    });
+    expect(fullExport.statusCode).toBe(202);
+    const fullJob = await job((fullExport.json() as { jobId: string }).jobId);
+    expect(fullJob.status).toBe('completed');
+
+    const same = await post('/api/runs/editable/export-state', {
+      presentation: basePresentation,
+      format: 'mp4',
+    });
+    const sameState = same.json() as ExportStateResponse;
+    expect(sameState.matches).toBe(true);
+    expect(sameState.changes).toEqual([]);
+    expect(sameState.lastExport).toMatchObject({
+      format: 'mp4',
+      theme: 'dark',
+      pace: 'normal',
+      fps: 10,
+      width: 640,
+      height: 360,
+    });
+
+    const changed = await post('/api/runs/editable/export-state', {
+      presentation: {
+        ...basePresentation,
+        sceneTransition: { kind: 'fade', durationMs: 300 },
+        elements: [{ id: 'cap', kind: 'caption', text: 'New caption', fromMs: 0, durationMs: 500 }],
+      },
+      format: 'webm',
+    });
+    const changedState = changed.json() as ExportStateResponse;
+    expect(changedState.matches).toBe(false);
+    expect(changedState.changes).toEqual(
+      expect.arrayContaining(['format', 'transition', 'captions']),
+    );
+
+    const manifest = JSON.parse(readFileSync(join(runsDir, 'editable', 'run.json'), 'utf8')) as {
+      video: string | null;
+      lastExport?: { format: string };
+    };
+    expect(manifest.video).toMatch(/^export-.*\.mp4$/);
+    expect(manifest.lastExport?.format).toBe('mp4');
+  }, 60_000);
 });
