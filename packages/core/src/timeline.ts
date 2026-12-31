@@ -29,9 +29,14 @@ export interface PointerMotion {
   keyframes?: MotionKeyframe[] | undefined;
 }
 
-export interface PointerActionEvent {
-  type: 'click' | 'hover' | 'type' | 'select' | 'focus';
+interface TimelineEventBase {
   tMs: number;
+  /** Scene label of the step that produced this event, for scene transitions. */
+  scene?: string | null | undefined;
+}
+
+export interface PointerActionEvent extends TimelineEventBase {
+  type: 'click' | 'hover' | 'type' | 'select' | 'focus';
   /**
    * When the browser actually delivered the trusted input event, on the run
    * clock. `tMs` is when the step was recorded, before dispatch; the gap is
@@ -52,23 +57,20 @@ export interface PointerActionEvent {
   motion?: PointerMotion;
 }
 
-export interface ScrollEvent {
+export interface ScrollEvent extends TimelineEventBase {
   type: 'scroll';
-  tMs: number;
   fromY: number;
   toY: number;
   durationMs: number;
 }
 
-export interface NavigateEvent {
+export interface NavigateEvent extends TimelineEventBase {
   type: 'navigate';
-  tMs: number;
   url: string;
 }
 
-export interface WaitEvent {
+export interface WaitEvent extends TimelineEventBase {
   type: 'wait';
-  tMs: number;
   durationMs: number;
 }
 

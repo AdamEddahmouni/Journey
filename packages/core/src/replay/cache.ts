@@ -65,6 +65,9 @@ export interface ExportCacheInputs {
   appearance: Record<string, unknown>;
   elements: unknown[];
   brand: unknown;
+  /** Presentation direction overrides; absent fields keep the default look. */
+  sceneTransition?: unknown;
+  pacing?: unknown;
   /** Content digests, computed by the caller from the actual inputs. */
   timelineDigest: string;
   framesDigest: string;

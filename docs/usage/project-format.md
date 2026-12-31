@@ -86,18 +86,24 @@ scaled into the stage, so an unusual stage shape letterboxes the page. Set `capt
 native capture, or use a preset (`landscape`, `portrait` or `square`) which pairs the stage with a
 matching viewport so portrait and square demonstrations reflow and fill the frame.
 
-| Field             | Type   | Rules                                                                                | Default  |
-| ----------------- | ------ | ------------------------------------------------------------------------------------ | -------- |
-| `width`           | number | integer 320-7680                                                                     | `1920`   |
-| `height`          | number | integer 240-4320                                                                     | `1080`   |
-| `fps`             | number | integer 1-120                                                                        | `30`     |
-| `theme`           | string | `light` or `dark`                                                                    | `dark`   |
-| `motion`          | string | `smooth` or `none`                                                                   | `smooth` |
-| `captureViewport` | object | Optional native browser viewport `{ width, height }`, even sizes 320-3840 x 240-3840 | absent   |
-| `stage`           | object | Optional: `background` (`theme`, `dark`, `light`, `grid`) and `radius` (0-48)        | absent   |
-| `cursor`          | string | Optional: `arrow` or `dot`                                                           | `arrow`  |
+| Field             | Type   | Rules                                                                                               | Default           |
+| ----------------- | ------ | --------------------------------------------------------------------------------------------------- | ----------------- |
+| `width`           | number | integer 320-7680                                                                                    | `1920`            |
+| `height`          | number | integer 240-4320                                                                                    | `1080`            |
+| `fps`             | number | integer 1-120                                                                                       | `30`              |
+| `theme`           | string | `light` or `dark`                                                                                   | `dark`            |
+| `motion`          | string | `smooth` or `none`                                                                                  | `smooth`          |
+| `captureViewport` | object | Optional native browser viewport `{ width, height }`, even sizes 320-3840 x 240-3840                | absent            |
+| `stage`           | object | Optional: `background` (`theme`, `dark`, `light`, `grid`) and `radius` (0-48)                       | absent            |
+| `cursor`          | string | Optional: `arrow` or `dot`                                                                          | `arrow`           |
+| `sceneTransition` | object | Optional: `kind` (`cut`, `fade`, `wipe`, `dip`) and `durationMs` 100-2000                           | cut               |
+| `pacing`          | object | Optional: `camera` (`adaptive`, `subject`, `wide`) and `cursor` (`snappy`, `natural`, `deliberate`) | adaptive, natural |
 
-`motion: "none"` keeps the overview camera and snaps the cursor; `smooth` animates both. The
+`motion: "none"` keeps the overview camera and snaps the cursor; `smooth` animates both.
+`sceneTransition` blends between scenes at recorded scene-label boundaries; `durationMs` defaults
+to 500 and runs recorded without scene labels render as a cut. `pacing` frames interaction
+subjects tighter (`subject`) or keeps more context (`wide`), and changes cursor travel and settle
+time. `motion: "none"` stays authoritative over `pacing`. The
 encoder requires even dimensions, and large stages cost proportionally more memory and time.
 1920x1080 is the qualified default. Native landscape 1920x1080, portrait 1080x1920 and square
 1080x1080 recordings are verified by real Chromium capture, FFprobe dimensions, full decode and
