@@ -332,6 +332,8 @@ export interface ClipCleanupResponse {
   removed: number;
   bytes: number;
   failed: number;
+  /** Base names of clips actually removed, in removal order. */
+  removedFiles: string[];
 }
 
 export interface ApiError {

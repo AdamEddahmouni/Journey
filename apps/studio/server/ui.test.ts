@@ -588,6 +588,25 @@ describe.skipIf(!hasUi)('Studio UI', () => {
         'Not exported yet: Transition.',
       );
 
+      // Keep the newest exported clip automatically. Rule edits are a draft
+      // until applied; the existing old clip is currently the only clip.
+      const retention = page.getByRole('group', { name: 'Automatic clip retention' });
+      const retentionRule = page.getByLabel('Clip retention rule');
+      const applyRetention = retention.getByRole('button', { name: 'Apply retention rule' });
+      await poll(() => retention.count()).toBe(1);
+      expect(await retention.textContent()).toContain('The main video and export record stay.');
+      expect(await applyRetention.isDisabled()).toBe(true);
+      await retentionRule.selectOption('newest');
+      const newestInput = page.getByLabel('Newest clips to keep');
+      await poll(() => newestInput.inputValue()).toBe('3');
+      expect(await applyRetention.isDisabled()).toBe(false);
+      await newestInput.fill('1');
+      await newestInput.press('Enter');
+      await applyRetention.click();
+      await poll(async () =>
+        page.evaluate(() => localStorage.getItem('journey.clipRetention.v1')),
+      ).toContain('"mode":"newest","keep":1,"days":7');
+
       // A scene or transition clip exports the exact run-clock span and plays
       // in the video panel without replacing the run's main video.
       await page.getByRole('button', { name: /^Thumbnail Details: seek to/ }).click();
@@ -610,23 +629,32 @@ describe.skipIf(!hasUi)('Studio UI', () => {
       };
       expect(afterClip.video).toMatch(/^export-.*\.mp4$/);
 
-      // Cleanup lists the run's clips, asks once, then removes only clip files.
       const clipFile = (clipSrc ?? '').split('/').pop() ?? '';
       expect(clipFile).toMatch(/^clip-.+\.mp4$/);
       const cleanup = page.getByRole('group', { name: 'Exported clip cleanup' });
       const cleanupButton = page.getByRole('button', {
         name: `Clean up exported clips for run ${runId}`,
       });
-      await poll(() => cleanupButton.count()).toBe(1);
-      await poll(async () => (await cleanupButton.textContent()) ?? '').toContain(
-        'Clean up clips (2)',
-      );
       const manifestBeforeCleanup = readFileSync(join(runDir, 'run.json'), 'utf8');
       const mainVideoPath = join(runDir, afterClip.video ?? '');
       const mainVideoBefore = readFileSync(mainVideoPath);
+
+      // The clip export triggers retention: the old clip goes, while the new
+      // clip stays in the video panel and the main video and manifest remain.
+      await poll(() => existsSync(join(runDir, 'clip-2026-12-29T00-00-00-000Z.mp4'))).toBe(false);
+      expect(existsSync(join(runDir, clipFile))).toBe(true);
+      expect(await video.getAttribute('src')).toBe(clipSrc);
+      await poll(async () => (await cleanup.textContent()) ?? '').toContain('Removed 1 clip');
+      await poll(async () => (await cleanupButton.textContent()) ?? '').toContain(
+        'Clean up clips (1)',
+      );
+      expect(readFileSync(mainVideoPath)).toEqual(mainVideoBefore);
+      expect(readFileSync(join(runDir, 'run.json'), 'utf8')).toBe(manifestBeforeCleanup);
+
+      // Manual cleanup asks once, then removes only the remaining clip file.
       await cleanupButton.click();
       await poll(async () => (await cleanup.textContent()) ?? '').toContain(
-        'Remove 2 exported clips (',
+        'Remove 1 exported clip (',
       );
       expect(await cleanup.textContent()).toContain('The main video and export record stay.');
       // The safer choice gets focus, and Keep returns focus to the button.
@@ -639,18 +667,64 @@ describe.skipIf(!hasUi)('Studio UI', () => {
       await poll(async () =>
         cleanupButton.evaluate((node) => node === document.activeElement),
       ).toBe(true);
-      expect(existsSync(join(runDir, 'clip-2026-12-29T00-00-00-000Z.mp4'))).toBe(true);
+      expect(existsSync(join(runDir, clipFile))).toBe(true);
       await cleanupButton.click();
       await poll(async () => cleanup.getByRole('button', { name: 'Remove clips' }).count()).toBe(1);
       await cleanup.getByRole('button', { name: 'Remove clips' }).click();
-      await poll(() => existsSync(join(runDir, 'clip-2026-12-29T00-00-00-000Z.mp4'))).toBe(false);
       await poll(() => existsSync(join(runDir, clipFile))).toBe(false);
-      expect(existsSync(mainVideoPath)).toBe(true);
       expect(readFileSync(mainVideoPath)).toEqual(mainVideoBefore);
       expect(readFileSync(join(runDir, 'run.json'), 'utf8')).toBe(manifestBeforeCleanup);
       await poll(() => video.count()).toBe(0);
-      await poll(async () => (await cleanup.textContent()) ?? '').toContain('Removed 2 clips');
+      await poll(async () => (await cleanup.textContent()) ?? '').toContain('Removed 1 clip');
       await poll(() => cleanupButton.count()).toBe(0);
+
+      // A day-based rule removes clips older than the limit and keeps newer
+      // ones. Typing 30 character by character must not apply 3 on the way.
+      const dayMs = 24 * 60 * 60 * 1_000;
+      const stamp = (at: number): string =>
+        new Date(at).toISOString().replace(/[:.]/g, '-').slice(0, 23);
+      const recentClip = `clip-${stamp(Date.now() - 5 * dayMs)}.mp4`;
+      const oldClip = `clip-${stamp(Date.now() - 40 * dayMs)}.webm`;
+      writeFileSync(join(runDir, recentClip), 'recent clip');
+      writeFileSync(join(runDir, oldClip), 'old clip');
+      const savedBeforeDays = await page.evaluate(() =>
+        localStorage.getItem('journey.clipRetention.v1'),
+      );
+      await retentionRule.selectOption('days');
+      const daysInput = page.getByLabel('Clip retention days');
+      await poll(() => daysInput.inputValue()).toBe('7');
+      expect(existsSync(join(runDir, oldClip))).toBe(true);
+      expect(existsSync(join(runDir, recentClip))).toBe(true);
+      await daysInput.fill('');
+      await daysInput.pressSequentially('30');
+      await daysInput.press('Enter');
+      expect(existsSync(join(runDir, oldClip))).toBe(true);
+      expect(existsSync(join(runDir, recentClip))).toBe(true);
+      expect(await page.evaluate(() => localStorage.getItem('journey.clipRetention.v1'))).toBe(
+        savedBeforeDays,
+      );
+      await applyRetention.click();
+      await poll(() => existsSync(join(runDir, oldClip))).toBe(false);
+      expect(existsSync(join(runDir, recentClip))).toBe(true);
+      await poll(async () =>
+        page.evaluate(() => localStorage.getItem('journey.clipRetention.v1')),
+      ).toContain('"mode":"days","keep":1,"days":30');
+      await poll(async () => (await cleanup.textContent()) ?? '').toContain('Removed 1 clip');
+      await poll(async () => (await cleanupButton.textContent()) ?? '').toContain(
+        'Clean up clips (1)',
+      );
+      expect(readFileSync(mainVideoPath)).toEqual(mainVideoBefore);
+      expect(readFileSync(join(runDir, 'run.json'), 'utf8')).toBe(manifestBeforeCleanup);
+      // Switching modes keeps both remembered numbers.
+      await retentionRule.selectOption('newest');
+      await poll(() => page.getByLabel('Newest clips to keep').inputValue()).toBe('1');
+      expect(existsSync(join(runDir, recentClip))).toBe(true);
+      await retentionRule.selectOption('off');
+      await applyRetention.click();
+      await poll(async () =>
+        page.evaluate(() => localStorage.getItem('journey.clipRetention.v1')),
+      ).toContain('"mode":"off","keep":1,"days":30');
+      await poll(() => page.getByLabel('Newest clips to keep').count()).toBe(0);
 
       // Caption checks report truncated text and clear when it fits.
       await page.getByRole('button', { name: 'Thumbnail Intro: seek to 0:00.0' }).click();

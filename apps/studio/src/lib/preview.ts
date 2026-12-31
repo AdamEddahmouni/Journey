@@ -263,7 +263,9 @@ export function formatClipBytes(bytes: number): string {
 }
 
 /** Plain-language summary of a clip cleanup result. */
-export function clipCleanupMessage(result: ClipCleanupResponse): string {
+export function clipCleanupMessage(
+  result: Pick<ClipCleanupResponse, 'removed' | 'bytes' | 'failed'>,
+): string {
   const removedNoun = result.removed === 1 ? 'clip' : 'clips';
   const failedNoun = result.failed === 1 ? 'clip' : 'clips';
   const parts: string[] = [];

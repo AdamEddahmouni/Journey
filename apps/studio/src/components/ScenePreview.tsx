@@ -1,4 +1,10 @@
 import type { Presentation } from '@journey/protocol';
+import {
+  DEFAULT_CLIP_RETENTION,
+  clipRetentionRule,
+  type ClipRetentionRule,
+  type ClipRetentionSetting,
+} from '@shared/clip-retention';
 import type {
   ClipCleanupResponse,
   ExportedClipSummary,
@@ -37,6 +43,7 @@ import {
 } from '@/lib/preview';
 import { formatTime, sceneColor } from '@/lib/timeline';
 import { errorMessage } from '@/lib/utils';
+import { ClipRetentionControls } from './ClipRetentionControls';
 
 const activeThumb = 'ring-2 ring-accent ring-offset-2 ring-offset-canvas';
 const COMPOSED_DEBOUNCE_MS = 90;
@@ -424,8 +431,9 @@ interface FrameState {
  * is instant. The preview can be compared with the recorded frame, shows
  * safe-area guides and caption fit checks, reports edits that are not exported
  * yet with a one-click re-export, exports the current scene or transition as
- * a short clip, and can remove old exported clips from the run. If composition
- * fails, the matching recorded frame is shown instead with the reason.
+ * a short clip, and can keep a chosen number of recent clips or remove old
+ * exported clips from the run. If composition fails, the matching recorded
+ * frame is shown instead with the reason.
  *
  * The playhead and scene thumbnails share the timeline's planning clock;
  * frames are matched by recorded scene span when the run carries scene labels,
@@ -449,6 +457,9 @@ export function ScenePreview({
   onReExport,
   onExportClip,
   onCleanupClips,
+  clipRetention = DEFAULT_CLIP_RETENTION,
+  onClipRetentionChange,
+  onApplyClipRetention,
   exporting = false,
   exportStateKey = 0,
 }: {
@@ -477,6 +488,13 @@ export function ScenePreview({
   onExportClip?: ((clip: { startMs: number; endMs: number }) => void) | undefined;
   /** Remove exported clips for the linked run; the main video stays. */
   onCleanupClips?: ((runId: string) => Promise<ClipCleanupResponse>) | undefined;
+  /** Saved automatic clip retention preference for this browser. */
+  clipRetention?: ClipRetentionSetting | undefined;
+  /** Change the saved automatic clip retention rule. */
+  onClipRetentionChange?: ((setting: ClipRetentionSetting) => void) | undefined;
+  /** Apply an automatic retention rule to the linked run and report what changed. */
+  onApplyClipRetention?:
+    ((runId: string, rule: ClipRetentionRule) => Promise<ClipCleanupResponse>) | undefined;
   /** True while an export job runs; clip and re-export actions wait. */
   exporting?: boolean | undefined;
   /** Bumped when an export finishes, so the export-state check runs again. */
@@ -636,6 +654,7 @@ export function ScenePreview({
   const [runClips, setRunClips] = useState<ExportedClipSummary[]>([]);
   const [clipsTotalBytes, setClipsTotalBytes] = useState(0);
   const [clipsRefresh, setClipsRefresh] = useState(0);
+  const [retentionBusy, setRetentionBusy] = useState(false);
   const [confirmCleanup, setConfirmCleanup] = useState(false);
   const [cleanupBusy, setCleanupBusy] = useState(false);
   const [cleanupMessage, setCleanupMessage] = useState<string | null>(null);
@@ -645,18 +664,43 @@ export function ScenePreview({
   const keepButtonRef = useRef<HTMLButtonElement | null>(null);
   const cleanupStatusRef = useRef<HTMLSpanElement | null>(null);
   const wasConfirming = useRef(false);
+  const pruneClipsRef = useRef(onApplyClipRetention);
+  pruneClipsRef.current = onApplyClipRetention;
 
   useEffect(() => {
     if (!linked || !runId) {
       setRunClips([]);
       setClipsTotalBytes(0);
+      setRetentionBusy(false);
       return;
     }
     const controller = new AbortController();
-    void api<RunClipsResponse>(`/api/runs/${encodeURIComponent(runId)}/clips`, {
-      signal: controller.signal,
-    })
-      .then((payload) => {
+    const prune = pruneClipsRef.current;
+    const rule = clipRetentionRule(clipRetention);
+    setRetentionBusy(rule !== null && !exporting && prune !== undefined);
+    void (async () => {
+      if (rule !== null && !exporting && prune !== undefined) {
+        try {
+          const result = await prune(runId, rule);
+          if (controller.signal.aborted) return;
+          if (result.removed > 0 || result.failed > 0) {
+            setCleanupMessage(clipCleanupMessage(result));
+          }
+        } catch (cause) {
+          if (controller.signal.aborted) return;
+          setCleanupMessage(errorMessage(cause));
+        } finally {
+          if (!controller.signal.aborted) setRetentionBusy(false);
+        }
+      }
+      if (controller.signal.aborted) return;
+      try {
+        const payload = await api<RunClipsResponse>(
+          `/api/runs/${encodeURIComponent(runId)}/clips`,
+          {
+            signal: controller.signal,
+          },
+        );
         if (controller.signal.aborted) return;
         const clips = Array.isArray(payload.clips)
           ? payload.clips.filter(
@@ -674,15 +718,15 @@ export function ScenePreview({
             ? payload.totalBytes
             : clips.reduce((sum, clip) => sum + clip.bytes, 0),
         );
-      })
-      .catch(() => {
+      } catch {
         if (!controller.signal.aborted) {
           setRunClips([]);
           setClipsTotalBytes(0);
         }
-      });
+      }
+    })();
     return () => controller.abort();
-  }, [linked, runId, exportStateKey, clipsRefresh]);
+  }, [linked, runId, exportStateKey, clipsRefresh, exporting, clipRetention]);
 
   useEffect(() => {
     setConfirmCleanup(false);
@@ -692,7 +736,7 @@ export function ScenePreview({
 
   useEffect(() => {
     setCleanupMessage(null);
-  }, [exportStateKey]);
+  }, [exportStateKey, clipRetention]);
 
   // The cleanup button and its confirmation buttons replace each other: move
   // focus deliberately so keyboard and screen-reader users do not lose it.
@@ -973,6 +1017,14 @@ export function ScenePreview({
             </button>
           )}
         </div>
+      )}
+
+      {linked && runId && onClipRetentionChange && onApplyClipRetention && (
+        <ClipRetentionControls
+          setting={clipRetention}
+          busy={exporting || retentionBusy}
+          onApply={onClipRetentionChange}
+        />
       )}
 
       {linked && runId && onCleanupClips && (runClips.length > 0 || cleanupMessage !== null) && (

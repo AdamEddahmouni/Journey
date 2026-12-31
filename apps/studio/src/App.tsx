@@ -6,6 +6,7 @@ import {
   type JourneyProject,
   type JourneyStep,
 } from '@journey/protocol';
+import type { ClipRetentionRule, ClipRetentionSetting } from '@shared/clip-retention';
 import type {
   ClipCleanupResponse,
   CreateRunResponse,
@@ -43,6 +44,7 @@ import { VideoPanel } from '@/components/VideoPanel';
 import { useJobStream } from '@/hooks/useJobStream';
 import { useTheme } from '@/hooks/useTheme';
 import { api, postJson } from '@/lib/api';
+import { readClipRetention, writeClipRetention } from '@/lib/clip-retention';
 import { exportPresetPatch, type ExportFormat, type NamedExportPreset } from '@/lib/export-presets';
 import type { MapSnapshot } from '@/lib/app-map';
 import { loadSavedPlanning, planningUrlKey, saveSavedPlanning } from '@/lib/planning-store';
@@ -111,6 +113,14 @@ export default function App() {
   const [projectRefresh, setProjectRefresh] = useState(0);
   /** Bumped when a full or clip export finishes, so export status re-checks. */
   const [exportRefresh, setExportRefresh] = useState(0);
+  /** Browser-saved automatic clip retention rule; off by default. */
+  const [clipRetention, setClipRetention] = useState<ClipRetentionSetting>(() =>
+    readClipRetention(browserStorage()),
+  );
+  const changeClipRetention = (setting: ClipRetentionSetting) => {
+    setClipRetention(setting);
+    writeClipRetention(browserStorage(), setting);
+  };
   const [aiInfo, setAiInfo] = useState<HealthResponse['ai'] | null>(null);
   const [capabilities, setCapabilities] = useState<HealthCapabilities | null>(null);
   const [resumableJob, setResumableJob] = useState<JobSummary | null>(null);
@@ -399,28 +409,41 @@ export default function App() {
     }
   };
 
-  const cleanupClips = async (runId: string): Promise<ClipCleanupResponse> => {
+  const clearRemovedClipVideo = (runId: string, removedFiles: readonly string[]) => {
+    if (removedFiles.length === 0) return;
+    const prefix = `/api/runs/${encodeURIComponent(runId)}/clips/`;
+    const removed = new Set(removedFiles);
+    setVideoUrl((current) =>
+      current !== null && current.startsWith(prefix) && removed.has(current.slice(prefix.length))
+        ? null
+        : current,
+    );
+  };
+
+  const runClipAction = async (
+    runId: string,
+    action: 'cleanup' | 'retention',
+    body: unknown,
+  ): Promise<ClipCleanupResponse> => {
     setError(null);
     try {
       const result = await postJson<ClipCleanupResponse>(
-        `/api/runs/${encodeURIComponent(runId)}/clips/cleanup`,
-        {},
+        `/api/runs/${encodeURIComponent(runId)}/clips/${action}`,
+        body,
       );
       // A deleted clip can no longer play in the video panel. Keep the panel
-      // when every removal failed, so the displayed clip stays available.
-      if (result.removed > 0) {
-        setVideoUrl((current) =>
-          current !== null && current.startsWith(`/api/runs/${encodeURIComponent(runId)}/clips/`)
-            ? null
-            : current,
-        );
-      }
+      // when every removal failed or a kept clip is still displayed.
+      clearRemovedClipVideo(runId, result.removedFiles);
       return result;
     } catch (cause) {
       setError(errorMessage(cause));
       throw cause;
     }
   };
+
+  const cleanupClips = (runId: string) => runClipAction(runId, 'cleanup', {});
+  const applyClipRetention = (runId: string, rule: ClipRetentionRule) =>
+    runClipAction(runId, 'retention', rule);
 
   const cancelJob = async () => {
     if (!jobId) return;
@@ -940,6 +963,9 @@ export default function App() {
                   onReExport={(runId) => void startExport(runId)}
                   onExportClip={(clip) => void startClipExport(clip)}
                   onCleanupClips={(runId) => cleanupClips(runId)}
+                  clipRetention={clipRetention}
+                  onClipRetentionChange={changeClipRetention}
+                  onApplyClipRetention={applyClipRetention}
                   exporting={jobRunning}
                   exportStateKey={exportRefresh}
                   runId={previewRunId}
