@@ -8,6 +8,7 @@ import type {
   DriftRepairHistoryRecord,
   DriftRepairProposal,
   DriftRepairRevalidation,
+  ExportSettingArea as CoreExportSettingArea,
   PlanTimings,
   RecordingOptionsSnapshot,
   RecoveryPlan,
@@ -275,6 +276,31 @@ export interface PreviewFrameResponse {
   cursor: { x: number; y: number; opacity: number };
   /** Active captions with measured fit and title-safe placement checks. */
   captions: PreviewCaptionCheck[];
+}
+
+/** Areas of the export settings that can differ from the last export. */
+export type ExportSettingArea = CoreExportSettingArea;
+
+export interface ExportStateRequest {
+  presentation?: Presentation | undefined;
+  theme?: 'light' | 'dark' | undefined;
+  pace?: Pace | undefined;
+  format?: 'mp4' | 'webm' | 'gif' | undefined;
+}
+
+export interface ExportStateResponse {
+  lastExport: {
+    exportedAt: string;
+    format: 'mp4' | 'webm' | 'gif';
+    theme: 'light' | 'dark';
+    pace: Pace;
+    fps: number;
+    motion: 'smooth' | 'none';
+    width: number;
+    height: number;
+  } | null;
+  matches: boolean;
+  changes: ExportSettingArea[];
 }
 
 export interface ApiError {

@@ -55,7 +55,7 @@ import { newJourneyContext, requestGuardFor } from '../browser.js';
 import { elapsedMs, runTimingsSchema, type ExportTimings, type RunTimings } from '../timings.js';
 import { APPLICATION_VIEWPORT, type Timeline, type TimelineEvent } from '../timeline.js';
 import { assertValidProject } from '../validation/index.js';
-import { ExportCache, exportCacheKey, type ExportCacheOptions } from './cache.js';
+import { ExportCache, exportCacheKey, canonicalJson, type ExportCacheOptions } from './cache.js';
 import {
   describeRunFailure,
   runFailureSchema,
@@ -230,6 +230,55 @@ export interface RunManifest {
    * are never inherited automatically. Absent on older manifests.
    */
   recording?: RecordingOptionsSnapshot | undefined;
+  /**
+   * Settings used for the most recent full export, so Studio can show edits
+   * that are not exported yet and offer a one-click re-export. Absent on runs
+   * from older versions and on capture-only runs.
+   */
+  lastExport?: RunExportRecord | undefined;
+}
+
+/** Parts of an export Studio can name when they differ from the last export. */
+export type ExportSettingArea =
+  | 'format'
+  | 'theme'
+  | 'pace'
+  | 'size'
+  | 'fps'
+  | 'motion'
+  | 'appearance'
+  | 'transition'
+  | 'captions'
+  | 'brand'
+  | 'pacing';
+
+export interface RunExportRecordSignatures {
+  format: string;
+  theme: string;
+  pace: string;
+  size: string;
+  fps: string;
+  motion: string;
+  appearance: string;
+  transition: string;
+  captions: string;
+  brand: string;
+  pacing: string;
+}
+
+/** Resolved settings of the most recent full export of a run. */
+export interface RunExportRecord {
+  exportedAt: string;
+  format: VideoFormat;
+  theme: ThemeName;
+  pace: Pace;
+  fps: number;
+  motion: 'smooth' | 'none';
+  width: number;
+  height: number;
+  signatures: RunExportRecordSignatures;
+  /** Combined signature of every resolved input, for a quick equality check. */
+  signature: string;
 }
 
 export const CAPTURE_VIEWPORT = APPLICATION_VIEWPORT;
@@ -594,6 +643,15 @@ export async function recordProject(
           fps: composed.fps,
           frames: composed.renderedFrames,
         };
+        manifest.lastExport = buildRunExportRecord(
+          resolveExportPresentation(project.presentation, {
+            theme: presentationTheme,
+            fps: project.presentation.fps,
+            stage: { width: project.presentation.width, height: project.presentation.height },
+          }),
+          requestedPace,
+          'mp4',
+        );
         manifest.timings = {
           ...manifest.timings,
           ...(composed.timings ?? {}),
@@ -838,6 +896,120 @@ export function resolveExportPresentation(
     brand: source?.brand,
     ...(source?.sceneTransition ? { sceneTransition: source.sceneTransition } : {}),
     ...(source?.pacing ? { pacing: source.pacing } : {}),
+  };
+}
+
+/** Section signatures for one resolved export setting set. */
+function exportSettingSignatures(
+  resolved: ResolvedExportPresentation,
+  pace: Pace,
+  format: VideoFormat,
+): RunExportRecordSignatures {
+  const digest = (value: unknown): string => sha256(canonicalJson(value));
+  return {
+    format: digest(format),
+    theme: digest(resolved.theme),
+    pace: digest(pace),
+    size: digest(resolved.stage),
+    fps: digest(resolved.fps),
+    motion: digest(resolved.motion),
+    appearance: digest(resolved.appearance),
+    transition: digest(resolved.sceneTransition ?? null),
+    captions: digest(resolved.elements ?? []),
+    brand: digest(resolved.brand ?? null),
+    pacing: digest(resolved.pacing ?? null),
+  };
+}
+
+/** Build the manifest record for a completed full export. */
+function buildRunExportRecord(
+  resolved: ResolvedExportPresentation,
+  pace: Pace,
+  format: VideoFormat,
+  exportedAt = new Date().toISOString(),
+): RunExportRecord {
+  const signatures = exportSettingSignatures(resolved, pace, format);
+  return {
+    exportedAt,
+    format,
+    theme: resolved.theme,
+    pace,
+    fps: resolved.fps,
+    motion: resolved.motion,
+    width: resolved.stage.width,
+    height: resolved.stage.height,
+    signatures,
+    signature: sha256(canonicalJson(signatures)),
+  };
+}
+
+/** Summary of the last full export stored in a run manifest. */
+export interface RunExportStateSummary {
+  exportedAt: string;
+  format: VideoFormat;
+  theme: ThemeName;
+  pace: Pace;
+  fps: number;
+  motion: 'smooth' | 'none';
+  width: number;
+  height: number;
+}
+
+/** Whether the current settings match the run's last full export. */
+export interface RunExportSettingsComparison {
+  lastExport: RunExportStateSummary | null;
+  matches: boolean;
+  /** Areas that differ from the last export, in a stable order. */
+  changes: ExportSettingArea[];
+}
+
+const EXPORT_SETTING_AREAS: readonly ExportSettingArea[] = [
+  'format',
+  'theme',
+  'pace',
+  'size',
+  'fps',
+  'motion',
+  'appearance',
+  'transition',
+  'captions',
+  'brand',
+  'pacing',
+];
+
+/**
+ * Compare current Studio export settings with the run's recorded last export.
+ * Uses the same resolution as `exportRun`, so the answer names exactly the
+ * edits that a re-export would apply. Legacy runs without a record report an
+ * unknown state rather than a false match.
+ */
+export function compareRunExportSettings(
+  runDirInput: string,
+  options: Pick<ExportOptions, 'presentation' | 'theme' | 'pace' | 'format'> = {},
+): RunExportSettingsComparison {
+  const runDir = resolve(runDirInput);
+  const manifest = readManifest(join(runDir, 'run.json'));
+  const record = manifest?.lastExport;
+  if (!record) return { lastExport: null, matches: false, changes: [] };
+  const stored = readStoredPresentation(runDir);
+  const resolved = resolveExportPresentation(stored, options);
+  const pace = options.pace ?? 'normal';
+  const format = options.format ?? 'mp4';
+  const current = exportSettingSignatures(resolved, pace, format);
+  const changes = EXPORT_SETTING_AREAS.filter((area) => current[area] !== record.signatures[area]);
+  return {
+    lastExport: {
+      exportedAt: record.exportedAt,
+      format: record.format,
+      theme: record.theme,
+      pace: record.pace,
+      fps: record.fps,
+      motion: record.motion,
+      width: record.width,
+      height: record.height,
+    },
+    matches: changes.length === 0,
+    changes,
   };
 }
 
@@ -1113,6 +1285,7 @@ export async function exportRun(runDirInput: string, options: ExportOptions = {}
           fps: composed.fps,
           frames: composed.renderedFrames,
         },
+        lastExport: buildRunExportRecord(resolved, pace, format),
         timings: { ...manifest.timings, ...timings },
       };
       if (recovered) {
@@ -1147,6 +1320,33 @@ export function listRuns(outputDir: string): RunManifest[] {
   }
   return runs.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
+
+const runExportSignaturesSchema = z.object({
+  format: z.string(),
+  theme: z.string(),
+  pace: z.string(),
+  size: z.string(),
+  fps: z.string(),
+  motion: z.string(),
+  appearance: z.string(),
+  transition: z.string(),
+  captions: z.string(),
+  brand: z.string(),
+  pacing: z.string(),
+});
+
+const runExportRecordSchema = z.object({
+  exportedAt: z.string(),
+  format: z.enum(['mp4', 'webm', 'gif']),
+  theme: z.enum(['light', 'dark']),
+  pace: z.enum(['fast', 'normal', 'slow']),
+  fps: z.number().positive(),
+  motion: z.enum(['smooth', 'none']),
+  width: z.number().int().positive(),
+  height: z.number().int().positive(),
+  signatures: runExportSignaturesSchema,
+  signature: z.string(),
+});
 
 /** Fields a manifest must provide before any of its paths are used. */
 const runManifestSchema = z.object({
@@ -1252,6 +1452,7 @@ const runManifestSchema = z.object({
     )
     .optional(),
   timings: runTimingsSchema.optional(),
+  lastExport: runExportRecordSchema.optional().catch(undefined),
 });
 
 /**

@@ -53,6 +53,10 @@ export function Timeline({
   presentation,
   previewTheme,
   previewPace,
+  exportFormat,
+  onReExport,
+  exporting = false,
+  exportStateKey = 0,
   runId = null,
   onChange,
   selectedIndex,
@@ -67,6 +71,14 @@ export function Timeline({
   previewTheme?: 'light' | 'dark' | undefined;
   /** Demonstration pace override, matching the Studio re-export request. */
   previewPace?: 'fast' | 'normal' | 'slow' | undefined;
+  /** Export container paired with the project, for the export-state check. */
+  exportFormat?: 'mp4' | 'webm' | 'gif' | undefined;
+  /** Start a full re-export of the linked run with the current edits. */
+  onReExport?: ((runId: string) => void) | undefined;
+  /** True while an export job runs. */
+  exporting?: boolean | undefined;
+  /** Bumped when an export finishes, so the export-state check runs again. */
+  exportStateKey?: number | undefined;
   /** Linked recorded run whose frames supply the preview and thumbnails. */
   runId?: string | null | undefined;
   onChange: (steps: JourneyStep[]) => void;
@@ -426,6 +438,10 @@ export function Timeline({
           theme={previewTheme}
           pace={previewPace}
           playing={playing}
+          exportFormat={exportFormat}
+          onReExport={onReExport}
+          exporting={exporting}
+          exportStateKey={exportStateKey}
           scenes={scenes}
           selectedSceneIndex={previewSceneIndex}
           playheadSceneIndex={Math.max(0, playheadSceneIndex)}

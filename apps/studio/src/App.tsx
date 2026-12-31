@@ -108,6 +108,8 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [runs, setRuns] = useState<RunSummary[]>([]);
   const [projectRefresh, setProjectRefresh] = useState(0);
+  /** Bumped when an export finishes, so export status re-checks. */
+  const [exportRefresh, setExportRefresh] = useState(0);
   const [aiInfo, setAiInfo] = useState<HealthResponse['ai'] | null>(null);
   const [capabilities, setCapabilities] = useState<HealthCapabilities | null>(null);
   const [resumableJob, setResumableJob] = useState<JobSummary | null>(null);
@@ -247,6 +249,7 @@ export default function App() {
         setVideoUrl(`/api/runs/${encodeURIComponent(event.result.runId)}/video?t=${Date.now()}`);
         setVideoFormat(formatFromPath(event.result.videoPath) ?? 'mp4');
       }
+      if (activeJobKind.current === 'export') setExportRefresh((value) => value + 1);
       void refreshRuns();
     },
     [refreshRuns, refreshResumableJob],
@@ -883,6 +886,10 @@ export default function App() {
                   presentation={project.presentation}
                   previewTheme={source.theme}
                   previewPace={source.pace}
+                  exportFormat={exportFormat}
+                  onReExport={(runId) => void startExport(runId)}
+                  exporting={jobRunning}
+                  exportStateKey={exportRefresh}
                   runId={previewRunId}
                   onChange={updateSteps}
                   selectedIndex={selectedStep}

@@ -181,6 +181,11 @@ The timeline above the step list is a working editing surface, not a mockup:
 - Caption checks: for each caption visible at the playhead, the preview measures the text with the
   same layout and font as the export and reports whether it fits without an ellipsis and whether
   the drawn box stays inside the 80% title-safe area. Warnings name the caption and what to fix.
+- Export status and one-click re-export: the preview compares the current project, theme, pace
+  and export format with the run's last full export using the same resolution as the export. It
+  shows **Matches the last export.** or names the changed areas (for example **Transition** or
+  **Captions and overlays**) with a **Re-export with current edits** button. Runs from older
+  versions without a recorded export say so instead of guessing.
 - Edits are ordinary project edits: they mark the project dirty and are undoable.
 
 ## Application map
@@ -381,7 +386,8 @@ checks); `GET /api/session`; `GET /api/demo/signal`, `GET /signal` (redirects to
 `GET /signal/` and `GET /signal/index.html` for the packaged Signal sample; `POST /api/plan`, `POST /api/discover`, `GET /api/runs` (each run
 marks `recoverable` when capture completed without a video or export stopped), `POST /api/runs`,
 `GET /api/runs/:id`, `GET /api/runs/:id/video`, `GET /api/runs/:id/frames/:file`, `POST
-/api/runs/:id/export`, `POST /api/runs/:id/preview-frame`, `POST /api/runs/:id/preview-frames`,
+/api/runs/:id/export`, `POST /api/runs/:id/export-state`, `POST /api/runs/:id/preview-frame`, `POST
+/api/runs/:id/preview-frames`,
 `GET /api/runs/:id/project`, `POST /api/runs/:id/retry`; `GET /api/jobs`, `GET /api/jobs/:id`, `POST
 /api/jobs/:id/cancel`, `GET /api/jobs/:id/events`; `GET /api/batches`, `POST /api/batches`, `GET
 /api/batches/:id`, `POST /api/batches/:id/cancel`, `POST /api/batches/:id/resume`, `GET
@@ -404,7 +410,7 @@ repair application and regeneration, and baseline/repair paths come only from va
 inside the configured drift and run roots. Regeneration runs as a background `regenerate` job.
 The run video, run frame, project, retry, every batch route and every drift route declare a
 tighter per-route rate limit (120 requests per minute by default) in addition to the global
-Studio limit (600 per minute); preview-frame requests use a separate 1,800 per minute budget,
-and batched preview-frames requests use 300 per minute, so playback is not blocked by the global
-limit. The project route reads only a regular `demo.journey.json` inside
+Studio limit (600 per minute); preview-frame and export-state requests use a separate 1,800 per
+minute budget, and batched preview-frames requests use 300 per minute, so playback is not blocked
+by the global limit. The project route reads only a regular `demo.journey.json` inside
 a real run folder; symlinks, junctions and traversal are refused.
