@@ -103,9 +103,11 @@ Studio theme.
   Draft 720p MP4 and GIF 960x540 update the project stage and the Studio export format as one
   undo entry. Browser projects set a native capture viewport for the 1080p presets; Draft 720p and
   GIF clear it so the 1920x1080 capture is scaled into the stage.
-- Presentation elements and branding: add title/end cards, chapters, captions, lower thirds,
-  callouts, highlights and numbered steps; edit their text, timing, layer, anchor, position and
-  region; apply a template; and set the brand name, accent colour, typography and logo mark.
+- Presentation elements and branding: add title/end cards, chapters, lower thirds, callouts,
+  highlights and numbered steps; edit their text, timing, layer, anchor, position and region;
+  apply a template; and set the brand name, accent colour, typography and logo mark. **Apply
+  template** is disabled when the template's elements do not fit in the remaining slots of the
+  40-element limit.
   The logo mark accepts text, an embedded image (PNG, JPEG or WebP up to 512 KiB, 2048 px per
   side and 2,000,000 pixels), or both; upload a logo image to preview it and use **Remove logo
   image** to clear it. Remote URLs and SVG are rejected, and the image stays in the project file.
@@ -116,6 +118,11 @@ Studio theme.
   the open project and **Remove saved brand** clears it. Stored entries are validated before use,
   including the embedded image.
   Every field is validated by the protocol and covered by undo/redo.
+- Captions: the **Caption list** adds, edits, duplicates and removes captions in start-time order.
+  Edit caption text, start, hold, anchor, layer and X/Y position. End-anchored captions follow the
+  end of the composition; editing Start anchors the caption at the new start time. Empty X/Y
+  fields use the automatic position. Captions share the 40-element limit with the other overlays
+  and are not repeated in the generic element rows.
 - Demonstration video safe areas: the video panel draws dashed 90% action-safe and 80% title-safe
   guides over the result, with a legend, for MP4, WebM and GIF previews.
 - Undo and redo: buttons plus `Ctrl+Z` / `Ctrl+Shift+Z` (or `Ctrl+Y`). Shortcuts stay out of text
