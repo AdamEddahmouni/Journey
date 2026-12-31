@@ -214,6 +214,38 @@ export interface RunFramesResponse {
   scenes?: RecordedSceneSpan[];
 }
 
+/** One composed preview frame rendered from a run with the current edits. */
+export interface PreviewFrameRequest {
+  /** Complete presentation override; omitted uses the run's stored project. */
+  presentation?: Presentation | undefined;
+  /** Output theme override, matching the re-export request. */
+  theme?: 'light' | 'dark' | undefined;
+  /** Demonstration pace override, matching the re-export request. */
+  pace?: Pace | undefined;
+  /** Run-clock time to render, in milliseconds. */
+  tMs: number;
+}
+
+export interface PreviewFrameResponse {
+  /** JPEG preview encoded as a data URL. */
+  image: string;
+  width: number;
+  height: number;
+  /** Full output stage size the preview represents. */
+  stage: { width: number; height: number };
+  /** Planned composition length on the run clock (an export may round up to whole frames). */
+  durationMs: number;
+  tMs: number;
+  /** Active scene transition at this time, with linear blend progress. */
+  transition: { kind: 'fade' | 'wipe' | 'dip'; progress: number } | null;
+  /** Presentation elements visible at this time. */
+  elements: Array<{ id: string; kind: string; text: string | null }>;
+  /** Planned camera after camera pacing is applied. */
+  camera: { zoom: number };
+  /** Planned cursor after cursor pacing is applied. */
+  cursor: { x: number; y: number; opacity: number };
+}
+
 export interface ApiError {
   error: string;
 }

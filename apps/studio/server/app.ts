@@ -28,6 +28,7 @@ import {
   planRunRecovery,
   previewProject,
   recordProject,
+  renderExportPreviewFrame,
   resolveFreshReplayOptions,
   validateProject,
   writeDesktopProjection,
@@ -56,6 +57,8 @@ import type {
   OpenSessionResponse,
   PlanJobResponse,
   PlanRequest,
+  PreviewFrameRequest,
+  PreviewFrameResponse,
   RunFramesResponse,
   RunSummary,
   SessionSummary,
@@ -141,6 +144,19 @@ const exportSchema = z.object({
   format: z.enum(['mp4', 'webm', 'gif']).optional(),
   fps: z.number().int().min(1).max(120).optional(),
   presentation: presentationSchema.optional(),
+});
+
+/** Upper bounds for reading the frame manifest and returning preview frames. */
+const MAX_FRAMES_MANIFEST_BYTES = 20 * 1024 * 1024;
+const MAX_PREVIEW_FRAMES = 5_000;
+const MAX_PREVIEW_FRAME_TIME_MS = 60 * 60 * 1_000;
+
+/** One composed preview frame; matches the re-export options Studio sends. */
+const previewFrameSchema = z.object({
+  presentation: presentationSchema.optional(),
+  theme: z.enum(['light', 'dark']).optional(),
+  pace: z.enum(['fast', 'normal', 'slow']).optional(),
+  tMs: z.number().finite().min(0).max(MAX_PREVIEW_FRAME_TIME_MS),
 });
 
 const retryRequestSchema = z.object({
@@ -521,6 +537,44 @@ export async function createStudioServer(
       const manifest = findRun(request.params.id);
       if (!manifest) return reply.code(404).send({ error: 'Run not found.' });
       return readRunFrames(runsDir, manifest);
+    },
+  );
+
+  // The in-editor preview renders a single composed frame through the export
+  // compositor, so transitions, captions and pacing can be reviewed before a
+  // re-export. Rendering is local and bounded to one preview-sized bitmap per
+  // request; its own route budget fits live playback without loosening the
+  // global limit, and the client keeps at most one request in flight.
+  const previewFrameRateLimit = {
+    max: options.rateLimit?.max ?? 1_800,
+    timeWindow: options.rateLimit?.timeWindow ?? 60_000,
+  };
+  app.post<{ Params: { id: string }; Body: PreviewFrameRequest }>(
+    '/api/runs/:id/preview-frame',
+    { config: { rateLimit: previewFrameRateLimit } },
+    async (request, reply) => {
+      const manifest = findRun(request.params.id);
+      if (!manifest) return reply.code(404).send({ error: 'Run not found.' });
+      const body = parseBody(previewFrameSchema, request.body ?? {}, reply);
+      if (!body) return;
+      try {
+        const frame = await renderExportPreviewFrame(join(runsDir, manifest.id), {
+          tMs: body.tMs,
+          ...(body.presentation === undefined ? {} : { presentation: body.presentation }),
+          ...(body.theme === undefined ? {} : { theme: body.theme }),
+          ...(body.pace === undefined ? {} : { pace: body.pace }),
+        });
+        const { image, contentType, ...metadata } = frame;
+        const response: PreviewFrameResponse = {
+          image: `data:${contentType};base64,${image.toString('base64')}`,
+          ...metadata,
+        };
+        return reply.header('cache-control', 'no-store').send(response);
+      } catch (error) {
+        return reply
+          .code(422)
+          .send({ error: error instanceof Error ? error.message : String(error) });
+      }
     },
   );
 
@@ -1248,11 +1302,6 @@ function resolveRunVideo(runsDir: string, manifest: RunManifest): string | null 
   }
   return realCandidate;
 }
-
-/** Upper bounds for reading the frame manifest and returning preview frames. */
-const MAX_FRAMES_MANIFEST_BYTES = 20 * 1024 * 1024;
-const MAX_PREVIEW_FRAMES = 5_000;
-const MAX_PREVIEW_FRAME_TIME_MS = 60 * 60 * 1_000;
 
 /**
  * List the recorded frames of a run for scene thumbnails and scrubbing. The

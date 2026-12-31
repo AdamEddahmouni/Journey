@@ -1,8 +1,10 @@
+import type { Presentation } from '@journey/protocol';
 import { describe, expect, it } from 'vitest';
 import {
   linkRecordedScenes,
   nearestFrameIndex,
   nearestPreviewFrame,
+  previewEffectSummary,
   previewFrameUrl,
   previewTimeForPlayhead,
   previewTimeForScene,
@@ -93,5 +95,99 @@ describe('scene preview helpers', () => {
   it('builds contained API URLs for run frames', () => {
     expect(previewFrameUrl('run-1', '00001.jpg')).toBe('/api/runs/run-1/frames/00001.jpg');
     expect(previewFrameUrl('a/b', 'x y.png')).toBe('/api/runs/a%2Fb/frames/x%20y.png');
+  });
+});
+
+const basePresentation: Presentation = {
+  width: 1_920,
+  height: 1_080,
+  fps: 30,
+  theme: 'dark',
+  motion: 'smooth',
+};
+
+const previewMetadata = {
+  transition: { kind: 'fade' as const, progress: 0.52 },
+  elements: [{ id: 'cap', kind: 'caption', text: 'Welcome to Acme Analytics' }],
+  camera: { zoom: 1.8 },
+  cursor: { x: 100, y: 80, opacity: 1 },
+};
+
+describe('previewEffectSummary', () => {
+  it('describes the current edits before a composed frame arrives', () => {
+    const summary = previewEffectSummary({
+      ...basePresentation,
+      sceneTransition: { kind: 'fade', durationMs: 750 },
+      pacing: { camera: 'subject', cursor: 'deliberate' },
+      elements: [{ id: 'cap', kind: 'caption', text: 'Welcome', fromMs: 0, durationMs: 1_000 }],
+    });
+    expect(summary).toEqual([
+      { key: 'transition', label: 'Transition', value: 'Fade · 750 ms' },
+      { key: 'captions', label: 'Captions', value: '1 timed' },
+      { key: 'camera', label: 'Camera', value: 'Subject focus' },
+      { key: 'cursor', label: 'Cursor', value: 'Deliberate' },
+    ]);
+    expect(previewEffectSummary(basePresentation).map((effect) => effect.value)).toEqual([
+      'Cut',
+      'None',
+      'Adaptive',
+      'Natural',
+    ]);
+    expect(previewEffectSummary(undefined)).toEqual([]);
+  });
+
+  it('adds live transition, caption, camera and cursor state from the frame', () => {
+    const summary = previewEffectSummary(
+      {
+        ...basePresentation,
+        sceneTransition: { kind: 'fade', durationMs: 750 },
+        pacing: { camera: 'subject', cursor: 'deliberate' },
+        elements: [{ id: 'cap', kind: 'caption', text: 'Welcome', fromMs: 0, durationMs: 1_000 }],
+      },
+      previewMetadata,
+    );
+    expect(summary.map((effect) => effect.value)).toEqual([
+      'Fade · 750 ms · 52%',
+      'Welcome to Acme Analytics',
+      'Subject focus · 1.80×',
+      'Deliberate · cursor visible',
+    ]);
+  });
+
+  it('reports captions outside their window and keeps reduced motion authoritative', () => {
+    const summary = previewEffectSummary(
+      {
+        ...basePresentation,
+        motion: 'none',
+        sceneTransition: { kind: 'wipe' },
+        pacing: { camera: 'wide', cursor: 'snappy' },
+        elements: [{ id: 'cap', kind: 'caption', text: 'Welcome', fromMs: 0, durationMs: 1_000 }],
+      },
+      { ...previewMetadata, transition: null, elements: [], cursor: { x: 0, y: 0, opacity: 0 } },
+    );
+    expect(summary.map((effect) => effect.value)).toEqual([
+      'Wipe · 500 ms',
+      'None at this time',
+      'Reduced motion',
+      'Reduced motion',
+    ]);
+    const hidden = previewEffectSummary(
+      { ...basePresentation, pacing: { cursor: 'natural' } },
+      { ...previewMetadata, cursor: { x: 0, y: 0, opacity: 0 } },
+    );
+    expect(hidden.find((effect) => effect.key === 'cursor')?.value).toBe('Natural · cursor hidden');
+  });
+
+  it('truncates long caption text in the summary', () => {
+    const summary = previewEffectSummary(
+      { ...basePresentation, elements: [{ id: 'cap', kind: 'caption', text: 'x'.repeat(80) }] },
+      {
+        ...previewMetadata,
+        elements: [{ id: 'cap', kind: 'caption', text: 'A very long caption '.repeat(4) }],
+      },
+    );
+    const value = summary.find((effect) => effect.key === 'captions')?.value ?? '';
+    expect(value.endsWith('…')).toBe(true);
+    expect(value.length).toBeLessThanOrEqual(48);
   });
 });

@@ -1,0 +1,278 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { Presentation } from '@journey/protocol';
+import type { FastifyInstance } from 'fastify';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { PreviewFrameResponse } from '../shared/types.js';
+import { createStudioServer } from './app.js';
+
+const host = { host: '127.0.0.1:4317' };
+
+/** A valid 1x1 PNG used as a source frame; the compositor stretches it. */
+const pixelPng = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAABHNCSVQICAgIfAhkiAAAAAFzUkdCAK7OHOkAAAANSURBVAiZY/jPwPAfAAUAAf+rzjaJAAAAAElFTkSuQmCC',
+  'base64',
+);
+
+const basePresentation: Presentation = {
+  width: 640,
+  height: 360,
+  fps: 10,
+  theme: 'dark',
+  motion: 'smooth',
+};
+
+interface FixtureRun {
+  id: string;
+  presentation?: Presentation;
+  events?: unknown[];
+  frames?: Array<{ file: string; tMs: number }>;
+  endedAtMs?: number;
+  timeline?: boolean;
+}
+
+describe('run composed preview frame', () => {
+  let app: FastifyInstance;
+  let directory: string;
+  let runsDir: string;
+  let token: string;
+
+  const createRun = (spec: FixtureRun): string => {
+    const runDir = join(runsDir, spec.id);
+    mkdirSync(join(runDir, 'frames'), { recursive: true });
+    const frames = spec.frames ?? [{ file: '001.png', tMs: 100 }];
+    for (const frame of frames) {
+      writeFileSync(join(runDir, 'frames', frame.file), pixelPng);
+    }
+    writeFileSync(join(runDir, 'frames.json'), JSON.stringify(frames));
+    if (spec.timeline !== false) {
+      writeFileSync(
+        join(runDir, 'timeline.json'),
+        JSON.stringify({
+          viewport: { width: 640, height: 360 },
+          endedAtMs: spec.endedAtMs ?? 1_200,
+          events: spec.events ?? [],
+        }),
+      );
+    }
+    writeFileSync(
+      join(runDir, 'demo.journey.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        name: 'Preview fixture',
+        target: { url: 'http://app.test/' },
+        presentation: spec.presentation ?? basePresentation,
+        steps: [{ id: 'step-001', action: 'navigate', url: 'http://app.test/' }],
+      }),
+    );
+    writeFileSync(
+      join(runDir, 'run.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        id: spec.id,
+        createdAt: '2026-12-30T00:00:00.000Z',
+        status: 'completed',
+        project: 'demo.journey.json',
+        video: null,
+        durationMs: 2_000,
+        frames: frames.length,
+        viewport: { width: 640, height: 360 },
+      }),
+    );
+    return runDir;
+  };
+
+  beforeAll(async () => {
+    directory = mkdtempSync(join(tmpdir(), 'journey-studio-preview-'));
+    runsDir = join(directory, 'runs');
+    createRun({
+      id: 'editable',
+      events: [
+        { type: 'navigate', tMs: 100, url: 'http://app.test/', scene: 'Intro' },
+        { type: 'wait', tMs: 800, durationMs: 400, scene: 'Details' },
+      ],
+      endedAtMs: 1_200,
+      frames: [
+        { file: '001.png', tMs: 100 },
+        { file: '002.png', tMs: 800 },
+      ],
+    });
+    createRun({
+      id: 'pacing',
+      events: [
+        { type: 'navigate', tMs: 0, url: 'http://app.test/', scene: 'Intro' },
+        {
+          type: 'click',
+          tMs: 400,
+          x: 80,
+          y: 80,
+          box: { x: 60, y: 60, width: 40, height: 40 },
+          label: 'First',
+          scene: 'Intro',
+        },
+        {
+          type: 'click',
+          tMs: 1_400,
+          x: 560,
+          y: 300,
+          box: { x: 540, y: 280, width: 40, height: 40 },
+          label: 'Second',
+          scene: 'Intro',
+        },
+      ],
+      endedAtMs: 1_800,
+    });
+    createRun({
+      id: 'stored',
+      frames: [{ file: '001.png', tMs: 100 }],
+      presentation: {
+        ...basePresentation,
+        elements: [
+          {
+            id: 'stored-cap',
+            kind: 'caption',
+            text: 'Stored caption',
+            fromMs: 300,
+            durationMs: 600,
+          },
+        ],
+      },
+    });
+    createRun({
+      id: 'no-artifacts',
+      frames: [{ file: '001.png', tMs: 100 }],
+      timeline: false,
+    });
+
+    app = await createStudioServer({
+      port: 4317,
+      runsDir,
+      projectsDir: join(directory, 'projects'),
+      uiDir: join(directory, 'missing-ui'),
+    });
+    const session = await app.inject({ method: 'GET', url: '/api/session', headers: host });
+    token = (session.json() as { token: string }).token;
+  });
+
+  afterAll(async () => {
+    await app.close();
+    rmSync(directory, { recursive: true, force: true });
+  });
+
+  const preview = (id: string, payload: unknown, withToken = true) =>
+    app.inject({
+      method: 'POST',
+      url: `/api/runs/${encodeURIComponent(id)}/preview-frame`,
+      headers: {
+        ...host,
+        'content-type': 'application/json',
+        ...(withToken ? { 'x-journey-token': token } : {}),
+      },
+      payload: payload as never,
+    });
+
+  it('returns a composed JPEG with transition, caption and frame metadata', async () => {
+    const response = await preview('editable', {
+      tMs: 1_000,
+      presentation: {
+        ...basePresentation,
+        sceneTransition: { kind: 'fade', durationMs: 400 },
+        elements: [
+          { id: 'cap', kind: 'caption', text: 'Preview caption', fromMs: 700, durationMs: 800 },
+        ],
+      },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['cache-control']).toBe('no-store');
+    const frame = response.json() as PreviewFrameResponse;
+    expect(frame.image.startsWith('data:image/jpeg;base64,')).toBe(true);
+    const bytes = Buffer.from(frame.image.split(',')[1] ?? '', 'base64');
+    expect(bytes[0]).toBe(0xff);
+    expect(bytes[1]).toBe(0xd8);
+    expect(frame.width).toBe(640);
+    expect(frame.height).toBe(360);
+    expect(frame.stage).toEqual({ width: 640, height: 360 });
+    expect(frame.durationMs).toBe(2_400);
+    expect(frame.tMs).toBe(1_000);
+    expect(frame.transition).toEqual({ kind: 'fade', progress: 0.5 });
+    expect(frame.elements).toEqual([{ id: 'cap', kind: 'caption', text: 'Preview caption' }]);
+
+    const cut = await preview('editable', {
+      tMs: 1_000,
+      presentation: {
+        ...basePresentation,
+        elements: [
+          { id: 'cap', kind: 'caption', text: 'Preview caption', fromMs: 700, durationMs: 800 },
+        ],
+      },
+    });
+    expect(cut.statusCode).toBe(200);
+    const cutFrame = cut.json() as PreviewFrameResponse;
+    expect(cutFrame.transition).toBeNull();
+    expect(cutFrame.image).not.toBe(frame.image);
+  });
+
+  it('reflects camera framing and cursor pacing overrides in the preview', async () => {
+    const at = async (tMs: number, pacing: Presentation['pacing']) => {
+      const response = await preview('pacing', {
+        tMs,
+        presentation: { ...basePresentation, pacing },
+      });
+      expect(response.statusCode).toBe(200);
+      return response.json() as PreviewFrameResponse;
+    };
+    const subject = await at(400, { camera: 'subject' });
+    const adaptive = await at(400, { camera: 'adaptive' });
+    const wide = await at(400, { camera: 'wide' });
+    expect(subject.camera.zoom).toBeCloseTo(1.8, 5);
+    expect(adaptive.camera.zoom).toBeCloseTo(1.5, 5);
+    expect(wide.camera.zoom).toBeCloseTo(1.3, 5);
+    expect(subject.image).not.toBe(wide.image);
+
+    const snappy = await at(950, { cursor: 'snappy' });
+    const deliberate = await at(950, { cursor: 'deliberate' });
+    expect(snappy.cursor.x).toBeLessThan(deliberate.cursor.x);
+  });
+
+  it('scales large stages to a bounded preview and reports the full stage', async () => {
+    const response = await preview('editable', {
+      tMs: 300,
+      presentation: { ...basePresentation, width: 1_920, height: 1_080 },
+    });
+    expect(response.statusCode).toBe(200);
+    const frame = response.json() as PreviewFrameResponse;
+    expect(frame.stage).toEqual({ width: 1_920, height: 1_080 });
+    expect(frame.width).toBe(960);
+    expect(frame.height).toBe(540);
+  });
+
+  it('uses the stored presentation when no override is supplied', async () => {
+    const stored = await preview('stored', { tMs: 500 });
+    expect(stored.statusCode).toBe(200);
+    expect((stored.json() as PreviewFrameResponse).elements).toEqual([
+      { id: 'stored-cap', kind: 'caption', text: 'Stored caption' },
+    ]);
+    const override = await preview('stored', {
+      tMs: 500,
+      presentation: basePresentation,
+    });
+    expect((override.json() as PreviewFrameResponse).elements).toEqual([]);
+  });
+
+  it('rejects invalid bodies, missing runs, missing artifacts and missing tokens', async () => {
+    const invalidPresentation = await preview('editable', {
+      tMs: 300,
+      presentation: { ...basePresentation, sceneTransition: { kind: 'spin' } },
+    });
+    expect(invalidPresentation.statusCode).toBe(400);
+    expect((invalidPresentation.json() as { error: string }).error).toBe('Invalid request body.');
+    expect((await preview('editable', { tMs: -5 })).statusCode).toBe(400);
+    expect((await preview('editable', { tMs: 3_600_000_001 })).statusCode).toBe(400);
+    expect((await preview('absent', { tMs: 300 })).statusCode).toBe(404);
+    expect((await preview('editable', { tMs: 300 }, false)).statusCode).toBe(403);
+    const missing = await preview('no-artifacts', { tMs: 300 });
+    expect(missing.statusCode).toBe(422);
+    expect((missing.json() as { error: string }).error).toContain('no recorded timeline or frames');
+  });
+});

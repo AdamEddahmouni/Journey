@@ -880,6 +880,9 @@ export default function App() {
                 <Timeline
                   steps={project.steps}
                   elements={project.presentation.elements}
+                  presentation={project.presentation}
+                  previewTheme={source.theme}
+                  previewPace={source.pace}
                   runId={previewRunId}
                   onChange={updateSteps}
                   selectedIndex={selectedStep}

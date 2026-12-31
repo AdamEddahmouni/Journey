@@ -138,6 +138,15 @@ The timeline above the step list is a working editing surface, not a mockup:
   marker focused, Left/Right nudge it by 50 ms, Home/End move it to the step edges and
   Delete/Backspace remove it.
 - The presentation-element lane shows each overlay's resolved window against the same clock.
+- Playback preview: when the open project is linked to a recorded run, the preview above the
+  transport renders each frame with the export compositor at the playhead. Scene transitions,
+  captions and other presentation elements, camera framing and cursor pacing from the current
+  edits are visible before a re-export. The preview updates as you scrub, edit or play, and the
+  row under it lists the applied transition, caption, camera and cursor state. The scene
+  thumbnails still show raw recorded frames for seeking. If a composed frame cannot be rendered,
+  the preview falls back to the recorded frame and shows the reason. Preview mapping between the
+  planning clock and the recorded clock is approximate: scenes are matched by recorded scene span
+  when the run carries scene labels, and by overall time otherwise.
 - Edits are ordinary project edits: they mark the project dirty and are undoable.
 
 ## Application map
