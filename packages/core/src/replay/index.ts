@@ -829,6 +829,12 @@ export interface ExportOptions {
    */
   presentation?: Presentation | undefined;
   /**
+   * Encode only this span of the composition (run clock). A short clip keeps
+   * the same overlays, transitions and pacing as a full export, but never
+   * replaces the run's main video or its export record.
+   */
+  clip?: { startMs: number; endMs: number } | undefined;
+  /**
    * Reuse a verified encoded artifact for identical inputs. `true`/omitted
    * uses the bounded per-run cache; `false` disables it; an object tunes the
    * directory and limits. A cache never changes the produced video.
@@ -1158,7 +1164,9 @@ export async function exportRun(runDirInput: string, options: ExportOptions = {}
     );
   }
   const format = options.format ?? fromPath ?? 'mp4';
-  const outputPath = options.outputPath ?? join(runDir, `export-${timestampId()}.${format}`);
+  const outputPath =
+    options.outputPath ??
+    join(runDir, `${options.clip ? 'clip' : 'export'}-${timestampId()}.${format}`);
   // Fail before hashing frames or starting an encoder if the requested output
   // cannot be produced at all.
   assertSupportedStage(stage);
@@ -1189,6 +1197,7 @@ export async function exportRun(runDirInput: string, options: ExportOptions = {}
     );
     cacheKey = exportCacheKey({
       format,
+      clip: options.clip ?? null,
       quality: options.quality ?? 'balanced',
       gifPalette: options.gifPalette ?? 'auto',
       theme,
@@ -1231,6 +1240,7 @@ export async function exportRun(runDirInput: string, options: ExportOptions = {}
       timeline,
       outputPath,
       format,
+      ...(options.clip ? { clip: options.clip } : {}),
       ...(options.quality ? { quality: options.quality } : {}),
       ...(options.gifPalette ? { gifPalette: options.gifPalette } : {}),
       theme,
@@ -1263,9 +1273,11 @@ export async function exportRun(runDirInput: string, options: ExportOptions = {}
   }
   timings.exportMs = elapsedMs(exportStartedAt);
 
-  if (manifest) {
-    // Record only videos that live inside the run directory: the Studio serves
-    // them from there, and a manifest must never point at arbitrary files.
+  if (manifest && !options.clip) {
+    // A clip is an extra artifact, not the run's main export: keep the run's
+    // video, duration and export record untouched. Record only videos that
+    // live inside the run directory: the Studio serves them from there, and a
+    // manifest must never point at arbitrary files.
     const relativeVideo = relative(runDir, resolve(outputPath));
     const insideRun =
       relativeVideo !== '' && !relativeVideo.startsWith('..') && !isAbsolute(relativeVideo);

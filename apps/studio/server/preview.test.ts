@@ -196,7 +196,7 @@ describe('run composed preview frame', () => {
       const summary = response.json() as {
         status: string;
         error: string | null;
-        result: { durationMs?: number } | null;
+        result: { clipFile?: string; durationMs?: number } | null;
       };
       if (summary.status !== 'running') return summary;
       await new Promise((resolve) => setTimeout(resolve, 50));
@@ -377,7 +377,7 @@ describe('run composed preview frame', () => {
     expect((await post('/api/runs/absent/preview-frames', { timesMs: [10] })).statusCode).toBe(404);
   });
 
-  it('reports unexported edits', async () => {
+  it('reports unexported edits and exports the current scene or transition as a clip', async () => {
     const before = await post('/api/runs/editable/export-state', {
       presentation: basePresentation,
       format: 'mp4',
@@ -423,11 +423,74 @@ describe('run composed preview frame', () => {
       expect.arrayContaining(['format', 'transition', 'captions']),
     );
 
+    const clip = await post('/api/runs/editable/export-clip', {
+      presentation: basePresentation,
+      format: 'mp4',
+      startMs: 700,
+      endMs: 1_300,
+    });
+    expect(clip.statusCode).toBe(202);
+    const clipJob = await job((clip.json() as { jobId: string }).jobId);
+    expect(clipJob.status).toBe('completed');
+    expect(clipJob.error).toBeNull();
+    expect(clipJob.result?.durationMs).toBe(600);
+    const clipFile = clipJob.result?.clipFile ?? '';
+    expect(clipFile).toMatch(/^clip-[A-Za-z0-9._-]+\.mp4$/);
+
     const manifest = JSON.parse(readFileSync(join(runsDir, 'editable', 'run.json'), 'utf8')) as {
       video: string | null;
       lastExport?: { format: string };
     };
     expect(manifest.video).toMatch(/^export-.*\.mp4$/);
     expect(manifest.lastExport?.format).toBe('mp4');
+
+    const clipResponse = await app.inject({
+      method: 'GET',
+      url: `/api/runs/editable/clips/${encodeURIComponent(clipFile)}`,
+      headers: host,
+    });
+    expect(clipResponse.statusCode).toBe(200);
+    expect(clipResponse.headers['content-type']).toBe('video/mp4');
+    expect(clipResponse.rawPayload.length).toBeGreaterThan(0);
+    expect(
+      (
+        await app.inject({
+          method: 'GET',
+          url: '/api/runs/editable/clips/missing.mp4',
+          headers: host,
+        })
+      ).statusCode,
+    ).toBe(404);
+    expect(
+      (
+        await app.inject({
+          method: 'GET',
+          url: '/api/runs/editable/clips/..%2F..%2Fsecret.mp4',
+          headers: host,
+        })
+      ).statusCode,
+    ).toBe(404);
+
+    expect(
+      (
+        await post('/api/runs/editable/export-clip', {
+          presentation: basePresentation,
+          startMs: 1_000,
+          endMs: 1_050,
+        })
+      ).statusCode,
+    ).toBe(400);
+    expect(
+      (
+        await post('/api/runs/editable/export-clip', {
+          presentation: basePresentation,
+          startMs: 0,
+          endMs: 61_000,
+        })
+      ).statusCode,
+    ).toBe(400);
+    expect(
+      (await post('/api/runs/absent/export-clip', { startMs: 0, endMs: 500 })).statusCode,
+    ).toBe(404);
   }, 60_000);
 });

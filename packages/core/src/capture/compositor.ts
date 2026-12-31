@@ -195,6 +195,26 @@ export interface StageAppearance {
   cursor?: 'arrow' | 'dot' | undefined;
 }
 
+/** Validate an optional clip span against the full composition length. */
+function resolveCompositionClip(
+  clip: { startMs: number; endMs: number } | undefined,
+  durationMs: number,
+): { startMs: number; endMs: number } | null {
+  if (!clip) return null;
+  if (!Number.isFinite(clip.startMs) || !Number.isFinite(clip.endMs)) {
+    throw new Error('Clip range must use finite times.');
+  }
+  if (clip.startMs < 0 || clip.endMs <= clip.startMs) {
+    throw new Error('Clip range must have a non-negative start and a later end.');
+  }
+  if (clip.startMs >= durationMs) {
+    throw new Error(
+      `Clip start ${Math.round(clip.startMs)} ms is outside the composition (${durationMs} ms).`,
+    );
+  }
+  return { startMs: clip.startMs, endMs: Math.min(clip.endMs, durationMs) };
+}
+
 export interface ComposeOptions {
   runDir: string;
   frames: CapturedFrame[];
@@ -223,6 +243,12 @@ export interface ComposeOptions {
   /** Optional visual transition at recorded scene boundaries. */
   transition?: SceneTransition | undefined;
   profile?: MotionProfile | undefined;
+  /**
+   * Encode only a span of the composition on the run clock. Elements,
+   * transitions, camera and cursor still resolve against the full run, so a
+   * clip matches the same moment of a full export. Omitted encodes it all.
+   */
+  clip?: { startMs: number; endMs: number } | undefined;
   onProgress?: ((fraction: number) => void) | undefined;
   signal?: AbortSignal | undefined;
 }
@@ -570,10 +596,14 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
     ...(options.profile ? { profile: options.profile } : {}),
   });
   const durationMs = renderer.durationMs;
-  const totalFrames = Math.ceil(durationMs / frameMs);
-  if (format === 'gif' && durationMs > GIF_LIMITS.maxDurationMs) {
+  const clip = resolveCompositionClip(options.clip, durationMs);
+  const clipStartMs = clip?.startMs ?? 0;
+  const clipEndMs = clip?.endMs ?? durationMs;
+  const renderDurationMs = clipEndMs - clipStartMs;
+  const totalFrames = Math.ceil(renderDurationMs / frameMs);
+  if (format === 'gif' && renderDurationMs > GIF_LIMITS.maxDurationMs) {
     throw new Error(
-      `GIF export is limited to ${GIF_LIMITS.maxDurationMs / 1_000}s; this run is ${(durationMs / 1_000).toFixed(1)}s. Export MP4 or WebM instead.`,
+      `GIF export is limited to ${GIF_LIMITS.maxDurationMs / 1_000}s; this run is ${(renderDurationMs / 1_000).toFixed(1)}s. Export MP4 or WebM instead.`,
     );
   }
   // FFmpeg writes a partial file that only replaces the real output after a
@@ -675,7 +705,7 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
       for (let frameIndex = 0; frameIndex < totalFrames; frameIndex += 1) {
         if (options.signal?.aborted) throw new Error('Export cancelled.');
         const frameStartedAt = performance.now();
-        const frame = await renderFrame(frameIndex * frameMs);
+        const frame = await renderFrame(clipStartMs + frameIndex * frameMs);
         renderMs += performance.now() - frameStartedAt;
         const writeStartedAt = performance.now();
         await writeToStream(palette.stdin, frame);
@@ -704,7 +734,7 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
       for (let frameIndex = 0; frameIndex < totalFrames; frameIndex += 1) {
         if (options.signal?.aborted) throw new Error('Export cancelled.');
         const frameStartedAt = performance.now();
-        const frame = await renderFrame(frameIndex * frameMs);
+        const frame = await renderFrame(clipStartMs + frameIndex * frameMs);
         renderMs += performance.now() - frameStartedAt;
         const writeStartedAt = performance.now();
         await writeToStream(encoder.stdin, frame);
@@ -728,7 +758,7 @@ export async function composeVideo(options: ComposeOptions): Promise<ComposeResu
       for (let frameIndex = 0; frameIndex < totalFrames; frameIndex += 1) {
         if (options.signal?.aborted) throw new Error('Export cancelled.');
         const frameStartedAt = performance.now();
-        const frame = await renderFrame(frameIndex * frameMs);
+        const frame = await renderFrame(clipStartMs + frameIndex * frameMs);
         renderMs += performance.now() - frameStartedAt;
         const writeStartedAt = performance.now();
         await writeToStream(encoder.stdin, frame);

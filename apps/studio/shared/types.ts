@@ -71,6 +71,10 @@ export interface JobResult {
   frames?: number | undefined;
   /** Encoded output properties, when the job produced a video. */
   output?: { width: number; height: number; fps: number; frames: number } | undefined;
+  /** Container file name of an exported clip inside the run directory. */
+  clipFile?: string | undefined;
+  /** Run-clock range of an exported clip. */
+  clip?: { startMs: number; endMs: number } | undefined;
   /** A completed planning job's result, ready to load into the editor. */
   plan?: PlanResponse | undefined;
 }
@@ -301,6 +305,16 @@ export interface ExportStateResponse {
   } | null;
   matches: boolean;
   changes: ExportSettingArea[];
+}
+
+export interface ExportClipRequest {
+  presentation?: Presentation | undefined;
+  theme?: 'light' | 'dark' | undefined;
+  pace?: Pace | undefined;
+  format?: 'mp4' | 'webm' | 'gif' | undefined;
+  /** Run-clock clip bounds, in milliseconds. */
+  startMs: number;
+  endMs: number;
 }
 
 export interface ApiError {

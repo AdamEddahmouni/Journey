@@ -430,7 +430,7 @@ describe.skipIf(!hasUi)('Studio UI', () => {
     });
   }, 120_000);
 
-  it('supports compare, guides, caption checks, prefetch cache and export status', async () => {
+  it('supports compare, guides, caption checks, prefetch cache, clip export and export status', async () => {
     const runId = 'run-preview-tools';
     const runDir = join(directory, 'runs', runId);
     mkdirSync(join(runDir, 'frames'), { recursive: true });
@@ -586,6 +586,28 @@ describe.skipIf(!hasUi)('Studio UI', () => {
       await poll(async () => (await exportStatus.textContent()) ?? '').toContain(
         'Not exported yet: Transition.',
       );
+
+      // A scene or transition clip exports the exact run-clock span and plays
+      // in the video panel without replacing the run's main video.
+      await page.getByRole('button', { name: /^Thumbnail Details: seek to/ }).click();
+      await poll(() => page.getByRole('button', { name: /^Export transition clip/ }).count()).toBe(
+        1,
+      );
+      expect(await page.getByRole('button', { name: /^Export scene clip/ }).count()).toBe(1);
+      await page.getByRole('button', { name: /^Export transition clip/ }).click();
+      const video = page.locator('video[aria-label="Demonstration video"]');
+      await poll(async () => (await video.getAttribute('src')) ?? '').toContain('/clips/clip-');
+      const clipSrc = await video.getAttribute('src');
+      expect(clipSrc).toMatch(/\/api\/runs\/run-preview-tools\/clips\/clip-[A-Za-z0-9._-]+\.mp4$/);
+      const clipStatus = await page.evaluate(
+        async (url) => (await fetch(url)).status,
+        clipSrc ?? '',
+      );
+      expect(clipStatus).toBe(200);
+      const afterClip = JSON.parse(readFileSync(join(runDir, 'run.json'), 'utf8')) as {
+        video: string | null;
+      };
+      expect(afterClip.video).toMatch(/^export-.*\.mp4$/);
 
       // Caption checks report truncated text and clear when it fits.
       await page.getByRole('button', { name: 'Thumbnail Intro: seek to 0:00.0' }).click();

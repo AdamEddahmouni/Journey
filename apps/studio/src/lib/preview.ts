@@ -132,6 +132,9 @@ export const PREVIEW_PREFETCH_WINDOW_MS = 1_200;
 export const PREVIEW_CACHE_LIMIT = 240;
 /** Times rendered in one prefetch request (the server accepts up to 24). */
 export const PREVIEW_PREFETCH_BATCH = 8;
+/** Short-clip bounds, matching the Studio export-clip request. */
+export const MIN_CLIP_MS = 100;
+export const MAX_CLIP_MS = 60_000;
 
 /**
  * Run-clock times to pre-render ahead of the playhead for smooth playback.
@@ -217,6 +220,51 @@ export function nearestCachedPreviewTime(
     }
   }
   return best !== null && bestDistance <= maxDistanceMs ? best : null;
+}
+
+/**
+ * Run-clock clip range for a Studio scene. Uses the recorded scene span when
+ * the run has one, so the clip starts and ends exactly on the recorded cut;
+ * otherwise it maps the planning bounds onto the shared composition clock.
+ */
+export function clipRangeForScene(
+  scene: PreviewScene | undefined,
+  totalMs: number,
+  durationMs: number,
+): { startMs: number; endMs: number } | null {
+  if (!scene || !Number.isFinite(durationMs) || durationMs <= 0) return null;
+  const span = scene.recordedSpan;
+  let startMs: number;
+  let endMs: number;
+  if (span && span.endMs > span.startMs) {
+    startMs = span.startMs;
+    endMs = span.endMs;
+  } else {
+    startMs = previewTimeForScene(scene.startMs, scene, totalMs, durationMs);
+    endMs = previewTimeForScene(scene.startMs + scene.durationMs, scene, totalMs, durationMs);
+  }
+  startMs = clamp(Math.round(startMs), 0, Math.max(0, durationMs - 1));
+  endMs = clamp(Math.round(endMs), startMs + 1, durationMs);
+  const length = endMs - startMs;
+  return length >= MIN_CLIP_MS && length <= MAX_CLIP_MS ? { startMs, endMs } : null;
+}
+
+/** Run-clock clip range for the transition active in a composed preview frame. */
+export function clipRangeForTransition(
+  frame: Pick<PreviewFrameResponse, 'tMs' | 'transition' | 'durationMs'> | null,
+  transitionDurationMs: number,
+  fallbackDurationMs = 0,
+): { startMs: number; endMs: number } | null {
+  if (!frame?.transition) return null;
+  const duration =
+    Number.isFinite(transitionDurationMs) && transitionDurationMs > 0 ? transitionDurationMs : 500;
+  const total = frame.durationMs > 0 ? frame.durationMs : fallbackDurationMs;
+  if (!(total > 0)) return null;
+  const windowStart = frame.tMs - frame.transition.progress * duration;
+  const startMs = clamp(Math.round(windowStart), 0, Math.max(0, total - 1));
+  const endMs = clamp(Math.round(windowStart + duration), startMs + 1, total);
+  const length = endMs - startMs;
+  return length >= MIN_CLIP_MS && length <= MAX_CLIP_MS ? { startMs, endMs } : null;
 }
 
 const EXPORT_CHANGE_LABELS: Record<ExportSettingArea, string> = {
