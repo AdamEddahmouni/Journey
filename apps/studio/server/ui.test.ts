@@ -95,6 +95,35 @@ describe.skipIf(!hasUi)('Studio UI', () => {
     expect(finalExport.presentation.captureViewport).toBeUndefined();
   }, 120_000);
 
+  it('applies named export presets as atomic undoable state changes', async () => {
+    await page.goto(baseUrl);
+    await importProject();
+    const exportFormat = page.locator('#export-format');
+
+    await page.getByLabel('Named export preset').selectOption({ label: 'Landscape 1080p WebM' });
+    await poll(() => exportFormat.inputValue()).toBe('webm');
+    await poll(() => page.getByLabel('Presentation width').inputValue()).toBe('1920');
+
+    // Two quick preset changes must not coalesce, and undo must restore both
+    // the stage and the paired export format.
+    await page.getByLabel('Named export preset').selectOption({ label: 'Vertical 9:16 1080p MP4' });
+    await poll(() => page.getByLabel('Presentation width').inputValue()).toBe('1080');
+    await poll(() => page.getByLabel('Presentation height').inputValue()).toBe('1920');
+    await poll(() => exportFormat.inputValue()).toBe('mp4');
+
+    await page.getByRole('button', { name: 'Undo' }).click();
+    await poll(() => page.getByLabel('Presentation width').inputValue()).toBe('1920');
+    await poll(() => page.getByLabel('Presentation height').inputValue()).toBe('1080');
+    await poll(() => exportFormat.inputValue()).toBe('webm');
+
+    await page.getByRole('button', { name: 'Undo' }).click();
+    await poll(() => exportFormat.inputValue()).toBe('mp4');
+
+    await page.getByRole('button', { name: 'Redo' }).click();
+    await poll(() => exportFormat.inputValue()).toBe('webm');
+    await poll(() => page.getByLabel('Presentation width').inputValue()).toBe('1920');
+  }, 120_000);
+
   it('adds, duplicates and edits a step', async () => {
     await page.goto(baseUrl);
     await importProject();

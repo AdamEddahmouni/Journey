@@ -13,6 +13,13 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import {
+  SCENE_TRIM_STEP_MS,
+  groupScenes,
+  moveScene,
+  stepHoldMs,
+  trimSceneHold,
+} from '@/lib/scenes';
+import {
   activeStepIndex,
   formatTime,
   keyframeMsFromDrag,
@@ -28,6 +35,9 @@ import {
   timelineTotalMs,
 } from '@/lib/timeline';
 import { KeyframeEditor } from './StepList';
+
+const sceneControlButton =
+  'inline-flex min-h-7 min-w-7 items-center justify-center rounded border border-line-strong px-1.5 text-xs text-strong hover:border-line-hover disabled:opacity-40';
 
 /**
  * Timeline foundation: every step as a proportional block, scenes as colour,
@@ -107,6 +117,28 @@ export function Timeline({
 
   const selected = selectedIndex !== null ? steps[selectedIndex] : undefined;
 
+  const scenes = useMemo(() => groupScenes(steps), [steps]);
+  const selectedScene = useMemo(
+    () =>
+      selectedIndex === null
+        ? -1
+        : scenes.findIndex(
+            (scene) => selectedIndex >= scene.startIndex && selectedIndex <= scene.endIndex,
+          ),
+    [scenes, selectedIndex],
+  );
+  const activeScene = selectedScene >= 0 ? scenes[selectedScene] : undefined;
+  const chapters = useMemo(
+    () => resolvedElements.filter((element) => element.kind === 'chapter'),
+    [resolvedElements],
+  );
+  const canShortenScene = activeScene
+    ? trimSceneHold(steps, selectedScene, -SCENE_TRIM_STEP_MS) !== steps
+    : false;
+  const canExtendScene = activeScene
+    ? trimSceneHold(steps, selectedScene, SCENE_TRIM_STEP_MS) !== steps
+    : false;
+
   const updateStep = (index: number, patch: Partial<JourneyStep>) => {
     onChange(
       steps.map((step, position) =>
@@ -158,6 +190,25 @@ export function Timeline({
     } else {
       updateMotion(index, { ...step.motion, durationMs: bounded });
     }
+  };
+
+  /** Move the whole scene that contains the selected step; keep following it. */
+  const moveSelectedScene = (delta: number) => {
+    if (selectedScene < 0) return;
+    const moved = moveScene(steps, selectedScene, delta);
+    if (moved === steps) return;
+    onChange(moved);
+    if (selected) {
+      const nextIndex = moved.indexOf(selected);
+      if (nextIndex !== -1 && nextIndex !== selectedIndex) onSelect(nextIndex);
+    }
+  };
+
+  /** Shorten or extend a scene by changing only its last step's trailing hold. */
+  const trimSelectedScene = (deltaMs: number) => {
+    if (selectedScene < 0) return;
+    const trimmed = trimSceneHold(steps, selectedScene, deltaMs);
+    if (trimmed !== steps) onChange(trimmed);
   };
 
   /** Move one keyframe inside its step span, keeping stored times ordered. */
@@ -275,7 +326,7 @@ export function Timeline({
       else {
         const step = steps[command.index];
         if (!step) continue;
-        setHold(command.index, stepDuration(step) + command.deltaMs);
+        setHold(command.index, stepHoldMs(step) + command.deltaMs);
       }
     }
   };
@@ -332,81 +383,194 @@ export function Timeline({
         </div>
       </div>
 
-      <div className="overflow-x-auto">
-        <div
-          ref={trackRef}
-          role="group"
-          aria-label="Step timeline. Arrow keys select, Space plays, plus and minus adjust the hold. Keyframes can be dragged or nudged."
-          tabIndex={0}
-          onKeyDown={onKeyDown}
-          onClick={(event) => seekFromClientX(event.clientX)}
-          style={{ width: `${zoom * 100}%` }}
-          className="relative flex h-14 min-w-full overflow-hidden rounded bg-sunken focus:outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
-        >
-          {steps.length === 0 && (
-            <span className="m-auto text-xs text-muted">
-              Plan or add a step to see the timeline.
-            </span>
-          )}
-          {steps.map((step, index) => {
-            const width = `${(durations[index]! / totalMs) * 100}%`;
-            const isSelected = selectedIndex === index;
-            return (
+      {steps.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs font-semibold uppercase tracking-wide text-muted">
+            Scenes and chapters
+          </span>
+          {activeScene && (
+            <div
+              className="flex flex-wrap items-center gap-1"
+              role="group"
+              aria-label={`Segment controls for ${activeScene.label}`}
+            >
+              <span className="mr-1 text-xs text-muted">
+                {activeScene.label} · {formatTime(activeScene.durationMs)}
+              </span>
               <button
-                key={`${step.id}-${index}`}
                 type="button"
-                aria-label={`Step ${index + 1}: ${step.action}${step.scene ? ` in ${step.scene}` : ''}`}
-                aria-pressed={isSelected}
-                title={`${step.id} - ${step.action}${step.scene ? ` - ${step.scene}` : ''}`}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onSelect(isSelected ? null : index);
-                }}
-                className={`relative h-full min-w-0 border-r border-canvas text-left transition-opacity ${
-                  activeIndex === index ? 'opacity-100' : 'opacity-70 hover:opacity-90'
-                } ${isSelected ? 'ring-2 ring-inset ring-accent' : ''}`}
-                style={{ width, backgroundColor: sceneColor(step.scene) }}
+                className={sceneControlButton}
+                aria-label={`Move segment ${activeScene.label} earlier`}
+                title="Move this scene earlier"
+                disabled={selectedScene <= 0}
+                onClick={() => moveSelectedScene(-1)}
               >
-                <span className="block truncate px-1 pt-1 text-[10px] font-medium uppercase tracking-wide text-white">
-                  {index + 1} {step.action}
-                </span>
-                {step.scene && (
-                  <span className="block truncate px-1 text-[10px] text-white/90">
-                    {step.scene}
-                  </span>
-                )}
+                ←
               </button>
-            );
-          })}
-          {/* Keyframes live above the blocks so each is its own control: a
-            nested button inside a step button would be invalid and unreachable. */}
-          {steps.flatMap((step, index) =>
-            (step.motion?.keyframes ?? []).map((keyframe, keyframeIndex) => (
               <button
-                key={`${step.id}-keyframe-${keyframeIndex}`}
                 type="button"
-                aria-label={`Keyframe ${keyframeIndex + 1} of step ${index + 1} at ${keyframe.atMs} ms`}
-                title="Drag to move, arrow keys to nudge, Delete to remove"
-                className="absolute bottom-0.5 z-10 h-3 w-3 -translate-x-1/2 cursor-ew-resize rounded-sm border border-canvas bg-accent shadow hover:bg-warning focus:outline-none focus-visible:ring-2 focus-visible:ring-warning"
-                style={{
-                  left: `${keyframeTrackPercent(starts, index, keyframe.atMs, totalMs)}%`,
-                }}
-                onClick={(event) => event.stopPropagation()}
-                onPointerDown={(event) => beginKeyframeDrag(event, index, keyframeIndex)}
-                onPointerMove={moveKeyframeDrag}
-                onPointerUp={endKeyframeDrag}
-                onPointerCancel={endKeyframeDrag}
-                onKeyDown={(event) => onKeyframeKey(event, index, keyframeIndex)}
+                className={sceneControlButton}
+                aria-label={`Move segment ${activeScene.label} later`}
+                title="Move this scene later"
+                disabled={selectedScene >= scenes.length - 1}
+                onClick={() => moveSelectedScene(1)}
+              >
+                →
+              </button>
+              <button
+                type="button"
+                className={sceneControlButton}
+                aria-label={`Shorten segment ${activeScene.label} hold by ${SCENE_TRIM_STEP_MS} ms`}
+                title="Shorten only this scene's trailing hold"
+                disabled={!canShortenScene}
+                onClick={() => trimSelectedScene(-SCENE_TRIM_STEP_MS)}
+              >
+                −{SCENE_TRIM_STEP_MS} ms
+              </button>
+              <button
+                type="button"
+                className={sceneControlButton}
+                aria-label={`Extend segment ${activeScene.label} hold by ${SCENE_TRIM_STEP_MS} ms`}
+                title="Extend only this scene's trailing hold"
+                disabled={!canExtendScene}
+                onClick={() => trimSelectedScene(SCENE_TRIM_STEP_MS)}
+              >
+                +{SCENE_TRIM_STEP_MS} ms
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      <div className="overflow-x-auto">
+        <div className="grid min-w-full gap-2" style={{ width: `${zoom * 100}%` }}>
+          {scenes.length > 0 && (
+            <div
+              role="group"
+              aria-label="Story segments and chapters lane"
+              className="relative flex h-10 min-w-full overflow-hidden rounded bg-surface"
+            >
+              {scenes.map((scene, sceneIndex) => {
+                const isActive = selectedScene === sceneIndex;
+                return (
+                  <button
+                    key={`${scene.label}-${scene.startIndex}-${sceneIndex}`}
+                    type="button"
+                    aria-label={`Segment ${scene.label}: steps ${scene.startIndex + 1}-${scene.endIndex + 1}, ${formatTime(scene.durationMs)}`}
+                    aria-pressed={isActive}
+                    title={`${scene.label} · ${formatTime(scene.durationMs)}`}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onSelect(scene.startIndex);
+                    }}
+                    className={`relative h-full min-w-0 overflow-hidden border-r border-canvas px-1.5 text-left text-white transition-opacity ${
+                      isActive
+                        ? 'opacity-100 ring-2 ring-inset ring-accent'
+                        : 'opacity-80 hover:opacity-95'
+                    }`}
+                    style={{
+                      width: `${(scene.durationMs / totalMs) * 100}%`,
+                      backgroundColor: sceneColor(scene.scene ?? undefined),
+                    }}
+                  >
+                    <span className="block truncate pt-0.5 text-[10px] font-semibold uppercase tracking-wide">
+                      {scene.label}
+                    </span>
+                    <span className="block truncate font-mono text-[10px] text-white/85">
+                      {formatTime(scene.durationMs)}
+                    </span>
+                  </button>
+                );
+              })}
+              {chapters.map((chapter) => (
+                <span
+                  key={`chapter-marker-${chapter.id}`}
+                  role="img"
+                  aria-label={`Chapter marker: ${chapter.text?.trim() || 'Chapter'}`}
+                  title={`Chapter: ${chapter.text?.trim() || 'Chapter'}`}
+                  className="pointer-events-none absolute inset-y-0 z-10 w-0.5 bg-warning shadow-[0_0_4px_var(--playhead-glow)]"
+                  style={{
+                    left: `${Math.min(100, Math.max(0, (chapter.startMs / totalMs) * 100))}%`,
+                  }}
+                />
+              ))}
+            </div>
+          )}
+          <div
+            ref={trackRef}
+            role="group"
+            aria-label="Step timeline. Arrow keys select, Space plays, plus and minus adjust the hold. Keyframes can be dragged or nudged."
+            tabIndex={0}
+            onKeyDown={onKeyDown}
+            onClick={(event) => seekFromClientX(event.clientX)}
+            style={{ width: '100%' }}
+            className="relative flex h-14 min-w-full overflow-hidden rounded bg-sunken focus:outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
+          >
+            {steps.length === 0 && (
+              <span className="m-auto text-xs text-muted">
+                Plan or add a step to see the timeline.
+              </span>
+            )}
+            {steps.map((step, index) => {
+              const width = `${(durations[index]! / totalMs) * 100}%`;
+              const isSelected = selectedIndex === index;
+              return (
+                <button
+                  key={`${step.id}-${index}`}
+                  type="button"
+                  aria-label={`Step ${index + 1}: ${step.action}${step.scene ? ` in ${step.scene}` : ''}`}
+                  aria-pressed={isSelected}
+                  title={`${step.id} - ${step.action}${step.scene ? ` - ${step.scene}` : ''}`}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onSelect(isSelected ? null : index);
+                  }}
+                  className={`relative h-full min-w-0 border-r border-canvas text-left transition-opacity ${
+                    activeIndex === index ? 'opacity-100' : 'opacity-70 hover:opacity-90'
+                  } ${isSelected ? 'ring-2 ring-inset ring-accent' : ''}`}
+                  style={{ width, backgroundColor: sceneColor(step.scene) }}
+                >
+                  <span className="block truncate px-1 pt-1 text-[10px] font-medium uppercase tracking-wide text-white">
+                    {index + 1} {step.action}
+                  </span>
+                  {step.scene && (
+                    <span className="block truncate px-1 text-[10px] text-white/90">
+                      {step.scene}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+            {/* Keyframes live above the blocks so each is its own control: a
+            nested button inside a step button would be invalid and unreachable. */}
+            {steps.flatMap((step, index) =>
+              (step.motion?.keyframes ?? []).map((keyframe, keyframeIndex) => (
+                <button
+                  key={`${step.id}-keyframe-${keyframeIndex}`}
+                  type="button"
+                  aria-label={`Keyframe ${keyframeIndex + 1} of step ${index + 1} at ${keyframe.atMs} ms`}
+                  title="Drag to move, arrow keys to nudge, Delete to remove"
+                  className="absolute bottom-0.5 z-10 h-3 w-3 -translate-x-1/2 cursor-ew-resize rounded-sm border border-canvas bg-accent shadow hover:bg-warning focus:outline-none focus-visible:ring-2 focus-visible:ring-warning"
+                  style={{
+                    left: `${keyframeTrackPercent(starts, index, keyframe.atMs, totalMs)}%`,
+                  }}
+                  onClick={(event) => event.stopPropagation()}
+                  onPointerDown={(event) => beginKeyframeDrag(event, index, keyframeIndex)}
+                  onPointerMove={moveKeyframeDrag}
+                  onPointerUp={endKeyframeDrag}
+                  onPointerCancel={endKeyframeDrag}
+                  onKeyDown={(event) => onKeyframeKey(event, index, keyframeIndex)}
+                />
+              )),
+            )}
+            {steps.length > 0 && (
+              <span
+                aria-hidden
+                className="pointer-events-none absolute top-0 h-full w-0.5 bg-playhead shadow-[0_0_8px_var(--playhead-glow)]"
+                style={{ left: `${(playheadMs / totalMs) * 100}%` }}
               />
-            )),
-          )}
-          {steps.length > 0 && (
-            <span
-              aria-hidden
-              className="pointer-events-none absolute top-0 h-full w-0.5 bg-playhead shadow-[0_0_8px_var(--playhead-glow)]"
-              style={{ left: `${(playheadMs / totalMs) * 100}%` }}
-            />
-          )}
+            )}
+          </div>
         </div>
       </div>
 
@@ -458,11 +622,7 @@ export function Timeline({
                 max={5_000}
                 step={50}
                 className="min-h-8 w-28 rounded border border-line-strong bg-input px-2 text-sm text-ink focus:border-line-focus focus:outline-none"
-                value={
-                  selected.action === 'wait'
-                    ? selected.durationMs
-                    : (selected.motion?.durationMs ?? stepDuration(selected))
-                }
+                value={stepHoldMs(selected)}
                 onChange={(event) => setHold(selectedIndex, Number(event.target.value))}
               />
             </label>

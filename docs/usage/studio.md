@@ -94,6 +94,11 @@ Studio theme.
   native browser capture viewport; 720p landscape and custom sizes keep the 1920x1080 capture
   scaled into the stage. The output theme is a run option in the
   source panel; `presentation.theme` is not edited in Studio.
+- Named export presets: **Named export preset** bundles a stage shape and export container.
+  Landscape 1080p MP4, Landscape 1080p WebM, Vertical 9:16 1080p MP4, Square 1:1 1080p MP4,
+  Draft 720p MP4 and GIF 960x540 update the project stage and the Studio export format as one
+  undo entry. Browser projects set a native capture viewport for the 1080p presets; Draft 720p and
+  GIF clear it so the 1920x1080 capture is scaled into the stage.
 - Presentation elements and branding: add title/end cards, chapters, captions, lower thirds,
   callouts, highlights and numbered steps; edit their text, timing, layer, anchor, position and
   region; apply a template; and set the brand name, accent colour, typography and logo mark.
@@ -137,6 +142,11 @@ The timeline above the step list is a working editing surface, not a mockup:
 - Keyframe markers are draggable on the track and snap to a 50 ms grid inside their step; with a
   marker focused, Left/Right nudge it by 50 ms, Home/End move it to the step edges and
   Delete/Backspace remove it.
+- The **Scenes and chapters** lane groups contiguous steps by scene; steps without a scene form
+  an **Unassigned** group, and chapter elements appear as markers. Select a segment to select its
+  first step. When a segment is selected, its controls move the whole scene group earlier or
+  later, or shorten and extend the scene's trailing hold by 250 ms within the 0-5000 ms hold
+  range. Trimming changes only the last step of that scene and clamps its keyframes.
 - The presentation-element lane shows each overlay's resolved window against the same clock.
 - Edits are ordinary project edits: they mark the project dirty and are undoable.
 

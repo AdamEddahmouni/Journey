@@ -30,6 +30,7 @@ import {
   discoveryTruncationMessage,
   experimentalCompose,
   exportRun,
+  regeneratePresentationOnly,
   writeCaptionSidecar,
   FakeDesktop,
   MINIMUM_NODE_VERSION,
@@ -701,6 +702,60 @@ export function registerCommands(program: Command): void {
           ok: true,
           result: { output, ...(timings === undefined ? {} : { timings }) },
         });
+      },
+    );
+
+  program
+    .command('regenerate-presentation <run>')
+    .description('Re-render a run with edited presentation settings without recapturing')
+    .requiredOption('--project <file>', 'edited project file; its steps must match the source run')
+    .requiredOption('--out <dir>', 'exact output run directory')
+    .option('--replace', 'atomically replace an existing output directory')
+    .option('--format <format>', 'mp4 | webm | gif', 'mp4')
+    .option('--quality <quality>', 'draft | balanced | high', 'balanced')
+    .option('--json', 'print the regeneration result as JSON')
+    .action(
+      async (
+        run: string,
+        options: {
+          project: string;
+          out: string;
+          replace?: boolean;
+          format?: string;
+          quality?: string;
+          json?: boolean;
+        },
+      ) => {
+        const runDir = resolve(run);
+        if (!existsSync(runDir)) fail(`Run directory not found: ${runDir}.`);
+        const projectPath = resolve(options.project);
+        if (!existsSync(projectPath)) fail(`Project file not found: ${projectPath}.`);
+        const format = parseVideoFormat(options.format ?? 'mp4') ?? 'mp4';
+        const quality = parseQuality(options.quality ?? 'balanced') ?? 'balanced';
+        const result = await withInterruptCancellation((signal) =>
+          regeneratePresentationOnly(runDir, {
+            projectPath,
+            outDir: resolve(options.out),
+            format,
+            quality,
+            ...(options.replace === true ? { replace: true } : {}),
+            signal,
+            onProgress: (message, fraction) => {
+              if (fraction !== undefined) runtime.progress(message, fraction);
+              else if (options.json !== true) runtime.info(message);
+            },
+          }),
+        );
+        if (options.json === true) {
+          // In CI mode the envelope is the only document on stdout.
+          if (!runtime.ci) console.log(JSON.stringify(result, null, 2));
+        } else {
+          runtime.info(`Reused ${result.reusedFrames} recorded frame(s) without browser capture.`);
+          runtime.info(`Run: ${result.runDir}`);
+          runtime.info(`Video: ${result.videoPath}`);
+          runtime.info(`Provenance: ${result.provenancePath}`);
+        }
+        runtime.report('regenerate-presentation', { ok: true, result });
       },
     );
 
