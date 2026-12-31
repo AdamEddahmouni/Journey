@@ -33,7 +33,7 @@ import {
 import { isSafeFrameFileName, MAX_FRAME_TIME_MS } from '../capture/frames.js';
 import {
   composeVideo,
-  renderComposedFrame,
+  renderComposedFrames,
   THEMES,
   videoFormatFromPath,
   type ComposeResult,
@@ -855,19 +855,22 @@ export interface ExportPreviewFrameOptions {
   previewMaxSide?: number | undefined;
 }
 
-/**
- * Render one frame of an existing run with the same presentation resolution,
- * layout, motion plan, transition, overlays and brand drawing as a re-export.
- * This is the single-frame preview behind Studio's in-editor playback preview;
- * it reads run artifacts only and never starts a browser or an encoder.
- */
-export async function renderExportPreviewFrame(
-  runDirInput: string,
-  options: ExportPreviewFrameOptions,
-): Promise<RenderedCompositionFrame> {
-  if (!Number.isFinite(options.tMs) || options.tMs < 0 || options.tMs > MAX_FRAME_TIME_MS) {
+/** A batch of run-clock times rendered with one shared composition pipeline. */
+export interface ExportPreviewFramesOptions extends Omit<ExportPreviewFrameOptions, 'tMs'> {
+  timesMs: number[];
+}
+
+function assertPreviewTime(tMs: number): void {
+  if (!Number.isFinite(tMs) || tMs < 0 || tMs > MAX_FRAME_TIME_MS) {
     throw new Error('Preview time is outside the run bound.');
   }
+}
+
+/** Load the same inputs and resolved presentation for single and batch previews. */
+function preparePreviewComposition(
+  runDirInput: string,
+  options: Omit<ExportPreviewFrameOptions, 'tMs'>,
+) {
   const runDir = resolve(runDirInput);
   const timelinePath = join(runDir, 'timeline.json');
   const framesPath = join(runDir, 'frames.json');
@@ -882,13 +885,60 @@ export async function renderExportPreviewFrame(
     ...(options.presentation === undefined ? {} : { presentation: options.presentation }),
     ...(options.theme === undefined ? {} : { theme: options.theme }),
   });
+  assertSupportedStage(resolved.stage);
+  return { runDir, frames, timeline, resolved };
+}
+
+/**
+ * Render one frame of an existing run with the same presentation resolution,
+ * layout, motion plan, transition, overlays and brand drawing as a re-export.
+ * This is the single-frame preview behind Studio's in-editor playback preview;
+ * it reads run artifacts only and never starts a browser or an encoder.
+ */
+export async function renderExportPreviewFrame(
+  runDirInput: string,
+  options: ExportPreviewFrameOptions,
+): Promise<RenderedCompositionFrame> {
+  assertPreviewTime(options.tMs);
+  const { runDir, frames, timeline, resolved } = preparePreviewComposition(runDirInput, options);
   const { theme, motion, stage, appearance, elements, brand, sceneTransition, pacing } = resolved;
-  assertSupportedStage(stage);
-  return renderComposedFrame({
+  const [frame] = await renderComposedFrames({
     runDir,
     frames,
     timeline,
-    tMs: options.tMs,
+    timesMs: [options.tMs],
+    theme,
+    stage,
+    appearance,
+    ...(elements ? { elements } : {}),
+    ...(brand ? { brand } : {}),
+    ...(sceneTransition ? { transition: sceneTransition } : {}),
+    ...(options.previewMaxSide === undefined ? {} : { previewMaxSide: options.previewMaxSide }),
+    profile: motionProfileForMode(options.pace ?? 'normal', motion, pacing),
+  });
+  return frame!;
+}
+
+/**
+ * Render several frames of one run in a single request. Studio prefetches a
+ * short window on the same composition clock for smooth composed playback;
+ * one renderer serves the batch, so decoding and planning happen once.
+ */
+export async function renderExportPreviewFrames(
+  runDirInput: string,
+  options: ExportPreviewFramesOptions,
+): Promise<RenderedCompositionFrame[]> {
+  if (!Array.isArray(options.timesMs) || options.timesMs.length === 0) {
+    throw new Error('At least one preview time is required.');
+  }
+  for (const time of options.timesMs) assertPreviewTime(time);
+  const { runDir, frames, timeline, resolved } = preparePreviewComposition(runDirInput, options);
+  const { theme, motion, stage, appearance, elements, brand, sceneTransition, pacing } = resolved;
+  return renderComposedFrames({
+    runDir,
+    frames,
+    timeline,
+    timesMs: options.timesMs,
     theme,
     stage,
     appearance,

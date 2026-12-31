@@ -124,6 +124,77 @@ export function previewFrameUrl(runId: string, file: string): string {
   return `/api/runs/${encodeURIComponent(runId)}/frames/${encodeURIComponent(file)}`;
 }
 
+/** Time grid used for pre-rendered playback frames. */
+export const PREVIEW_SLOT_MS = 100;
+/** How far ahead of the playhead composed playback pre-renders. */
+export const PREVIEW_PREFETCH_WINDOW_MS = 1_200;
+/** Frames kept in the per-run preview cache before the oldest are dropped. */
+export const PREVIEW_CACHE_LIMIT = 240;
+/** Times rendered in one prefetch request (the server accepts up to 24). */
+export const PREVIEW_PREFETCH_BATCH = 8;
+
+/**
+ * Run-clock times to pre-render ahead of the playhead for smooth playback.
+ * Times sit on a fixed grid and already-cached times are skipped. The first
+ * missing slot inside the look-ahead window starts a batch that reaches a
+ * batch length further, so steady playback asks for several frames at once
+ * instead of one frame per playhead tick.
+ */
+export function previewPrefetchTimes(
+  playheadMs: number,
+  durationMs: number,
+  cachedTimes: readonly number[],
+  options: { slotMs?: number; windowMs?: number; limit?: number } = {},
+): number[] {
+  const slotMs = options.slotMs ?? PREVIEW_SLOT_MS;
+  const windowMs = options.windowMs ?? PREVIEW_PREFETCH_WINDOW_MS;
+  const limit = options.limit ?? PREVIEW_PREFETCH_BATCH;
+  if (!Number.isFinite(playheadMs) || !Number.isFinite(durationMs) || durationMs <= 0) return [];
+  const maxTime = Math.max(0, durationMs - 1);
+  const start = Math.floor(Math.max(0, playheadMs) / slotMs) * slotMs;
+  const windowEnd = Math.min(maxTime, Math.max(0, playheadMs) + windowMs);
+  const cached = new Set(cachedTimes.map((time) => Math.round(time)));
+  let firstMissing: number | null = null;
+  for (let time = start; time <= windowEnd; time += slotMs) {
+    const rounded = Math.round(time);
+    if (rounded > maxTime) break;
+    if (!cached.has(rounded)) {
+      firstMissing = rounded;
+      break;
+    }
+  }
+  if (firstMissing === null) return [];
+  const horizonEnd = Math.min(
+    maxTime,
+    Math.max(windowEnd, Math.max(0, playheadMs) + windowMs + limit * slotMs),
+  );
+  const times: number[] = [];
+  for (let time = firstMissing; time <= horizonEnd && times.length < limit; time += slotMs) {
+    const rounded = Math.round(time);
+    if (rounded > maxTime) break;
+    if (!cached.has(rounded)) times.push(rounded);
+  }
+  return times;
+}
+
+/** Nearest cached frame time, preferring the earlier time on a tie. */
+export function nearestCachedPreviewTime(
+  times: readonly number[],
+  tMs: number,
+  maxDistanceMs = Number.POSITIVE_INFINITY,
+): number | null {
+  let best: number | null = null;
+  let bestDistance = Number.POSITIVE_INFINITY;
+  for (const time of times) {
+    const distance = Math.abs(time - tMs);
+    if (distance < bestDistance || (distance === bestDistance && best !== null && time < best)) {
+      best = time;
+      bestDistance = distance;
+    }
+  }
+  return best !== null && bestDistance <= maxDistanceMs ? best : null;
+}
+
 /** One applied edit shown under the preview, with its current value. */
 export interface PreviewEffect {
   key: 'transition' | 'captions' | 'camera' | 'cursor';

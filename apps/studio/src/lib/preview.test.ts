@@ -2,10 +2,12 @@ import type { Presentation } from '@journey/protocol';
 import { describe, expect, it } from 'vitest';
 import {
   linkRecordedScenes,
+  nearestCachedPreviewTime,
   nearestFrameIndex,
   nearestPreviewFrame,
   previewEffectSummary,
   previewFrameUrl,
+  previewPrefetchTimes,
   previewTimeForPlayhead,
   previewTimeForScene,
   scenePreviewFrame,
@@ -189,5 +191,48 @@ describe('previewEffectSummary', () => {
     const value = summary.find((effect) => effect.key === 'captions')?.value ?? '';
     expect(value.endsWith('…')).toBe(true);
     expect(value.length).toBeLessThanOrEqual(48);
+  });
+});
+
+describe('composed preview cache helpers', () => {
+  it('builds prefetch times on a grid, skipping cached frames and bounding the window', () => {
+    expect(previewPrefetchTimes(250, 2_000, [], { slotMs: 100, windowMs: 400, limit: 4 })).toEqual([
+      200, 300, 400, 500,
+    ]);
+    expect(
+      previewPrefetchTimes(250, 2_000, [200, 300], { slotMs: 100, windowMs: 400, limit: 4 }),
+    ).toEqual([400, 500, 600, 700]);
+    // A full window fetches the next batch once one slot inside it is missing.
+    const filled = Array.from({ length: 17 }, (_, index) => index * 100);
+    expect(
+      previewPrefetchTimes(500, 5_000, filled, { slotMs: 100, windowMs: 1_200, limit: 8 }),
+    ).toEqual([1_700, 1_800, 1_900, 2_000, 2_100, 2_200, 2_300, 2_400]);
+    const filledFurther = [
+      ...filled,
+      ...Array.from({ length: 8 }, (_, index) => 1_700 + index * 100),
+    ];
+    expect(
+      previewPrefetchTimes(600, 5_000, filledFurther, {
+        slotMs: 100,
+        windowMs: 1_200,
+        limit: 8,
+      }),
+    ).toEqual([]);
+    expect(
+      previewPrefetchTimes(1_300, 5_000, filledFurther, {
+        slotMs: 100,
+        windowMs: 1_200,
+        limit: 8,
+      }),
+    ).toEqual([2_500, 2_600, 2_700, 2_800, 2_900, 3_000, 3_100, 3_200]);
+    // The window never asks past the last renderable millisecond.
+    expect(
+      previewPrefetchTimes(950, 1_000, [], { slotMs: 100, windowMs: 1_200, limit: 10 }),
+    ).toEqual([900]);
+    expect(previewPrefetchTimes(250, 0, [])).toEqual([]);
+    expect(nearestCachedPreviewTime([100, 200, 300], 250)).toBe(200);
+    expect(nearestCachedPreviewTime([100, 200, 300], 160)).toBe(200);
+    expect(nearestCachedPreviewTime([100, 200, 300], 900, 100)).toBeNull();
+    expect(nearestCachedPreviewTime([], 10)).toBeNull();
   });
 });

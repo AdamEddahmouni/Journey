@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -5,7 +6,9 @@ import { createCanvas, loadImage } from '@napi-rs/canvas';
 import type { Presentation } from '@journey/protocol';
 import { afterAll, describe, expect, it } from 'vitest';
 import { makeRun, TEST_PRESENTATION } from '../drift/test-helpers.js';
-import { renderExportPreviewFrame } from './index.js';
+import { renderExportPreviewFrame, renderExportPreviewFrames } from './index.js';
+
+const hasFfmpeg = spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status === 0;
 
 const workspace = mkdtempSync(join(tmpdir(), 'journey-preview-frame-'));
 afterAll(() => {
@@ -331,5 +334,81 @@ describe('renderExportPreviewFrame', () => {
     await expect(
       renderExportPreviewFrame(join(workspace, 'missing-run'), { tMs: 300 }),
     ).rejects.toThrow(/no recorded timeline or frames/);
+  });
+
+  it('renders a prefetch batch with one pipeline', async () => {
+    const runDir = previewRun('caption-checks', {
+      steps: [
+        { id: 'step-001', action: 'navigate', url: 'http://app.test/' },
+        { id: 'step-002', action: 'wait', durationMs: 500 },
+      ],
+      events: [
+        { type: 'navigate', tMs: 100, url: 'http://app.test/', scene: 'Intro' },
+        { type: 'wait', tMs: 800, durationMs: 400, scene: 'Details' },
+      ],
+      endedAtMs: 1_200,
+      frames: [{ file: '001.png', tMs: 100, paint: [20, 40, 200] }],
+    });
+    const longCaption = {
+      id: 'long-cap',
+      kind: 'caption' as const,
+      text: 'A very long caption that cannot fit on one line '.repeat(4).trim(),
+      fromMs: 0,
+      durationMs: 2_000,
+    };
+    const fitsCaption = {
+      id: 'fits-cap',
+      kind: 'caption' as const,
+      text: 'Fits nicely',
+      fromMs: 600,
+      durationMs: 600,
+    };
+    const lowCaption = {
+      id: 'low-cap',
+      kind: 'caption' as const,
+      text: 'Low caption',
+      fromMs: 600,
+      durationMs: 600,
+      y: 0.99,
+    };
+    const presentation: Presentation = {
+      ...basePresentation,
+      elements: [longCaption, fitsCaption, lowCaption],
+    };
+    const batch = await renderExportPreviewFrames(runDir, {
+      timesMs: [400, 1_000],
+      presentation,
+    });
+    expect(batch.map((frame) => frame.tMs)).toEqual([400, 1_000]);
+    const both = batch[1]!;
+    const single = await renderExportPreviewFrame(runDir, { tMs: 1_000, presentation });
+    expect(both.transition).toEqual(single.transition);
+    expect(both.elements).toEqual(single.elements);
+    const batchPixels = await decode(both.image);
+    const singlePixels = await decode(single.image);
+    expect(meanAbsDiff(batchPixels.data, singlePixels.data)).toBeLessThan(1);
+  });
+
+  it('rejects empty, oversized and out-of-range prefetch batches', async () => {
+    const runDir = previewRun('invalid-batch', {
+      steps: [{ id: 'step-001', action: 'navigate', url: 'http://app.test/' }],
+      events: [{ type: 'navigate', tMs: 100, url: 'http://app.test/', scene: 'Intro' }],
+      endedAtMs: 600,
+      frames: [{ file: '001.png', tMs: 100, paint: [30, 60, 90] }],
+    });
+    await expect(renderExportPreviewFrames(runDir, { timesMs: [] })).rejects.toThrow(
+      /At least one preview time/,
+    );
+    await expect(
+      renderExportPreviewFrames(runDir, {
+        timesMs: Array.from({ length: 25 }, (_, index) => index * 10),
+      }),
+    ).rejects.toThrow(/At most 24 preview frames/);
+    await expect(renderExportPreviewFrames(runDir, { timesMs: [100, -1] })).rejects.toThrow(
+      /outside the run bound/,
+    );
+    await expect(renderExportPreviewFrames(runDir, { timesMs: [Number.NaN] })).rejects.toThrow(
+      /outside the run bound/,
+    );
   });
 });

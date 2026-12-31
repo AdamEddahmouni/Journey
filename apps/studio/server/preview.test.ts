@@ -4,7 +4,11 @@ import { join } from 'node:path';
 import type { Presentation } from '@journey/protocol';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { PreviewFrameResponse } from '../shared/types.js';
+import type {
+  PreviewFrameResponse,
+  PreviewFramesResponse,
+  RunFramesResponse,
+} from '../shared/types.js';
 import { createStudioServer } from './app.js';
 
 const host = { host: '127.0.0.1:4317' };
@@ -172,6 +176,14 @@ describe('run composed preview frame', () => {
       payload: payload as never,
     });
 
+  const post = (path: string, payload: unknown) =>
+    app.inject({
+      method: 'POST',
+      url: path,
+      headers: { ...host, 'content-type': 'application/json', 'x-journey-token': token },
+      payload: payload as never,
+    });
+
   it('returns a composed JPEG with transition, caption and frame metadata', async () => {
     const response = await preview('editable', {
       tMs: 1_000,
@@ -274,5 +286,63 @@ describe('run composed preview frame', () => {
     const missing = await preview('no-artifacts', { tMs: 300 });
     expect(missing.statusCode).toBe(422);
     expect((missing.json() as { error: string }).error).toContain('no recorded timeline or frames');
+  });
+
+  it('shares the export composition duration with the frame list', async () => {
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/runs/editable/frames',
+      headers: host,
+    });
+    expect(response.statusCode).toBe(200);
+    const frames = response.json() as RunFramesResponse;
+    // Run clock: endedAtMs 1,200 plus the 1,200 ms final hold the compositor uses.
+    expect(frames.durationMs).toBe(2_000);
+    expect(frames.compositionDurationMs).toBe(2_400);
+    // Scene spans end on the composition clock, so the last scene can be
+    // clipped and mapped without a gap before the final hold.
+    expect(frames.scenes).toEqual([
+      { scene: 'Intro', startMs: 0, endMs: 800 },
+      { scene: 'Details', startMs: 800, endMs: 2_400 },
+    ]);
+  });
+
+  it('renders a bounded prefetch batch', async () => {
+    const presentation: Presentation = {
+      ...basePresentation,
+      elements: [
+        { id: 'cap', kind: 'caption', text: 'Batch caption', fromMs: 700, durationMs: 1_400 },
+      ],
+    };
+    const response = await post('/api/runs/editable/preview-frames', {
+      timesMs: [600, 1_000],
+      presentation,
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['cache-control']).toBe('no-store');
+    const payload = response.json() as PreviewFramesResponse;
+    expect(payload.frames.map((frame) => frame.tMs)).toEqual([600, 1_000]);
+    expect(payload.frames[1]!.image.startsWith('data:image/jpeg;base64,')).toBe(true);
+    const single = await preview('editable', { tMs: 1_000, presentation });
+    const singleFrame = single.json() as PreviewFrameResponse;
+    expect(singleFrame.image).toBe(payload.frames[1]!.image);
+
+    expect(
+      (
+        await post('/api/runs/editable/preview-frames', {
+          timesMs: [],
+          presentation,
+        })
+      ).statusCode,
+    ).toBe(400);
+    expect(
+      (
+        await post('/api/runs/editable/preview-frames', {
+          timesMs: Array.from({ length: 25 }, (_, index) => index * 10),
+          presentation,
+        })
+      ).statusCode,
+    ).toBe(400);
+    expect((await post('/api/runs/absent/preview-frames', { timesMs: [10] })).statusCode).toBe(404);
   });
 });

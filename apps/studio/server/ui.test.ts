@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { FastifyInstance } from 'fastify';
-import { chromium, type Browser, type Page } from 'playwright';
+import { chromium, type Browser, type Page, type Request } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createStudioServer } from './app.js';
 
@@ -467,6 +467,129 @@ describe.skipIf(!hasUi)('Studio UI', () => {
       fromMs: 500,
       durationMs: 1500,
     });
+  }, 120_000);
+
+  it('caches and prefetches composed preview frames during playback', async () => {
+    const runId = 'run-preview-tools';
+    const runDir = join(directory, 'runs', runId);
+    mkdirSync(join(runDir, 'frames'), { recursive: true });
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAABHNCSVQICAgIfAhkiAAAAAFzUkdCAK7OHOkAAAANSURBVAiZY/jPwPAfAAUAAf+rzjaJAAAAAElFTkSuQmCC',
+      'base64',
+    );
+    writeFileSync(join(runDir, 'frames', '001.png'), png);
+    writeFileSync(join(runDir, 'frames', '002.png'), png);
+    writeFileSync(
+      join(runDir, 'frames.json'),
+      JSON.stringify([
+        { file: '001.png', tMs: 0, presentedAtMs: 0, width: 640, height: 360 },
+        { file: '002.png', tMs: 800, presentedAtMs: 800, width: 640, height: 360 },
+      ]),
+    );
+    writeFileSync(
+      join(runDir, 'timeline.json'),
+      JSON.stringify({
+        viewport: { width: 640, height: 360 },
+        endedAtMs: 1_200,
+        events: [
+          { type: 'navigate', tMs: 0, url: 'http://localhost:3000', scene: 'Intro' },
+          {
+            type: 'click',
+            tMs: 800,
+            x: 320,
+            y: 180,
+            box: { x: 300, y: 160, width: 40, height: 40 },
+            label: 'Go',
+            scene: 'Details',
+          },
+          { type: 'wait', tMs: 1_100, durationMs: 100, scene: 'Details' },
+        ],
+      }),
+    );
+    const previewProject = {
+      schemaVersion: 1,
+      name: 'Preview tools project',
+      target: { url: 'http://localhost:3000' },
+      presentation: { width: 640, height: 360, fps: 10, theme: 'dark', motion: 'smooth' },
+      steps: [
+        { id: 'step-001', action: 'navigate', url: 'http://localhost:3000', scene: 'Intro' },
+        { id: 'step-002', action: 'wait', durationMs: 700, scene: 'Details' },
+        { id: 'step-003', action: 'wait', durationMs: 500, scene: 'Details' },
+      ],
+    };
+    writeFileSync(join(runDir, 'demo.journey.json'), JSON.stringify(previewProject));
+    writeFileSync(
+      join(runDir, 'run.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        id: runId,
+        createdAt: '2026-12-30T00:00:00.000Z',
+        status: 'completed',
+        project: 'demo.journey.json',
+        video: null,
+        durationMs: 2_400,
+        frames: 2,
+        viewport: { width: 640, height: 360 },
+      }),
+    );
+
+    const requests: Array<{ timesMs?: number[] }> = [];
+    const onRequest = (request: Request) => {
+      if (request.method() !== 'POST' || !request.url().endsWith('/preview-frames')) return;
+      try {
+        const body = JSON.parse(request.postData() ?? '{}') as { timesMs?: unknown };
+        if (Array.isArray(body.timesMs)) {
+          requests.push({ timesMs: body.timesMs as number[] });
+        }
+      } catch {
+        // Ignore non-JSON requests.
+      }
+    };
+    page.on('request', onRequest);
+    try {
+      await page.goto(baseUrl);
+      await poll(() =>
+        page.getByRole('button', { name: `Open project of run ${runId}` }).count(),
+      ).toBe(1);
+      await page.getByRole('button', { name: `Open project of run ${runId}` }).click();
+      await poll(() => page.getByLabel('Project name').inputValue()).toBe('Preview tools project');
+
+      const composedImage = () =>
+        page.locator('img[aria-label="Playhead preview frame"][data-preview-kind="composed"]');
+      const range = page.getByLabel('Timeline position');
+      const setRange = async (value: number) => {
+        await range.evaluate((node, next) => {
+          const input = node as HTMLInputElement;
+          const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+          setter?.call(input, String(next));
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          input.dispatchEvent(new Event('change', { bubbles: true }));
+        }, value);
+      };
+      await poll(() => composedImage().count()).toBe(1);
+      const firstSrc = await composedImage().getAttribute('src');
+      expect(firstSrc).toMatch(/^data:image\/jpeg;base64,/);
+
+      // Scrub away, then return: the cached frame comes back without another
+      // request for time 0.
+      await setRange(2_000);
+      await poll(() => composedImage().getAttribute('src')).not.toBe(firstSrc);
+      await page.getByRole('button', { name: 'Thumbnail Intro: seek to 0:00.0' }).click();
+      await poll(() => range.inputValue()).toBe('0');
+      await poll(() => composedImage().getAttribute('src')).toBe(firstSrc);
+      expect(
+        requests.filter((entry) => entry.timesMs?.length === 1 && entry.timesMs[0] === 0).length,
+      ).toBe(1);
+
+      // Playback prefetches a window of composed frames in one batch.
+      await page.getByRole('button', { name: 'Play timeline' }).click();
+      await poll(async () => Number(await range.inputValue())).toBeGreaterThan(150);
+      await poll(() => requests.some((entry) => (entry.timesMs?.length ?? 0) > 1)).toBe(true);
+      await page.getByRole('button', { name: 'Pause timeline' }).click();
+      await poll(() => composedImage().count()).toBe(1);
+    } finally {
+      page.off('request', onRequest);
+    }
   }, 120_000);
 
   it('falls back to the recorded frame when the run cannot be composed', async () => {
