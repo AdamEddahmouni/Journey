@@ -2,8 +2,10 @@ import type { Presentation } from '@journey/protocol';
 import { describe, expect, it } from 'vitest';
 import {
   captionCheckMessages,
+  clipCleanupMessage,
   clipRangeForScene,
   clipRangeForTransition,
+  formatClipBytes,
   containRectPercent,
   exportChangeLabels,
   linkRecordedScenes,
@@ -335,5 +337,27 @@ describe('composed preview cache, clip and caption helpers', () => {
     ])[0];
     expect(edge?.severity).toBe('warning');
     expect(edge?.message).toContain('outside the title-safe area');
+  });
+
+  it('summarizes clip cleanup results in plain words', () => {
+    expect(formatClipBytes(0)).toBe('0 B');
+    expect(formatClipBytes(512)).toBe('512 B');
+    expect(formatClipBytes(1_536)).toBe('1.5 KB');
+    expect(formatClipBytes(2 * 1024 * 1024)).toBe('2.0 MB');
+    expect(clipCleanupMessage({ removed: 1, bytes: 1_536, failed: 0 })).toBe(
+      'Removed 1 clip (1.5 KB).',
+    );
+    expect(clipCleanupMessage({ removed: 2, bytes: 1_536, failed: 0 })).toBe(
+      'Removed 2 clips (1.5 KB).',
+    );
+    expect(clipCleanupMessage({ removed: 1, bytes: 512, failed: 1 })).toBe(
+      'Removed 1 clip (512 B). 1 clip could not be removed.',
+    );
+    expect(clipCleanupMessage({ removed: 0, bytes: 0, failed: 0 })).toBe(
+      'No exported clips to remove.',
+    );
+    expect(clipCleanupMessage({ removed: 0, bytes: 0, failed: 2 })).toBe(
+      '2 clips could not be removed.',
+    );
   });
 });

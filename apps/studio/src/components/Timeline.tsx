@@ -5,6 +5,7 @@ import {
   type Presentation,
   type PresentationElement,
 } from '@journey/protocol';
+import type { ClipCleanupResponse } from '@shared/types';
 import {
   useEffect,
   useMemo,
@@ -56,6 +57,7 @@ export function Timeline({
   exportFormat,
   onReExport,
   onExportClip,
+  onCleanupClips,
   exporting = false,
   exportStateKey = 0,
   runId = null,
@@ -78,6 +80,8 @@ export function Timeline({
   onReExport?: ((runId: string) => void) | undefined;
   /** Export a run-clock clip range as a short video. */
   onExportClip?: ((clip: { startMs: number; endMs: number }) => void) | undefined;
+  /** Remove exported clips for the run without touching the main video. */
+  onCleanupClips?: ((runId: string) => Promise<ClipCleanupResponse>) | undefined;
   /** True while an export job runs. */
   exporting?: boolean | undefined;
   /** Bumped when an export finishes, so the export-state check runs again. */
@@ -444,6 +448,7 @@ export function Timeline({
           exportFormat={exportFormat}
           onReExport={onReExport}
           onExportClip={onExportClip}
+          onCleanupClips={onCleanupClips}
           exporting={exporting}
           exportStateKey={exportStateKey}
           scenes={scenes}

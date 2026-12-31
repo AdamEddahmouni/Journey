@@ -518,6 +518,7 @@ describe.skipIf(!hasUi)('Studio UI', () => {
       ],
     };
     writeFileSync(join(runDir, 'demo.journey.json'), JSON.stringify(previewProject));
+    writeFileSync(join(runDir, 'clip-2026-12-29T00-00-00-000Z.mp4'), 'old clip');
     writeFileSync(
       join(runDir, 'run.json'),
       JSON.stringify({
@@ -647,6 +648,48 @@ describe.skipIf(!hasUi)('Studio UI', () => {
         video: string | null;
       };
       expect(afterClip.video).toMatch(/^export-.*\.mp4$/);
+
+      // Cleanup lists the run's clips, asks once, then removes only clip files.
+      const clipFile = (clipSrc ?? '').split('/').pop() ?? '';
+      expect(clipFile).toMatch(/^clip-.+\.mp4$/);
+      const cleanup = page.getByRole('group', { name: 'Exported clip cleanup' });
+      const cleanupButton = page.getByRole('button', {
+        name: `Clean up exported clips for run ${runId}`,
+      });
+      await poll(() => cleanupButton.count()).toBe(1);
+      await poll(async () => (await cleanupButton.textContent()) ?? '').toContain(
+        'Clean up clips (2)',
+      );
+      const manifestBeforeCleanup = readFileSync(join(runDir, 'run.json'), 'utf8');
+      const mainVideoPath = join(runDir, afterClip.video ?? '');
+      const mainVideoBefore = readFileSync(mainVideoPath);
+      await cleanupButton.click();
+      await poll(async () => (await cleanup.textContent()) ?? '').toContain(
+        'Remove 2 exported clips (',
+      );
+      expect(await cleanup.textContent()).toContain('The main video and export record stay.');
+      // The safer choice gets focus, and Keep returns focus to the button.
+      const keepButton = cleanup.getByRole('button', { name: 'Keep' });
+      await poll(async () => keepButton.evaluate((node) => node === document.activeElement)).toBe(
+        true,
+      );
+      await keepButton.click();
+      await poll(() => cleanupButton.count()).toBe(1);
+      await poll(async () =>
+        cleanupButton.evaluate((node) => node === document.activeElement),
+      ).toBe(true);
+      expect(existsSync(join(runDir, 'clip-2026-12-29T00-00-00-000Z.mp4'))).toBe(true);
+      await cleanupButton.click();
+      await poll(async () => cleanup.getByRole('button', { name: 'Remove clips' }).count()).toBe(1);
+      await cleanup.getByRole('button', { name: 'Remove clips' }).click();
+      await poll(() => existsSync(join(runDir, 'clip-2026-12-29T00-00-00-000Z.mp4'))).toBe(false);
+      await poll(() => existsSync(join(runDir, clipFile))).toBe(false);
+      expect(existsSync(mainVideoPath)).toBe(true);
+      expect(readFileSync(mainVideoPath)).toEqual(mainVideoBefore);
+      expect(readFileSync(join(runDir, 'run.json'), 'utf8')).toBe(manifestBeforeCleanup);
+      await poll(() => video.count()).toBe(0);
+      await poll(async () => (await cleanup.textContent()) ?? '').toContain('Removed 2 clips');
+      await poll(() => cleanupButton.count()).toBe(0);
 
       // Caption checks report truncated text and clear when it fits.
       await page.getByRole('button', { name: 'Thumbnail Intro: seek to 0:00.0' }).click();
