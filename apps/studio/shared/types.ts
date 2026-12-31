@@ -17,7 +17,7 @@ import type {
   RunFailure,
   VisualComparison,
 } from '@journey/core';
-import type { AnyJourneyProject, JourneyProject } from '@journey/protocol';
+import type { AnyJourneyProject, JourneyProject, Presentation } from '@journey/protocol';
 
 export interface CapabilityStatus {
   ready: boolean;
@@ -191,10 +191,27 @@ export interface ExportRequest {
   /** Container for the re-export; MP4 when omitted. */
   format?: 'mp4' | 'webm' | 'gif' | undefined;
   fps?: number | undefined;
+  /** Complete presentation override applied without recapturing the run. */
+  presentation?: Presentation | undefined;
 }
 
 export interface ExportResponse {
   jobId: string;
+}
+
+/** A scene span derived from recorded timeline event labels. */
+export interface RecordedSceneSpan {
+  scene: string | null;
+  startMs: number;
+  endMs: number;
+}
+
+/** Recorded frames available for timeline preview and scene thumbnails. */
+export interface RunFramesResponse {
+  durationMs: number;
+  frames: Array<{ file: string; tMs: number }>;
+  /** Recorded scene spans present only when timeline events carry scene labels. */
+  scenes?: RecordedSceneSpan[];
 }
 
 export interface ApiError {

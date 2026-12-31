@@ -102,6 +102,16 @@ export function RunsPanel({
                 >
                   Export
                 </button>
+                {!run.failure && run.source !== 'desktop' && (
+                  <button
+                    type="button"
+                    aria-label={`Open project of run ${run.id}`}
+                    className={secondaryButton}
+                    onClick={() => onOpenProject(run.id)}
+                  >
+                    Project
+                  </button>
+                )}
               </div>
               {run.failure && run.recovery && (
                 <RunFailureDetails
