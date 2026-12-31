@@ -1,4 +1,8 @@
-import { DEFAULT_PRESENTATION, type JourneyProject } from '@journey/protocol';
+import {
+  DEFAULT_PRESENTATION,
+  type JourneyProject,
+  type PresentationElement,
+} from '@journey/protocol';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
@@ -90,6 +94,20 @@ describe('PresentationElements', () => {
     expect(markup).toContain('Remove saved brand');
     expect(markup).toContain('Brand profiles stay in this browser');
     expect(markup).toContain('contrast on the dark stage');
+  });
+
+  it('disables applying a template that would exceed the element limit', () => {
+    const elements: PresentationElement[] = Array.from({ length: 39 }, (_, index) => ({
+      id: `chapter-${index}`,
+      kind: 'chapter' as const,
+      text: `Chapter ${index}`,
+    }));
+    const buttonFor = (markup: string) =>
+      markup.match(/<button[^>]*>Apply template<\/button>/)?.[0] ?? '';
+    const full = render({ ...DEFAULT_PRESENTATION, elements });
+    expect(buttonFor(full)).toContain('disabled=""');
+    expect(full).toContain('This template needs 3 element slots; 1 remains.');
+    expect(buttonFor(render(DEFAULT_PRESENTATION))).not.toContain('disabled=""');
   });
 
   it('shows logo image upload, preview and removal controls', () => {

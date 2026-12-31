@@ -58,12 +58,20 @@ export function PresentationElements({
   onChange: (patch: Partial<JourneyProject['presentation']>) => void;
 }) {
   const elements = presentation.elements ?? [];
+  // Captions have their own dedicated list editor; keeping them out of the
+  // generic rows avoids two editors for the same element.
+  const overlays = elements.filter((element) => element.kind !== 'caption');
   const brand = presentation.brand;
   const brandRef = useRef(brand);
   brandRef.current = brand;
   const [template, setTemplate] = useState(PRESENTATION_TEMPLATES[0]?.id ?? '');
   const [newKind, setNewKind] = useState<PresentationElement['kind']>('chapter');
   const [logoImageMessage, setLogoImageMessage] = useState('');
+  const selectedTemplate = PRESENTATION_TEMPLATES.find((entry) => entry.id === template);
+  const remainingSlots = Math.max(0, 40 - elements.length);
+  const templateCount = selectedTemplate?.build(title, compositionMs).length ?? 0;
+  const canApplyTemplate =
+    selectedTemplate !== undefined && templateCount > 0 && templateCount <= remainingSlots;
 
   const setElements = (next: PresentationElement[]) =>
     onChange({ elements: next.length === 0 ? undefined : next.slice(0, 40) });
@@ -76,6 +84,7 @@ export function PresentationElements({
     );
 
   const add = () => {
+    if (elements.length >= 40) return;
     const element = {
       id: newElementId(newKind),
       kind: newKind,
@@ -89,10 +98,9 @@ export function PresentationElements({
   };
 
   const applyTemplate = () => {
-    const chosen = PRESENTATION_TEMPLATES.find((entry) => entry.id === template);
-    if (!chosen) return;
+    if (!selectedTemplate || !canApplyTemplate) return;
     const existing = new Set(elements.map((element) => element.id));
-    const generated = chosen
+    const generated = selectedTemplate
       .build(title, compositionMs)
       .map((element) =>
         existing.has(element.id) ? { ...element, id: newElementId(element.kind) } : element,
@@ -165,7 +173,7 @@ export function PresentationElements({
     <div className="grid min-w-0 gap-3 rounded-md border border-line bg-surface p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-xs font-medium uppercase tracking-wide text-muted">
-          Presentation elements ({elements.length})
+          Presentation elements ({overlays.length})
         </span>
         <div className="flex flex-wrap items-center gap-2">
           <select
@@ -174,23 +182,33 @@ export function PresentationElements({
             value={newKind}
             onChange={(event) => setNewKind(event.target.value as PresentationElement['kind'])}
           >
-            {Object.entries(KIND_LABELS).map(([kind, label]) => (
-              <option key={kind} value={kind}>
-                {label}
-              </option>
-            ))}
+            {Object.entries(KIND_LABELS)
+              .filter(([kind]) => kind !== 'caption')
+              .map(([kind, label]) => (
+                <option key={kind} value={kind}>
+                  {label}
+                </option>
+              ))}
           </select>
-          <button type="button" className={smallButtonClass} onClick={add}>
+          <button
+            type="button"
+            className={smallButtonClass}
+            onClick={add}
+            disabled={elements.length >= 40}
+          >
             Add element
           </button>
         </div>
       </div>
 
-      {elements.length === 0 ? (
-        <p className="text-xs text-muted">No overlays yet. Add one, or apply a template below.</p>
+      {overlays.length === 0 ? (
+        <p className="text-xs text-muted">
+          No overlays yet. Add one, or apply a template below. Captions are edited in the caption
+          list.
+        </p>
       ) : (
         <ul className="grid gap-2">
-          {elements.map((element, index) => {
+          {overlays.map((element, index) => {
             // Fields are chosen by kind, not by which optional key happens to
             // exist: a title can always gain a subtitle and a step its text.
             const hasSubtitle =
@@ -415,7 +433,17 @@ export function PresentationElements({
             </option>
           ))}
         </select>
-        <button type="button" className={smallButtonClass} onClick={applyTemplate}>
+        <button
+          type="button"
+          className={smallButtonClass}
+          onClick={applyTemplate}
+          disabled={!canApplyTemplate}
+          title={
+            canApplyTemplate
+              ? undefined
+              : `This template needs ${templateCount} element slots; ${remainingSlots} ${remainingSlots === 1 ? 'remains' : 'remain'}.`
+          }
+        >
           Apply template
         </button>
         <span className="text-xs text-muted">
