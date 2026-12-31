@@ -20,6 +20,7 @@ import {
   wrapText,
   type DrawState,
   type StageAppearance,
+  type StageTransition,
 } from './compositor.js';
 import { stageLayout } from './layout.js';
 
@@ -167,6 +168,83 @@ function expectColor(actual: [number, number, number], expected: [number, number
     expect(actual[channel]).toBeCloseTo(expected[channel]!, -1);
   }
 }
+
+describe('scene transition rendering', () => {
+  const stage = { width: 640, height: 360 };
+  const solid = async (color: string) => {
+    const canvas = createCanvas(64, 36);
+    const context = canvas.getContext('2d');
+    context.fillStyle = color;
+    context.fillRect(0, 0, 64, 36);
+    return loadImage(canvas.toBuffer('image/png'));
+  };
+  const renderTransition = async (
+    transition: Omit<StageTransition, 'previousImage'> & {
+      previousImage: Awaited<ReturnType<typeof loadImage>> | null;
+    },
+  ) => {
+    const layout = stageLayout(stage, viewport);
+    const profile = DEFAULT_MOTION_PROFILE;
+    const canvas = createCanvas(stage.width, stage.height);
+    const context = canvas.getContext('2d');
+    drawStage(context, {
+      image: await solid('#e02020'),
+      layout,
+      viewport,
+      tMs: 0,
+      theme: THEMES.dark,
+      caption: 'example.test',
+      profile,
+      cameraKeyframes: planCamera([], viewport, profile),
+      cursorPlan: planCursor([], viewport, profile),
+      ripples: [],
+      transition,
+    });
+    return { context, layout };
+  };
+
+  it('fades from the previous scene snapshot into the current frame', async () => {
+    const previous = await solid('#2040e0');
+    const start = await renderTransition({ kind: 'fade', progress: 0, previousImage: previous });
+    const middle = await renderTransition({ kind: 'fade', progress: 0.5, previousImage: previous });
+    const end = await renderTransition({ kind: 'fade', progress: 1, previousImage: previous });
+    const at = (result: Awaited<ReturnType<typeof renderTransition>>) =>
+      pixel(
+        result.context,
+        result.layout.page.x + result.layout.page.width / 2,
+        result.layout.page.y + result.layout.page.height / 2,
+      );
+    expectColor(at(start), [32, 64, 224]);
+    const blend = at(middle);
+    expect(blend[0]).toBeGreaterThan(100);
+    expect(blend[2]).toBeGreaterThan(100);
+    expectColor(at(end), [224, 32, 32]);
+  });
+
+  it('wipes the previous scene away toward the left edge', async () => {
+    const previous = await solid('#2040e0');
+    const middle = await renderTransition({ kind: 'wipe', progress: 0.5, previousImage: previous });
+    const y = middle.layout.page.y + middle.layout.page.height / 2;
+    const left = pixel(middle.context, middle.layout.page.x + middle.layout.page.width * 0.25, y);
+    const right = pixel(middle.context, middle.layout.page.x + middle.layout.page.width * 0.75, y);
+    expectColor(left, [32, 64, 224]);
+    expectColor(right, [224, 32, 32]);
+  });
+
+  it('dips through the page backdrop at the midpoint', async () => {
+    const start = await renderTransition({ kind: 'dip', progress: 0, previousImage: null });
+    const middle = await renderTransition({ kind: 'dip', progress: 0.5, previousImage: null });
+    const at = (result: Awaited<ReturnType<typeof renderTransition>>) =>
+      pixel(
+        result.context,
+        result.layout.page.x + result.layout.page.width / 2,
+        result.layout.page.y + result.layout.page.height / 2,
+      );
+    expectColor(at(start), [224, 32, 32]);
+    // The overlay is opaque at the midpoint, matching the dark page backdrop.
+    expect(at(middle)).toEqual([15, 20, 27]);
+  });
+});
 
 describe('compositor rendering', () => {
   it('draws each viewport quadrant at its projected stage position', async () => {

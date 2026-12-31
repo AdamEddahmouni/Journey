@@ -93,7 +93,11 @@ Studio theme.
   9:16, portrait 4:5), width, height, fps and motion. Portrait and square presets set a matching
   native browser capture viewport; 720p landscape and custom sizes keep the 1920x1080 capture
   scaled into the stage. The output theme is a run option in the
-  source panel; `presentation.theme` is not edited in Studio.
+  source panel; `presentation.theme` is not edited in Studio. **Transition** selects `cut`,
+  `fade`, `dip` or `wipe` at recorded scene-label boundaries, with a duration of 100-2000 ms
+  (default 500); timelines recorded without scene labels render as a cut. **Camera framing**
+  selects adaptive, subject focus or wide context, and **Cursor pacing** selects natural, snappy
+  or deliberate. `motion: none` keeps reduced motion authoritative over pacing.
 - Named export presets: **Named export preset** bundles a stage shape and export container.
   Landscape 1080p MP4, Landscape 1080p WebM, Vertical 9:16 1080p MP4, Square 1:1 1080p MP4,
   Draft 720p MP4 and GIF 960x540 update the project stage and the Studio export format as one

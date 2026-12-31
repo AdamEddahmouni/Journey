@@ -582,6 +582,59 @@ describe('per-step motion keyframes (ADR 0004)', () => {
   });
 });
 
+describe('subject-aware camera and cursor pacing', () => {
+  const target = box(400, 260, 180, 48);
+
+  it('frames a subject tighter in subject mode and keeps more context in wide mode', () => {
+    const adaptive = motionProfileForMode('normal', 'smooth');
+    const subject = motionProfileForMode('normal', 'smooth', { camera: 'subject' });
+    const wide = motionProfileForMode('normal', 'smooth', { camera: 'wide' });
+    const adaptiveZoom = cameraForBox(target, viewport, adaptive, undefined, 'follow').zoom;
+    const subjectZoom = cameraForBox(target, viewport, subject, undefined, 'follow').zoom;
+    const wideZoom = cameraForBox(target, viewport, wide, undefined, 'follow').zoom;
+    expect(subject.cameraFraming).toBe('subject');
+    expect(wide.cameraFraming).toBe('wide');
+    expect(subjectZoom).toBeGreaterThan(adaptiveZoom);
+    expect(adaptiveZoom).toBeGreaterThan(wideZoom);
+    // Framing never crops the subject out of view.
+    for (const profile of [adaptive, subject, wide]) {
+      const camera = cameraForBox(target, viewport, profile, undefined, 'follow');
+      const halfWidth = viewport.width / (2 * camera.zoom);
+      const halfHeight = viewport.height / (2 * camera.zoom);
+      expect(target.x).toBeGreaterThanOrEqual(camera.cx - halfWidth - 1e-6);
+      expect(target.x + target.width).toBeLessThanOrEqual(camera.cx + halfWidth + 1e-6);
+      expect(target.y).toBeGreaterThanOrEqual(camera.cy - halfHeight - 1e-6);
+      expect(target.y + target.height).toBeLessThanOrEqual(camera.cy + halfHeight + 1e-6);
+    }
+  });
+
+  it('orders cursor travel with snappy, natural and deliberate pacing', () => {
+    const travel = (cursor: 'snappy' | 'natural' | 'deliberate') => {
+      const profile = motionProfileForMode('normal', 'smooth', { cursor });
+      const plan = planCursor(events, viewport, profile);
+      return plan.moves.reduce((sum, move) => sum + move.travelMs, 0);
+    };
+    const snappy = travel('snappy');
+    const natural = travel('natural');
+    const deliberate = travel('deliberate');
+    expect(snappy).toBeLessThan(natural);
+    expect(natural).toBeLessThan(deliberate);
+  });
+
+  it('keeps reduced motion authoritative over pacing choices', () => {
+    const reduced = motionProfileForMode('normal', 'none', {
+      camera: 'subject',
+      cursor: 'deliberate',
+    });
+    expect(reduced.cameraEnabled).toBe(false);
+    expect(reduced.cursorAnimated).toBe(false);
+    expect(planCamera(events, viewport, reduced)).toHaveLength(1);
+    for (const move of planCursor(events, viewport, reduced).moves) {
+      expect(move.travelMs).toBe(0);
+    }
+  });
+});
+
 describe('cinematic scenarios', () => {
   const scenarios: Array<[string, Box]> = [
     ['a small target', box(900, 500, 24, 18)],

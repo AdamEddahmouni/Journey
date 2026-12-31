@@ -17,6 +17,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { qualityMotionProfile } from './lib/quality-profile.mjs';
 
 const root = process.cwd();
 const core = (module) => pathToFileURL(join(root, 'packages', 'core', 'dist', module)).href;
@@ -61,7 +62,7 @@ const viewport = timeline.viewport;
 const stage = { width: project.presentation.width, height: project.presentation.height };
 const fps = project.presentation.fps;
 const layout = stageLayout(stage, viewport);
-const profile = motionProfileForMode('normal', project.presentation.motion);
+const profile = qualityMotionProfile(motionProfileForMode, project.presentation);
 const cameraKeyframes = applyKeyframeMotion(
   timeline.events,
   planCamera(timeline.events, viewport, profile),

@@ -17,6 +17,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { qualityMotionProfile } from './lib/quality-profile.mjs';
 
 const args = process.argv.slice(2);
 const option = (name, fallback) => {
@@ -65,7 +66,7 @@ let camera = null;
 const coreEntry = join(root, 'packages', 'core', 'dist', 'index.js');
 if (!flag('--no-camera') && existsSync(coreEntry)) {
   const core = await import(pathToFileURL(coreEntry).href);
-  const profile = core.motionProfileForMode('normal', project?.presentation?.motion ?? 'smooth');
+  const profile = qualityMotionProfile(core.motionProfileForMode, project?.presentation);
   const planned = core.applyKeyframeMotion(
     timeline.events,
     core.planCamera(timeline.events, viewport, profile),
