@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { agentActionSchema } from './agent/actions.js';
+import { desktopActionSchema } from './agent/actions.js';
 import { agentIdSchema, appIdentitySchema, timestampSchema } from './agent/primitives.js';
 import { presentationSchema } from './schema.js';
 
@@ -34,8 +34,11 @@ export const desktopProjectStepSchema = z.object({
   /** Step id; the projected action keeps its own journal id. */
   id: agentIdSchema,
   action: z.literal('desktop'),
-  /** The recorded desktop action, displayed for context; never re-executed by Studio. */
-  desktop: agentActionSchema,
+  /**
+   * The recorded desktop action, displayed for context; never re-executed by
+   * Studio. Only desktopActionSchema is accepted, so live-only kinds fail closed.
+   */
+  desktop: desktopActionSchema,
   /** Start on the recording clock, in milliseconds after idle gaps were trimmed. */
   atMs: z
     .number()

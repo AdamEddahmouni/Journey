@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+### Added
+
+- Protocol: split live and playback actions. `agentActionSchema` is the single live action union
+  and now accepts the closed terminal action schema (`command`, `type`, `key`, `resize`,
+  `waitFor`); `desktopActionSchema` is the closed four-kind playback set stored in schemaVersion 2
+  desktop projects, which reject terminal actions. Added the `journey.orchestration` execution
+  document (`kind: "orchestration"`, schemaVersion 1; ADR 0011) and terminal policy classification
+  with table tests for the A17 preconditions. Protocol only: no adapter, CLI or Studio surface
+  uses the new schemas yet.
+
 ## [0.4.0] - 2026-12-30
 
 Release candidate for the integrated browser product; untagged and unpublished. Desktop agent work remains experimental and is not part of the qualified browser surface. See [docs/release/v0.4.0.md](docs/release/v0.4.0.md).

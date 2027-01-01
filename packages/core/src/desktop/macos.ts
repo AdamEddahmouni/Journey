@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import type { AgentAction } from '@journey/protocol';
+import type { DesktopAction } from '@journey/protocol';
 import type { CommandRunner, DesktopSurface, DesktopWindow, PerformResult } from './surface.js';
 import { MACOS_HELPER } from './macos-helper.js';
 
@@ -229,7 +229,7 @@ export class MacDesktop implements DesktopSurface {
   }
 
   private async findWindow(
-    action: Extract<AgentAction, { kind: 'window' }>,
+    action: Extract<DesktopAction, { kind: 'window' }>,
   ): Promise<RawWindow | undefined> {
     const windows = await this.rawWindows();
     return windows.find(
@@ -239,7 +239,7 @@ export class MacDesktop implements DesktopSurface {
     );
   }
 
-  async perform(action: AgentAction): Promise<PerformResult> {
+  async perform(action: DesktopAction): Promise<PerformResult> {
     switch (action.kind) {
       case 'window': {
         if (action.operation === 'launch') {

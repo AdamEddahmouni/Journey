@@ -3,7 +3,7 @@ import { rmSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { AgentAction } from '@journey/protocol';
+import type { DesktopAction } from '@journey/protocol';
 import {
   frameGeometryOf,
   type ScreenFrame,
@@ -185,7 +185,7 @@ interface UiaReply {
   height?: unknown;
 }
 
-type WaitCondition = Extract<AgentAction, { kind: 'waitFor' }>['condition'];
+type WaitCondition = Extract<DesktopAction, { kind: 'waitFor' }>['condition'];
 type WindowCondition = Extract<WaitCondition, { type: 'window' }>;
 type ElementCondition = Extract<WaitCondition, { type: 'element' }>;
 
@@ -412,7 +412,7 @@ export class WindowsDesktop implements DesktopSurface {
     return front === undefined ? undefined : windowRecord(front);
   }
 
-  private async findWindow(action: Extract<AgentAction, { kind: 'window' }>) {
+  private async findWindow(action: Extract<DesktopAction, { kind: 'window' }>) {
     const windows = await this.rawWindows();
     return windows.find(
       (window) =>
@@ -449,7 +449,7 @@ export class WindowsDesktop implements DesktopSurface {
     }
   }
 
-  async perform(action: AgentAction, options: PerformOptions = {}): Promise<PerformResult> {
+  async perform(action: DesktopAction, options: PerformOptions = {}): Promise<PerformResult> {
     if (options.signal?.aborted) return { ok: false, detail: 'Cancelled before dispatch' };
     try {
       return await this.performAction(action, options);
@@ -460,7 +460,7 @@ export class WindowsDesktop implements DesktopSurface {
   }
 
   private async performAction(
-    action: AgentAction,
+    action: DesktopAction,
     options: PerformOptions,
   ): Promise<PerformResult> {
     const signal = options.signal;

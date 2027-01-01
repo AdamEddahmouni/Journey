@@ -124,6 +124,11 @@
       "section": "decisions",
       "status": "current"
     },
+    {
+      "path": "docs/decisions/0011-universal-target-contract.md",
+      "section": "decisions",
+      "status": "current"
+    },
     { "path": "docs/decisions/template.md", "section": "decisions", "status": "template" },
 
     { "path": "docs/engineering/README.md", "section": "engineering-policy", "status": "current" },

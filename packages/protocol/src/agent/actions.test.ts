@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   agentActionSchema,
+  desktopActionSchema,
   keysActionSchema,
   pointerActionSchema,
   waitForActionSchema,
@@ -165,6 +166,36 @@ describe('waitForActionSchema', () => {
   });
 });
 
+describe('desktopActionSchema', () => {
+  it('accepts the four desktop actions', () => {
+    for (const input of [
+      { kind: 'pointer', id: 'a1', gesture: { type: 'move', point: { x: 1, y: 2 } } },
+      { kind: 'keys', id: 'k1', input: { type: 'text', text: 'hello' } },
+      { kind: 'window', id: 'w1', operation: 'focus', app: 'notepad.exe' },
+      {
+        kind: 'waitFor',
+        id: 'p1',
+        condition: { type: 'window', app: 'notepad.exe' },
+        timeoutMs: 1000,
+      },
+    ]) {
+      expect(desktopActionSchema.safeParse(input).success).toBe(true);
+    }
+  });
+
+  it('rejects live-only terminal actions and unknown kinds', () => {
+    const terminalAction = {
+      kind: 'terminal',
+      id: 't1',
+      operation: 'command',
+      command: 'pnpm test',
+    };
+    expect(desktopActionSchema.safeParse(terminalAction).success).toBe(false);
+    expect(agentActionSchema.safeParse(terminalAction).success).toBe(true);
+    expect(desktopActionSchema.safeParse({ kind: 'shell', id: 'x' }).success).toBe(false);
+  });
+});
+
 describe('agentActionSchema', () => {
   it('dispatches on kind', () => {
     const parsed = agentActionSchema.parse({
@@ -173,6 +204,16 @@ describe('agentActionSchema', () => {
       gesture: { type: 'move', point: { x: 1, y: 2 } },
     });
     expect(parsed.kind).toBe('pointer');
+  });
+
+  it('accepts the terminal action kind', () => {
+    const parsed = agentActionSchema.parse({
+      kind: 'terminal',
+      id: 't1',
+      operation: 'command',
+      command: 'pnpm test',
+    });
+    expect(parsed).toMatchObject({ kind: 'terminal', operation: 'command' });
   });
 
   it('rejects an unknown kind', () => {

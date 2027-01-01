@@ -1,4 +1,4 @@
-import type { AgentAction } from '@journey/protocol';
+import type { DesktopAction } from '@journey/protocol';
 import type { TimelineEvent } from '../timeline.js';
 import type { FrameGeometry } from './surface.js';
 
@@ -22,7 +22,7 @@ export function screenPointToFrame(
  * Typed text is deliberately never copied into a timeline event.
  */
 export function desktopActionTimelineEvents(input: {
-  action: AgentAction;
+  action: DesktopAction;
   atMs: number;
   durationMs: number;
   geometry: FrameGeometry;

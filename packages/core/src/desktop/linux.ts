@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import type { AgentAction } from '@journey/protocol';
+import type { DesktopAction } from '@journey/protocol';
 import type { CommandRunner, DesktopSurface, DesktopWindow, PerformResult } from './surface.js';
 import { LINUX_HELPER } from './linux-helper.js';
 
@@ -125,7 +125,7 @@ export class LinuxDesktop implements DesktopSurface {
   }
 
   private async findWindow(
-    action: Extract<AgentAction, { kind: 'window' }>,
+    action: Extract<DesktopAction, { kind: 'window' }>,
   ): Promise<RawWindow | undefined> {
     const windows = await this.rawWindows();
     return windows.find((window) => {
@@ -135,7 +135,7 @@ export class LinuxDesktop implements DesktopSurface {
     });
   }
 
-  async perform(action: AgentAction): Promise<PerformResult> {
+  async perform(action: DesktopAction): Promise<PerformResult> {
     if (await this.onWayland()) {
       return { ok: false, detail: 'Wayland is not supported yet' };
     }

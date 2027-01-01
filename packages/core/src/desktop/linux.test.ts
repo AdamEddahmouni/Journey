@@ -1,6 +1,6 @@
 import { writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { agentActionSchema } from '@journey/protocol';
+import { desktopActionSchema } from '@journey/protocol';
 import { LINUX_HELPER } from './linux-helper.js';
 import { LinuxDesktop } from './linux.js';
 import type { CommandRunner } from './surface.js';
@@ -23,7 +23,7 @@ class FakeRunner implements CommandRunner {
   }
 }
 
-const action = (input: unknown) => agentActionSchema.parse(input);
+const action = (input: unknown) => desktopActionSchema.parse(input);
 
 const windowLines = [
   JSON.stringify({ id: '6291459', app: 'firefox', title: 'Mozilla Firefox', active: false }),

@@ -14,9 +14,11 @@ import {
   DEFAULT_PRESENTATION,
   agentSessionSchema,
   describeDesktopStep,
+  desktopActionSchema,
   desktopProjectSchema,
   type ActionJournalEntry,
   type AgentSession,
+  type DesktopAction,
   type DesktopFocus,
   type DesktopProject,
   type DesktopProjectStep,
@@ -357,6 +359,14 @@ function buildProjection(
       'Cannot project a desktop demonstration from a session with no executed actions.',
     );
   }
+  const desktopActions = new Map<string, DesktopAction>();
+  for (const entry of executed) {
+    const parsed = desktopActionSchema.safeParse(entry.action);
+    if (!parsed.success) {
+      throw new Error('Cannot project a session with non-desktop actions into a desktop project.');
+    }
+    desktopActions.set(entry.action.id, parsed.data);
+  }
 
   const meta = readRecordingMeta(options.recordingDir, warnings);
   if (meta?.sessionId !== undefined && meta.sessionId !== null && meta.sessionId !== session.id) {
@@ -451,6 +461,7 @@ function buildProjection(
   let previousScene: string | undefined;
   let previousAtMs = -1;
   for (const { entry, rawStart, rawEnd } of rawSteps) {
+    const desktop = desktopActions.get(entry.action.id)!;
     const atMs = Math.max(compact(rawStart), previousAtMs + 1);
     previousAtMs = atMs;
     const compactEnd = Math.max(atMs, compact(rawEnd));
@@ -466,7 +477,7 @@ function buildProjection(
     const stepBase: DesktopProjectStep = {
       id: entry.action.id,
       action: 'desktop',
-      desktop: entry.action,
+      desktop,
       atMs,
       holdMs,
       scene,
@@ -477,7 +488,7 @@ function buildProjection(
     stepBase.description = describeDesktopStep(stepBase).slice(0, 200);
     steps.push(stepBase);
     const stepEvents = desktopActionTimelineEvents({
-      action: entry.action,
+      action: desktop,
       atMs,
       durationMs: holdMs,
       geometry,

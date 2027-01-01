@@ -6,19 +6,19 @@ changes, and how to move a checkout or project forward.
 
 ## Support matrix
 
-| Item                       | Supported                                                                                                                                                                                              |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Node.js                    | Node.js LTS lines only: 22.13+, 24, or 26 (26 recommended). 22.13 is the floor because pnpm 11.9 requires it and ESLint 10 requires it on the 22 line. Odd-numbered Current lines are not supported.   |
-| pnpm                       | 11 or newer (`packageManager` pins 11.9.0)                                                                                                                                                             |
-| Project schema             | `schemaVersion` 1 (browser projects) and `schemaVersion` 2 (desktop projects from agent sessions; see ADR 0009)                                                                                        |
-| Browser engine             | Chromium via Playwright                                                                                                                                                                                |
-| MCP protocol revision      | `2024-11-05` (stdio, tools capability)                                                                                                                                                                 |
-| Windows 11 (x64)           | Qualified: build, tests, CLI, Studio, recording and export. See the dated historical suite evidence below.                                                                                             |
-| Linux (x64, WSL2 Ubuntu)   | Qualified when FFmpeg is available (re-qualified at the Phase 1 integration on 2026-12-16 with FFmpeg 7.0.2 and Chromium). Without FFmpeg, video export is unavailable. Native Linux is not qualified. |
-| FFmpeg                     | Required for video export, with `ffprobe` from the same distribution. Qualified with FFmpeg 9.0 (Windows) and 7.0.2 (WSL2).                                                                            |
-| macOS (x64 or arm64)       | Not qualified (no environment available)                                                                                                                                                               |
-| Windows arm64, Linux arm64 | Not qualified (no environment available; the x64 build is what is tested)                                                                                                                              |
-| 32-bit x86                 | Not qualified (no 32-bit environment available)                                                                                                                                                        |
+| Item                       | Supported                                                                                                                                                                                                                                                                 |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Node.js                    | Node.js LTS lines only: 22.13+, 24, or 26 (26 recommended). 22.13 is the floor because pnpm 11.9 requires it and ESLint 10 requires it on the 22 line. Odd-numbered Current lines are not supported.                                                                      |
+| pnpm                       | 11 or newer (`packageManager` pins 11.9.0)                                                                                                                                                                                                                                |
+| Project schema             | `schemaVersion` 1 (browser projects) and `schemaVersion` 2 (desktop projects from agent sessions; see ADR 0009). `schemaVersion` 3 is reserved for other surface recordings ([ADR 0011](../decisions/0011-universal-target-contract.md)) and rejected by current readers. |
+| Browser engine             | Chromium via Playwright                                                                                                                                                                                                                                                   |
+| MCP protocol revision      | `2024-11-05` (stdio, tools capability)                                                                                                                                                                                                                                    |
+| Windows 11 (x64)           | Qualified: build, tests, CLI, Studio, recording and export. See the dated historical suite evidence below.                                                                                                                                                                |
+| Linux (x64, WSL2 Ubuntu)   | Qualified when FFmpeg is available (re-qualified at the Phase 1 integration on 2026-12-16 with FFmpeg 7.0.2 and Chromium). Without FFmpeg, video export is unavailable. Native Linux is not qualified.                                                                    |
+| FFmpeg                     | Required for video export, with `ffprobe` from the same distribution. Qualified with FFmpeg 9.0 (Windows) and 7.0.2 (WSL2).                                                                                                                                               |
+| macOS (x64 or arm64)       | Not qualified (no environment available)                                                                                                                                                                                                                                  |
+| Windows arm64, Linux arm64 | Not qualified (no environment available; the x64 build is what is tested)                                                                                                                                                                                                 |
+| 32-bit x86                 | Not qualified (no 32-bit environment available)                                                                                                                                                                                                                           |
 
 Do not assume broader platform support than this table states. Browser automation is
 Chromium-only. Node.js support is the range declared in `engines`
@@ -40,13 +40,17 @@ Linux x64 WSL2 Ubuntu. The Phase 1 integration also ran on Node 22.13.0, 22.23.5
   as `framesBytes` and `dispatchedAtMs`, do not invalidate older files.
 - **Runs.** Older run directories can still be re-exported (`journey export <run>`), as long as
   `frames.json`, `timeline.json` and the frames exist.
-- **The closed browser action protocol.** No browser action was added or changed in v0.2.0 or v0.3.0. The desktop agent has a separate closed action set (`pointer`, `keys`, `window`, `waitFor`, ADR 0007).
+- **The closed browser action protocol.** No browser action was added or changed in v0.2.0 or v0.3.0. The desktop agent has a separate closed action set (`pointer`, `keys`, `window`, `waitFor`, ADR 0007): `desktopActionSchema` is the closed playback set stored in v2 desktop projects. `agentActionSchema` is the single live action union and also accepts the closed `terminal` action kind; v2 desktop projects reject terminal actions.
 - **Agent session documents.** Desktop agent sessions are recorded as `agent.session`
   documents, not Journey projects. They have their own schema version. A recorded session can
   be projected explicitly into a schemaVersion 2 desktop project with
   `journey session project`; the raw `agent.session` journal still never stores frames or media.
   Studio plays and exports that project from the captured frames only and never re-executes OS
   actions; re-execution remains an `agent.task` operation under the policy engine.
+- **Execution documents.** `agent.session` and `agent.task` keep their own schema versions. The
+  `journey.orchestration` execution document (`kind: "orchestration"`, schemaVersion 1,
+  [ADR 0011](../decisions/0011-universal-target-contract.md)) is defined in `@journey/protocol`;
+  it is not a Journey project, and no CLI or Studio surface consumes it yet.
 
 ## Applications
 

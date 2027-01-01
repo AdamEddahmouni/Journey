@@ -301,6 +301,21 @@ describe('desktop recording and projection (M3)', () => {
     expect(result.timeline.endedAtMs).toBe(3_200);
   });
 
+  it('rejects live terminal actions instead of projecting them into a desktop project', () => {
+    const terminalSession: AgentSession = {
+      ...recordedSession,
+      entries: [
+        {
+          action: { kind: 'terminal', id: 't1', operation: 'command', command: 'pnpm test' },
+          risk: 'consequential',
+          decision: 'allow',
+          result: 'executed',
+        },
+      ],
+    };
+    expect(() => projectSessionToDesktopProject(terminalSession)).toThrow(/non-desktop actions/);
+  });
+
   it('rejects a recording that belongs to another session', () => {
     const recordingDir = writeRawRecording('another-session');
     expect(() => projectSessionToDesktopProject(recordedSession, { recordingDir })).toThrow(

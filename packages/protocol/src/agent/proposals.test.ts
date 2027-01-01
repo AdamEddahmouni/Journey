@@ -104,8 +104,16 @@ describe('agentProposalSchema', () => {
     expect(agentActionSchema.safeParse(proposal).success).toBe(false);
   });
 
-  it('rejects an unknown kind', () => {
+  it('rejects an unknown kind and live-only terminal actions', () => {
     expect(agentProposalSchema.safeParse({ kind: 'shell', id: 'x' }).success).toBe(false);
+    expect(
+      agentProposalSchema.safeParse({
+        kind: 'terminal',
+        id: 't1',
+        operation: 'command',
+        command: 'ls',
+      }).success,
+    ).toBe(false);
   });
 
   it('strips unknown fields', () => {

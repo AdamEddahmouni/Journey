@@ -1,11 +1,11 @@
 import {
-  agentActionSchema,
   agentProposalSchema,
   agentSessionSchema,
+  desktopActionSchema,
   type ActionResult,
-  type AgentAction,
   type AgentProposal,
   type AgentSession,
+  type DesktopAction,
   type ElementQuery,
   type GroundingEvidence,
   type JournalEntry,
@@ -76,13 +76,13 @@ export interface AgentPlanner {
 export interface SessionRecorder {
   start?(now: Date): Promise<void>;
   beforeAction?(input: {
-    action: AgentAction;
+    action: DesktopAction;
     front?: DesktopWindow | undefined;
     grounding?: GroundingEvidence | undefined;
     now: Date;
   }): Promise<void>;
   afterAction?(input: {
-    action: AgentAction;
+    action: DesktopAction;
     front?: DesktopWindow | undefined;
     grounding?: GroundingEvidence | undefined;
     now: Date;
@@ -101,7 +101,7 @@ export interface RunAgentSessionOptions {
   /** Hard bound on dispatched actions; the default is 25. */
   maxActions?: number;
   /** Present a consequential action to the user. Absent means unattended. */
-  confirm?: (action: AgentAction, reasons: string[]) => Promise<boolean>;
+  confirm?: (action: DesktopAction, reasons: string[]) => Promise<boolean>;
   arbiter?: InputArbiter;
   /** Cooperative cancellation, checked before proposing and before dispatch. */
   signal?: AbortSignal;
@@ -126,7 +126,7 @@ export interface RunAgentSessionOptions {
 const DEFAULT_MAX_ACTIONS = 25;
 
 function actionEntry(input: {
-  action: AgentAction;
+  action: DesktopAction;
   front: DesktopWindow | undefined;
   policy: PolicyResult;
   result: ActionResult;
@@ -181,15 +181,18 @@ function elementTargetOf(proposal: AgentProposal): ElementTarget | undefined {
 }
 
 /** The concrete action a proposal already is, or undefined when it needs grounding. */
-function concreteActionOf(proposal: AgentProposal): AgentAction | undefined {
+function concreteActionOf(proposal: AgentProposal): DesktopAction | undefined {
   const target = elementTargetOf(proposal);
   if (target !== undefined) return undefined;
-  const validated = agentActionSchema.safeParse(proposal);
+  const validated = desktopActionSchema.safeParse(proposal);
   return validated.success ? validated.data : undefined;
 }
 
 /** Rebuild a resolved element gesture as the concrete action at the resolved point. */
-function resolvedActionOf(proposal: AgentProposal, point: GroundingPoint): AgentAction | undefined {
+function resolvedActionOf(
+  proposal: AgentProposal,
+  point: GroundingPoint,
+): DesktopAction | undefined {
   if (proposal.kind !== 'pointer') return undefined;
   const gesture = proposal.gesture;
   let concrete: unknown;
@@ -215,7 +218,7 @@ function resolvedActionOf(proposal: AgentProposal, point: GroundingPoint): Agent
       };
       break;
   }
-  const validated = agentActionSchema.safeParse(concrete);
+  const validated = desktopActionSchema.safeParse(concrete);
   return validated.success ? validated.data : undefined;
 }
 
@@ -274,7 +277,7 @@ async function readAxExcerpt(
 const UNAVAILABLE_AX_SOURCE: AxSource = { axSnapshot: async () => undefined };
 
 type ProposalResolution =
-  | { status: 'action'; action: AgentAction; grounding?: GroundingEvidence | undefined }
+  | { status: 'action'; action: DesktopAction; grounding?: GroundingEvidence | undefined }
   | { status: 'refused'; entry: JournalEntry }
   | { status: 'failed' };
 
@@ -588,7 +591,7 @@ export async function runAgentSession(options: RunAgentSessionOptions): Promise<
     }
 
     // The loop owns ids so a model cannot create duplicates or reuse one.
-    const action: AgentAction = { ...resolution.action, id: `a${index + 1}` };
+    const action: DesktopAction = { ...resolution.action, id: `a${index + 1}` };
 
     const context: PolicyContext = {
       ...(front?.app ? { app: front.app } : {}),

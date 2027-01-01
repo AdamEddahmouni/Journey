@@ -1,4 +1,4 @@
-import type { AgentAction } from '@journey/protocol';
+import type { DesktopAction } from '@journey/protocol';
 
 /** A rectangle in physical desktop pixels; the origin may be negative on a multi-monitor desktop. */
 export interface ScreenRectangle {
@@ -75,7 +75,7 @@ export interface ScreenFrame {
 export interface DesktopSurface {
   frontWindow(): Promise<DesktopWindow | undefined>;
   listWindows(): Promise<DesktopWindow[]>;
-  perform(action: AgentAction, options?: PerformOptions): Promise<PerformResult>;
+  perform(action: DesktopAction, options?: PerformOptions): Promise<PerformResult>;
   /** One frame of the screen as PNG, downscaled by the adapter's budget. */
   capture(): Promise<Buffer>;
   /**

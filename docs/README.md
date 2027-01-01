@@ -138,6 +138,7 @@ the usage guides.
 | [0008 - Second capture method for desktop perception](decisions/0008-desktop-capture-method.md)           | current  |
 | [0009 - Desktop project schema version 2](decisions/0009-desktop-project-schema.md)                       | current  |
 | [0010 - Electron desktop shell](decisions/0010-electron-desktop-shell.md)                                 | current  |
+| [0011 - Universal target contract and document versioning](decisions/0011-universal-target-contract.md)   | current  |
 | [Decision records](decisions/README.md)                                                                   | current  |
 | [NNNN - Short decision title](decisions/template.md)                                                      | template |
 
@@ -259,5 +260,5 @@ the usage guides.
 | [Example demonstration videos](../examples/videos/README.md)                       | current    |
 | [Tests](../tests/README.md)                                                        | current    |
 
-_114 documents listed, generated from [manifest.json](manifest.json). See that file for the 7 explicit exemptions._
+_115 documents listed, generated from [manifest.json](manifest.json). See that file for the 7 explicit exemptions._
 <!-- docs-catalog:end -->

@@ -1,6 +1,6 @@
 import { existsSync, writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { agentActionSchema } from '@journey/protocol';
+import { desktopActionSchema } from '@journey/protocol';
 import { MacDesktop, chordToMacKey } from './macos.js';
 import type { CommandRunner } from './surface.js';
 
@@ -21,7 +21,7 @@ const windowLines = [
   JSON.stringify({ app: 'Safari', title: 'Start Page', id: 20, frontmost: true }),
 ].join('\n');
 
-const action = (input: unknown) => agentActionSchema.parse(input);
+const action = (input: unknown) => desktopActionSchema.parse(input);
 
 describe('chordToMacKey', () => {
   it('maps named keys, characters and modifiers', () => {

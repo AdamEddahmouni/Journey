@@ -27,4 +27,13 @@ describe('decideSpeculative', () => {
       error: expect.stringMatching(/not a valid action/),
     });
   });
+
+  it('rejects a live terminal action in the desktop speculative path', () => {
+    expect(
+      decideSpeculative({ kind: 'terminal', id: 't1', operation: 'type', text: 'ls' }),
+    ).toMatchObject({
+      dispatch: false,
+      error: expect.stringMatching(/not a valid action/),
+    });
+  });
 });
