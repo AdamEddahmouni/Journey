@@ -13,8 +13,11 @@ All notable changes to this project are documented here. The format is based on 
   document (`kind: "orchestration"`, schemaVersion 1; ADR 0011) and terminal policy classification
   with table tests for the A17 preconditions. Core adds the orchestration runner (policy-checked
   terminal steps with adapter cleanup, stop/continue failure policy, no retry or reset) and a
-  deterministic fake terminal adapter. No real PTY adapter, CLI or Studio surface uses the new
-  schemas yet.
+  deterministic fake terminal adapter. The terminal redactor masks declared secrets, provider
+  keys, URLs, sensitive assignments, identifiers and local paths across streaming chunks and
+  ANSI color runs, drops OSC 52 clipboard writes, and produces a report that carries counts and
+  step ids but no values. No real PTY
+  adapter, CLI or Studio surface uses the new schemas yet.
 
 ## [0.4.0] - 2026-12-30
 
