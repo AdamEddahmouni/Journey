@@ -166,6 +166,9 @@ can never misread it.
   buffer needs trailing whitespace, a newline or a stream flush. Its `TerminalTargetAdapter`
   interface in core is a temporary terminal-only slice (capabilities, launchOrAttach, interact,
   cleanup) of the ten-operation contract; it moves behind `TargetAdapter` when the contract is
-  extracted. No recorder, renderer, CLI or Studio surface consumes the terminal target or the
-  new schemas yet, and the terminal policy rules are enforced through the shared policy engine.
-- Revisit when the first CLI or Studio consumer lands, and before any version 3 project ships.
+  extracted. `journey orchestrate <file>` is the first CLI consumer: it runs terminal steps from
+  an orchestration document through the runner, the PTY adapter and the redactor with private
+  local profile files, refuses playback steps until a CLI playback path exists, and has no Studio
+  surface. The terminal policy rules are enforced through the shared policy engine.
+- Revisit when a Studio consumer or a CLI playback path lands, and before any version 3 project
+  ships.

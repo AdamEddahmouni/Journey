@@ -20,8 +20,11 @@ All notable changes to this project are documented here. The format is based on 
   `node-pty`, loaded only when a launch starts) behind the temporary terminal adapter interface:
   it starts a new local terminal with only the profile's program, argv, cwd and explicit
   environment (attaching to an existing terminal is deferred), redacts the output stream, matches
-  `waitFor` on the redacted stream, and kills the child on cleanup. No CLI or Studio surface uses
-  the terminal adapter or the new schemas yet.
+  `waitFor` on the redacted stream, and kills the child on cleanup. `journey orchestrate <file>`
+  is the first CLI consumer: it runs terminal steps through the runner, the PTY adapter and the
+  redactor with repeatable private local profile files (`--profile`), asks for confirmation when
+  a human is present, refuses consequential input unattended, and refuses playback steps until a
+  CLI playback path exists. No Studio surface uses the terminal adapter or the new schemas yet.
 
 ## [0.4.0] - 2026-12-30
 

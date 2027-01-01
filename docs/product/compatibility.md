@@ -51,8 +51,10 @@ Linux x64 WSL2 Ubuntu. The Phase 1 integration also ran on Node 22.13.0, 22.23.5
   `journey.orchestration` execution document (`kind: "orchestration"`, schemaVersion 1,
   [ADR 0011](../decisions/0011-universal-target-contract.md)) is defined in `@journey/protocol` and
   executed by the `@journey/core` orchestration runner. It is not a Journey project. The terminal
-  target has a deterministic fake adapter and a real `node-pty` adapter in core; no CLI or Studio
-  surface consumes orchestration documents yet.
+  target has a deterministic fake adapter and a real `node-pty` adapter in core. `journey
+orchestrate <file>` runs terminal steps through the core runner, the PTY adapter and the redactor
+  using private local profile files (`--profile`); playback steps and Studio surfaces are not
+  supported yet, and PTY execution is verified on Linux only.
 
 ## Applications
 

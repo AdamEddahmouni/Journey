@@ -236,6 +236,29 @@ describe('runOrchestration', () => {
     expect(declined.adapters).toHaveLength(0);
   });
 
+  it('cancels a pending confirmation when the signal aborts', async () => {
+    const controller = new AbortController();
+    const h = makeHarness({
+      signal: controller.signal,
+      confirm: async () => {
+        controller.abort();
+        return false;
+      },
+    });
+    const result = await runOrchestration(
+      makeDoc({ steps: [terminalStep('commit', key('Enter')), playbackStep('after')] }),
+      h.options,
+    );
+    expect(result.outcome).toBe('stopped');
+    expect(result.detail).toBe('Stopped before step "commit".');
+    expect(result.steps).toMatchObject([
+      { id: 'commit', status: 'cancelled' },
+      { id: 'after', status: 'skipped' },
+    ]);
+    expect(h.calls).toEqual([]);
+    expect(h.adapters).toHaveLength(0);
+  });
+
   it('keeps type and key input outside the allowlist grant', async () => {
     const h = makeHarness({ resolveProfile: () => unattendedProfile });
     const result = await runOrchestration(

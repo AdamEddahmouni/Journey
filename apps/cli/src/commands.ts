@@ -68,7 +68,14 @@ import {
   type JourneyStep,
 } from '@journey/protocol';
 import type { Command } from 'commander';
-import { askConfirmation, CliUsageError, createRuntime, type CliRuntime } from './ci.js';
+import {
+  askConfirmation,
+  CliUsageError,
+  createRuntime,
+  formatConfirmation,
+  withInterruptCancellation,
+  type CliRuntime,
+} from './ci.js';
 import {
   buildCompletionModel,
   generateCompletion,
@@ -77,6 +84,7 @@ import {
 } from './completions.js';
 import { buildDemoProject, loadDemoTemplate, openInBrowser, startDemoServer } from './demo.js';
 import { runMcpServer } from './mcp.js';
+import { registerOrchestrateCommand } from './orchestrate.js';
 import { registerVerifyCommands } from './verify.js';
 
 /**
@@ -944,6 +952,7 @@ export function registerCommands(program: Command): void {
     .action((project?: string) => runDoctor(runtime, project));
 
   registerVerifyCommands(program, runtime);
+  registerOrchestrateCommand(program, runtime);
 
   const session = program
     .command('session')
@@ -1290,24 +1299,6 @@ async function recordFromOptions(
   return run;
 }
 
-/**
- * Ctrl+C during a recording or export aborts it through the engine's normal
- * cancellation path, so the browser closes, the encoder stops and the run
- * manifest records `cancelled` instead of leaving a half-written run behind.
- * The listeners are removed afterwards; a second Ctrl+C terminates as usual.
- */
-async function withInterruptCancellation<T>(work: (signal: AbortSignal) => Promise<T>): Promise<T> {
-  const controller = new AbortController();
-  const abort = (): void => controller.abort();
-  const signals = ['SIGINT', 'SIGTERM'] as const;
-  for (const signal of signals) process.once(signal, abort);
-  try {
-    return await work(controller.signal);
-  } finally {
-    for (const signal of signals) process.off(signal, abort);
-  }
-}
-
 function buildProject(url: string, name: string, steps: JourneyStep[]): JourneyProject {
   return projectSchema.parse({
     schemaVersion: 1,
@@ -1639,38 +1630,6 @@ interface AgentCommandOptions {
   record?: string | undefined;
   out?: string | undefined;
   json?: boolean | undefined;
-}
-
-/** How much of the action JSON the confirmation line shows before cutting it. */
-const CONFIRMATION_ACTION_LIMIT = 200;
-
-/**
- * One-line confirmation prompt: the policy's reasons, then the exact action as
- * compact JSON. The action is untrusted model output, so the JSON is bounded
- * and the kind is read defensively instead of assumed.
- */
-export function formatConfirmation(action: unknown, reasons: string[]): string {
-  const kind =
-    typeof action === 'object' &&
-    action !== null &&
-    'kind' in action &&
-    typeof action.kind === 'string'
-      ? action.kind
-      : 'action';
-  const json = compactJson(action);
-  const bounded =
-    json.length > CONFIRMATION_ACTION_LIMIT
-      ? `${json.slice(0, CONFIRMATION_ACTION_LIMIT)}...`
-      : json;
-  return `Allow ${kind} (${reasons.join('; ')}): ${bounded}`;
-}
-
-function compactJson(value: unknown): string {
-  try {
-    return JSON.stringify(value) ?? String(value);
-  } catch {
-    return String(value);
-  }
 }
 
 /**

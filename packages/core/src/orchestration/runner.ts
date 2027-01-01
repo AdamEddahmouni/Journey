@@ -258,6 +258,12 @@ export async function runOrchestration(
             confirmed = false;
           }
         }
+        if (options.signal?.aborted) {
+          record.status = 'cancelled';
+          outcome = 'stopped';
+          detail = `Stopped before step "${step.id}".`;
+          break;
+        }
         if (!confirmed) {
           if (refuseStep(record, 'The action was not confirmed.')) break;
           continue;

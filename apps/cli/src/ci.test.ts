@@ -240,6 +240,7 @@ describe('CI mode never reads stdin', () => {
         { args: ['mcp'], exitCode: EXIT_CODES.validation },
         { args: ['studio'], exitCode: EXIT_CODES.validation },
         { args: ['demo', '--serve'], exitCode: EXIT_CODES.validation },
+        { args: ['orchestrate', join(dir, 'missing.json')], exitCode: EXIT_CODES.validation },
         {
           args: [
             'agent',

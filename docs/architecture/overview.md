@@ -113,14 +113,14 @@ the [desktop agent master plan](../engineering/agent-master-plan.md) and
   - `agent` - the model gateway, computer-use adapter, grounding and projection, voice sessions,
     tasks, sharing, session manager and skill packs.
   - `terminal` - the temporary terminal target adapter contract, a deterministic fake adapter, a
-    real `node-pty` adapter for local profiles and a streaming redactor; no CLI or Studio surface
-    consumes it yet.
+    real `node-pty` adapter for local profiles and a streaming redactor; `journey orchestrate`
+    consumes the terminal steps, and no Studio surface consumes it yet.
 
 ## Apps
 
 - `apps/cli` - Commander-based `journey` command: `init`, `discover`, `plan`, `validate`,
   `preview`, `record`, `export`, `compose`, `generate`, `present`, `mcp`, `studio`, `agent`,
-  `doctor` and `session` (`save`, `clear`, `project`). Global `--ci` switches a command to an
+  `orchestrate`, `doctor` and `session` (`save`, `clear`, `project`). Global `--ci` switches a command to an
   unattended run with one JSON document on stdout and classified exit codes.
 - `apps/studio` - Studio: React/Vite UI plus a loopback-bound Fastify API (jobs with SSE
   progress, cancellation, project persistence, session listing/projection, desktop v2 editing,

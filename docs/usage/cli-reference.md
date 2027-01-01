@@ -48,6 +48,7 @@ show whether a flag is active by default.
 | `mcp`                       | Serve bounded Journey operations over MCP stdio                   |
 | `studio`                    | Launch Studio                                                     |
 | `agent <instruction>`       | Run a bounded desktop agent session (experimental)                |
+| `orchestrate <file>`        | Run terminal steps from an orchestration document                 |
 | `doctor [project]`          | Diagnose dependencies and optionally validate a project           |
 | `session save <url>`        | Sign in and save authorized browser session state                 |
 | `session clear <file>`      | Delete a saved session file (does not sign out the app)           |
@@ -731,6 +732,47 @@ resolve it; `--no-frames` disables that fallback too. A screenshot shows whateve
 leaves the machine; a click that no accessibility tree verifies needs confirmation and is denied
 when unattended. `--fake --script` exercises the loop and the policy with no model and no real
 desktop. See [agent session documents](../product/compatibility.md).
+
+## `orchestrate <file>`
+
+```text
+journey orchestrate <file> [options]
+```
+
+Runs the terminal steps of a `journey.orchestration` execution document through the core
+orchestration runner, the real PTY (pseudo-terminal) adapter and the terminal redactor. The
+document is not a Journey project and holds no program paths, environment values or secrets
+([ADR 0011](../decisions/0011-universal-target-contract.md)).
+
+Each terminal target names a private local profile. Pass each profile as its own JSON file with
+`--profile`. A file holds `id`, `program`, `args`, `cwd`, and optionally `env`, `secretEnv`, `home`,
+`temp` and `allowUnattendedCommands`. `secretEnv` lists local environment variable names: the
+adapter reads their values at launch, passes them to the child and masks them in output. Keep
+profile files local and never commit them.
+
+The policy engine runs before every step. Under `--ci` or with a piped stdin, the run is
+unattended: a `command` step runs only when it exactly matches the target's allowlist and the
+profile sets `allowUnattendedCommands: true`. In an interactive terminal, consequential input
+(`Enter`, `Ctrl+C` and similar keys) asks for confirmation. Child output is redacted with counts
+by category and step id, never values. Human output shows control characters from child output as
+escaped text; the JSON report keeps the redacted stream. `waitFor` matches literal text in the
+redacted stream, and the redactor holds a trailing word until whitespace, a newline or stream end:
+end wait text at a line break or add trailing whitespace.
+
+Playback steps are refused before step 1 because the CLI has no playback path yet. Studio has no
+surface for orchestration documents. Terminal PTY execution is tested on Linux only; Windows and
+macOS are not qualified yet.
+
+| Option             | Default | Meaning                                               |
+| ------------------ | ------- | ----------------------------------------------------- |
+| `--profile <file>` | -       | Private local terminal profile JSON file (repeatable) |
+| `--json`           | off     | Print the run report document instead of the summary  |
+
+The report carries `orchestrationId`, `outcome`, `steps` (status, bounded detail and policy
+decision for terminal steps) and one `terminals` entry per started target with the redacted
+output tail and the redaction report. A run refused only by policy denials exits with code 3; a
+failed step, declined confirmation or cleanup failure exits with code 1; invalid input exits with
+code 2. See [Exit codes](#exit-codes).
 
 ## `doctor [project]`
 
