@@ -484,6 +484,90 @@ describe('journey orchestrate', () => {
     expect(stdout).toContain('Orchestration cli-orchestration: failed');
   }, 20_000);
 
+  it('stops the run on its SIGINT handler and cleans up the terminal', async () => {
+    const dir = tempDir();
+    const profile = writeProfile(dir);
+    const doc = writeJson(
+      dir,
+      'orchestration.json',
+      makeDoc([
+        waitStep('wait-ready', 'READY-MARKER'),
+        waitStep('wait-forever', 'NEVER-ARRIVES', 10_000),
+      ]),
+    );
+    process.exitCode = 0;
+    let stdout = '';
+    let stderr = '';
+    const write = vi
+      .spyOn(process.stdout, 'write')
+      .mockImplementation((chunk: string | Uint8Array) => {
+        stdout += typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8');
+        return true;
+      });
+    const errWrite = vi
+      .spyOn(process.stderr, 'write')
+      .mockImplementation((chunk: string | Uint8Array) => {
+        stderr += typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8');
+        return true;
+      });
+    const log = vi.spyOn(console, 'log').mockImplementation((...parts: unknown[]) => {
+      stdout += `${parts.map(String).join(' ')}\n`;
+    });
+    const sigintBefore = new Set(process.listeners('SIGINT'));
+    const sigtermBefore = new Set(process.listeners('SIGTERM'));
+    let settled = false;
+    const pending = createProgram()
+      .parseAsync(['node', 'journey', 'orchestrate', doc, '--profile', profile, '--json'])
+      .then(() => {
+        settled = true;
+      });
+    try {
+      const deadline = Date.now() + 10_000;
+      while (
+        !settled &&
+        !stderr.includes('step wait-forever (terminal)') &&
+        Date.now() < deadline
+      ) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      expect(stderr).toContain('step wait-forever (terminal)');
+      const addedSigint = process
+        .listeners('SIGINT')
+        .find((listener) => !sigintBefore.has(listener));
+      const addedSigterm = process
+        .listeners('SIGTERM')
+        .find((listener) => !sigtermBefore.has(listener));
+      expect(addedSigint).toBeTypeOf('function');
+      expect(addedSigterm).toBeTypeOf('function');
+      // Invoke the command's SIGINT listener directly so the test does not
+      // trigger the test runner's own process signal handlers.
+      (addedSigint as (() => void) | undefined)?.();
+      await pending;
+    } finally {
+      log.mockRestore();
+      errWrite.mockRestore();
+      write.mockRestore();
+    }
+    expect(settled).toBe(true);
+    expect(process.listeners('SIGINT').filter((listener) => !sigintBefore.has(listener))).toEqual(
+      [],
+    );
+    expect(process.listeners('SIGTERM').filter((listener) => !sigtermBefore.has(listener))).toEqual(
+      [],
+    );
+    expect(process.exitCode).toBe(EXIT_CODES.runtime);
+    const report = JSON.parse(stdout) as RunReport & { cleanupFailed?: boolean };
+    expect(report.outcome).toBe('stopped');
+    expect(report.detail).toBe('Stopped during step "wait-forever".');
+    expect(report.cleanupFailed).toBeUndefined();
+    expect(report.steps).toMatchObject([
+      { id: 'wait-ready', status: 'executed' },
+      { id: 'wait-forever', status: 'cancelled' },
+    ]);
+    expect(report.terminals).toHaveLength(1);
+    expect(report.terminals[0]?.output).toContain('READY-MARKER');
+  }, 20_000);
+
   it('escapes terminal control sequences in live and summary output', async () => {
     const dir = tempDir();
     const profile = writeProfile(dir);
