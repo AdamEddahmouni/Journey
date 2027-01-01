@@ -50,6 +50,7 @@ export * from './target/index.js';
 export * from './desktop/windows.js';
 export * from './desktop/macos.js';
 export * from './desktop/linux.js';
+export * from './desktop/target-adapter.js';
 export * from './terminal/index.js';
 export * from './orchestration/index.js';
 export * from './agent/gateway.js';

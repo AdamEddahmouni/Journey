@@ -1,21 +1,34 @@
 /**
  * `journey orchestrate <file>` - run an orchestration document through the
  * core runner. Terminal steps use the real PTY adapter and the redactor with
- * private local profile files; playback steps use local project mappings
- * (`--project`) and the normal browser or desktop playback path, never an
- * adapter. Policy runs before every terminal step; when a human is present (a
- * TTY and no `--ci`), consequential input asks for confirmation; otherwise
- * the run is unattended and the policy refuses it. Studio has no surface for
- * this command.
+ * private local profile files; browser live steps use the browser adapter and
+ * can attach to a running browser through a local `--attach` mapping; playback
+ * steps use local project mappings (`--project`) and the normal browser or
+ * desktop playback path, never an adapter. Policy runs before every live step;
+ * when a human is present (a TTY and no `--ci`), consequential actions ask for
+ * confirmation; otherwise the run is unattended and the policy refuses them.
+ * `--dry-run` validates the document, inputs and policy without running a
+ * step. Studio has a read-only review surface and never runs this command.
  */
 import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
-import { PtyTerminalAdapter, runOrchestration } from '@journey/core';
-import type { OrchestrationStep, TerminalAction } from '@journey/protocol';
+import {
+  BrowserTargetAdapter,
+  PtyTerminalAdapter,
+  browserAttachEndpoint,
+  createSafetyPolicy,
+  runOrchestration,
+} from '@journey/core';
+import type {
+  JourneyStep,
+  OrchestrationDocument,
+  OrchestrationStep,
+  TerminalAction,
+} from '@journey/protocol';
 import type { Command } from 'commander';
 import { CliUsageError, type CliRuntime } from '../ci.js';
-import { formatConfirmation } from '../cli-helpers.js';
+import { formatConfirmation, printableLine } from '../cli-helpers.js';
 import { LiveOutput } from './live.js';
 import { loadOrchestrationDocument, loadTerminalProfiles } from './loader.js';
 import { createLocalPlayback, parseProjectMappings } from './playback.js';
@@ -32,15 +45,56 @@ export interface OrchestrateOptions {
   profile?: string[] | undefined;
   /** Local playback mappings `id=path`; repeatable, one mapping per project id. */
   project?: string[] | undefined;
+  /** Local browser attach mappings `targetId=cdpEndpoint`; repeatable. */
+  attach?: string[] | undefined;
   /** Write the JSON run report to this file. */
   out?: string | undefined;
   json?: boolean | undefined;
   headless?: boolean | undefined;
   allowConsequentialActions?: boolean | undefined;
+  dryRun?: boolean | undefined;
 }
 
 function collectRepeated(value: string, previous: string[] = []): string[] {
   return [...previous, value];
+}
+
+/**
+ * Parse local `--attach <targetId>=<cdpEndpoint>` mappings. The endpoint never
+ * enters the document or the report; it is validated here before step 1 and
+ * only kept in memory for the run.
+ */
+function parseBrowserAttachments(
+  values: readonly string[],
+  document: OrchestrationDocument,
+): Map<string, string> {
+  const attachments = new Map<string, string>();
+  for (const value of values) {
+    const separator = value.indexOf('=');
+    if (separator <= 0 || separator === value.length - 1) {
+      throw new CliUsageError('Browser attachments use <targetId>=<cdpEndpoint>.');
+    }
+    const id = value.slice(0, separator);
+    const target = document.targets.find((candidate) => candidate.id === id);
+    if (target === undefined || target.family !== 'browser') {
+      throw new CliUsageError(
+        `Attach target "${printableLine(id.slice(0, 60))}" is not a browser target in this document.`,
+      );
+    }
+    if (attachments.has(id)) {
+      throw new CliUsageError(
+        `Duplicate browser attachment for target "${printableLine(id.slice(0, 60))}".`,
+      );
+    }
+    const endpoint = browserAttachEndpoint({ cdpEndpoint: value.slice(separator + 1) });
+    if (endpoint === undefined) {
+      throw new CliUsageError(
+        `Invalid browser attach endpoint for target "${printableLine(id.slice(0, 60))}".`,
+      );
+    }
+    attachments.set(id, endpoint);
+  }
+  return attachments;
 }
 
 /**
@@ -49,7 +103,7 @@ function collectRepeated(value: string, previous: string[] = []): string[] {
  * during the steps. Ctrl+C at the prompt aborts the run through the controller.
  */
 function promptConfirmation(
-  action: TerminalAction,
+  action: TerminalAction | JourneyStep,
   reasons: string[],
   controller: AbortController,
 ): Promise<boolean> {
@@ -82,7 +136,9 @@ function promptConfirmation(
 export function registerOrchestrateCommand(program: Command, runtime: CliRuntime): void {
   program
     .command('orchestrate <file>')
-    .description('Run an orchestration document with local profiles and stored projects')
+    .description(
+      'Run terminal, browser and playback steps from an orchestration document with local inputs',
+    )
     .option(
       '--profile <file>',
       'private local terminal profile JSON file (repeatable)',
@@ -95,16 +151,27 @@ export function registerOrchestrateCommand(program: Command, runtime: CliRuntime
       collectRepeated,
       [],
     )
-    .option('--headless', 'play browser projects without a visible browser window')
+    .option(
+      '--attach <targetId>=<cdpEndpoint>',
+      'attach a browser target to a running Chrome DevTools Protocol endpoint (repeatable)',
+      collectRepeated,
+      [],
+    )
+    .option(
+      '--headless',
+      'hide browser windows for playback and live browser steps (always headless under --ci or piped stdin)',
+    )
     .option(
       '--allow-consequential-actions',
       'allow consequential actions in browser playback projects',
     )
     .option('--out <file>', 'write the JSON run report to a file')
     .option('--json', 'print the run report document')
+    .option('--dry-run', 'validate inputs and policy decisions without running any step')
     .action(async (file: string, options: OrchestrateOptions) => {
       const document = loadOrchestrationDocument(file);
       const mappings = parseProjectMappings(options.project ?? []);
+      const attachments = parseBrowserAttachments(options.attach ?? [], document);
       const profiles = loadTerminalProfiles(options.profile ?? []);
       const terminals: Array<{ targetId: string; adapter: PtyTerminalAdapter }> = [];
       // CI never prompts, and neither does a piped stdin: both run unattended.
@@ -142,6 +209,7 @@ export function registerOrchestrateCommand(program: Command, runtime: CliRuntime
             throw new CliUsageError(`The report path is a directory: ${savedReport}.`);
           }
         }
+        const dryRun = options.dryRun === true;
         const result = await runOrchestration(document, {
           playback,
           resolveProfile: (profileId) => profiles.get(profileId),
@@ -152,14 +220,33 @@ export function registerOrchestrateCommand(program: Command, runtime: CliRuntime
             terminals.push({ targetId: target.id, adapter });
             return adapter;
           },
-          onStepStart: (step: OrchestrationStep) => live.startStep(step),
+          // The runner's policy engine classifies every browser step and asks
+          // for confirmation before dispatch; the Actor runs with that decision
+          // and keeps origin containment and the sensitive-field rule.
+          createBrowserAdapter: (target) =>
+            new BrowserTargetAdapter({
+              policy: createSafetyPolicy(target.url, { allowConsequentialActions: true }),
+              actor: { postInteractionHoldMs: 0 },
+            }),
+          browserBinding: (target) => {
+            const endpoint = attachments.get(target.id);
+            if (endpoint !== undefined) {
+              return { url: target.url, attach: { cdpEndpoint: endpoint } };
+            }
+            return {
+              url: target.url,
+              ...(interactive && options.headless !== true ? { headed: true } : {}),
+            };
+          },
+          ...(dryRun ? {} : { onStepStart: (step: OrchestrationStep) => live.startStep(step) }),
           ...(interactive
             ? {
-                confirm: (action: TerminalAction, reasons: string[]) =>
+                confirm: (action: TerminalAction | JourneyStep, reasons: string[]) =>
                   promptConfirmation(action, reasons, controller),
               }
             : {}),
           signal: controller.signal,
+          dryRun,
         });
         live.flush();
         const report: OrchestrateReport = {

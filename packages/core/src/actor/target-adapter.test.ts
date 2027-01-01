@@ -1,7 +1,15 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import type { Browser, Page } from 'playwright';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { createServer as createNetServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { Browser } from 'playwright';
 import { describe, expect, it } from 'vitest';
+import {
+  fakeBrowserPage,
+  type FakePageOverrides,
+} from '../../../../tests/helpers/fake-browser-page.js';
 import { describeTargetAdapterConformance } from '../../../../tests/helpers/target-adapter-conformance.js';
 import { createSafetyPolicy } from '../safety/index.js';
 import { APPLICATION_VIEWPORT } from '../timeline.js';
@@ -11,6 +19,7 @@ import {
   BROWSER_ADAPTER_OPERATIONS,
   BrowserTargetAdapter,
   createGuardedBrowserSession,
+  openPlaywrightBrowserSession,
   type BrowserActorSession,
   type BrowserAssertion,
   type BrowserSynchronizeCondition,
@@ -21,55 +30,7 @@ import {
 const START_URL = 'http://localhost:3000/';
 const policy = createSafetyPolicy(START_URL);
 
-interface FakePageOverrides {
-  text?: string | null;
-  waitForError?: Error;
-  gotoError?: Error;
-  count?: number;
-  locatorError?: Error;
-  closed?: boolean;
-  closeDuringWaitFor?: boolean;
-  onGoto?: () => void;
-}
-
-function fakePage(overrides: FakePageOverrides = {}): {
-  page: Page;
-  gotos: string[];
-  url: () => string;
-} {
-  let currentUrl = START_URL;
-  let closed = overrides.closed === true;
-  const gotos: string[] = [];
-  const locator = {
-    count: async () => overrides.count ?? 1,
-    evaluateAll: async () => [],
-    waitFor: async () => {
-      if (overrides.closeDuringWaitFor) {
-        closed = true;
-        throw new Error('Target page closed');
-      }
-      if (overrides.waitForError) throw overrides.waitForError;
-    },
-    textContent: async () => (overrides.text === undefined ? 'Ready' : overrides.text),
-  };
-  const page = {
-    goto: async (url: string) => {
-      if (overrides.gotoError) throw overrides.gotoError;
-      gotos.push(url);
-      currentUrl = url;
-      overrides.onGoto?.();
-      return null;
-    },
-    url: () => currentUrl,
-    isClosed: () => closed,
-    waitForTimeout: async () => {},
-    getByRole: () => {
-      if (overrides.locatorError) throw overrides.locatorError;
-      return locator;
-    },
-  } as unknown as Page;
-  return { page, gotos, url: () => currentUrl };
-}
+const fakePage = (overrides: FakePageOverrides = {}) => fakeBrowserPage(overrides, START_URL);
 
 function fakeGuard(
   controller: AbortController,
@@ -228,6 +189,69 @@ describe('BrowserTargetAdapter', () => {
     expect(opens).toBe(0);
     expect(adapter.attached).toBe(false);
     await adapter.cleanup();
+  });
+
+  it('rejects invalid attach endpoints before opening a session and forwards a valid attach', async () => {
+    let opens = 0;
+    const seen: BrowserTargetBinding[] = [];
+    const adapter = new BrowserTargetAdapter({
+      policy,
+      openSession: async (target) => {
+        opens += 1;
+        seen.push(target);
+        return { page: fakePage().page, close: async () => {} };
+      },
+    });
+    for (const attach of [
+      { cdpEndpoint: 'http://user:pass@127.0.0.1:9222' },
+      { cdpEndpoint: 'http://127.0.0.1:9222/?token=1' },
+      { cdpEndpoint: 'http://127.0.0.1:9222/#frag' },
+      { cdpEndpoint: 'file:///tmp/browser' },
+      { cdpEndpoint: `http://127.0.0.1:9222/${'x'.repeat(600)}` },
+      { cdpEndpoint: '' },
+      { cdpEndpoint: 'http://127.0.0.1:9222\u0000' },
+      { cdpEndpoint: 9222 },
+      { cdpEndpoint: 'http://127.0.0.1:9222', extra: true },
+      'http://127.0.0.1:9222',
+    ]) {
+      expect(
+        await adapter.launchOrAttach({
+          url: START_URL,
+          attach: attach as unknown as { cdpEndpoint: string },
+        }),
+      ).toMatchObject({ ok: false, detail: 'The browser attach endpoint is invalid.' });
+    }
+    expect(opens).toBe(0);
+    expect(adapter.attached).toBe(false);
+    const binding: BrowserTargetBinding = {
+      url: START_URL,
+      attach: { cdpEndpoint: 'ws://127.0.0.1:9222/devtools/browser/abc' },
+    };
+    expect(await adapter.launchOrAttach(binding)).toEqual({ ok: true });
+    expect(seen).toEqual([binding]);
+    await adapter.cleanup();
+  });
+
+  it('fails closed when the binding URL leaves the approved origins', async () => {
+    const fixture = createFixture();
+    expect(await fixture.adapter.launchOrAttach({ url: 'http://evil.example/' })).toEqual({
+      ok: false,
+      detail: 'The browser target URL is outside the approved origins.',
+    });
+    expect(fixture.state()).toMatchObject({ attached: false, opens: 0, closes: 0 });
+    await fixture.adapter.cleanup();
+  });
+
+  it('openPlaywrightBrowserSession rejects an invalid attach endpoint before connecting', async () => {
+    await expect(
+      openPlaywrightBrowserSession(
+        {
+          url: START_URL,
+          attach: { cdpEndpoint: 'http://user:pass@127.0.0.1:9222' },
+        },
+        { policy },
+      ),
+    ).rejects.toThrow('The browser attach endpoint is invalid.');
   });
 
   it('forwards binding and launch options to the session opener', async () => {
@@ -600,6 +624,37 @@ function chromiumRuns(): boolean {
 
 const hasChromium = chromiumRuns();
 
+async function freePort(): Promise<number> {
+  return await new Promise<number>((resolve, reject) => {
+    const probe = createNetServer();
+    probe.once('error', reject);
+    probe.listen(0, '127.0.0.1', () => {
+      const address = probe.address();
+      if (address === null || typeof address === 'string') {
+        probe.close();
+        reject(new Error('The probe server did not expose a port.'));
+        return;
+      }
+      const { port } = address;
+      probe.close(() => resolve(port));
+    });
+  });
+}
+
+async function waitForCdp(port: number, timeoutMs: number): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const response = await fetch(`http://127.0.0.1:${port}/json/version`);
+      if (response.ok) return true;
+    } catch {
+      // The browser is still starting.
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  return false;
+}
+
 describe.skipIf(!hasChromium)('BrowserTargetAdapter real Chromium', () => {
   it('drives a page through the Actor behind TargetAdapter', async () => {
     const server = createServer((_request, response) => {
@@ -644,6 +699,86 @@ describe.skipIf(!hasChromium)('BrowserTargetAdapter real Chromium', () => {
     } finally {
       await adapter.cleanup();
       await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  }, 30_000);
+
+  it('attaches to a running browser through CDP and leaves it running after cleanup', async () => {
+    const chromePath = checkChromium().detail;
+    const cdpPort = await freePort();
+    const userData = mkdtempSync(join(tmpdir(), 'journey-cdp-'));
+    const child = spawn(
+      chromePath,
+      [
+        '--headless=new',
+        '--no-sandbox',
+        '--disable-gpu',
+        `--remote-debugging-port=${cdpPort}`,
+        `--user-data-dir=${userData}`,
+        'about:blank',
+      ],
+      { stdio: 'ignore' },
+    );
+    const server = createServer((_request, response) => {
+      response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      response.end('<!doctype html><html><body><button>Ready</button></body></html>');
+    });
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(0, '127.0.0.1', () => resolve());
+    });
+    try {
+      expect(await waitForCdp(cdpPort, 15_000)).toBe(true);
+      const address = server.address();
+      if (address === null || typeof address === 'string') {
+        throw new Error('The local test server did not expose a port.');
+      }
+      const url = `http://127.0.0.1:${address.port}/`;
+      const adapter = new BrowserTargetAdapter({
+        policy: createSafetyPolicy(url),
+        actor: { postInteractionHoldMs: 0 },
+      });
+      try {
+        expect(
+          await adapter.launchOrAttach({
+            url,
+            attach: { cdpEndpoint: `http://127.0.0.1:${cdpPort}` },
+          }),
+        ).toEqual({ ok: true });
+        expect(
+          await adapter.interact({
+            id: 'attach-navigate',
+            action: 'navigate',
+            url,
+            motion: { durationMs: 0 },
+          }),
+        ).toEqual({ ok: true });
+        expect(
+          await adapter.verifyState({
+            id: 'attach-assert',
+            action: 'assert',
+            target: { strategy: 'role', role: 'button', name: 'Ready' },
+            state: 'visible',
+            text: 'Ready',
+            motion: { durationMs: 0 },
+          }),
+        ).toEqual({ ok: true, verified: true });
+      } finally {
+        await adapter.cleanup();
+      }
+      // Cleanup disconnects and closes the adapter's context; the user's browser stays up.
+      expect(child.exitCode).toBeNull();
+      const version = await fetch(`http://127.0.0.1:${cdpPort}/json/version`);
+      expect(version.ok).toBe(true);
+    } finally {
+      if (child.exitCode === null) {
+        child.kill();
+        await Promise.race([
+          new Promise<void>((resolve) => child.once('exit', () => resolve())),
+          new Promise<void>((resolve) => setTimeout(resolve, 2_000)),
+        ]);
+      }
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      rmSync(userData, { recursive: true, force: true });
     }
   }, 30_000);
 });

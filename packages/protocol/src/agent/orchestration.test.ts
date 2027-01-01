@@ -273,6 +273,174 @@ describe('orchestrationSchema', () => {
     ).toBe(false);
   });
 
+  it('accepts browser targets and browser steps in schemaVersion 1', () => {
+    const document = {
+      ...orchestration,
+      targets: [terminalTarget, { id: 'web', family: 'browser', url: 'http://localhost:3000/' }],
+      steps: [
+        { type: 'playback', id: 'intro', project: { id: 'browser-demo', schemaVersion: 1 } },
+        {
+          type: 'terminal',
+          id: 'run-tests',
+          target: 'shell',
+          action: { operation: 'command', command: 'pnpm test' },
+        },
+        {
+          type: 'browser',
+          id: 'open',
+          target: 'web',
+          action: { action: 'navigate', url: 'http://localhost:3000/app' },
+        },
+        {
+          type: 'browser',
+          id: 'wait',
+          target: 'web',
+          action: { action: 'wait', durationMs: 100 },
+        },
+        {
+          type: 'browser',
+          id: 'check',
+          target: 'web',
+          action: {
+            action: 'assert',
+            target: { strategy: 'role', role: 'heading', name: 'Dashboard' },
+            state: 'visible',
+          },
+        },
+        {
+          type: 'browser',
+          id: 'save',
+          target: 'web',
+          action: { action: 'click', target: { strategy: 'role', role: 'button', name: 'Save' } },
+        },
+      ],
+    };
+    const parsed = orchestrationSchema.parse(document);
+    expect(parsed.targets).toHaveLength(2);
+    expect(parsed.steps).toHaveLength(6);
+    expect(parsed.steps.filter((step) => step.type === 'browser')).toHaveLength(4);
+  });
+
+  it('rejects credential-bearing browser targets and non-http URLs', () => {
+    for (const url of [
+      'http://user:secret@localhost:3000/',
+      'http://token@localhost:3000/',
+      'javascript:alert(1)',
+      'file:///tmp/page.html',
+    ]) {
+      expect(
+        orchestrationSchema.safeParse({
+          ...orchestration,
+          targets: [{ id: 'web', family: 'browser', url }],
+          steps: [
+            {
+              type: 'browser',
+              id: 'open',
+              target: 'web',
+              action: { action: 'navigate', url: 'http://localhost:3000/' },
+            },
+          ],
+        }).success,
+      ).toBe(false);
+    }
+  });
+
+  it('rejects browser navigation outside the declared target origin', () => {
+    const base = {
+      ...orchestration,
+      targets: [{ id: 'web', family: 'browser', url: 'http://localhost:3000/' }],
+    };
+    const outside = orchestrationSchema.safeParse({
+      ...base,
+      steps: [
+        {
+          type: 'browser',
+          id: 'open',
+          target: 'web',
+          action: { action: 'navigate', url: 'http://evil.example/' },
+        },
+      ],
+    });
+    expect(outside.success).toBe(false);
+    if (!outside.success) {
+      expect(outside.error.issues[0]?.path).toEqual(['steps', 0, 'action', 'url']);
+    }
+    expect(
+      orchestrationSchema.safeParse({
+        ...base,
+        steps: [
+          {
+            type: 'browser',
+            id: 'open',
+            target: 'web',
+            action: { action: 'navigate', url: 'http://localhost:3000/app' },
+          },
+        ],
+      }).success,
+    ).toBe(true);
+    expect(
+      orchestrationSchema.safeParse({
+        ...orchestration,
+        targets: [{ id: 'web', family: 'browser', url: 'https://example.test' }],
+        steps: [
+          {
+            type: 'browser',
+            id: 'open',
+            target: 'web',
+            action: { action: 'navigate', url: 'https://example.test:443/path' },
+          },
+        ],
+      }).success,
+    ).toBe(true);
+  });
+
+  it('rejects live steps that name a target of the other family', () => {
+    const browserTarget = { id: 'web', family: 'browser', url: 'http://localhost:3000/' };
+    const terminalOnBrowser = orchestrationSchema.safeParse({
+      ...orchestration,
+      targets: [browserTarget],
+      steps: [
+        { type: 'terminal', id: 'run', target: 'web', action: { operation: 'type', text: 'ls' } },
+      ],
+    });
+    expect(terminalOnBrowser.success).toBe(false);
+    if (!terminalOnBrowser.success) {
+      expect(terminalOnBrowser.error.issues[0]?.path).toEqual(['steps', 0, 'target']);
+    }
+    const browserOnTerminal = orchestrationSchema.safeParse({
+      ...orchestration,
+      steps: [
+        {
+          type: 'browser',
+          id: 'open',
+          target: 'shell',
+          action: { action: 'navigate', url: 'http://localhost:3000/' },
+        },
+      ],
+    });
+    expect(browserOnTerminal.success).toBe(false);
+    if (!browserOnTerminal.success) {
+      expect(browserOnTerminal.error.issues[0]?.path).toEqual(['steps', 0, 'target']);
+    }
+  });
+
+  it('rejects malformed browser actions', () => {
+    expect(
+      orchestrationSchema.safeParse({
+        ...orchestration,
+        targets: [{ id: 'web', family: 'browser', url: 'http://localhost:3000/' }],
+        steps: [
+          {
+            type: 'browser',
+            id: 'bad',
+            target: 'web',
+            action: { action: 'upload', path: '/etc/passwd' },
+          },
+        ],
+      }).success,
+    ).toBe(false);
+  });
+
   it('bounds the number of targets and steps', () => {
     const targets = Array.from({ length: 21 }, (_, index) => ({
       ...terminalTarget,

@@ -33,13 +33,13 @@ const CONFIRMATION_ACTION_LIMIT = 200;
  * is bounded and the kind is read defensively instead of assumed.
  */
 export function formatConfirmation(action: unknown, reasons: string[]): string {
+  const record = typeof action === 'object' && action !== null ? (action as object) : undefined;
   const kind =
-    typeof action === 'object' &&
-    action !== null &&
-    'kind' in action &&
-    typeof action.kind === 'string'
-      ? action.kind
-      : 'action';
+    record !== undefined && 'kind' in record && typeof record.kind === 'string'
+      ? record.kind
+      : record !== undefined && 'action' in record && typeof record.action === 'string'
+        ? `browser ${record.action}`
+        : 'action';
   const json = compactJson(action);
   const bounded =
     json.length > CONFIRMATION_ACTION_LIMIT

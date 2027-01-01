@@ -1,12 +1,18 @@
 import {
   safeParseOrchestration,
+  stepSchema,
   terminalActionSchema,
+  type JourneyStep,
+  type OrchestrationBrowserTarget,
   type OrchestrationProjectReference,
   type OrchestrationStep,
+  type OrchestrationTarget,
   type OrchestrationTerminalTarget,
   type TerminalAction,
 } from '@journey/protocol';
+import type { BrowserAdapter, BrowserTargetBinding } from '../actor/target-adapter.js';
 import {
+  decideBrowserPolicy,
   decidePolicy,
   terminalAllowlistIssue,
   type PolicyContext,
@@ -18,13 +24,16 @@ import type { TerminalAdapter, TerminalProfile } from '../terminal/adapter.js';
 export type OrchestrationStepStatus = 'executed' | 'failed' | 'refused' | 'skipped' | 'cancelled';
 export type OrchestrationOutcome = 'completed' | 'stopped' | 'failed';
 
+/** One live action a human may be asked to confirm: a terminal or browser action. */
+export type OrchestrationConfirmationAction = TerminalAction | JourneyStep;
+
 /** What happened to one orchestration step, in document order. */
 export interface OrchestrationStepResult {
   id: string;
   type: OrchestrationStep['type'];
   status: OrchestrationStepStatus;
   detail?: string;
-  /** Risk and policy decision for a terminal step that reached policy. */
+  /** Risk and policy decision for a live step that reached policy. */
   policy?: PolicyResult;
 }
 
@@ -33,7 +42,7 @@ export interface OrchestrationRunResult {
   orchestrationId?: string;
   outcome: OrchestrationOutcome;
   detail?: string;
-  /** True when any attached terminal adapter threw during cleanup. */
+  /** True when any attached target adapter threw during cleanup. */
   cleanupFailed?: boolean;
   steps: OrchestrationStepResult[];
 }
@@ -52,17 +61,38 @@ export interface OrchestrationRunnerOptions {
   resolveProfile(profileId: string): TerminalProfile | undefined;
   /** Create the terminal adapter for a declared target. Called only when a step needs it. */
   createAdapter(target: OrchestrationTerminalTarget, profile: TerminalProfile): TerminalAdapter;
+  /**
+   * Create the browser adapter for a declared browser target. Called only when
+   * a browser step needs it. Required when the document declares a browser
+   * target; absent means the runner refuses browser targets before step 1.
+   */
+  createBrowserAdapter?: (
+    target: OrchestrationBrowserTarget,
+    binding: BrowserTargetBinding,
+  ) => BrowserAdapter;
+  /** Binding used to launch a browser target. Defaults to `{ url: target.url }`. */
+  browserBinding?: (target: OrchestrationBrowserTarget) => BrowserTargetBinding;
   /** Present a consequential action to the user. Absent means unattended. */
-  confirm?: (action: TerminalAction, reasons: string[]) => Promise<boolean>;
+  confirm?: (action: OrchestrationConfirmationAction, reasons: string[]) => Promise<boolean>;
   /**
    * Called when the runner starts a step, before it runs or is refused. A
    * listener failure is ignored and never changes the run result.
    */
   onStepStart?: (step: OrchestrationStep, index: number) => void;
   signal?: AbortSignal;
+  /**
+   * Validate inputs and policy decisions without side effects: no playback
+   * runs, no adapter is created or called and no confirmation is requested.
+   * Steps that would run stay `skipped` with a dry-run detail; policy refusals
+   * are still recorded as `refused` and fail the run.
+   */
+  dryRun?: boolean;
 }
 
 const MAX_DETAIL_LENGTH = 300;
+
+type AttachedTarget =
+  { family: 'terminal'; adapter: TerminalAdapter } | { family: 'browser'; adapter: BrowserAdapter };
 
 function boundedDetail(value: string | undefined, fallback: string): string {
   const text = value?.trim() ?? '';
@@ -70,13 +100,24 @@ function boundedDetail(value: string | undefined, fallback: string): string {
   return text.length <= MAX_DETAIL_LENGTH ? text : `${text.slice(0, MAX_DETAIL_LENGTH - 1)}…`;
 }
 
+/** Origin of a validated http(s) target URL; undefined when unreadable. */
+function originOf(value: string): string | undefined {
+  try {
+    return new URL(value).origin;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Run one orchestration document through the policy engine and the target
  * adapter contract. Playback steps call only the injected playback path and
- * never touch an adapter. Terminal actions are classified and decided again at
- * dispatch, including the exact allowlist and secret checks. There is no
- * automatic retry and no automatic reset. Cleanup runs for every attached
- * adapter, including after failure, stop and cancellation.
+ * never touch an adapter. Live actions are classified and decided again at
+ * dispatch, including terminal allowlist and secret checks and browser origin,
+ * sensitive-field and consequential checks. There is no automatic retry and no
+ * automatic reset. Cleanup runs for every attached adapter, including after
+ * failure, stop and cancellation. With `dryRun`, inputs and policy are checked
+ * without launching adapters, playing projects or asking for confirmation.
  */
 export async function runOrchestration(
   input: unknown,
@@ -87,6 +128,7 @@ export async function runOrchestration(
     return { outcome: 'failed', detail: 'The orchestration document is invalid.', steps: [] };
   }
   const document = parsed.data;
+  const dryRun = options.dryRun === true;
   const steps: OrchestrationStepResult[] = document.steps.map((step) => ({
     id: step.id,
     type: step.type,
@@ -109,9 +151,17 @@ export async function runOrchestration(
     steps,
   });
 
-  const targets = new Map(document.targets.map((target) => [target.id, target]));
+  const targets = new Map<string, OrchestrationTarget>(
+    document.targets.map((target) => [target.id, target]),
+  );
   const profiles = new Map<string, TerminalProfile>();
   for (const target of document.targets) {
+    if (target.family === 'browser') {
+      if (options.createBrowserAdapter === undefined) {
+        return rejectBeforeStart('Browser targets are not supported by this runner.');
+      }
+      continue;
+    }
     const issue = terminalAllowlistIssue(target.allowCommands);
     if (issue !== undefined) return rejectBeforeStart(issue);
     let profile: TerminalProfile | undefined;
@@ -138,7 +188,7 @@ export async function runOrchestration(
     }
   }
 
-  const adapters = new Map<string, TerminalAdapter>();
+  const adapters = new Map<string, AttachedTarget>();
   const attachedOrder: string[] = [];
   const failedTargets = new Set<string>();
   let outcome: OrchestrationOutcome = 'completed';
@@ -161,17 +211,17 @@ export async function runOrchestration(
   };
   const cleanupAll = async (): Promise<void> => {
     for (const targetId of attachedOrder) {
-      const adapter = adapters.get(targetId);
-      if (adapter === undefined) continue;
+      const attached = adapters.get(targetId);
+      if (attached === undefined) continue;
       try {
-        await adapter.cleanup();
+        await attached.adapter.cleanup();
       } catch {
         cleanupFailed = true;
       }
     }
     if (cleanupFailed && outcome === 'completed') {
       outcome = 'failed';
-      detail = 'Terminal cleanup failed.';
+      detail = 'Target cleanup failed.';
     }
   };
 
@@ -194,6 +244,10 @@ export async function runOrchestration(
       const signalOptions = options.signal === undefined ? {} : { signal: options.signal };
 
       if (step.type === 'playback') {
+        if (dryRun) {
+          record.detail = 'Dry run: would play the stored project.';
+          continue;
+        }
         try {
           await options.playback.play(step.project, signalOptions);
           record.status = 'executed';
@@ -214,9 +268,156 @@ export async function runOrchestration(
         continue;
       }
 
+      if (step.type === 'browser') {
+        const target = targets.get(step.target);
+        if (target === undefined || target.family !== 'browser') {
+          if (refuseStep(record, 'The browser target is not bound.')) break;
+          continue;
+        }
+        const parsedStep = stepSchema.safeParse({ ...step.action, id: step.id });
+        if (!parsedStep.success) {
+          if (failStep(record, 'The browser action is invalid.')) break;
+          continue;
+        }
+        const action = parsedStep.data;
+        const approvedOrigin = originOf(target.url);
+        const policy = decideBrowserPolicy(action, {
+          approvedOrigins: approvedOrigin === undefined ? [] : [approvedOrigin],
+          unattended: options.confirm === undefined,
+        });
+        record.policy = policy;
+
+        if (options.signal?.aborted) {
+          record.status = 'cancelled';
+          outcome = 'stopped';
+          detail = `Stopped before step "${step.id}".`;
+          break;
+        }
+        if (policy.decision === 'deny') {
+          const reason =
+            policy.reasons[policy.reasons.length - 1] ?? 'The action was denied by policy.';
+          if (refuseStep(record, reason)) break;
+          continue;
+        }
+        if (dryRun) {
+          record.detail =
+            policy.decision === 'confirm'
+              ? 'Dry run: would wait for confirmation.'
+              : 'Dry run: would run.';
+          continue;
+        }
+        if (policy.decision === 'confirm') {
+          let confirmed = false;
+          if (options.confirm !== undefined) {
+            try {
+              confirmed = await options.confirm(action, policy.reasons);
+            } catch {
+              confirmed = false;
+            }
+          }
+          if (options.signal?.aborted) {
+            record.status = 'cancelled';
+            outcome = 'stopped';
+            detail = `Stopped before step "${step.id}".`;
+            break;
+          }
+          if (!confirmed) {
+            if (refuseStep(record, 'The action was not confirmed.')) break;
+            continue;
+          }
+        }
+        if (options.signal?.aborted) {
+          record.status = 'cancelled';
+          outcome = 'stopped';
+          detail = `Stopped before step "${step.id}".`;
+          break;
+        }
+
+        if (failedTargets.has(step.target)) {
+          if (failStep(record, 'The browser target did not start.')) break;
+          continue;
+        }
+        let entry = adapters.get(step.target);
+        if (entry === undefined) {
+          let created: BrowserAdapter;
+          let binding: BrowserTargetBinding;
+          try {
+            binding = options.browserBinding?.(target) ?? { url: target.url };
+            const factory = options.createBrowserAdapter;
+            if (factory === undefined) throw new Error('missing browser adapter factory');
+            created = factory(target, binding);
+          } catch {
+            failedTargets.add(step.target);
+            if (failStep(record, 'The browser adapter could not be created.')) break;
+            continue;
+          }
+          entry = { family: 'browser', adapter: created };
+          adapters.set(step.target, entry);
+          attachedOrder.push(step.target);
+          let launched: TargetResult;
+          try {
+            launched = await created.launchOrAttach(binding, signalOptions);
+          } catch {
+            launched = { ok: false };
+          }
+          if (!launched.ok) {
+            failedTargets.add(step.target);
+            if (options.signal?.aborted) {
+              record.status = 'cancelled';
+              outcome = 'stopped';
+              detail = `Stopped while starting step "${step.id}".`;
+              break;
+            }
+            const message = boundedDetail(launched.detail, 'The browser could not be started.');
+            if (failStep(record, message)) break;
+            continue;
+          }
+        }
+        if (entry.family !== 'browser') {
+          if (failStep(record, 'The browser target is not bound.')) break;
+          continue;
+        }
+        const adapter = entry.adapter;
+        let result: TargetResult;
+        try {
+          if (action.action === 'assert') {
+            const verified = await adapter.verifyState(action, signalOptions);
+            result = verified.ok
+              ? verified.verified
+                ? { ok: true }
+                : { ok: false, detail: verified.detail ?? 'The assertion did not hold.' }
+              : verified;
+          } else if (action.action === 'wait') {
+            result = await adapter.synchronize(action, signalOptions);
+          } else {
+            result = await adapter.interact(action, signalOptions);
+          }
+        } catch {
+          result = { ok: false };
+        }
+        if (!result.ok) {
+          if (options.signal?.aborted) {
+            record.status = 'cancelled';
+            outcome = 'stopped';
+            detail = `Stopped during step "${step.id}".`;
+            break;
+          }
+          const message = boundedDetail(result.detail, 'The browser action failed.');
+          if (failStep(record, message)) break;
+          continue;
+        }
+        record.status = 'executed';
+        if (options.signal?.aborted) {
+          outcome = 'stopped';
+          detail = `Stopped after step "${step.id}".`;
+          break;
+        }
+        continue;
+      }
+
       const target = targets.get(step.target);
       const profile = profiles.get(step.target);
-      if (target === undefined || profile === undefined) {
+      if (target === undefined || target.family !== 'terminal' || profile === undefined) {
         if (refuseStep(record, 'The terminal target is not bound.')) break;
         continue;
       }
@@ -255,6 +456,13 @@ export async function runOrchestration(
         if (refuseStep(record, reason)) break;
         continue;
       }
+      if (dryRun) {
+        record.detail =
+          policy.decision === 'confirm'
+            ? 'Dry run: would wait for confirmation.'
+            : 'Dry run: would run.';
+        continue;
+      }
       if (policy.decision === 'confirm') {
         let confirmed = false;
         if (options.confirm !== undefined) {
@@ -286,20 +494,22 @@ export async function runOrchestration(
         if (failStep(record, 'The terminal target did not start.')) break;
         continue;
       }
-      let adapter = adapters.get(step.target);
-      if (adapter === undefined) {
+      let entry = adapters.get(step.target);
+      if (entry === undefined) {
+        let created: TerminalAdapter;
         try {
-          adapter = options.createAdapter(target, profile);
+          created = options.createAdapter(target, profile);
         } catch {
           failedTargets.add(step.target);
           if (failStep(record, 'The terminal adapter could not be created.')) break;
           continue;
         }
-        adapters.set(step.target, adapter);
+        entry = { family: 'terminal', adapter: created };
+        adapters.set(step.target, entry);
         attachedOrder.push(step.target);
         let launched: TargetResult;
         try {
-          launched = await adapter.launchOrAttach(profile, signalOptions);
+          launched = await created.launchOrAttach(profile, signalOptions);
         } catch {
           launched = { ok: false };
         }
@@ -316,7 +526,11 @@ export async function runOrchestration(
           continue;
         }
       }
-
+      if (entry.family !== 'terminal') {
+        if (failStep(record, 'The terminal target is not bound.')) break;
+        continue;
+      }
+      const adapter = entry.adapter;
       let result: TargetResult;
       try {
         if (action.operation === 'waitFor') {
@@ -350,6 +564,10 @@ export async function runOrchestration(
     }
   } finally {
     await cleanupAll();
+  }
+
+  if (dryRun && outcome === 'completed') {
+    detail = 'Dry run: no steps were run.';
   }
 
   return {

@@ -57,16 +57,29 @@ export const BROWSER_ADAPTER_OPERATIONS = [
 ] as const satisfies readonly TargetAdapterOperation[];
 
 /**
+ * Attach to a browser that is already running through its Chrome DevTools
+ * Protocol endpoint. The adapter opens a new guarded context and page inside
+ * that browser; it never takes over existing tabs or closes the user's browser.
+ */
+export interface BrowserTargetAttach {
+  /** CDP endpoint of a running Chromium browser, for example `http://127.0.0.1:9222`. */
+  cdpEndpoint: string;
+}
+
+/**
  * Browser target binding. `url` is the declared starting URL used by `reset`.
  * Launch opens a blank page: plans and contract callers navigate explicitly
  * through an `interact` navigate step, so origin containment always runs on
- * that navigation.
+ * that navigation. With `attach`, the adapter connects to a running browser
+ * instead of launching a new one.
  */
 export interface BrowserTargetBinding {
   /** Approved http(s) starting URL for `reset`. */
   url: string;
-  /** Show a browser window when launching. Defaults to headless. */
+  /** Show a browser window when launching. Defaults to headless; ignored with `attach`. */
   headed?: boolean;
+  /** Attach to a running browser instead of launching a new one. */
+  attach?: BrowserTargetAttach;
 }
 
 /** Options the adapter passes to a browser session opener. */
@@ -93,6 +106,14 @@ export type BrowserSessionOpener = (
   target: BrowserTargetBinding,
   options: BrowserSessionOpenOptions,
 ) => Promise<BrowserActorSession>;
+
+/** Browser family behind the `TargetAdapter` contract. */
+export type BrowserAdapter = TargetAdapter<
+  BrowserTargetAction,
+  BrowserTargetBinding,
+  BrowserSynchronizeCondition,
+  BrowserAssertion
+>;
 
 export interface BrowserTargetAdapterOptions {
   /** Safety policy Actor uses for origin containment and action checks. */
@@ -193,14 +214,50 @@ export async function createGuardedBrowserSession(
 }
 
 /**
- * Default browser session opener: launch Chromium, create one guarded context
- * and return its page. The opener launches headless unless the binding asks
- * for a headed window. Launch does not navigate; `interact` navigate steps do.
+ * Validate a browser attach descriptor. The endpoint must be a plain http(s) or
+ * ws(s) URL without credentials, query or fragment, inside a bounded length
+ * and with no control characters, so secrets never enter a binding or report.
+ */
+export function browserAttachEndpoint(attach: unknown): string | undefined {
+  if (typeof attach !== 'object' || attach === null || Array.isArray(attach)) return undefined;
+  const keys = Object.keys(attach);
+  if (keys.length !== 1 || keys[0] !== 'cdpEndpoint') return undefined;
+  const endpoint = (attach as { cdpEndpoint?: unknown }).cdpEndpoint;
+  if (typeof endpoint !== 'string' || endpoint.length === 0 || endpoint.length > 500) {
+    return undefined;
+  }
+  if (/[\s\p{Cc}]/u.test(endpoint)) return undefined;
+  let url: URL;
+  try {
+    url = new URL(endpoint);
+  } catch {
+    return undefined;
+  }
+  if (!['http:', 'https:', 'ws:', 'wss:'].includes(url.protocol)) return undefined;
+  if (url.username !== '' || url.password !== '' || url.search !== '' || url.hash !== '') {
+    return undefined;
+  }
+  return endpoint;
+}
+
+/**
+ * Default browser session opener. Without `attach` it launches Chromium
+ * headless unless the binding asks for a headed window. With `attach` it
+ * connects to the running browser at the binding's CDP endpoint and opens a
+ * new guarded context and blank page there; cleanup closes that context and
+ * disconnects, leaving the user's browser running. Launch does not navigate;
+ * `interact` navigate steps do.
  */
 export async function openPlaywrightBrowserSession(
   target: BrowserTargetBinding,
   options: BrowserSessionOpenOptions,
 ): Promise<BrowserActorSession> {
+  if (target.attach !== undefined) {
+    const endpoint = browserAttachEndpoint(target.attach);
+    if (endpoint === undefined) throw new Error('The browser attach endpoint is invalid.');
+    const browser = await chromium.connectOverCDP(endpoint);
+    return createGuardedBrowserSession(browser, options);
+  }
   const browser = await chromium.launch({ headless: target.headed !== true });
   return createGuardedBrowserSession(browser, options);
 }
@@ -213,16 +270,11 @@ export async function openPlaywrightBrowserSession(
  * combined. A fresh Actor per call keeps per-call cancellation on Actor's
  * existing signal option and leaves Actor unchanged; recovery context and the
  * duration bound apply to one contract call. `launchOrAttach` launches one new
- * session (an injected opener can attach); `cleanup` closes it and is
- * idempotent. `discover`, `observe` and `capture` fail closed with a typed
- * `unsupported` result.
+ * session or, with `attach`, connects to a running browser (an injected opener
+ * can attach too); `cleanup` closes it and is idempotent. `discover`, `observe`
+ * and `capture` fail closed with a typed `unsupported` result.
  */
-export class BrowserTargetAdapter implements TargetAdapter<
-  BrowserTargetAction,
-  BrowserTargetBinding,
-  BrowserSynchronizeCondition,
-  BrowserAssertion
-> {
+export class BrowserTargetAdapter implements BrowserAdapter {
   private readonly policy: SafetyPolicy;
   private readonly openSession: BrowserSessionOpener;
   private readonly actorOptions: Pick<
@@ -291,6 +343,9 @@ export class BrowserTargetAdapter implements TargetAdapter<
     ) {
       return { ok: false, detail: 'The browser target binding is invalid.' };
     }
+    if (target.attach !== undefined && browserAttachEndpoint(target.attach) === undefined) {
+      return { ok: false, detail: 'The browser attach endpoint is invalid.' };
+    }
     const checked = stepSchema.safeParse({
       id: LAUNCH_STEP_ID,
       action: 'navigate',
@@ -298,6 +353,15 @@ export class BrowserTargetAdapter implements TargetAdapter<
     });
     if (!checked.success || checked.data.action !== 'navigate') {
       return { ok: false, detail: 'The browser target URL is invalid.' };
+    }
+    let bindingOrigin: string | undefined;
+    try {
+      bindingOrigin = new URL(checked.data.url).origin;
+    } catch {
+      bindingOrigin = undefined;
+    }
+    if (bindingOrigin === undefined || !this.policy.approvedOrigins.has(bindingOrigin)) {
+      return { ok: false, detail: 'The browser target URL is outside the approved origins.' };
     }
     const openOptions: BrowserSessionOpenOptions = {
       policy: this.policy,

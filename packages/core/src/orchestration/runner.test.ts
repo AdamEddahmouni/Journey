@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { TerminalAction, TerminalOperation } from '@journey/protocol';
+import type { JourneyStep, TerminalAction, TerminalOperation } from '@journey/protocol';
 import { unsupportedTargetOperation, type TargetResult } from '../target/index.js';
 import type {
   TerminalAdapter,
@@ -262,7 +262,7 @@ describe('runOrchestration', () => {
   });
 
   it('confirms consequential terminal input when attended and runs it only when confirmed', async () => {
-    const prompts: Array<{ action: TerminalAction; reasons: string[] }> = [];
+    const prompts: Array<{ action: TerminalAction | JourneyStep; reasons: string[] }> = [];
     const h = makeHarness({
       confirm: async (action, reasons) => {
         prompts.push({ action, reasons });
@@ -719,6 +719,71 @@ describe('runOrchestration', () => {
     ]);
   });
 
+  it('checks inputs and policy in dry-run mode without playing, launching or prompting', async () => {
+    const prompts: unknown[] = [];
+    const h = makeHarness({
+      resolveProfile: () => unattendedProfile,
+      confirm: async (action) => {
+        prompts.push(action);
+        return true;
+      },
+    });
+    const result = await runOrchestration(makeDoc(), { ...h.options, dryRun: true });
+    expect(result).toEqual({
+      orchestrationId: 'release-demo',
+      outcome: 'completed',
+      detail: 'Dry run: no steps were run.',
+      steps: [
+        {
+          id: 'intro',
+          type: 'playback',
+          status: 'skipped',
+          detail: 'Dry run: would play the stored project.',
+        },
+        {
+          id: 'run-tests',
+          type: 'terminal',
+          status: 'skipped',
+          detail: 'Dry run: would run.',
+          policy: {
+            risk: 'consequential',
+            decision: 'allow',
+            reasons: ['terminal command execution is consequential', 'exact allowlist match'],
+          },
+        },
+      ],
+    });
+    expect(h.calls).toEqual([]);
+    expect(h.adapters).toHaveLength(0);
+    expect(h.played).toHaveLength(0);
+    expect(prompts).toEqual([]);
+
+    const confirmNeeded = await runOrchestration(
+      makeDoc({ steps: [terminalStep('run-input', key('Enter'))] }),
+      {
+        ...makeHarness({ confirm: async () => true }).options,
+        dryRun: true,
+      },
+    );
+    expect(confirmNeeded.outcome).toBe('completed');
+    expect(confirmNeeded.steps[0]).toMatchObject({
+      status: 'skipped',
+      detail: 'Dry run: would wait for confirmation.',
+      policy: { risk: 'consequential', decision: 'confirm' },
+    });
+
+    const denied = await runOrchestration(
+      makeDoc({ steps: [terminalStep('run-input', key('Enter'))] }),
+      { ...makeHarness().options, dryRun: true },
+    );
+    expect(denied.outcome).toBe('failed');
+    expect(denied.steps[0]).toMatchObject({
+      status: 'refused',
+      policy: { risk: 'consequential', decision: 'deny' },
+    });
+    expect(denied.steps[0]?.detail).toContain('consequential actions are never taken unattended');
+  });
+
   it('marks a completed run failed when cleanup throws', async () => {
     const h = makeHarness({
       resolveProfile: () => unattendedProfile,
@@ -729,7 +794,7 @@ describe('runOrchestration', () => {
       h.options,
     );
     expect(result.outcome).toBe('failed');
-    expect(result.detail).toBe('Terminal cleanup failed.');
+    expect(result.detail).toBe('Target cleanup failed.');
     expect(result.cleanupFailed).toBe(true);
     expect(result.steps[0]?.status).toBe('executed');
     expect(h.adapters[0]?.calls).toEqual(['launchOrAttach', 'interact', 'cleanup']);

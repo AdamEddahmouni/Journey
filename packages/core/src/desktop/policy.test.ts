@@ -2,13 +2,17 @@ import { describe, expect, it } from 'vitest';
 import {
   agentActionSchema,
   journalEntrySchema,
+  stepSchema,
   type AgentAction,
   type JournalEntry,
 } from '@journey/protocol';
 import {
   InputArbiter,
   REAL_INPUT_COOLDOWN_MS,
+  browserStepTargetName,
+  classifyBrowserStep,
   classifyRisk,
+  decideBrowserPolicy,
   decidePolicy,
   isHighRiskApp,
   isSecretBearingTerminalText,
@@ -506,6 +510,117 @@ describe('terminal policy table (A17 preconditions)', () => {
     expect(
       decidePolicy(injected, { ...terminalContext([], true), unattended: true }).decision,
     ).toBe('deny');
+  });
+});
+
+const browserStep = (input: unknown) => stepSchema.parse({ id: 's1', ...(input as object) });
+const browserClick = (name: string) =>
+  browserStep({ action: 'click', target: { strategy: 'role', role: 'button', name } });
+
+describe('browser step policy', () => {
+  it('allows navigation inside approved origins and denies it outside', () => {
+    const inside = browserStep({ action: 'navigate', url: 'http://localhost:3000/app' });
+    expect(
+      decideBrowserPolicy(inside, { approvedOrigins: ['http://localhost:3000'] }),
+    ).toMatchObject({
+      risk: 'navigate',
+      decision: 'allow',
+    });
+    const outside = browserStep({ action: 'navigate', url: 'http://evil.example/' });
+    const denied = decideBrowserPolicy(outside, { approvedOrigins: ['http://localhost:3000'] });
+    expect(denied).toMatchObject({ risk: 'navigate', decision: 'deny' });
+    expect(denied.reasons).toContain('navigation is outside the approved origins');
+    expect(decideBrowserPolicy(outside).decision).toBe('allow');
+  });
+
+  it('classifies observe, view and reversible steps', () => {
+    const cases: Array<[unknown, string, string]> = [
+      [{ action: 'wait', durationMs: 100 }, 'observe', 'allow'],
+      [
+        {
+          action: 'assert',
+          target: { strategy: 'role', role: 'heading', name: 'Title' },
+          state: 'visible',
+        },
+        'observe',
+        'allow',
+      ],
+      [
+        { action: 'hover', target: { strategy: 'role', role: 'button', name: 'More' } },
+        'observe',
+        'allow',
+      ],
+      [{ action: 'scroll', target: { strategy: 'text', text: 'Footer' } }, 'navigate', 'allow'],
+      [{ action: 'focus', target: { strategy: 'testId', value: 'email' } }, 'navigate', 'allow'],
+      [
+        { action: 'type', target: { strategy: 'label', name: 'Full name' }, text: 'Ada' },
+        'reversible',
+        'allow',
+      ],
+      [
+        { action: 'select', target: { strategy: 'label', name: 'Country' }, value: 'NL' },
+        'reversible',
+        'allow',
+      ],
+      [browserClick('Read more'), 'reversible', 'allow'],
+    ];
+    for (const [input, risk, decision] of cases) {
+      const step = browserStep(input);
+      expect(classifyBrowserStep(step).risk).toBe(risk);
+      expect(decideBrowserPolicy(step).decision).toBe(decision);
+      expect(decideBrowserPolicy(step, { unattended: true }).decision).toBe(decision);
+    }
+  });
+
+  it('confirms consequential browser steps when attended and denies them unattended', () => {
+    for (const step of [
+      browserClick('Delete account'),
+      browserStep({
+        action: 'select',
+        target: { strategy: 'label', name: 'Plan' },
+        value: 'Delete workspace',
+      }),
+      browserStep({ action: 'type', target: { strategy: 'label', name: 'Send' }, text: 'x' }),
+    ]) {
+      expect(decideBrowserPolicy(step)).toMatchObject({
+        risk: 'consequential',
+        decision: 'confirm',
+      });
+      expect(decideBrowserPolicy(step, { unattended: true })).toMatchObject({
+        risk: 'consequential',
+        decision: 'deny',
+      });
+    }
+  });
+
+  it('denies typing into a sensitive field even when attended', () => {
+    const secret = browserStep({
+      action: 'type',
+      target: { strategy: 'label', name: 'Password' },
+      text: 'hunter2',
+    });
+    const result = decideBrowserPolicy(secret);
+    expect(result).toMatchObject({ risk: 'consequential', decision: 'deny' });
+    expect(result.reasons).toContain('typing into a sensitive field is not allowed');
+    expect(JSON.stringify(result)).not.toContain('hunter2');
+  });
+
+  it('extracts target names with the plan validation rules and drops injected policy fields', () => {
+    expect(browserStepTargetName(browserClick('Save'))).toBe('Save');
+    expect(
+      browserStepTargetName(
+        browserStep({ action: 'click', target: { strategy: 'css', selector: '#save' } }),
+      ),
+    ).toBe('#save');
+    const injected = browserStep({
+      action: 'click',
+      target: { strategy: 'role', role: 'button', name: 'Delete' },
+      risk: 'observe',
+      decision: 'allow',
+    });
+    expect(injected).not.toHaveProperty('risk');
+    expect(injected).not.toHaveProperty('decision');
+    expect(decideBrowserPolicy(injected).decision).toBe('confirm');
   });
 });
 

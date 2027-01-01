@@ -1,11 +1,13 @@
 import type {
   AgentAction,
   GroundingEvidence,
+  JourneyStep,
   JournalEntry,
   PolicyDecision,
   RiskClass,
   TerminalAction,
 } from '@journey/protocol';
+import { isPotentiallyDestructive, isSensitiveField } from '../safety/index.js';
 
 /**
  * Terminal policy inputs. `allowCommands` is the exact-match command allowlist
@@ -332,6 +334,126 @@ function decideTerminalPolicy(
     };
   }
   return { risk, decision: 'allow', reasons };
+}
+
+/** Browser step policy inputs: approved origins and whether a human is present. */
+export interface BrowserPolicyContext {
+  /** Origins approved for live navigation; absent means the caller checks containment. */
+  approvedOrigins?: readonly string[];
+  /** True when no human is present to answer a confirmation. */
+  unattended?: boolean;
+}
+
+/** The label a browser step acts on, using the same rules as plan validation. */
+export function browserStepTargetName(step: JourneyStep): string | undefined {
+  if (!('target' in step)) return undefined;
+  const target = step.target;
+  switch (target.strategy) {
+    case 'role':
+    case 'label':
+    case 'heading':
+      return target.name;
+    case 'text':
+      return target.text;
+    case 'testId':
+      return target.value;
+    case 'css':
+      return target.selector;
+  }
+}
+
+/**
+ * Classify one browser step. The rules mirror the Actor's safety checks:
+ * navigation changes the page, reading and hovering observe, scrolling and
+ * focusing change the view, and clicks, typing and selection are reversible
+ * unless the target label or chosen option looks consequential.
+ */
+export function classifyBrowserStep(step: JourneyStep): { risk: RiskClass; reasons: string[] } {
+  switch (step.action) {
+    case 'navigate':
+      return { risk: 'navigate', reasons: ['navigation changes the page'] };
+    case 'wait':
+    case 'assert':
+    case 'hover':
+      return { risk: 'observe', reasons: [`${step.action} does not change application state`] };
+    case 'scroll':
+    case 'focus':
+      return { risk: 'navigate', reasons: [`${step.action} changes the view`] };
+    case 'click': {
+      const label = browserStepTargetName(step) ?? '';
+      if (isPotentiallyDestructive(label)) {
+        return { risk: 'consequential', reasons: ['click target looks consequential'] };
+      }
+      return { risk: 'reversible', reasons: ['click is reversible by the user'] };
+    }
+    case 'type': {
+      const label = browserStepTargetName(step) ?? '';
+      if (isSensitiveField(label)) {
+        return { risk: 'consequential', reasons: ['type target is a sensitive field'] };
+      }
+      if (isPotentiallyDestructive(label)) {
+        return { risk: 'consequential', reasons: ['type target looks consequential'] };
+      }
+      return { risk: 'reversible', reasons: ['typed text is editable'] };
+    }
+    case 'select': {
+      const label = `${browserStepTargetName(step) ?? ''} ${step.value}`;
+      if (isPotentiallyDestructive(label)) {
+        return { risk: 'consequential', reasons: ['selected option looks consequential'] };
+      }
+      return { risk: 'reversible', reasons: ['select is reversible by the user'] };
+    }
+  }
+}
+
+/**
+ * Decide one browser step through the shared policy engine. Navigation outside
+ * the approved origins and typing into a sensitive field are denied outright.
+ * Consequential steps need confirmation when attended and are denied when
+ * unattended; the runner decides the risk before the Actor dispatches a step.
+ */
+export function decideBrowserPolicy(
+  step: JourneyStep,
+  context: BrowserPolicyContext = {},
+): PolicyResult {
+  const { risk, reasons } = classifyBrowserStep(step);
+  if (step.action === 'navigate' && context.approvedOrigins !== undefined) {
+    let origin: string | undefined;
+    try {
+      origin = new URL(step.url).origin;
+    } catch {
+      origin = undefined;
+    }
+    if (origin === undefined || !context.approvedOrigins.includes(origin)) {
+      return {
+        risk,
+        decision: 'deny',
+        reasons: [...reasons, 'navigation is outside the approved origins'],
+      };
+    }
+  }
+  if (step.action === 'type' && isSensitiveField(browserStepTargetName(step) ?? '')) {
+    return {
+      risk: 'consequential',
+      decision: 'deny',
+      reasons: [...reasons, 'typing into a sensitive field is not allowed'],
+    };
+  }
+  if (risk !== 'consequential') {
+    return { risk, decision: 'allow', reasons };
+  }
+  if (context.unattended) {
+    return {
+      risk,
+      decision: 'deny',
+      reasons: [...reasons, 'consequential actions are never taken unattended'],
+    };
+  }
+  return {
+    risk,
+    decision: 'confirm',
+    reasons: [...reasons, 'consequential actions need confirmation'],
+  };
 }
 
 /**

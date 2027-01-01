@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { createServer as createNetServer, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -22,8 +22,8 @@ import { parseProjectMappings } from './orchestrate/playback.js';
 /**
  * `journey orchestrate` CLI contract tests: real PTY terminal steps through
  * the core runner, the PTY adapter and the redactor, live progress, local
- * playback of browser and desktop projects, and the saved run report. No
- * Studio surface.
+ * playback of browser and desktop projects, browser attach, and the saved run
+ * report. Studio only reviews documents and never runs them.
  */
 
 const CHILD_SCRIPT = `
@@ -65,6 +65,37 @@ function chromiumRuns(): boolean {
   return spawnSync(chromium.detail, ['--version'], { stdio: 'ignore' }).status === 0;
 }
 const hasChromium = chromiumRuns();
+
+async function freePort(): Promise<number> {
+  return await new Promise<number>((resolve, reject) => {
+    const probe = createNetServer();
+    probe.once('error', reject);
+    probe.listen(0, '127.0.0.1', () => {
+      const address = probe.address();
+      if (address === null || typeof address === 'string') {
+        probe.close();
+        reject(new Error('The probe server did not expose a port.'));
+        return;
+      }
+      const { port } = address;
+      probe.close(() => resolve(port));
+    });
+  });
+}
+
+async function waitForCdp(port: number, timeoutMs: number): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const response = await fetch(`http://127.0.0.1:${port}/json/version`);
+      if (response.ok) return true;
+    } catch {
+      // The browser is still starting.
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  return false;
+}
 
 interface TerminalReport {
   targetId: string;
@@ -833,6 +864,352 @@ describe('journey orchestrate', () => {
       run(['orchestrate', doc, '--profile', first, '--profile', second]),
     ).rejects.toThrow(/Duplicate terminal profile id "test-shell"/);
   });
+
+  it('plans inputs and policy with --dry-run without playing, starting a terminal or agent-browsing', async () => {
+    const dir = tempDir();
+    const profile = writeProfile(dir);
+    const url = 'http://localhost:3000';
+    const project = writeJson(dir, 'browser.journey.json', browserProject(url));
+    const doc = writeJson(
+      dir,
+      'orchestration.json',
+      makeDoc(
+        [
+          playbackStep('intro', 'browser-demo', 1),
+          commandStep('cmd-secret', 'secret'),
+          {
+            type: 'browser',
+            id: 'open',
+            target: 'web',
+            action: { action: 'navigate', url: `${url}/app` },
+          },
+        ],
+        {
+          targets: [
+            {
+              id: 'shell',
+              family: 'terminal',
+              profileId: 'test-shell',
+              allowCommands: ALLOWED_COMMANDS,
+            },
+            { id: 'web', family: 'browser', url: `${url}/` },
+          ],
+        },
+      ),
+    );
+
+    const invocation = await runCi([
+      'orchestrate',
+      doc,
+      '--profile',
+      profile,
+      '--project',
+      `browser-demo=${project}`,
+      '--dry-run',
+    ]);
+
+    expect(invocation.exitCode).toBe(EXIT_CODES.success);
+    const envelope = JSON.parse(invocation.stdout) as { ok: boolean; result: RunReport };
+    expect(envelope.ok).toBe(true);
+    expect(envelope.result.outcome).toBe('completed');
+    expect(envelope.result.detail).toBe('Dry run: no steps were run.');
+    expect(envelope.result.steps).toMatchObject([
+      {
+        id: 'intro',
+        type: 'playback',
+        status: 'skipped',
+        detail: 'Dry run: would play the stored project.',
+      },
+      {
+        id: 'cmd-secret',
+        type: 'terminal',
+        status: 'skipped',
+        detail: 'Dry run: would run.',
+        policy: { risk: 'consequential', decision: 'allow' },
+      },
+      {
+        id: 'open',
+        type: 'browser',
+        status: 'skipped',
+        detail: 'Dry run: would run.',
+        policy: { risk: 'navigate', decision: 'allow' },
+      },
+    ]);
+    expect(envelope.result.terminals).toEqual([]);
+    expect(envelope.result.playbacks).toEqual([]);
+    expect(invocation.stderr).not.toContain('step cmd-secret');
+  });
+
+  it('reports policy refusals in --dry-run mode as a safety failure without prompting', async () => {
+    const dir = tempDir();
+    const profile = writeProfile(dir);
+    const doc = writeJson(
+      dir,
+      'orchestration.json',
+      makeDoc([
+        {
+          type: 'terminal',
+          id: 'commit',
+          target: 'shell',
+          action: { operation: 'key', key: 'Enter' },
+        },
+      ]),
+    );
+
+    const invocation = await runCi(['orchestrate', doc, '--profile', profile, '--dry-run']);
+
+    expect(invocation.exitCode).toBe(EXIT_CODES.safety);
+    const envelope = JSON.parse(invocation.stdout) as {
+      ok: boolean;
+      error: { kind: string };
+      result: RunReport;
+    };
+    expect(envelope).toMatchObject({ ok: false, error: { kind: 'safety' } });
+    expect(envelope.result.outcome).toBe('failed');
+    expect(envelope.result.steps[0]).toMatchObject({
+      id: 'commit',
+      status: 'refused',
+      policy: { risk: 'consequential', decision: 'deny' },
+    });
+    expect(envelope.result.terminals).toEqual([]);
+  });
+
+  it('validates --attach mappings before any step and never echoes endpoints', async () => {
+    const dir = tempDir();
+    const canary = 'ghp_ATTACHCANARY1234567890';
+    const doc = writeJson(
+      dir,
+      'orchestration.json',
+      makeDoc(
+        [
+          {
+            type: 'browser',
+            id: 'open',
+            target: 'web',
+            action: { action: 'navigate', url: 'http://localhost:3000/' },
+          },
+        ],
+        { targets: [{ id: 'web', family: 'browser', url: 'http://localhost:3000/' }] },
+      ),
+    );
+    await expect(run(['orchestrate', doc, '--attach', 'web'])).rejects.toThrow(
+      /<targetId>=<cdpEndpoint>/,
+    );
+    await expect(
+      run(['orchestrate', doc, '--attach', 'missing=http://127.0.0.1:9222']),
+    ).rejects.toThrow(/is not a browser target/);
+    await expect(
+      run([
+        'orchestrate',
+        doc,
+        '--attach',
+        'web=http://127.0.0.1:9222',
+        '--attach',
+        'web=http://127.0.0.1:9223',
+      ]),
+    ).rejects.toThrow(/Duplicate browser attachment for target "web"/);
+    let message = '';
+    try {
+      await run(['orchestrate', doc, '--attach', `web=http://user:${canary}@127.0.0.1:9222`]);
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).toContain('Invalid browser attach endpoint for target "web"');
+    expect(message).not.toContain(canary);
+
+    const invocation = await runCi([
+      'orchestrate',
+      doc,
+      '--attach',
+      'web=http://127.0.0.1:9',
+      '--dry-run',
+    ]);
+    expect(invocation.exitCode).toBe(EXIT_CODES.success);
+    const envelope = JSON.parse(invocation.stdout) as { ok: boolean; result: RunReport };
+    expect(envelope.ok).toBe(true);
+    expect(envelope.result.steps[0]).toMatchObject({
+      id: 'open',
+      status: 'skipped',
+      detail: 'Dry run: would run.',
+    });
+    expect(invocation.stdout + invocation.stderr).not.toContain('http://127.0.0.1:9');
+  });
+
+  it.skipIf(!hasChromium)(
+    'attaches a browser target to a running browser through --attach and leaves it running',
+    async () => {
+      const dir = tempDir();
+      const cdpPort = await freePort();
+      const userData = mkdtempSync(join(tmpdir(), 'journey-orch-attach-'));
+      const child = spawn(
+        checkChromium().detail,
+        [
+          '--headless=new',
+          '--no-sandbox',
+          '--disable-gpu',
+          `--remote-debugging-port=${cdpPort}`,
+          `--user-data-dir=${userData}`,
+          'about:blank',
+        ],
+        { stdio: 'ignore' },
+      );
+      const server = createServer((_request, response) => {
+        response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+        response.end(
+          '<!doctype html><title>Attached</title><main><h1>Attached</h1><button type="button">Ready</button></main>',
+        );
+      });
+      await new Promise<void>((resolve, reject) => {
+        server.once('error', reject);
+        server.listen(0, '127.0.0.1', () => resolve());
+      });
+      try {
+        expect(await waitForCdp(cdpPort, 15_000)).toBe(true);
+        const address = server.address() as AddressInfo;
+        const url = `http://127.0.0.1:${address.port}/`;
+        const doc = writeJson(
+          dir,
+          'orchestration.json',
+          makeDoc(
+            [
+              {
+                type: 'browser',
+                id: 'open',
+                target: 'web',
+                action: { action: 'navigate', url },
+              },
+              {
+                type: 'browser',
+                id: 'check',
+                target: 'web',
+                action: {
+                  action: 'assert',
+                  target: { strategy: 'role', role: 'heading', name: 'Attached' },
+                  state: 'visible',
+                  text: 'Attached',
+                },
+              },
+            ],
+            { targets: [{ id: 'web', family: 'browser', url }] },
+          ),
+        );
+        const invocation = await runCi([
+          'orchestrate',
+          doc,
+          '--attach',
+          `web=http://127.0.0.1:${cdpPort}`,
+        ]);
+        expect(invocation.exitCode).toBe(EXIT_CODES.success);
+        const envelope = JSON.parse(invocation.stdout) as { ok: boolean; result: RunReport };
+        expect(envelope.ok).toBe(true);
+        expect(envelope.result.steps).toMatchObject([
+          { id: 'open', status: 'executed' },
+          { id: 'check', status: 'executed' },
+        ]);
+        expect(invocation.stdout + invocation.stderr).not.toContain(`http://127.0.0.1:${cdpPort}`);
+        // Cleanup disconnects; the browser the user had open stays running.
+        expect(child.exitCode).toBeNull();
+        const version = await fetch(`http://127.0.0.1:${cdpPort}/json/version`);
+        expect(version.ok).toBe(true);
+      } finally {
+        if (child.exitCode === null) {
+          child.kill();
+          await Promise.race([
+            new Promise<void>((resolve) => child.once('exit', () => resolve())),
+            new Promise<void>((resolve) => setTimeout(resolve, 2_000)),
+          ]);
+        }
+        server.closeAllConnections();
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+        rmSync(userData, { recursive: true, force: true });
+      }
+    },
+    40_000,
+  );
+
+  it.skipIf(!hasChromium)(
+    'runs browser live steps through the runner, policy engine and browser adapter',
+    async () => {
+      const dir = tempDir();
+      let requests = 0;
+      const server = createServer((_request, response) => {
+        requests += 1;
+        response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+        response.end(
+          '<!doctype html><title>Live</title><main><h1>Live target</h1><button type="button">Ready</button></main>',
+        );
+      });
+      await new Promise<void>((resolve, reject) => {
+        server.once('error', reject);
+        server.listen(0, '127.0.0.1', () => resolve());
+      });
+      try {
+        const { port } = server.address() as AddressInfo;
+        const url = `http://127.0.0.1:${port}/`;
+        const doc = writeJson(
+          dir,
+          'orchestration.json',
+          makeDoc(
+            [
+              {
+                type: 'browser',
+                id: 'open',
+                target: 'web',
+                action: { action: 'navigate', url },
+              },
+              {
+                type: 'browser',
+                id: 'wait',
+                target: 'web',
+                action: { action: 'wait', durationMs: 0 },
+              },
+              {
+                type: 'browser',
+                id: 'check',
+                target: 'web',
+                action: {
+                  action: 'assert',
+                  target: { strategy: 'role', role: 'button', name: 'Ready' },
+                  state: 'visible',
+                  text: 'Ready',
+                },
+              },
+            ],
+            { targets: [{ id: 'web', family: 'browser', url }] },
+          ),
+        );
+
+        const invocation = await runCi(['orchestrate', doc]);
+
+        expect(invocation.exitCode).toBe(EXIT_CODES.success);
+        const envelope = JSON.parse(invocation.stdout) as { ok: boolean; result: RunReport };
+        expect(envelope.ok).toBe(true);
+        expect(envelope.result.outcome).toBe('completed');
+        expect(envelope.result.steps).toMatchObject([
+          {
+            id: 'open',
+            type: 'browser',
+            status: 'executed',
+            policy: { risk: 'navigate', decision: 'allow' },
+          },
+          { id: 'wait', type: 'browser', status: 'executed' },
+          {
+            id: 'check',
+            type: 'browser',
+            status: 'executed',
+            policy: { risk: 'observe', decision: 'allow' },
+          },
+        ]);
+        expect(envelope.result.terminals).toEqual([]);
+        expect(envelope.result.playbacks).toEqual([]);
+        expect(requests).toBeGreaterThan(0);
+      } finally {
+        server.closeAllConnections();
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+    },
+    40_000,
+  );
 
   it('refuses a browser playback project with consequential actions as a safety failure', async () => {
     const dir = tempDir();
