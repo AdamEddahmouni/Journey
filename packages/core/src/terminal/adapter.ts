@@ -1,4 +1,5 @@
 import type { TerminalAction, TerminalOperation } from '@journey/protocol';
+import type { TargetAdapter, TargetAdapterOperation } from '../target/index.js';
 
 /**
  * Private local terminal profile. `profileId` in a shareable orchestration
@@ -38,42 +39,26 @@ export interface TerminalProfile {
   allowUnattendedCommands?: boolean;
 }
 
-/** Result of starting a terminal or performing one terminal action. */
-export interface TerminalAdapterResult {
-  ok: boolean;
-  detail?: string;
-}
-
-/** What a terminal adapter can do. Read-only; calling it has no side effects. */
-export interface TerminalCapabilities {
-  /** Platform the adapter drives, `fake` for the in-memory test adapter, or `unsupported`. */
-  platform: 'windows' | 'macos' | 'linux' | 'fake' | 'unsupported';
-  /** Closed terminal operations this adapter executes. */
-  operations: readonly TerminalOperation['operation'][];
-}
+/** One bounded terminal wait condition for the `synchronize` contract operation. */
+export type TerminalWaitCondition = Extract<TerminalOperation, { operation: 'waitFor' }>;
 
 /**
- * One live terminal target: a session bound to a private local profile. The
- * adapter executes validated actions and reports results. It never classifies
- * risk, decides policy or widens an action; those decisions stay with the
- * policy engine and the runner.
+ * Contract operations the terminal family supports. The fake and PTY adapters
+ * support these five; the other five fail closed with a typed `unsupported`
+ * result.
  */
-export interface TerminalTargetAdapter {
-  capabilities(): TerminalCapabilities;
-  /**
-   * Start or attach the terminal for a resolved profile. The PTY adapter
-   * currently starts a new terminal only; attaching to an existing terminal is
-   * deferred until a consumer needs it.
-   */
-  launchOrAttach(
-    profile: TerminalProfile,
-    options?: { signal?: AbortSignal },
-  ): Promise<TerminalAdapterResult>;
-  /** Execute one validated terminal action. */
-  interact(
-    action: TerminalAction,
-    options?: { signal?: AbortSignal },
-  ): Promise<TerminalAdapterResult>;
-  /** Release the terminal and owned processes. Always called, even after failure. */
-  cleanup(): Promise<void>;
-}
+export const TERMINAL_ADAPTER_OPERATIONS = [
+  'capabilities',
+  'launchOrAttach',
+  'interact',
+  'synchronize',
+  'cleanup',
+] as const satisfies readonly TargetAdapterOperation[];
+
+/**
+ * Terminal family behind the universal `TargetAdapter` contract. The adapter
+ * executes validated actions and reports results. It never classifies risk,
+ * decides policy or widens an action; those decisions stay with the policy
+ * engine and the runner.
+ */
+export type TerminalAdapter = TargetAdapter<TerminalAction, TerminalProfile, TerminalWaitCondition>;

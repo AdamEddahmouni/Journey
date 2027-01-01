@@ -1,11 +1,25 @@
 import { homedir, tmpdir } from 'node:os';
 import type { IDisposable, IPty } from 'node-pty';
-import { terminalActionSchema, type TerminalAction } from '@journey/protocol';
-import type {
-  TerminalAdapterResult,
-  TerminalCapabilities,
-  TerminalProfile,
-  TerminalTargetAdapter,
+import {
+  terminalActionSchema,
+  terminalOperationSchema,
+  type TerminalAction,
+} from '@journey/protocol';
+import {
+  unsupportedTargetOperation,
+  type TargetCaptureResult,
+  type TargetCapabilities,
+  type TargetDiscoveryResult,
+  type TargetObservationResult,
+  type TargetPlatform,
+  type TargetResult,
+  type TargetVerificationResult,
+} from '../target/index.js';
+import {
+  TERMINAL_ADAPTER_OPERATIONS,
+  type TerminalAdapter,
+  type TerminalProfile,
+  type TerminalWaitCondition,
 } from './adapter.js';
 import { parseTerminalProfile } from './profile.js';
 import {
@@ -29,6 +43,12 @@ export interface PtyTerminalAdapterOptions {
    * Errors thrown by the listener are ignored.
    */
   onOutput?: (text: string) => void;
+  /**
+   * Host platform override for capability checks and tests. Defaults to
+   * `process.platform`; an unsupported platform reports only capabilities and
+   * cleanup, and the live operations fail closed as unsupported.
+   */
+  platform?: NodeJS.Platform;
 }
 
 const DEFAULT_COLUMNS = 80;
@@ -221,7 +241,7 @@ function buildChildEnv(
 
 interface Waiter {
   text: string;
-  settle: (result: TerminalAdapterResult) => void;
+  settle: (result: TargetResult) => void;
 }
 
 /**
@@ -234,9 +254,11 @@ interface Waiter {
  * redaction report credit output to the most recent writing action; output
  * before the first action is counted without a step id. It never classifies
  * risk or decides policy. `node-pty` loads only when a launch starts, so core
- * imports work when the native addon is unavailable.
+ * imports work when the native addon is unavailable. It implements the
+ * terminal family behind `TargetAdapter`; the five unsupported contract
+ * operations fail closed.
  */
-export class PtyTerminalAdapter implements TerminalTargetAdapter {
+export class PtyTerminalAdapter implements TerminalAdapter {
   attached = false;
   cleanedUp = false;
   cleanupCount = 0;
@@ -246,7 +268,7 @@ export class PtyTerminalAdapter implements TerminalTargetAdapter {
   private readonly defaultHome: string | readonly string[];
   private readonly defaultTemp: string | readonly string[];
   private readonly onOutput: ((text: string) => void) | undefined;
-  private readonly platform: TerminalCapabilities['platform'] | undefined;
+  private readonly platform: TargetPlatform | undefined;
   private proc: IPty | undefined;
   private redactor: TerminalRedactor;
   private transcript = '';
@@ -257,7 +279,7 @@ export class PtyTerminalAdapter implements TerminalTargetAdapter {
   private readonly waiters = new Set<Waiter>();
 
   constructor(options: PtyTerminalAdapterOptions = {}) {
-    const platform = process.platform;
+    const platform = options.platform ?? process.platform;
     if (platform === 'win32') this.platform = 'windows';
     else if (platform === 'darwin') this.platform = 'macos';
     else if (platform === 'linux') this.platform = 'linux';
@@ -269,10 +291,14 @@ export class PtyTerminalAdapter implements TerminalTargetAdapter {
     this.redactor = this.createRedactor(undefined, []);
   }
 
-  capabilities(): TerminalCapabilities {
+  capabilities(): TargetCapabilities {
     return {
+      family: 'terminal',
       platform: this.platform ?? 'unsupported',
-      operations: ['command', 'type', 'key', 'resize', 'waitFor'],
+      operations:
+        this.platform === undefined
+          ? (['capabilities', 'cleanup'] as const)
+          : [...TERMINAL_ADAPTER_OPERATIONS],
     };
   }
 
@@ -296,16 +322,18 @@ export class PtyTerminalAdapter implements TerminalTargetAdapter {
     return this.redactor.report();
   }
 
+  async discover(): Promise<TargetDiscoveryResult> {
+    return unsupportedTargetOperation('discover');
+  }
+
   async launchOrAttach(
     profile: TerminalProfile,
     options: { signal?: AbortSignal } = {},
-  ): Promise<TerminalAdapterResult> {
+  ): Promise<TargetResult> {
+    if (this.platform === undefined) return unsupportedTargetOperation('launchOrAttach');
     if (options.signal?.aborted) return { ok: false, detail: 'Cancelled before dispatch.' };
     if (this.cleanedUp) return { ok: false, detail: 'The terminal was cleaned up.' };
     if (this.attached) return { ok: false, detail: 'The terminal is already attached.' };
-    if (this.platform === undefined) {
-      return { ok: false, detail: 'The terminal PTY adapter is not supported on this platform.' };
-    }
     const issue = profileIssue(profile);
     if (issue !== undefined) return { ok: false, detail: issue };
     let secrets: string[];
@@ -353,10 +381,15 @@ export class PtyTerminalAdapter implements TerminalTargetAdapter {
     return { ok: true };
   }
 
+  async observe(): Promise<TargetObservationResult> {
+    return unsupportedTargetOperation('observe');
+  }
+
   async interact(
     action: TerminalAction,
     options: { signal?: AbortSignal } = {},
-  ): Promise<TerminalAdapterResult> {
+  ): Promise<TargetResult> {
+    if (this.platform === undefined) return unsupportedTargetOperation('interact');
     if (options.signal?.aborted) return { ok: false, detail: 'Cancelled before dispatch.' };
     if (this.cleanedUp || !this.attached) {
       return { ok: false, detail: 'The terminal is not attached.' };
@@ -396,6 +429,37 @@ export class PtyTerminalAdapter implements TerminalTargetAdapter {
     }
   }
 
+  async capture(): Promise<TargetCaptureResult> {
+    return unsupportedTargetOperation('capture');
+  }
+
+  async synchronize(
+    condition: TerminalWaitCondition,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<TargetResult> {
+    if (this.platform === undefined) return unsupportedTargetOperation('synchronize');
+    if (options.signal?.aborted) return { ok: false, detail: 'Cancelled before dispatch.' };
+    if (this.cleanedUp || !this.attached) {
+      return { ok: false, detail: 'The terminal is not attached.' };
+    }
+    if (this.proc === undefined || this.processExited) {
+      return { ok: false, detail: 'The terminal has exited.' };
+    }
+    const parsed = terminalOperationSchema.safeParse(condition);
+    if (!parsed.success || parsed.data.operation !== 'waitFor') {
+      return { ok: false, detail: 'The terminal wait condition is invalid.' };
+    }
+    return this.waitFor(parsed.data.text, parsed.data.timeoutMs, options.signal);
+  }
+
+  async verifyState(): Promise<TargetVerificationResult> {
+    return unsupportedTargetOperation('verifyState');
+  }
+
+  async reset(): Promise<TargetResult> {
+    return unsupportedTargetOperation('reset');
+  }
+
   async cleanup(): Promise<void> {
     this.cleanupCount += 1;
     if (this.cleanedUp) return;
@@ -429,7 +493,7 @@ export class PtyTerminalAdapter implements TerminalTargetAdapter {
     });
   }
 
-  private write(data: string): TerminalAdapterResult {
+  private write(data: string): TargetResult {
     const proc = this.proc;
     if (proc === undefined || this.processExited) {
       return { ok: false, detail: 'The terminal has exited.' };
@@ -486,7 +550,7 @@ export class PtyTerminalAdapter implements TerminalTargetAdapter {
     }
   }
 
-  private settleWaiters(result: TerminalAdapterResult): void {
+  private settleWaiters(result: TargetResult): void {
     for (const waiter of [...this.waiters]) waiter.settle(result);
   }
 
@@ -494,7 +558,7 @@ export class PtyTerminalAdapter implements TerminalTargetAdapter {
     text: string,
     timeoutMs: number,
     signal: AbortSignal | undefined,
-  ): Promise<TerminalAdapterResult> {
+  ): Promise<TargetResult> {
     if (this.transcript.includes(text)) return Promise.resolve({ ok: true });
     if (this.processExited || this.proc === undefined) {
       return Promise.resolve({ ok: false, detail: 'The terminal has exited.' });

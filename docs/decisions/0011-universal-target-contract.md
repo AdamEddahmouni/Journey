@@ -74,8 +74,8 @@ family delegates to that Actor so DOM-precise behavior is kept. The ten operatio
   desktop set stays `pointer`, `keys`, `window` and `waitFor` (ADR 0007). Later families add
   their set under the versioning rule below.
 - Existing browser and desktop behavior stays as it is: the Actor and the desktop adapters move
-  behind the contract when it is extracted, without changing the desktop action set or the policy
-  tables.
+  behind the contract in later steps, without changing the desktop action set or the policy
+  tables. The terminal family implements the contract first.
 
 ### Orchestration document
 
@@ -163,10 +163,14 @@ can never misread it.
   that starts a new local terminal with local profile fields; attaching to an existing terminal
   is deferred. It also has an in-memory streaming terminal redactor with a value-free report;
   `waitFor` matches the redacted stream, so text held in the redactor's trailing-word carry
-  buffer needs trailing whitespace, a newline or a stream flush. Its `TerminalTargetAdapter`
-  interface in core is a temporary terminal-only slice (capabilities, launchOrAttach, interact,
-  cleanup) of the ten-operation contract; it moves behind `TargetAdapter` when the contract is
-  extracted. `journey orchestrate <file>` is the first CLI consumer: it runs terminal steps from
+  buffer needs trailing whitespace, a newline or a stream flush. The `TargetAdapter` contract in
+  core (ten operations with typed fail-closed `unsupported` results) and shared conformance tests
+  are in place, and the fake and PTY terminal adapters are the first family behind it. Both
+  implement `capabilities`, `launchOrAttach`, `interact`, `synchronize` and `cleanup`; `discover`,
+  `observe`, `capture`, `verifyState` and `reset` return a typed `unsupported` failure. The
+  orchestration runner dispatches `waitFor` steps through `synchronize`. The temporary
+  `TerminalTargetAdapter` interface is removed. Browser and desktop wrappers are not extracted
+  yet. `journey orchestrate <file>` is the first CLI consumer: it runs terminal steps from
   an orchestration document through the runner, the PTY adapter and the redactor with private
   local profile files. Profile validation (types, env names, secret names and NUL bytes) lives in
   one core parser shared by the PTY adapter and the CLI. Playback steps resolve project ids

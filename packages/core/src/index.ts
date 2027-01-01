@@ -45,6 +45,7 @@ export * from './desktop/recording.js';
 export * from './desktop/timeline-map.js';
 export * from './agent/projection.js';
 export * from './agent/run-project.js';
+export * from './target/index.js';
 export * from './desktop/windows.js';
 export * from './desktop/macos.js';
 export * from './desktop/linux.js';

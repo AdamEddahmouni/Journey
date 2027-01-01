@@ -16,11 +16,15 @@ All notable changes to this project are documented here. The format is based on 
   deterministic fake terminal adapter. The terminal redactor masks declared secrets, provider
   keys, URLs, sensitive assignments, identifiers and local paths across streaming chunks and
   ANSI color runs, drops OSC 52 clipboard writes, and produces a report that carries counts and
-  step ids but no values. Core adds a real PTY terminal adapter (`PtyTerminalAdapter`, backed by
-  `node-pty`, loaded only when a launch starts) behind the temporary terminal adapter interface:
-  it starts a new local terminal with only the profile's program, argv, cwd and explicit
-  environment (attaching to an existing terminal is deferred), redacts the output stream, matches
-  `waitFor` on the redacted stream, and kills the child on cleanup. `journey orchestrate <file>`
+  step ids but no values. Core adds the `TargetAdapter` live target contract from ADR 0011 (ten
+  operations with typed fail-closed `unsupported` results), with shared conformance tests for each
+  target family. The deterministic fake adapter and the real PTY terminal adapter (`PtyTerminalAdapter`, backed by
+  `node-pty`, loaded only when a launch starts) are the first family behind it: they implement
+  `capabilities`, `launchOrAttach`, `interact`, `synchronize` and `cleanup`, while `discover`,
+  `observe`, `capture`, `verifyState` and `reset` return `unsupported`. The PTY adapter starts a
+  new local terminal with only the profile's program, argv, cwd and explicit environment (attaching
+  to an existing terminal is deferred), redacts the output stream, matches `waitFor` on the
+  redacted stream, and kills the child on cleanup. `journey orchestrate <file>`
   is the first CLI consumer: it runs terminal steps through the runner, the PTY adapter and the
   redactor with repeatable private local profile files (`--profile`), asks for confirmation when
   a human is present, and refuses consequential input unattended. It streams live step lines and

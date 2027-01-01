@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { TerminalAction, TerminalOperation } from '@journey/protocol';
+import { unsupportedTargetOperation, type TargetResult } from '../target/index.js';
 import type {
-  TerminalAdapterResult,
-  TerminalCapabilities,
+  TerminalAdapter,
   TerminalProfile,
-  TerminalTargetAdapter,
+  TerminalWaitCondition,
 } from '../terminal/adapter.js';
 import { FakeTerminalAdapter } from '../terminal/fake.js';
 import { runOrchestration, type OrchestrationRunnerOptions } from './runner.js';
@@ -63,17 +63,24 @@ function makeDoc(overrides: Record<string, unknown> = {}): Record<string, unknow
 type InteractHandler = (
   action: TerminalAction,
   signal?: AbortSignal,
-) => TerminalAdapterResult | Promise<TerminalAdapterResult>;
+) => TargetResult | Promise<TargetResult>;
+
+type SynchronizeHandler = (
+  condition: TerminalWaitCondition,
+  signal?: AbortSignal,
+) => TargetResult | Promise<TargetResult>;
 
 interface SpyBehavior {
-  launch?: TerminalAdapterResult;
+  launch?: TargetResult;
   interact?: InteractHandler;
+  synchronize?: SynchronizeHandler;
   cleanupError?: boolean;
 }
 
-class SpyTerminalAdapter implements TerminalTargetAdapter {
+class SpyTerminalAdapter implements TerminalAdapter {
   calls: string[] = [];
   actions: TerminalAction[] = [];
+  synchronized: TerminalWaitCondition[] = [];
   profile?: TerminalProfile;
   private readonly behavior: SpyBehavior;
 
@@ -81,27 +88,60 @@ class SpyTerminalAdapter implements TerminalTargetAdapter {
     this.behavior = behavior;
   }
 
-  capabilities(): TerminalCapabilities {
+  capabilities() {
     return {
-      platform: 'fake',
-      operations: ['command', 'type', 'key', 'resize', 'waitFor'],
+      family: 'terminal',
+      platform: 'fake' as const,
+      operations: ['capabilities', 'launchOrAttach', 'interact', 'synchronize', 'cleanup'] as const,
     };
   }
 
-  async launchOrAttach(profile: TerminalProfile): Promise<TerminalAdapterResult> {
+  async discover() {
+    return unsupportedTargetOperation('discover');
+  }
+
+  async launchOrAttach(profile: TerminalProfile): Promise<TargetResult> {
     this.calls.push('launchOrAttach');
     this.profile = profile;
     return this.behavior.launch ?? { ok: true };
   }
 
+  async observe() {
+    return unsupportedTargetOperation('observe');
+  }
+
   async interact(
     action: TerminalAction,
     options: { signal?: AbortSignal } = {},
-  ): Promise<TerminalAdapterResult> {
+  ): Promise<TargetResult> {
     this.calls.push('interact');
     this.actions.push(action);
     if (options.signal?.aborted) return { ok: false, detail: 'Cancelled before dispatch.' };
     return this.behavior.interact ? this.behavior.interact(action, options.signal) : { ok: true };
+  }
+
+  async capture() {
+    return unsupportedTargetOperation('capture');
+  }
+
+  async synchronize(
+    condition: TerminalWaitCondition,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<TargetResult> {
+    this.calls.push('synchronize');
+    this.synchronized.push(condition);
+    if (options.signal?.aborted) return { ok: false, detail: 'Cancelled before dispatch.' };
+    return this.behavior.synchronize
+      ? this.behavior.synchronize(condition, options.signal)
+      : { ok: true };
+  }
+
+  async verifyState() {
+    return unsupportedTargetOperation('verifyState');
+  }
+
+  async reset() {
+    return unsupportedTargetOperation('reset');
   }
 
   async cleanup(): Promise<void> {
@@ -593,21 +633,34 @@ describe('runOrchestration', () => {
 
   it('never calls reset after a failed step', async () => {
     const calls: string[] = [];
-    const adapter = {
-      capabilities: () => ({ platform: 'fake' as const, operations: ['command'] as const }),
+    const adapter: TerminalAdapter = {
+      capabilities: () => ({
+        family: 'terminal',
+        platform: 'fake',
+        operations: ['capabilities', 'launchOrAttach', 'interact', 'synchronize', 'cleanup'],
+      }),
+      discover: async () => unsupportedTargetOperation('discover'),
       launchOrAttach: async () => {
         calls.push('launchOrAttach');
         return { ok: true };
       },
+      observe: async () => unsupportedTargetOperation('observe'),
       interact: async () => {
         calls.push('interact');
         return { ok: false, detail: 'The command failed.' };
       },
-      cleanup: async () => {
-        calls.push('cleanup');
+      capture: async () => unsupportedTargetOperation('capture'),
+      synchronize: async () => {
+        calls.push('synchronize');
+        return { ok: true };
       },
+      verifyState: async () => unsupportedTargetOperation('verifyState'),
       reset: async () => {
         calls.push('reset');
+        return { ok: true };
+      },
+      cleanup: async () => {
+        calls.push('cleanup');
       },
     };
     const result = await runOrchestration(
@@ -641,10 +694,29 @@ describe('runOrchestration', () => {
     expect(result.steps.map((step) => step.status)).toEqual(['executed', 'executed']);
     expect(terminal.performed).toEqual([
       { kind: 'terminal', id: 'run-tests', operation: 'command', command: 'pnpm test' },
-      { kind: 'terminal', id: 'wait', operation: 'waitFor', text: 'ok 12 tests', timeoutMs: 1000 },
+    ]);
+    expect(terminal.synchronized).toEqual([
+      { operation: 'waitFor', text: 'ok 12 tests', timeoutMs: 1000 },
     ]);
     expect(terminal.output).toBe('ok 12 tests');
     expect(terminal.cleanupCount).toBe(1);
+  });
+
+  it('dispatches terminal waitFor steps through synchronize', async () => {
+    const h = makeHarness({ resolveProfile: () => unattendedProfile });
+    const result = await runOrchestration(
+      makeDoc({
+        steps: [terminalStep('wait', { operation: 'waitFor', text: 'ready', timeoutMs: 1000 })],
+      }),
+      h.options,
+    );
+    expect(result.outcome).toBe('completed');
+    expect(result.steps[0]).toMatchObject({ id: 'wait', type: 'terminal', status: 'executed' });
+    expect(h.adapters[0]?.calls).toEqual(['launchOrAttach', 'synchronize', 'cleanup']);
+    expect(h.adapters[0]?.actions).toEqual([]);
+    expect(h.adapters[0]?.synchronized).toEqual([
+      { operation: 'waitFor', text: 'ready', timeoutMs: 1000 },
+    ]);
   });
 
   it('marks a completed run failed when cleanup throws', async () => {

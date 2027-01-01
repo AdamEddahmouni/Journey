@@ -12,11 +12,8 @@ import {
   type PolicyContext,
   type PolicyResult,
 } from '../desktop/policy.js';
-import type {
-  TerminalAdapterResult,
-  TerminalProfile,
-  TerminalTargetAdapter,
-} from '../terminal/adapter.js';
+import type { TargetResult } from '../target/index.js';
+import type { TerminalAdapter, TerminalProfile } from '../terminal/adapter.js';
 
 export type OrchestrationStepStatus = 'executed' | 'failed' | 'refused' | 'skipped' | 'cancelled';
 export type OrchestrationOutcome = 'completed' | 'stopped' | 'failed';
@@ -54,10 +51,7 @@ export interface OrchestrationRunnerOptions {
   /** Resolve a private local terminal profile by id. Returns undefined when missing. */
   resolveProfile(profileId: string): TerminalProfile | undefined;
   /** Create the terminal adapter for a declared target. Called only when a step needs it. */
-  createAdapter(
-    target: OrchestrationTerminalTarget,
-    profile: TerminalProfile,
-  ): TerminalTargetAdapter;
+  createAdapter(target: OrchestrationTerminalTarget, profile: TerminalProfile): TerminalAdapter;
   /** Present a consequential action to the user. Absent means unattended. */
   confirm?: (action: TerminalAction, reasons: string[]) => Promise<boolean>;
   /**
@@ -144,7 +138,7 @@ export async function runOrchestration(
     }
   }
 
-  const adapters = new Map<string, TerminalTargetAdapter>();
+  const adapters = new Map<string, TerminalAdapter>();
   const attachedOrder: string[] = [];
   const failedTargets = new Set<string>();
   let outcome: OrchestrationOutcome = 'completed';
@@ -303,7 +297,7 @@ export async function runOrchestration(
         }
         adapters.set(step.target, adapter);
         attachedOrder.push(step.target);
-        let launched: TerminalAdapterResult;
+        let launched: TargetResult;
         try {
           launched = await adapter.launchOrAttach(profile, signalOptions);
         } catch {
@@ -323,9 +317,16 @@ export async function runOrchestration(
         }
       }
 
-      let result: TerminalAdapterResult;
+      let result: TargetResult;
       try {
-        result = await adapter.interact(action, signalOptions);
+        if (action.operation === 'waitFor') {
+          result = await adapter.synchronize(
+            { operation: 'waitFor', text: action.text, timeoutMs: action.timeoutMs },
+            signalOptions,
+          );
+        } else {
+          result = await adapter.interact(action, signalOptions);
+        }
       } catch {
         result = { ok: false };
       }

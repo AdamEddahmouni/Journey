@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { terminalActionSchema, type TerminalAction } from '@journey/protocol';
-import type { TerminalProfile } from './adapter.js';
+import { describeTargetAdapterConformance } from '../../../../tests/helpers/target-adapter-conformance.js';
+import type { TerminalProfile, TerminalWaitCondition } from './adapter.js';
 import { PtyTerminalAdapter, terminalKeySequence } from './pty.js';
 
 const CHILD_SCRIPT = `
@@ -181,12 +182,39 @@ describe('PtyTerminalAdapter', () => {
     const platform =
       process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'macos' : 'linux';
     expect(adapter.capabilities()).toEqual({
+      family: 'terminal',
       platform,
-      operations: ['command', 'type', 'key', 'resize', 'waitFor'],
+      operations: ['capabilities', 'launchOrAttach', 'interact', 'synchronize', 'cleanup'],
     });
     expect(adapter.attached).toBe(false);
     expect(adapter.cleanupCount).toBe(0);
     expect(adapter.redactionReport().totalRedactions).toBe(0);
+  });
+
+  it('reports unsupported platform capabilities and fails closed', async () => {
+    const adapter = makeAdapter({ platform: 'freebsd' });
+    expect(adapter.capabilities()).toEqual({
+      family: 'terminal',
+      platform: 'unsupported',
+      operations: ['capabilities', 'cleanup'],
+    });
+    expect(await adapter.launchOrAttach(localProfile())).toEqual({
+      ok: false,
+      code: 'unsupported',
+      detail: 'The target adapter does not support the launchOrAttach operation.',
+    });
+    expect(await adapter.interact(action({ operation: 'type', text: 'x' }))).toEqual({
+      ok: false,
+      code: 'unsupported',
+      detail: 'The target adapter does not support the interact operation.',
+    });
+    expect(await adapter.synchronize({ operation: 'waitFor', text: 'x', timeoutMs: 1000 })).toEqual(
+      {
+        ok: false,
+        code: 'unsupported',
+        detail: 'The target adapter does not support the synchronize operation.',
+      },
+    );
   });
 
   it('requires local program, cwd and valid env fields without echoing values', async () => {
@@ -430,6 +458,25 @@ describe('PtyTerminalAdapter', () => {
       ok: false,
       detail: 'Cancelled before dispatch.',
     });
+    expect(launchAborted.attached).toBe(false);
+    expect(launchAborted.pid).toBeUndefined();
+  });
+
+  it('cancels a pending synchronize condition and stays usable', async () => {
+    const adapter = makeAdapter();
+    expect(await adapter.launchOrAttach(localProfile())).toEqual({ ok: true });
+    expect(await waitFor(adapter, 'READY-MARKER')).toEqual({ ok: true });
+    const controller = new AbortController();
+    const pending = adapter.synchronize(
+      { operation: 'waitFor', text: 'NEVER-APPEARS', timeoutMs: 5000 },
+      { signal: controller.signal },
+    );
+    setTimeout(() => controller.abort(), 30);
+    expect(await pending).toEqual({ ok: false, detail: 'The wait was cancelled.' });
+    expect(
+      await adapter.synchronize({ operation: 'waitFor', text: 'NEVER-APPEARS', timeoutMs: 0 }),
+    ).toEqual({ ok: false, detail: 'The wait text is not in the terminal output.' });
+    expect(await waitFor(adapter, 'READY-MARKER')).toEqual({ ok: true });
   });
 
   it('rejects malformed actions and unsupported key chords without writing', async () => {
@@ -513,4 +560,25 @@ describe('PtyTerminalAdapter', () => {
       expect(await waitForDeath(pid)).toBe(true);
     }
   });
+});
+
+describeTargetAdapterConformance<TerminalAction, TerminalProfile, TerminalWaitCondition, unknown>({
+  name: 'PtyTerminalAdapter',
+  createAdapter: () => makeAdapter(),
+  inputs: () => ({
+    launch: localProfile(),
+    action: action({ id: 'conformance-action', operation: 'command', command: 'plain' }),
+    condition: { operation: 'waitFor', text: 'PLAIN-OUTPUT', timeoutMs: 5000 },
+    invalidAction: { kind: 'terminal', id: 'invalid-action', operation: 'type' },
+    invalidCondition: { operation: 'waitFor', text: '', timeoutMs: 1000 },
+  }),
+  state: (adapter) => {
+    const terminal = adapter as unknown as PtyTerminalAdapter;
+    return {
+      attached: terminal.attached,
+      pid: terminal.pid,
+      exited: terminal.hasExited,
+      size: terminal.size,
+    };
+  },
 });

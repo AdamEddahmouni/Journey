@@ -112,11 +112,16 @@ the [desktop agent master plan](../engineering/agent-master-plan.md) and
     Windows, macOS and Linux adapters.
   - `agent` - the model gateway, computer-use adapter, grounding and projection, voice sessions,
     tasks, sharing, session manager and skill packs.
-  - `terminal` - the temporary terminal target adapter contract, a deterministic fake adapter, a
-    real `node-pty` adapter for local profiles, one shared profile parser and a streaming redactor;
-    `journey orchestrate` consumes terminal and playback steps (playback uses local project
-    mappings and the normal preview or export path, never an adapter), and no Studio surface
-    consumes it yet.
+  - `target` - the universal `TargetAdapter` contract for live targets (ten operations with typed
+    fail-closed `unsupported` results). Shared conformance tests cover each target family; the
+    terminal family implements the contract first, while the browser and desktop paths still use
+    their existing interfaces.
+  - `terminal` - the first target family behind `TargetAdapter`: a deterministic fake adapter, a
+    real `node-pty` adapter for local profiles, one shared profile parser and a streaming redactor.
+    Both adapters support `capabilities`, `launchOrAttach`, `interact`, `synchronize` and `cleanup`;
+    the other five operations return `unsupported`. `journey orchestrate` consumes terminal and
+    playback steps (playback uses local project mappings and the normal preview or export path,
+    never an adapter), and no Studio surface consumes it yet.
 
 ## Apps
 

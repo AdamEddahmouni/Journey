@@ -1,9 +1,22 @@
-import type { TerminalAction } from '@journey/protocol';
-import type {
-  TerminalAdapterResult,
-  TerminalCapabilities,
-  TerminalProfile,
-  TerminalTargetAdapter,
+import {
+  terminalActionSchema,
+  terminalOperationSchema,
+  type TerminalAction,
+} from '@journey/protocol';
+import {
+  unsupportedTargetOperation,
+  type TargetCaptureResult,
+  type TargetCapabilities,
+  type TargetDiscoveryResult,
+  type TargetObservationResult,
+  type TargetResult,
+  type TargetVerificationResult,
+} from '../target/index.js';
+import {
+  TERMINAL_ADAPTER_OPERATIONS,
+  type TerminalAdapter,
+  type TerminalProfile,
+  type TerminalWaitCondition,
 } from './adapter.js';
 
 export interface FakeTerminalOptions {
@@ -18,9 +31,11 @@ export interface FakeTerminalOptions {
  * Deterministic in-memory terminal adapter for tests. It starts no process and
  * never touches a PTY. Output comes only from the scripted map, so the same
  * actions always produce the same stream. Redaction is not part of this slice;
- * `waitFor` matches the literal output the fake holds.
+ * `waitFor` and `synchronize` match the literal output the fake holds. It
+ * implements the `TargetAdapter` terminal family with five supported
+ * operations; the other five fail closed with `unsupported`.
  */
-export class FakeTerminalAdapter implements TerminalTargetAdapter {
+export class FakeTerminalAdapter implements TerminalAdapter {
   attached = false;
   cleanedUp = false;
   cleanupCount = 0;
@@ -29,20 +44,30 @@ export class FakeTerminalAdapter implements TerminalTargetAdapter {
   output = '';
   pendingInput = '';
   performed: TerminalAction[] = [];
+  synchronized: TerminalWaitCondition[] = [];
   private readonly outputs: ReadonlyMap<string, string>;
 
   constructor(options: FakeTerminalOptions = {}) {
     this.outputs = new Map(Object.entries(options.outputs ?? {}));
   }
 
-  capabilities(): TerminalCapabilities {
+  capabilities(): TargetCapabilities {
     return {
+      family: 'terminal',
       platform: 'fake',
-      operations: ['command', 'type', 'key', 'resize', 'waitFor'],
+      operations: [...TERMINAL_ADAPTER_OPERATIONS],
     };
   }
 
-  async launchOrAttach(profile: TerminalProfile): Promise<TerminalAdapterResult> {
+  async discover(): Promise<TargetDiscoveryResult> {
+    return unsupportedTargetOperation('discover');
+  }
+
+  async launchOrAttach(
+    profile: TerminalProfile,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<TargetResult> {
+    if (options.signal?.aborted) return { ok: false, detail: 'Cancelled before dispatch.' };
     if (this.cleanedUp) return { ok: false, detail: 'The terminal was cleaned up.' };
     if (this.attached) return { ok: false, detail: 'The terminal is already attached.' };
     this.attached = true;
@@ -50,31 +75,62 @@ export class FakeTerminalAdapter implements TerminalTargetAdapter {
     return { ok: true };
   }
 
+  async observe(): Promise<TargetObservationResult> {
+    return unsupportedTargetOperation('observe');
+  }
+
   async interact(
     action: TerminalAction,
     options: { signal?: AbortSignal } = {},
-  ): Promise<TerminalAdapterResult> {
+  ): Promise<TargetResult> {
     if (options.signal?.aborted) return { ok: false, detail: 'Cancelled before dispatch.' };
     if (!this.attached) return { ok: false, detail: 'The terminal is not attached.' };
-    this.performed.push(action);
-    switch (action.operation) {
+    const parsed = terminalActionSchema.safeParse(action);
+    if (!parsed.success) return { ok: false, detail: 'The terminal action is invalid.' };
+    const valid = parsed.data;
+    this.performed.push(valid);
+    switch (valid.operation) {
       case 'command':
-        this.runCommand(action.command);
+        this.runCommand(valid.command);
         return { ok: true };
       case 'type':
-        this.pendingInput += action.text;
+        this.pendingInput += valid.text;
         return { ok: true };
       case 'key':
-        this.pressKey(action.key);
+        this.pressKey(valid.key);
         return { ok: true };
       case 'resize':
-        this.size = { columns: action.columns, rows: action.rows };
+        this.size = { columns: valid.columns, rows: valid.rows };
         return { ok: true };
       case 'waitFor':
-        return this.output.includes(action.text)
-          ? { ok: true }
-          : { ok: false, detail: 'The wait text is not in the terminal output.' };
+        return this.matchWait(valid.text);
     }
+  }
+
+  async capture(): Promise<TargetCaptureResult> {
+    return unsupportedTargetOperation('capture');
+  }
+
+  async synchronize(
+    condition: TerminalWaitCondition,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<TargetResult> {
+    if (options.signal?.aborted) return { ok: false, detail: 'Cancelled before dispatch.' };
+    if (!this.attached) return { ok: false, detail: 'The terminal is not attached.' };
+    const parsed = terminalOperationSchema.safeParse(condition);
+    if (!parsed.success || parsed.data.operation !== 'waitFor') {
+      return { ok: false, detail: 'The terminal wait condition is invalid.' };
+    }
+    this.synchronized.push(parsed.data);
+    return this.matchWait(parsed.data.text);
+  }
+
+  async verifyState(): Promise<TargetVerificationResult> {
+    return unsupportedTargetOperation('verifyState');
+  }
+
+  async reset(): Promise<TargetResult> {
+    return unsupportedTargetOperation('reset');
   }
 
   async cleanup(): Promise<void> {
@@ -82,6 +138,12 @@ export class FakeTerminalAdapter implements TerminalTargetAdapter {
     this.attached = false;
     this.cleanedUp = true;
     this.pendingInput = '';
+  }
+
+  private matchWait(text: string): TargetResult {
+    return this.output.includes(text)
+      ? { ok: true }
+      : { ok: false, detail: 'The wait text is not in the terminal output.' };
   }
 
   private runCommand(command: string): void {
