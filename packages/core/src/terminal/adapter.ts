@@ -4,12 +4,33 @@ import type { TerminalAction, TerminalOperation } from '@journey/protocol';
  * Private local terminal profile. `profileId` in a shareable orchestration
  * document resolves to this record on the local machine; program paths,
  * arguments, working directory, environment values and secret names never
- * enter the document. Slice 1 carries only what policy and the fake adapter
- * need; the real PTY adapter extends it with the local profile fields.
+ * enter the document. The fake adapter needs only `id`; the real PTY adapter
+ * requires `program` and `cwd`.
  */
 export interface TerminalProfile {
   /** Local profile identifier; must match the target binding's `profileId`. */
   id: string;
+  /**
+   * Local executable the PTY adapter starts. Required by the PTY adapter and
+   * ignored by the fake adapter. Never read from a document, model or action.
+   */
+  program?: string;
+  /** Local arguments passed to `program` as an argv array. */
+  args?: readonly string[];
+  /** Local working directory for the PTY process. Required by the PTY adapter. */
+  cwd?: string;
+  /** Local environment values added to the child process environment. */
+  env?: Readonly<Record<string, string>>;
+  /**
+   * Local environment variable names. The PTY adapter reads each value from
+   * the local environment, passes it to the child and masks it in output.
+   * A missing variable fails the launch and names only the variable.
+   */
+  secretEnv?: readonly string[];
+  /** Local home root(s) for path redaction; defaults to the OS home directory. */
+  home?: string | readonly string[];
+  /** Local temp root(s) for path redaction; defaults to the OS temp directory. */
+  temp?: string | readonly string[];
   /**
    * Explicit profile opt-in for unattended exact allowlist matches. Absent or
    * false means every command still needs a human.
@@ -25,8 +46,8 @@ export interface TerminalAdapterResult {
 
 /** What a terminal adapter can do. Read-only; calling it has no side effects. */
 export interface TerminalCapabilities {
-  /** Platform the adapter drives, or `fake` for the in-memory test adapter. */
-  platform: 'windows' | 'macos' | 'linux' | 'fake';
+  /** Platform the adapter drives, `fake` for the in-memory test adapter, or `unsupported`. */
+  platform: 'windows' | 'macos' | 'linux' | 'fake' | 'unsupported';
   /** Closed terminal operations this adapter executes. */
   operations: readonly TerminalOperation['operation'][];
 }
@@ -39,7 +60,11 @@ export interface TerminalCapabilities {
  */
 export interface TerminalTargetAdapter {
   capabilities(): TerminalCapabilities;
-  /** Start or attach the terminal for a resolved profile. */
+  /**
+   * Start or attach the terminal for a resolved profile. The PTY adapter
+   * currently starts a new terminal only; attaching to an existing terminal is
+   * deferred until a consumer needs it.
+   */
   launchOrAttach(
     profile: TerminalProfile,
     options?: { signal?: AbortSignal },

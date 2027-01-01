@@ -112,6 +112,9 @@ the [desktop agent master plan](../engineering/agent-master-plan.md) and
     Windows, macOS and Linux adapters.
   - `agent` - the model gateway, computer-use adapter, grounding and projection, voice sessions,
     tasks, sharing, session manager and skill packs.
+  - `terminal` - the temporary terminal target adapter contract, a deterministic fake adapter, a
+    real `node-pty` adapter for local profiles and a streaming redactor; no CLI or Studio surface
+    consumes it yet.
 
 ## Apps
 

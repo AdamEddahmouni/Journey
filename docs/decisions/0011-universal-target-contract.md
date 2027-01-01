@@ -159,11 +159,13 @@ can never misread it.
   `agent.session` and `agent.task` keep version 1 because old readers reject the unknown action
   kind. The core orchestration runner executes orchestration documents with policy checks,
   stop/continue failure policy, no retry or reset, and cleanup; the A17 terminal target has a
-  deterministic fake adapter only, plus an in-memory streaming terminal redactor with a
-  value-free report. Its `TerminalTargetAdapter` interface in core is a temporary terminal-only
-  slice (capabilities, launchOrAttach, interact, cleanup) of the ten-operation contract; it
-  moves behind `TargetAdapter` when the contract is extracted. No real PTY adapter, recorder,
-  renderer, CLI or Studio surface consumes the new schemas yet, and the terminal policy rules
-  are enforced through the shared policy engine.
-- Revisit when the first real terminal adapter, CLI or Studio consumer lands, and before any
-  version 3 project ships.
+  deterministic fake adapter and a real `node-pty` adapter (`PtyTerminalAdapter`, loaded lazily)
+  that starts a new local terminal with local profile fields; attaching to an existing terminal
+  is deferred. It also has an in-memory streaming terminal redactor with a value-free report;
+  `waitFor` matches the redacted stream, so text held in the redactor's trailing-word carry
+  buffer needs trailing whitespace, a newline or a stream flush. Its `TerminalTargetAdapter`
+  interface in core is a temporary terminal-only slice (capabilities, launchOrAttach, interact,
+  cleanup) of the ten-operation contract; it moves behind `TargetAdapter` when the contract is
+  extracted. No recorder, renderer, CLI or Studio surface consumes the terminal target or the
+  new schemas yet, and the terminal policy rules are enforced through the shared policy engine.
+- Revisit when the first CLI or Studio consumer lands, and before any version 3 project ships.

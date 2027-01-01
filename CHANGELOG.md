@@ -16,8 +16,12 @@ All notable changes to this project are documented here. The format is based on 
   deterministic fake terminal adapter. The terminal redactor masks declared secrets, provider
   keys, URLs, sensitive assignments, identifiers and local paths across streaming chunks and
   ANSI color runs, drops OSC 52 clipboard writes, and produces a report that carries counts and
-  step ids but no values. No real PTY
-  adapter, CLI or Studio surface uses the new schemas yet.
+  step ids but no values. Core adds a real PTY terminal adapter (`PtyTerminalAdapter`, backed by
+  `node-pty`, loaded only when a launch starts) behind the temporary terminal adapter interface:
+  it starts a new local terminal with only the profile's program, argv, cwd and explicit
+  environment (attaching to an existing terminal is deferred), redacts the output stream, matches
+  `waitFor` on the redacted stream, and kills the child on cleanup. No CLI or Studio surface uses
+  the terminal adapter or the new schemas yet.
 
 ## [0.4.0] - 2026-12-30
 
