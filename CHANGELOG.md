@@ -63,6 +63,8 @@ All notable changes to this project are documented here. The format is based on 
   executes orchestration documents, and the terminal adapter still has no Studio execution surface.
   The real PTY adapter repairs node-pty's missing execute bit on macOS before launch, waits for
   the child to exit during cleanup, and its terminal tests run on Windows and macOS CI runners.
+  `journey orchestrate` cancels on SIGINT or SIGTERM; the tests cover the in-process listener and
+  a real SIGINT sent to the built CLI process on POSIX hosts.
 
 ## [0.4.0] - 2026-12-30
 

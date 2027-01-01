@@ -76,8 +76,9 @@ jobs:
           JOURNEY_REQUIRE_LIVE_HELPER: '1'
 
   # Terminal PTY qualification on the other supported desktop hosts: the real
-  # node-pty tests run on Windows and macOS runners for every pull request.
-  # No Chromium or FFmpeg is needed for this focused job.
+  # node-pty tests run on Windows and macOS runners, and the built CLI signal
+  # test runs on the macOS runner, for every pull request. No Chromium or
+  # FFmpeg is needed for this focused job.
   terminal-pty:
     permissions:
       contents: read
@@ -100,6 +101,9 @@ jobs:
           node-version: 26
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # Build on macOS so the real-SIGINT CLI process test runs there.
+      - if: runner.os == 'macos'
+        run: pnpm build
       - run: pnpm exec vitest run packages/core/src/terminal/pty.test.ts apps/cli/src/orchestrate.test.ts
 
   # Website qualification: layout at desktop, mobile, zoomed and narrow widths,

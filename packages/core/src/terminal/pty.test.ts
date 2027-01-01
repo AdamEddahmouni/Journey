@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -6,6 +6,7 @@ import { terminalActionSchema, type TerminalAction } from '@journey/protocol';
 import { describeTargetAdapterConformance } from '../../../../tests/helpers/target-adapter-conformance.js';
 import type { TerminalProfile, TerminalWaitCondition } from './adapter.js';
 import { PtyTerminalAdapter, terminalKeySequence } from './pty.js';
+import { ensureSpawnHelpersExecutable, macSpawnHelperPaths } from './spawn-helper.js';
 
 const CHILD_SCRIPT = `
 const readline = require('node:readline');
@@ -172,6 +173,31 @@ describe('terminalKeySequence', () => {
       'Ctrl+?',
     ]) {
       expect(terminalKeySequence(key), key).toBeUndefined();
+    }
+  });
+});
+
+describe('macOS spawn-helper repair', () => {
+  it('builds the prebuild and build helper paths for the architecture', () => {
+    expect(macSpawnHelperPaths('/opt/node-pty', 'arm64')).toEqual([
+      join('/opt/node-pty', 'prebuilds', 'darwin-arm64', 'spawn-helper'),
+      join('/opt/node-pty', 'build', 'Release', 'spawn-helper'),
+    ]);
+  });
+
+  it('adds the execute bit to an existing helper and ignores missing files', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'journey-spawn-helper-'));
+    try {
+      const helper = join(dir, 'spawn-helper');
+      writeFileSync(helper, 'helper');
+      if (process.platform !== 'win32') chmodSync(helper, 0o644);
+      const missing = join(dir, 'missing', 'spawn-helper');
+      expect(() => ensureSpawnHelpersExecutable([missing, helper])).not.toThrow();
+      if (process.platform !== 'win32') {
+        expect(statSync(helper).mode & 0o777).toBe(0o755);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

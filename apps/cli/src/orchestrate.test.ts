@@ -13,6 +13,7 @@ import { createServer as createNetServer, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
+import { fileURLToPath } from 'node:url';
 import { checkChromium } from '@journey/core';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { CliUsageError, EXIT_CODES } from './ci.js';
@@ -28,6 +29,10 @@ import { parseProjectMappings } from './orchestrate/playback.js';
 
 const CHILD_SCRIPT = `
 const readline = require('node:readline');
+const fs = require('node:fs');
+if (process.env.JOURNEY_ORCH_PID_FILE) {
+  fs.writeFileSync(process.env.JOURNEY_ORCH_PID_FILE, String(process.pid));
+}
 const secret = process.env.JOURNEY_ORCH_SECRET;
 process.stdout.write('READY-MARKER\\n');
 const rl = readline.createInterface({ input: process.stdin });
@@ -48,6 +53,7 @@ rl.on('line', (line) => {
 });
 `;
 
+const BUILT_CLI = fileURLToPath(new URL('../dist/bin.js', import.meta.url));
 const PROVIDER_SECRET = 'ghp_OrchTest1234567890';
 const DECLARED_SECRET = 'orch-declared-secret-42';
 const ALLOWED_COMMANDS = ['secret', 'envsecret', 'color'];
@@ -93,6 +99,19 @@ async function waitForCdp(port: number, timeoutMs: number): Promise<boolean> {
       // The browser is still starting.
     }
     await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  return false;
+}
+
+async function waitForProcessExit(pid: number, timeoutMs: number): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      process.kill(pid, 0);
+    } catch {
+      return true;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 25));
   }
   return false;
 }
@@ -567,6 +586,73 @@ describe('journey orchestrate', () => {
     expect(report.terminals).toHaveLength(1);
     expect(report.terminals[0]?.output).toContain('READY-MARKER');
   }, 20_000);
+
+  // `pnpm verify` and CI build first, so the built CLI exists there; a bare test
+  // run without a build skips this test.
+  it.skipIf(process.platform === 'win32' || !existsSync(BUILT_CLI))(
+    'stops the built CLI on a real SIGINT signal and leaves no PTY child running',
+    async () => {
+      const dir = tempDir();
+      const pidFile = join(dir, 'child.pid');
+      const profile = writeProfile(dir, { env: { JOURNEY_ORCH_PID_FILE: pidFile } });
+      const doc = writeJson(
+        dir,
+        'orchestration.json',
+        makeDoc([
+          waitStep('wait-ready', 'READY-MARKER'),
+          waitStep('wait-forever', 'NEVER-ARRIVES', 10_000),
+        ]),
+      );
+      const child = spawn(
+        process.execPath,
+        [BUILT_CLI, 'orchestrate', doc, '--profile', profile, '--json'],
+        { stdio: ['ignore', 'pipe', 'pipe'] },
+      );
+      let stdout = '';
+      let stderr = '';
+      child.stdout.on('data', (chunk: Buffer) => {
+        stdout += chunk.toString('utf8');
+      });
+      child.stderr.on('data', (chunk: Buffer) => {
+        stderr += chunk.toString('utf8');
+      });
+      const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(
+        (resolve) => child.once('exit', (code, signal) => resolve({ code, signal })),
+      );
+      const killTimer = setTimeout(() => child.kill('SIGKILL'), 15_000);
+      try {
+        const deadline = Date.now() + 10_000;
+        while (!stderr.includes('step wait-forever (terminal)') && Date.now() < deadline) {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        expect(stderr).toContain('step wait-forever (terminal)');
+        expect(child.kill('SIGINT')).toBe(true);
+        const { code, signal } = await exited;
+        expect(signal).toBeNull();
+        expect(code).toBe(EXIT_CODES.runtime);
+      } finally {
+        clearTimeout(killTimer);
+        if (child.exitCode === null && child.signalCode === null) {
+          child.kill('SIGKILL');
+          await exited;
+        }
+      }
+      const report = JSON.parse(stdout) as RunReport & { cleanupFailed?: boolean };
+      expect(report.outcome).toBe('stopped');
+      expect(report.detail).toBe('Stopped during step "wait-forever".');
+      expect(report.cleanupFailed).toBeUndefined();
+      expect(report.steps).toMatchObject([
+        { id: 'wait-ready', status: 'executed' },
+        { id: 'wait-forever', status: 'cancelled' },
+      ]);
+      expect(report.terminals).toHaveLength(1);
+      expect(report.terminals[0]?.output).toContain('READY-MARKER');
+      const pid = Number(readFileSync(pidFile, 'utf8'));
+      expect(Number.isInteger(pid)).toBe(true);
+      expect(await waitForProcessExit(pid, 2_000)).toBe(true);
+    },
+    20_000,
+  );
 
   it('escapes terminal control sequences in live and summary output', async () => {
     const dir = tempDir();

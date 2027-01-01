@@ -1,7 +1,6 @@
-import { accessSync, chmodSync, constants } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname } from 'node:path';
 import type { IDisposable, IPty } from 'node-pty';
 import {
   terminalActionSchema,
@@ -25,6 +24,7 @@ import {
   type TerminalWaitCondition,
 } from './adapter.js';
 import { parseTerminalProfile } from './profile.js';
+import { ensureSpawnHelpersExecutable, macSpawnHelperPaths } from './spawn-helper.js';
 import {
   resolveTerminalSecrets,
   TerminalRedactor,
@@ -243,33 +243,13 @@ function buildChildEnv(
   return env;
 }
 
-/**
- * node-pty 1.1.0 publishes its macOS prebuilt `spawn-helper` without the
- * execute bit, so `posix_spawn` fails on a fresh install (node-pty#850). Add
- * the bit before the first spawn when it is missing. Best effort: a failed
- * repair leaves the normal spawn failure in place.
- */
+/** Ensure node-pty's macOS `spawn-helper` has its execute bit before the first spawn. */
 function repairMacSpawnHelper(): void {
   if (process.platform !== 'darwin') return;
   try {
     const entry = createRequire(import.meta.url).resolve('node-pty');
     const root = dirname(dirname(entry));
-    const helpers = [
-      join(root, 'prebuilds', `darwin-${process.arch}`, 'spawn-helper'),
-      join(root, 'build', 'Release', 'spawn-helper'),
-    ];
-    for (const helper of helpers) {
-      try {
-        accessSync(helper);
-      } catch {
-        continue;
-      }
-      try {
-        accessSync(helper, constants.X_OK);
-      } catch {
-        chmodSync(helper, 0o755);
-      }
-    }
+    ensureSpawnHelpersExecutable(macSpawnHelperPaths(root, process.arch));
   } catch {
     // The spawn below reports any remaining problem.
   }

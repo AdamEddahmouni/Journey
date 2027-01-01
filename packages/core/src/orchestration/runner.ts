@@ -115,6 +115,22 @@ interface LiveStepMessages {
   notBound: string;
 }
 
+/** Family-specific detail messages for a live step that cannot run. */
+function liveStepMessages(family: 'terminal' | 'browser'): LiveStepMessages {
+  return {
+    notStarted: `The ${family} target did not start.`,
+    adapterFailed: `The ${family} adapter could not be created.`,
+    startFailed: `The ${family} could not be started.`,
+    actionFailed: `The ${family} action failed.`,
+    notBound: `The ${family} target is not bound.`,
+  };
+}
+
+const LIVE_STEP_MESSAGES: Record<'terminal' | 'browser', LiveStepMessages> = {
+  browser: liveStepMessages('browser'),
+  terminal: liveStepMessages('terminal'),
+};
+
 /** One live step after binding, validation and policy; or why it cannot run. */
 type LiveStepPlan =
   | { status: 'refused'; message: string }
@@ -271,13 +287,7 @@ export async function runOrchestration(
         family: 'browser',
         action,
         policy,
-        messages: {
-          notStarted: 'The browser target did not start.',
-          adapterFailed: 'The browser adapter could not be created.',
-          startFailed: 'The browser could not be started.',
-          actionFailed: 'The browser action failed.',
-          notBound: 'The browser target is not bound.',
-        },
+        messages: LIVE_STEP_MESSAGES.browser,
         attach: () => {
           const binding = options.browserBinding?.(target) ?? { url: target.url };
           const factory = options.createBrowserAdapter;
@@ -335,13 +345,7 @@ export async function runOrchestration(
       family: 'terminal',
       action,
       policy,
-      messages: {
-        notStarted: 'The terminal target did not start.',
-        adapterFailed: 'The terminal adapter could not be created.',
-        startFailed: 'The terminal could not be started.',
-        actionFailed: 'The terminal action failed.',
-        notBound: 'The terminal target is not bound.',
-      },
+      messages: LIVE_STEP_MESSAGES.terminal,
       attach: () => {
         const created = options.createAdapter(target, profile);
         return {
