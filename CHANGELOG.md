@@ -24,7 +24,16 @@ All notable changes to this project are documented here. The format is based on 
   `observe`, `capture`, `verifyState` and `reset` return `unsupported`. The PTY adapter starts a
   new local terminal with only the profile's program, argv, cwd and explicit environment (attaching
   to an existing terminal is deferred), redacts the output stream, matches `waitFor` on the
-  redacted stream, and kills the child on cleanup. `journey orchestrate <file>`
+  redacted stream, and kills the child on cleanup. The browser family is wrapped around the
+  existing Playwright Actor by `BrowserTargetAdapter` in core (`@journey/core` export): it
+  implements `capabilities`, `launchOrAttach`, `interact`, `synchronize`, `verifyState`, `reset`
+  and `cleanup`; `discover`, `observe` and `capture` return a typed `unsupported` result. It
+  validates browser steps, delegates them to `Actor.run`, uses one guarded Playwright session by
+  default (with an injectable session opener for tests and deferred existing-browser attach),
+  launches a blank page, and leaves the Actor fast path unchanged. Each contract call builds a
+  fresh Actor on the attached page so per-call cancellation uses Actor's existing signal option.
+  The browser adapter passes the shared contract conformance suite against a fake page; a real
+  Chromium test runs only where Chromium can launch. `journey orchestrate <file>`
   is the first CLI consumer: it runs terminal steps through the runner, the PTY adapter and the
   redactor with repeatable private local profile files (`--profile`), asks for confirmation when
   a human is present, and refuses consequential input unattended. It streams live step lines and

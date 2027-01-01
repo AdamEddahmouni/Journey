@@ -169,8 +169,19 @@ can never misread it.
   implement `capabilities`, `launchOrAttach`, `interact`, `synchronize` and `cleanup`; `discover`,
   `observe`, `capture`, `verifyState` and `reset` return a typed `unsupported` failure. The
   orchestration runner dispatches `waitFor` steps through `synchronize`. The temporary
-  `TerminalTargetAdapter` interface is removed. Browser and desktop wrappers are not extracted
-  yet. `journey orchestrate <file>` is the first CLI consumer: it runs terminal steps from
+  `TerminalTargetAdapter` interface is removed. The browser family is wrapped around the existing
+  Playwright Actor in `packages/core/src/actor/target-adapter.ts`: `BrowserTargetAdapter`
+  implements `capabilities`, `launchOrAttach`, `interact`, `synchronize`, `verifyState`, `reset`
+  and `cleanup`, while `discover`, `observe` and `capture` return a typed `unsupported` failure.
+  `interact`, `synchronize`, `verifyState` and `reset` validate protocol steps and delegate them to
+  `Actor.run`. Launch opens one new guarded Chromium session at a blank page (or uses an injected
+  session opener); attaching to an existing browser is deferred. Reset navigates back to the
+  binding's starting URL. Each contract call builds a fresh Actor on the attached page so
+  per-call cancellation uses Actor's existing signal option; Actor recovery context and the
+  duration bound apply to one call. The Actor fast path used by preview, record and presentation
+  is unchanged. Unsupported host platforms report only `capabilities` and `cleanup` and fail
+  closed for live operations. The desktop wrapper is not extracted yet.
+  `journey orchestrate <file>` is the first CLI consumer: it runs terminal steps from
   an orchestration document through the runner, the PTY adapter and the redactor with private
   local profile files. Profile validation (types, env names, secret names and NUL bytes) lives in
   one core parser shared by the PTY adapter and the CLI. Playback steps resolve project ids

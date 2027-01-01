@@ -113,9 +113,12 @@ the [desktop agent master plan](../engineering/agent-master-plan.md) and
   - `agent` - the model gateway, computer-use adapter, grounding and projection, voice sessions,
     tasks, sharing, session manager and skill packs.
   - `target` - the universal `TargetAdapter` contract for live targets (ten operations with typed
-    fail-closed `unsupported` results). Shared conformance tests cover each target family; the
-    terminal family implements the contract first, while the browser and desktop paths still use
-    their existing interfaces.
+    fail-closed `unsupported` results). Shared conformance tests cover each target family. The
+    terminal family implements the contract first; the browser family is wrapped around the
+    existing Playwright Actor by `BrowserTargetAdapter` in `actor/target-adapter.ts`, which
+    supports `capabilities`, `launchOrAttach`, `interact`, `synchronize`, `verifyState`, `reset`
+    and `cleanup`, returns `unsupported` for `discover`, `observe` and `capture`, and leaves the
+    Actor fast path unchanged. The desktop path still uses its existing interface.
   - `terminal` - the first target family behind `TargetAdapter`: a deterministic fake adapter, a
     real `node-pty` adapter for local profiles, one shared profile parser and a streaming redactor.
     Both adapters support `capabilities`, `launchOrAttach`, `interact`, `synchronize` and `cleanup`;

@@ -53,8 +53,17 @@ Linux x64 WSL2 Ubuntu. The Phase 1 integration also ran on Node 22.13.0, 22.23.5
   executed by the `@journey/core` orchestration runner. It is not a Journey project. The terminal
   target has a deterministic fake adapter and a real `node-pty` adapter in core. Both implement the
   core `TargetAdapter` contract with five supported operations; the other five fail closed with a
-  typed `unsupported` result. `journey orchestrate <file>` runs terminal steps through the core runner, the PTY adapter and the redactor
-  using private local profile files (`--profile`). Playback steps resolve project ids through
+  typed `unsupported` result. The browser family has `BrowserTargetAdapter`, which wraps the
+  existing Playwright Actor behind the same contract: it supports `capabilities`, `launchOrAttach`,
+  `interact`, `synchronize`, `verifyState`, `reset` and `cleanup`, and fails closed with a typed
+  `unsupported` result for `discover`, `observe` and `capture`. Launch opens a new blank page in a
+  guarded Playwright session; attaching to an existing browser is deferred, and reset navigates
+  back to the binding's starting URL. Each contract call builds a fresh Actor on the page, so
+  recovery context and the duration bound apply per call. The Actor fast path used by preview,
+  record and presentation is unchanged. Unsupported host platforms report only `capabilities`
+  and `cleanup` and fail closed for live operations.
+  `journey orchestrate <file>` runs terminal steps through the core runner, the PTY adapter and
+  the redactor using private local profile files (`--profile`). Playback steps resolve project ids through
   explicit local `--project <id>=<path>` mappings before step 1: schemaVersion 1 browser projects
   play through the normal preview path, and schemaVersion 2 desktop projects render their stored
   frames and timeline through the normal export path without re-executing desktop actions;
