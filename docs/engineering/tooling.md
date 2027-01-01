@@ -87,6 +87,10 @@ This section is the reference for CI triggers, artifacts and required checks.
 pull requests. The Windows helper tests (`packages/core/src/desktop/windows.test.ts`, including the live
 GDI capture check) run on `windows-latest` on every pull request, on pushes to `main` and on dispatch,
 because the embedded PowerShell helper only runs on Windows; the job fails if the live check cannot run.
+The `terminal-pty` job runs `packages/core/src/terminal/pty.test.ts` and
+`apps/cli/src/orchestrate.test.ts` on `windows-latest` and `macos-latest` for every pull request,
+push to `main` and manual dispatch. It is a focused real-PTY check and does not install Chromium,
+so browser-step tests skip there.
 Media qualification setup and commands live in one reusable workflow,
 `.github/workflows/reusable-media-qualification.yml`: Chromium and FFmpeg setup, workspace build,
 the projection test, `pnpm record:e2e:keep`, the capture benchmark and both artifact uploads. The

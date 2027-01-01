@@ -61,6 +61,8 @@ All notable changes to this project are documented here. The format is based on 
   prompting. Studio adds a read-only Orchestration documents panel
   and `POST /api/orchestrations/plan` for schema, static policy and risk review; Studio never
   executes orchestration documents, and the terminal adapter still has no Studio execution surface.
+  The real PTY adapter repairs node-pty's missing execute bit on macOS before launch, waits for
+  the child to exit during cleanup, and its terminal tests run on Windows and macOS CI runners.
 
 ## [0.4.0] - 2026-12-30
 
