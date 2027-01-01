@@ -4,3 +4,12 @@ useDefault = true
 [[allowlists]]
 description = "Synthetic redaction canaries in failure diagnostic tests"
 paths = ['''^packages/core/src/replay/failure\.test\.ts$''']
+
+[[allowlists]]
+description = "Synthetic credential canaries in terminal, orchestration and policy tests"
+paths = [
+  '''^apps/cli/src/orchestrate\.test\.ts$''',
+  '''^packages/core/src/terminal/pty\.test\.ts$''',
+  '''^packages/core/src/terminal/redactor\.test\.ts$''',
+  '''^packages/core/src/desktop/policy\.test\.ts$''',
+]
