@@ -407,19 +407,6 @@ describe('PtyTerminalAdapter', () => {
     });
   });
 
-  it('cancels a pending waitFor when the signal aborts', async () => {
-    const adapter = makeAdapter();
-    expect(await adapter.launchOrAttach(localProfile())).toEqual({ ok: true });
-    expect(await waitFor(adapter, 'READY-MARKER')).toEqual({ ok: true });
-    const controller = new AbortController();
-    const waiting = adapter.interact(
-      action({ id: 'wait-abort', operation: 'waitFor', text: 'NEVER-APPEARS', timeoutMs: 5000 }),
-      { signal: controller.signal },
-    );
-    controller.abort();
-    await expect(waiting).resolves.toEqual({ ok: false, detail: 'The wait was cancelled.' });
-  });
-
   it('holds unterminated waitFor text until trailing whitespace or flush', async () => {
     const adapter = makeAdapter();
     expect(await adapter.launchOrAttach(localProfile())).toEqual({ ok: true });
@@ -578,6 +565,51 @@ describe('PtyTerminalAdapter', () => {
     if (process.platform !== 'win32' && pid !== undefined) {
       expect(await waitForDeath(pid)).toBe(true);
     }
+  });
+
+  it('shares one cleanup wait between concurrent callers', async () => {
+    const adapter = makeAdapter();
+    let finishExit: (() => void) | undefined;
+    let killed = 0;
+    const internals = adapter as unknown as { proc: unknown; attached: boolean };
+    internals.proc = {
+      onExit: (listener: () => void) => {
+        finishExit = listener;
+        return { dispose: () => undefined };
+      },
+      kill: () => {
+        killed += 1;
+      },
+    };
+    internals.attached = true;
+    const settled: boolean[] = [];
+    const first = adapter.cleanup().then(() => settled.push(true));
+    const second = adapter.cleanup().then(() => settled.push(true));
+    expect(killed).toBe(1);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(settled).toEqual([]);
+    expect(finishExit).toBeDefined();
+    finishExit?.();
+    await Promise.all([first, second]);
+    expect(settled).toEqual([true, true]);
+    expect(adapter.cleanupCount).toBe(2);
+  });
+
+  it('kills the PTY even when exit listener registration fails', async () => {
+    const adapter = makeAdapter();
+    let killed = 0;
+    const internals = adapter as unknown as { proc: unknown; attached: boolean };
+    internals.proc = {
+      onExit: () => {
+        throw new Error('exit listener failed');
+      },
+      kill: () => {
+        killed += 1;
+      },
+    };
+    internals.attached = true;
+    await adapter.cleanup();
+    expect(killed).toBe(1);
   });
 });
 

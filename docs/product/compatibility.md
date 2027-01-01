@@ -86,7 +86,11 @@ Linux x64 WSL2 Ubuntu. The Phase 1 integration also ran on Node 22.13.0, 22.23.5
   in the focused Windows and macOS `terminal-pty` job). Windows uses ConPTY, which adds its startup
   control sequences to the output stream, so live output differs from POSIX PTYs. The manual Ctrl+C
   probe has not been run on Windows or macOS, so full terminal PTY qualification on those hosts is
-  still pending that probe.
+  still pending that probe. To run the probe on a real host: start `journey orchestrate` on a
+  document with a terminal command step followed by a `waitFor` step that does not match, press
+  Ctrl+C while the wait is running, confirm the report outcome is `stopped`, and confirm the child
+  process is gone (`tasklist` on Windows, `ps` on macOS). Record the host, OS version, Node.js
+  version and result here.
 
 ## Applications
 

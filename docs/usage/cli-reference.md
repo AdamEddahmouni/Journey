@@ -822,8 +822,10 @@ mismatch is an input error before step 1. Playback never creates or calls a term
 
 Played projects are listed in the report's `playbacks` array. Studio has a read-only
 Orchestration documents panel and `POST /api/orchestrations/plan` for schema and static policy
-review; it never reads local files, resolves profiles or projects, or runs steps. Terminal PTY
-execution is tested on Linux only; Windows and macOS are not qualified yet.
+review; it never reads local files, resolves profiles or projects, or runs steps. Real-PTY terminal
+tests and `journey orchestrate` terminal tests pass on Linux, Windows x64 and macOS CI runners; the
+manual Ctrl+C probe on Windows and macOS is still pending. See
+[Compatibility and migration](../product/compatibility.md).
 
 With `--dry-run`, the command validates the document, profiles, `--project` and `--attach` mappings
 and policy decisions without playing projects, connecting to a browser, starting a terminal or

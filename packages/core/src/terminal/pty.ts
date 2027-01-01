@@ -313,6 +313,7 @@ export class PtyTerminalAdapter implements TerminalAdapter {
   private dataDisposable: IDisposable | undefined;
   private exitDisposable: IDisposable | undefined;
   private readonly waiters = new Set<Waiter>();
+  private cleanupPromise: Promise<void> | undefined;
 
   constructor(options: PtyTerminalAdapterOptions = {}) {
     const platform = options.platform ?? process.platform;
@@ -499,7 +500,11 @@ export class PtyTerminalAdapter implements TerminalAdapter {
 
   async cleanup(): Promise<void> {
     this.cleanupCount += 1;
-    if (this.cleanedUp) return;
+    this.cleanupPromise ??= this.performCleanup();
+    await this.cleanupPromise;
+  }
+
+  private async performCleanup(): Promise<void> {
     this.cleanedUp = true;
     this.attached = false;
     const alreadyExited = this.processExited;
@@ -521,8 +526,8 @@ export class PtyTerminalAdapter implements TerminalAdapter {
       return;
     }
     // On Windows, ConPTY kills its child process list asynchronously. Wait for
-    // the PTY exit event, bounded by a timeout, so callers know the child has
-    // stopped before they remove its working directory.
+    // the PTY exit event, bounded by a timeout, so callers normally remove the
+    // working directory only after the child stops.
     await new Promise<void>((resolve) => {
       let settled = false;
       let exitListener: IDisposable | undefined;
@@ -538,17 +543,19 @@ export class PtyTerminalAdapter implements TerminalAdapter {
         resolve();
       };
       const timer = setTimeout(finish, CLEANUP_EXIT_TIMEOUT_MS);
+      let waitForExit = true;
       try {
         exitListener = proc.onExit(finish);
       } catch {
-        finish();
-        return;
+        waitForExit = false;
       }
       try {
         proc.kill();
       } catch {
         finish();
+        return;
       }
+      if (!waitForExit) finish();
     });
   }
 
