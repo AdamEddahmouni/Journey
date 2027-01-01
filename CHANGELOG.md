@@ -42,8 +42,25 @@ All notable changes to this project are documented here. The format is based on 
   preview path and schemaVersion 2 desktop projects by rendering stored frames through the normal
   export path, never calling an adapter. One shared core parser validates terminal profiles
   (types, env names, secret names and NUL bytes) for both the CLI and the PTY adapter; the runner
-  reports step starts and the PTY adapter streams redacted chunks. No Studio surface uses the
-  terminal adapter or the new schemas yet.
+  reports step starts and the PTY adapter streams redacted chunks. The desktop family is wrapped
+  behind the contract by `DesktopTargetAdapter` around `DesktopSurface`: it supports `capabilities`,
+  `discover`, `launchOrAttach`, `observe`, `interact`, `capture`, `synchronize` and `cleanup`, while
+  `verifyState` and `reset` return `unsupported`; the desktop agent loop keeps its own interface.
+  `BrowserTargetAdapter` can also attach to a running browser through a Chrome DevTools Protocol
+  endpoint, opening a new guarded context and leaving the user's browser running after cleanup;
+  the opener validates the endpoint itself and the adapter refuses a binding URL outside its
+  approved origins. The local-only `journey orchestrate --attach <targetId>=<cdpEndpoint>` option
+  maps a browser target to that endpoint; the endpoint is validated, never enters the document or
+  report, and dry-run never connects. Orchestration schemaVersion 1 now also accepts `browser`
+  targets and `browser` live steps: the
+  runner classifies each browser step through the policy engine (origin, sensitive fields,
+  consequential labels), asks for confirmation when attended, routes wait and assert steps through
+  `synchronize` and `verifyState`, and cleans up browser and terminal adapters together.
+  `journey orchestrate --dry-run` validates inputs (including project and attach mappings) and
+  plans policy decisions without playing projects, connecting to a browser, starting adapters or
+  prompting. Studio adds a read-only Orchestration documents panel
+  and `POST /api/orchestrations/plan` for schema, static policy and risk review; Studio never
+  executes orchestration documents, and the terminal adapter still has no Studio execution surface.
 
 ## [0.4.0] - 2026-12-30
 

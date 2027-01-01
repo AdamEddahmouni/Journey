@@ -88,10 +88,14 @@ Add the `journey.orchestration` execution document: `kind` is `orchestration`, i
   normal playback path: stored frames for a desktop or surface recording, or the Actor's closed
   browser script for a v1 project. A playback step never calls a target adapter. A live step
   binds to a declared target and carries one operation from that target's closed action set.
-- Version 1 defines playback steps and terminal steps. It declares target bindings and one
-  failure policy, `stop` (the default) or `continue`. A terminal target declares a private
-  profile identifier and an exact-match command allowlist, never program paths, environment
-  values or secrets; policy refuses secret-bearing allowlist entries.
+- Version 1 defines playback steps, terminal steps and browser steps. It declares target
+  bindings and one failure policy, `stop` (the default) or `continue`. A terminal target
+  declares a private profile identifier and an exact-match command allowlist, never program
+  paths, environment values or secrets; policy refuses secret-bearing allowlist entries. A
+  browser target declares a starting URL without credentials whose origin is the only origin
+  live navigation may reach; a browser step carries one action from the closed browser action
+  set plus its step id. The new `browser` target family and step kind are variants old readers
+  reject at parse, so schemaVersion 1 stays valid under the versioning rule below.
 - The command allowlist covers only the `command` operation. `type` and `key` are interactive
   terminal input and are never allowlist-authorized; policy rules classify them, and input that
   commits a command (Enter) is consequential and denied unattended.
@@ -175,12 +179,20 @@ can never misread it.
   and `cleanup`, while `discover`, `observe` and `capture` return a typed `unsupported` failure.
   `interact`, `synchronize`, `verifyState` and `reset` validate protocol steps and delegate them to
   `Actor.run`. Launch opens one new guarded Chromium session at a blank page (or uses an injected
-  session opener); attaching to an existing browser is deferred. Reset navigates back to the
-  binding's starting URL. Each contract call builds a fresh Actor on the attached page so
-  per-call cancellation uses Actor's existing signal option; Actor recovery context and the
-  duration bound apply to one call. The Actor fast path used by preview, record and presentation
-  is unchanged. Unsupported host platforms report only `capabilities` and `cleanup` and fail
-  closed for live operations. The desktop wrapper is not extracted yet.
+  session opener); with a binding `attach.cdpEndpoint`, it connects through the Chrome DevTools
+  Protocol and opens a new guarded context and page inside the running browser, which stays up
+  after cleanup. Reset navigates back to the binding's starting URL. Each contract call builds a
+  fresh Actor on the attached page so per-call cancellation uses Actor's existing signal option;
+  Actor recovery context and the duration bound apply to one call. The Actor fast path used by
+  preview, record and presentation is unchanged. Unsupported host platforms report only
+  `capabilities` and `cleanup` and fail closed for live operations. The desktop family is wrapped
+  by `DesktopTargetAdapter` in `packages/core/src/desktop/target-adapter.ts`: it wraps an existing
+  `DesktopSurface` and implements `capabilities`, `discover`, `launchOrAttach`, `observe`,
+  `interact`, `capture`, `synchronize` and `cleanup`, while `verifyState` and `reset` return a
+  typed `unsupported` failure. It attaches to the current desktop or to one window identity from
+  `discover`, returns bounded window identities without paths, observes bounded window state and
+  an optional accessibility excerpt, captures within a byte budget and performs only validated
+  closed desktop actions; the policy engine still classifies actions before dispatch.
   `journey orchestrate <file>` is the first CLI consumer: it runs terminal steps from
   an orchestration document through the runner, the PTY adapter and the redactor with private
   local profile files. Profile validation (types, env names, secret names and NUL bytes) lives in
@@ -189,6 +201,18 @@ can never misread it.
   project runs through the normal preview path, and a schemaVersion 2 desktop project renders its
   stored frames and timeline through the normal export path; playback never creates or calls an
   adapter. The CLI streams live step lines and escaped redacted output as steps run and can save
-  the JSON report with `--out`. Studio has no surface for orchestration documents yet. The
-  terminal policy rules are enforced through the shared policy engine.
+  the JSON report with `--out`. Version 1 documents can run browser live steps through
+  `BrowserTargetAdapter`: the runner routes navigation and interaction steps to `interact`, wait
+  steps to `synchronize` and assert steps to `verifyState`, classifies each step through the
+  policy engine (origin, sensitive fields and consequential labels) and confirms consequential
+  steps only when a human is present. A local `--attach <targetId>=<cdpEndpoint>` option connects a
+  browser target to a running browser through the Chrome DevTools Protocol (the endpoint is
+  validated as plain http(s)/ws(s) without credentials, query or fragment, and never enters the
+  document or report). `journey orchestrate --dry-run` validates the document, profiles, project
+  and attach mappings and policy decisions without playing projects, connecting to a browser,
+  creating adapters or asking for confirmation. Studio has a read-only review surface for orchestration documents
+  (`POST /api/orchestrations/plan` and an Orchestration documents panel): it applies the schema
+  and static policy checks and never reads files, resolves local profiles or projects, or
+  dispatches actions; execution stays with `journey orchestrate`. The terminal policy rules are
+  enforced through the shared policy engine.
 - Revisit when a Studio consumer lands, and before any version 3 project ships.

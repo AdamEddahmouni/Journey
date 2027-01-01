@@ -57,21 +57,32 @@ Linux x64 WSL2 Ubuntu. The Phase 1 integration also ran on Node 22.13.0, 22.23.5
   existing Playwright Actor behind the same contract: it supports `capabilities`, `launchOrAttach`,
   `interact`, `synchronize`, `verifyState`, `reset` and `cleanup`, and fails closed with a typed
   `unsupported` result for `discover`, `observe` and `capture`. Launch opens a new blank page in a
-  guarded Playwright session; attaching to an existing browser is deferred, and reset navigates
-  back to the binding's starting URL. Each contract call builds a fresh Actor on the page, so
-  recovery context and the duration bound apply per call. The Actor fast path used by preview,
-  record and presentation is unchanged. Unsupported host platforms report only `capabilities`
-  and `cleanup` and fail closed for live operations.
+  guarded Playwright session, or attaches through a Chrome DevTools Protocol endpoint with a new
+  guarded context and page inside the running browser; reset navigates back to the binding's
+  starting URL. Each contract call builds a fresh Actor on the page, so recovery context and the
+  duration bound apply per call. The Actor fast path used by preview, record and presentation is
+  unchanged. The desktop family is wrapped by `DesktopTargetAdapter` around their existing
+  `DesktopSurface` and implements eight operations (`verifyState` and `reset` are `unsupported`).
+  Unsupported host platforms report only `capabilities` and `cleanup` and fail closed for live
+  operations.
   `journey orchestrate <file>` runs terminal steps through the core runner, the PTY adapter and
-  the redactor using private local profile files (`--profile`). Playback steps resolve project ids through
-  explicit local `--project <id>=<path>` mappings before step 1: schemaVersion 1 browser projects
-  play through the normal preview path, and schemaVersion 2 desktop projects render their stored
-  frames and timeline through the normal export path without re-executing desktop actions;
-  neither path creates or calls a terminal adapter. Profile validation (types, env names, secret
-  names and NUL bytes) is shared in core. Studio has no surface for orchestration documents. PTY
-  execution is verified on Linux only: no Windows or macOS host has run the terminal tests or the
-  Ctrl+C probe yet, so Windows 11 and macOS PTY support is not qualified (CI runs the Windows
-  helper tests only, and macOS has no CI job).
+  the redactor using private local profile files (`--profile`). SchemaVersion 1 orchestration
+  documents also accept browser targets and browser live steps: the runner classifies each step
+  through the policy engine and drives the browser through `BrowserTargetAdapter`; consequential
+  steps need a human confirmation and are denied unattended. Local `--attach` maps a browser target
+  to a running Chrome DevTools Protocol endpoint; the run opens a guarded context and leaves the
+  user's browser running. `--dry-run` validates the document, profiles, project and attach mappings
+  and policy decisions without running any step. Playback steps
+  resolve project ids through explicit local `--project <id>=<path>` mappings before step 1:
+  schemaVersion 1 browser projects play through the normal preview path, and schemaVersion 2
+  desktop projects render their stored frames and timeline through the normal export path without
+  re-executing desktop actions; neither path creates or calls an adapter. Profile validation
+  (types, env names, secret names and NUL bytes) is shared in core. Studio has a read-only review
+  surface for orchestration documents (schema, static policy checks and risk classes); it never
+  reads local files, resolves profiles or projects, or runs steps. PTY execution is verified on
+  Linux only: no Windows or macOS host has run the terminal tests or the Ctrl+C probe yet, so
+  Windows 11 and macOS PTY support is not qualified (CI runs the Windows helper tests only, and
+  macOS has no CI job).
 
 ## Applications
 

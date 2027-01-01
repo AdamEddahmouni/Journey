@@ -27,32 +27,32 @@ show whether a flag is active by default.
 
 ## Commands at a glance
 
-| Command                     | Purpose                                                           |
-| --------------------------- | ----------------------------------------------------------------- |
-| `init`                      | Write a minimal draft project                                     |
-| `demo`                      | Record and export the bundled Signal sample (`--serve` serves it) |
-| `discover <url>`            | Inspect an application and print its map                          |
-| `plan <url>`                | Generate a demonstration sequence into a project file             |
-| `validate <file>`           | Validate a project against the protocol and semantic rules        |
-| `preview <file>`            | Execute a project in a visible browser without recording          |
-| `record <file>`             | Execute, capture and export a demonstration                       |
-| `batch <config>`            | Record several projects from a JSON batch config                  |
-| `export <run>`              | Re-compose an existing run into MP4, WebM or GIF                  |
-| `verify <file>`             | Decode a finished video and verify its shape and timing           |
-| `schema`                    | Print the JSON Schema for a project format                        |
-| `captions <input>`          | Export SRT or WebVTT captions from a run or composition           |
-| `completions <shell>`       | Print or write a bash, zsh or fish completion script              |
-| `compose <file>`            | Render a multi-clip composition document (experimental)           |
-| `generate <url>`            | Plan, confirm, then record in one step                            |
-| `present <file>`            | Present a project step by step in a real browser                  |
-| `mcp`                       | Serve bounded Journey operations over MCP stdio                   |
-| `studio`                    | Launch Studio                                                     |
-| `agent <instruction>`       | Run a bounded desktop agent session (experimental)                |
-| `orchestrate <file>`        | Run terminal steps and playback from an orchestration document    |
-| `doctor [project]`          | Diagnose dependencies and optionally validate a project           |
-| `session save <url>`        | Sign in and save authorized browser session state                 |
-| `session clear <file>`      | Delete a saved session file (does not sign out the app)           |
-| `session project <session>` | Project a recorded desktop session into a v2 project/run          |
+| Command                     | Purpose                                                                 |
+| --------------------------- | ----------------------------------------------------------------------- |
+| `init`                      | Write a minimal draft project                                           |
+| `demo`                      | Record and export the bundled Signal sample (`--serve` serves it)       |
+| `discover <url>`            | Inspect an application and print its map                                |
+| `plan <url>`                | Generate a demonstration sequence into a project file                   |
+| `validate <file>`           | Validate a project against the protocol and semantic rules              |
+| `preview <file>`            | Execute a project in a visible browser without recording                |
+| `record <file>`             | Execute, capture and export a demonstration                             |
+| `batch <config>`            | Record several projects from a JSON batch config                        |
+| `export <run>`              | Re-compose an existing run into MP4, WebM or GIF                        |
+| `verify <file>`             | Decode a finished video and verify its shape and timing                 |
+| `schema`                    | Print the JSON Schema for a project format                              |
+| `captions <input>`          | Export SRT or WebVTT captions from a run or composition                 |
+| `completions <shell>`       | Print or write a bash, zsh or fish completion script                    |
+| `compose <file>`            | Render a multi-clip composition document (experimental)                 |
+| `generate <url>`            | Plan, confirm, then record in one step                                  |
+| `present <file>`            | Present a project step by step in a real browser                        |
+| `mcp`                       | Serve bounded Journey operations over MCP stdio                         |
+| `studio`                    | Launch Studio                                                           |
+| `agent <instruction>`       | Run a bounded desktop agent session (experimental)                      |
+| `orchestrate <file>`        | Run terminal, browser and playback steps from an orchestration document |
+| `doctor [project]`          | Diagnose dependencies and optionally validate a project                 |
+| `session save <url>`        | Sign in and save authorized browser session state                       |
+| `session clear <file>`      | Delete a saved session file (does not sign out the app)                 |
+| `session project <session>` | Project a recorded desktop session into a v2 project/run                |
 
 The project commands `init`, `plan`, `generate`, `validate`, `preview`, `record`, `present` and
 `doctor [project]` read or write browser schema version 1 only. `session project` writes desktop
@@ -741,9 +741,10 @@ journey orchestrate <file> [options]
 ```
 
 Runs a `journey.orchestration` execution document through the core orchestration runner. Terminal
-steps use the real PTY (pseudo-terminal) adapter and the terminal redactor; playback steps play
-stored projects through their normal playback path. The document is not a Journey project and
-holds no program paths, environment values, secrets, project paths or media
+steps use the real PTY (pseudo-terminal) adapter and the terminal redactor; browser live steps use
+the browser target adapter behind the Playwright Actor; playback steps play stored projects
+through their normal playback path. The document is not a Journey project and holds no program
+paths, environment values, secrets, project paths or media
 ([ADR 0011](../decisions/0011-universal-target-contract.md)).
 
 Live progress is printed as the run proceeds: a `step <id> (<type>)` line when each step starts,
@@ -777,6 +778,26 @@ escaped text; the JSON report keeps the redacted stream. `waitFor` matches liter
 redacted stream, and the redactor holds a trailing word until whitespace, a newline or stream end:
 end wait text at a line break or add trailing whitespace.
 
+### Browser live steps
+
+A browser target declares `id`, `family: "browser"` and a starting `url` without credentials. Its
+origin is the only origin live navigation may reach. A browser step carries `type: "browser"`, its
+owner `target` and one action from the closed browser action set (`navigate`, `click`, `hover`,
+`scroll`, `type`, `select`, `wait`, `focus`, `assert`) without its own id; the step id supplies it.
+Navigating to another origin is rejected when the document is parsed.
+
+The policy engine classifies every browser step before dispatch. Normal navigation, waiting,
+assertions, hovering, scrolling and focusing run unattended. A click, type or select that looks
+consequential needs confirmation in an interactive terminal and is refused unattended. Typing into
+a sensitive field is always refused. Confirmed steps run through the Actor; wait steps use
+`synchronize` and assert steps use `verifyState`. In an interactive terminal the browser opens a
+visible window unless `--headless` is passed; under `--ci` or piped stdin it is headless. A real
+browser is needed for live browser steps; no terminal profile is needed for them. With
+`--attach <targetId>=<cdpEndpoint>`, a browser target connects through the Chrome DevTools
+Protocol to a browser the user already has open instead of launching a new one: the run opens a
+new guarded context and cleanup leaves that browser running. The endpoint is local input and
+never enters the document or the report.
+
 ### Playback steps
 
 A playback step references a stored project by `id` and `schemaVersion`; it never carries a path.
@@ -799,22 +820,30 @@ mismatch is an input error before step 1. Playback never creates or calls a term
   desktop actions are never re-executed. This step needs FFmpeg, and the rendered video path is in
   the report.
 
-Played projects are listed in the report's `playbacks` array. Studio has no surface for
-orchestration documents. Terminal PTY execution is tested on Linux only; Windows and macOS are
-not qualified yet.
+Played projects are listed in the report's `playbacks` array. Studio has a read-only
+Orchestration documents panel and `POST /api/orchestrations/plan` for schema and static policy
+review; it never reads local files, resolves profiles or projects, or runs steps. Terminal PTY
+execution is tested on Linux only; Windows and macOS are not qualified yet.
 
-| Option                          | Default | Meaning                                                                                      |
-| ------------------------------- | ------- | -------------------------------------------------------------------------------------------- |
-| `--profile <file>`              | -       | Private local terminal profile JSON file (repeatable)                                        |
-| `--project <id>=<path>`         | -       | Local browser project file or desktop run directory for a playback id (repeatable)           |
-| `--headless`                    | off     | Play browser projects without a visible window (always headless under `--ci` or piped stdin) |
-| `--allow-consequential-actions` | off     | Allow consequential actions in browser playback projects (never affects terminal policy)     |
-| `--out <file>`                  | -       | Write the JSON run report to a file (parent directories are created)                         |
-| `--json`                        | off     | Print the run report document instead of the summary                                         |
+With `--dry-run`, the command validates the document, profiles, `--project` and `--attach` mappings
+and policy decisions without playing projects, connecting to a browser, starting a terminal or
+browser, creating adapters or asking for confirmation. Steps that would run stay `skipped` with a `Dry run: ...` detail; steps policy
+would deny are recorded as `refused` and exit with code 3.
+
+| Option                              | Default | Meaning                                                                                                |
+| ----------------------------------- | ------- | ------------------------------------------------------------------------------------------------------ |
+| `--profile <file>`                  | -       | Private local terminal profile JSON file (repeatable)                                                  |
+| `--project <id>=<path>`             | -       | Local browser project file or desktop run directory for a playback id (repeatable)                     |
+| `--attach <targetId>=<cdpEndpoint>` | -       | Attach a browser target to a running Chrome DevTools Protocol endpoint (repeatable)                    |
+| `--headless`                        | off     | Hide browser windows for playback and live browser steps (always headless under `--ci` or piped stdin) |
+| `--allow-consequential-actions`     | off     | Allow consequential actions in browser playback projects (never affects live step policy)              |
+| `--dry-run`                         | off     | Validate inputs and plan policy decisions without running any step                                     |
+| `--out <file>`                      | -       | Write the JSON run report to a file (parent directories are created)                                   |
+| `--json`                            | off     | Print the run report document instead of the summary                                                   |
 
 The report carries `orchestrationId`, `outcome`, `steps` (status, bounded detail and policy
-decision for terminal steps), `playbacks` and one `terminals` entry per started target with the
-redacted output tail and the redaction report. A run refused only by policy denials exits with
+decision for live terminal and browser steps), `playbacks` and one `terminals` entry per started
+target with the redacted output tail and the redaction report. A run refused only by policy denials exits with
 code 3; a failed step, declined confirmation or cleanup failure exits with code 1; invalid input
 exits with code 2. See [Exit codes](#exit-codes).
 
