@@ -14,10 +14,14 @@ import {
   classifyRisk,
   decideBrowserPolicy,
   decidePolicy,
+  hasConsequentialBrowserLabel,
+  isApprovedBrowserUrl,
   isHighRiskApp,
   isSecretBearingTerminalText,
+  isSensitiveBrowserStep,
   redactJournalEntry,
   terminalAllowlistIssue,
+  urlOrigin,
 } from './policy.js';
 
 const action = (input: unknown) => agentActionSchema.parse(input);
@@ -463,6 +467,14 @@ describe('terminal policy table (A17 preconditions)', () => {
     }
   });
 
+  it('scans credentialed URLs without backtracking on long adversarial input', () => {
+    expect(isSecretBearingTerminalText(`http://${':'.repeat(20_000)}x`)).toBe(false);
+    expect(isSecretBearingTerminalText('http://user:pass@example.test')).toBe(true);
+    expect(isSecretBearingTerminalText('x-http://user:pass@example.test')).toBe(true);
+    expect(isSecretBearingTerminalText('http://user@example.test')).toBe(false);
+    expect(isSecretBearingTerminalText('http://:pass@example.test')).toBe(false);
+  });
+
   it('accepts environment variable references and placeholders in commands and allowlists', () => {
     for (const line of [
       'curl -H "Authorization: Bearer $GH_TOKEN" https://example.test',
@@ -621,6 +633,31 @@ describe('browser step policy', () => {
     expect(injected).not.toHaveProperty('risk');
     expect(injected).not.toHaveProperty('decision');
     expect(decideBrowserPolicy(injected).decision).toBe('confirm');
+  });
+
+  it('exposes the shared browser predicates used by policy and review', () => {
+    const password = browserStep({
+      action: 'type',
+      target: { strategy: 'label', name: 'Password' },
+      text: 'x',
+    });
+    const select = browserStep({
+      action: 'select',
+      target: { strategy: 'label', name: 'Plan' },
+      value: 'Delete workspace',
+    });
+    const wait = browserStep({ action: 'wait', durationMs: 10 });
+    expect(hasConsequentialBrowserLabel(browserClick('Delete account'))).toBe(true);
+    expect(hasConsequentialBrowserLabel(browserClick('Read more'))).toBe(false);
+    expect(hasConsequentialBrowserLabel(select)).toBe(true);
+    expect(hasConsequentialBrowserLabel(wait)).toBe(false);
+    expect(isSensitiveBrowserStep(password)).toBe(true);
+    expect(isSensitiveBrowserStep(browserClick('Password'))).toBe(false);
+    expect(isApprovedBrowserUrl('http://localhost:3000/app', ['http://localhost:3000'])).toBe(true);
+    expect(isApprovedBrowserUrl('http://evil.example/', ['http://localhost:3000'])).toBe(false);
+    expect(isApprovedBrowserUrl('not a url', ['http://localhost:3000'])).toBe(false);
+    expect(urlOrigin('http://localhost:3000/app?q=1')).toBe('http://localhost:3000');
+    expect(urlOrigin('not a url')).toBeUndefined();
   });
 });
 

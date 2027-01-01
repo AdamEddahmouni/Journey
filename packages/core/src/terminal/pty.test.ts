@@ -407,6 +407,19 @@ describe('PtyTerminalAdapter', () => {
     });
   });
 
+  it('cancels a pending waitFor when the signal aborts', async () => {
+    const adapter = makeAdapter();
+    expect(await adapter.launchOrAttach(localProfile())).toEqual({ ok: true });
+    expect(await waitFor(adapter, 'READY-MARKER')).toEqual({ ok: true });
+    const controller = new AbortController();
+    const waiting = adapter.interact(
+      action({ id: 'wait-abort', operation: 'waitFor', text: 'NEVER-APPEARS', timeoutMs: 5000 }),
+      { signal: controller.signal },
+    );
+    controller.abort();
+    await expect(waiting).resolves.toEqual({ ok: false, detail: 'The wait was cancelled.' });
+  });
+
   it('holds unterminated waitFor text until trailing whitespace or flush', async () => {
     const adapter = makeAdapter();
     expect(await adapter.launchOrAttach(localProfile())).toEqual({ ok: true });

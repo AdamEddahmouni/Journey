@@ -19,12 +19,14 @@ import {
   type RiskClass,
 } from '@journey/protocol';
 import {
-  browserStepTargetName,
   classifyBrowserStep,
   classifyRisk,
+  hasConsequentialBrowserLabel,
+  isApprovedBrowserUrl,
+  isSensitiveBrowserStep,
   terminalAllowlistIssue,
+  urlOrigin,
 } from '../desktop/policy.js';
-import { isPotentiallyDestructive, isSensitiveField } from '../safety/index.js';
 
 /** One target declaration, without local profile or endpoint values. */
 export interface OrchestrationReviewTarget {
@@ -67,17 +69,9 @@ export type OrchestrationReviewResult =
 const CONSEQUENTIAL_NOTE =
   'Consequential actions need confirmation when attended and are denied unattended.';
 
-function originOf(value: string): string | undefined {
-  try {
-    return new URL(value).origin;
-  } catch {
-    return undefined;
-  }
-}
-
 function reviewTarget(target: OrchestrationTarget): OrchestrationReviewTarget {
   if (target.family === 'browser') {
-    const origin = originOf(target.url);
+    const origin = urlOrigin(target.url);
     return { id: target.id, family: 'browser', ...(origin === undefined ? {} : { origin }) };
   }
   return { id: target.id, family: 'terminal', allowCommands: [...target.allowCommands] };
@@ -141,28 +135,18 @@ function reviewBrowserStep(
   const { risk } = classifyBrowserStep(action);
   const notes: string[] = [];
   if (action.action === 'navigate') {
-    const origin = originOf(action.url);
-    const targetOrigin = originOf(target.url);
+    const targetOrigin = urlOrigin(target.url);
     notes.push(
-      origin !== undefined && targetOrigin !== undefined && origin === targetOrigin
+      isApprovedBrowserUrl(action.url, targetOrigin === undefined ? [] : [targetOrigin])
         ? 'Navigation stays within the target origin.'
         : 'Navigation leaves the target origin and is refused.',
     );
   }
-  const sensitive =
-    action.action === 'type' && isSensitiveField(browserStepTargetName(action) ?? '');
+  const sensitive = isSensitiveBrowserStep(action);
   if (sensitive) {
     notes.push('Typing into a sensitive field is refused by policy.');
   }
-  if (
-    !sensitive &&
-    (action.action === 'click' || action.action === 'type' || action.action === 'select') &&
-    isPotentiallyDestructive(
-      action.action === 'select'
-        ? `${browserStepTargetName(action) ?? ''} ${action.value}`
-        : (browserStepTargetName(action) ?? ''),
-    )
-  ) {
+  if (!sensitive && hasConsequentialBrowserLabel(action)) {
     notes.push('The target label looks consequential.');
   }
   if (risk === 'consequential' && !sensitive) notes.push(CONSEQUENTIAL_NOTE);

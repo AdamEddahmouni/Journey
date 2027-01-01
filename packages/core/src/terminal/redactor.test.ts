@@ -203,6 +203,13 @@ describe('TerminalRedactor paths', () => {
     expect(redactor.redactText('at C:\\Users\\Ada\\notes.txt')).toBe('at [home]\\notes.txt');
     expect(redactor.redactText('at C:/Users/Ada/notes.txt')).toBe('at [home]/notes.txt');
   });
+
+  it('trims trailing separators without backtracking on long roots', () => {
+    const trailing = new TerminalRedactor({ home: '/home/ada///' });
+    expect(trailing.redactText('file /home/ada/notes.txt')).toBe('file [home]/notes.txt');
+    const adversarial = new TerminalRedactor({ temp: `/${'/'.repeat(10_000)}x` });
+    expect(adversarial.redactText('plain text')).toBe('plain text');
+  });
 });
 
 describe('TerminalRedactor streaming', () => {

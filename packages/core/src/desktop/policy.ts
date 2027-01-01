@@ -101,6 +101,67 @@ function hasLiteralSensitiveAssignment(value: string): boolean {
   return false;
 }
 
+function isAsciiLetter(code: number): boolean {
+  return (code >= 0x41 && code <= 0x5a) || (code >= 0x61 && code <= 0x7a);
+}
+
+function isSchemeChar(code: number): boolean {
+  return (
+    isAsciiLetter(code) ||
+    (code >= 0x30 && code <= 0x39) ||
+    code === 0x2b ||
+    code === 0x2d ||
+    code === 0x2e
+  );
+}
+
+function isWordChar(code: number): boolean {
+  return isAsciiLetter(code) || (code >= 0x30 && code <= 0x39) || code === 0x5f;
+}
+
+/**
+ * True when the text contains a URL with `user:password@` userinfo, such as
+ * `postgres://user:pass@host`. Scanned without a backtracking regular
+ * expression so long adversarial input stays linear.
+ */
+function hasCredentialedUrl(value: string): boolean {
+  for (let colon = value.indexOf(':'); colon !== -1; colon = value.indexOf(':', colon + 1)) {
+    if (value.charCodeAt(colon + 1) !== 0x2f || value.charCodeAt(colon + 2) !== 0x2f) continue;
+    let runStart = colon;
+    while (runStart > 0 && isSchemeChar(value.charCodeAt(runStart - 1))) runStart -= 1;
+    let hasScheme = false;
+    for (let index = runStart; index < colon; index += 1) {
+      if (!isAsciiLetter(value.charCodeAt(index))) continue;
+      if (index === 0 || !isWordChar(value.charCodeAt(index - 1))) {
+        hasScheme = true;
+        break;
+      }
+    }
+    if (!hasScheme) continue;
+    let hasUserChar = false;
+    let hasSeparator = false;
+    let hasValueAfterSeparator = false;
+    for (let index = colon + 3; index < value.length; index += 1) {
+      const char = value[index]!;
+      if (char === '@') {
+        if (hasSeparator && hasValueAfterSeparator) return true;
+        break;
+      }
+      if (char === '/' || /\s/.test(char)) break;
+      if (char === ':') {
+        if (hasSeparator) hasValueAfterSeparator = true;
+        else if (hasUserChar) hasSeparator = true;
+        else hasUserChar = true;
+      } else if (hasSeparator) {
+        hasValueAfterSeparator = true;
+      } else {
+        hasUserChar = true;
+      }
+    }
+  }
+  return false;
+}
+
 /**
  * True when terminal text holds a literal credential shape. Environment
  * references such as `$GH_TOKEN` and placeholder values stay allowed, because
@@ -118,7 +179,7 @@ export function isSecretBearingTerminalText(value: string): boolean {
     return true;
   }
   if (/-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(value)) return true;
-  if (/\b[a-z][a-z0-9+.-]*:\/\/[^\s/@]+:[^\s/@]+@/i.test(value)) return true;
+  if (hasCredentialedUrl(value)) return true;
   return hasLiteralSensitiveAssignment(value);
 }
 
@@ -362,6 +423,43 @@ export function browserStepTargetName(step: JourneyStep): string | undefined {
   }
 }
 
+/** Origin of a URL string, or undefined when it does not parse. */
+export function urlOrigin(value: string): string | undefined {
+  try {
+    return new URL(value).origin;
+  } catch {
+    return undefined;
+  }
+}
+
+/** True when a URL parses and its origin is one of the approved origins. */
+export function isApprovedBrowserUrl(url: string, approvedOrigins: readonly string[]): boolean {
+  const origin = urlOrigin(url);
+  return origin !== undefined && approvedOrigins.includes(origin);
+}
+
+/** True when a browser step types into a field whose target label looks sensitive. */
+export function isSensitiveBrowserStep(step: JourneyStep): boolean {
+  return step.action === 'type' && isSensitiveField(browserStepTargetName(step) ?? '');
+}
+
+/**
+ * True when a browser click, type or select target looks consequential from
+ * its label (and chosen option for `select`). Other actions are never
+ * consequential by label.
+ */
+export function hasConsequentialBrowserLabel(step: JourneyStep): boolean {
+  switch (step.action) {
+    case 'click':
+    case 'type':
+      return isPotentiallyDestructive(browserStepTargetName(step) ?? '');
+    case 'select':
+      return isPotentiallyDestructive(`${browserStepTargetName(step) ?? ''} ${step.value}`);
+    default:
+      return false;
+  }
+}
+
 /**
  * Classify one browser step. The rules mirror the Actor's safety checks:
  * navigation changes the page, reading and hovering observe, scrolling and
@@ -380,25 +478,22 @@ export function classifyBrowserStep(step: JourneyStep): { risk: RiskClass; reaso
     case 'focus':
       return { risk: 'navigate', reasons: [`${step.action} changes the view`] };
     case 'click': {
-      const label = browserStepTargetName(step) ?? '';
-      if (isPotentiallyDestructive(label)) {
+      if (hasConsequentialBrowserLabel(step)) {
         return { risk: 'consequential', reasons: ['click target looks consequential'] };
       }
       return { risk: 'reversible', reasons: ['click is reversible by the user'] };
     }
     case 'type': {
-      const label = browserStepTargetName(step) ?? '';
-      if (isSensitiveField(label)) {
+      if (isSensitiveBrowserStep(step)) {
         return { risk: 'consequential', reasons: ['type target is a sensitive field'] };
       }
-      if (isPotentiallyDestructive(label)) {
+      if (hasConsequentialBrowserLabel(step)) {
         return { risk: 'consequential', reasons: ['type target looks consequential'] };
       }
       return { risk: 'reversible', reasons: ['typed text is editable'] };
     }
     case 'select': {
-      const label = `${browserStepTargetName(step) ?? ''} ${step.value}`;
-      if (isPotentiallyDestructive(label)) {
+      if (hasConsequentialBrowserLabel(step)) {
         return { risk: 'consequential', reasons: ['selected option looks consequential'] };
       }
       return { risk: 'reversible', reasons: ['select is reversible by the user'] };
@@ -417,22 +512,18 @@ export function decideBrowserPolicy(
   context: BrowserPolicyContext = {},
 ): PolicyResult {
   const { risk, reasons } = classifyBrowserStep(step);
-  if (step.action === 'navigate' && context.approvedOrigins !== undefined) {
-    let origin: string | undefined;
-    try {
-      origin = new URL(step.url).origin;
-    } catch {
-      origin = undefined;
-    }
-    if (origin === undefined || !context.approvedOrigins.includes(origin)) {
-      return {
-        risk,
-        decision: 'deny',
-        reasons: [...reasons, 'navigation is outside the approved origins'],
-      };
-    }
+  if (
+    step.action === 'navigate' &&
+    context.approvedOrigins !== undefined &&
+    !isApprovedBrowserUrl(step.url, context.approvedOrigins)
+  ) {
+    return {
+      risk,
+      decision: 'deny',
+      reasons: [...reasons, 'navigation is outside the approved origins'],
+    };
   }
-  if (step.action === 'type' && isSensitiveField(browserStepTargetName(step) ?? '')) {
+  if (isSensitiveBrowserStep(step)) {
     return {
       risk: 'consequential',
       decision: 'deny',

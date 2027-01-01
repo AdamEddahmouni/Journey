@@ -105,11 +105,21 @@ function toRoots(value: string | readonly string[] | undefined): string[] {
   return typeof value === 'string' ? [value] : [...value];
 }
 
+function stripTrailingSeparators(value: string): string {
+  let end = value.length;
+  while (end > 0) {
+    const code = value.charCodeAt(end - 1);
+    if (code !== 0x2f && code !== 0x5c) break;
+    end -= 1;
+  }
+  return value.slice(0, end);
+}
+
 function trimPathRoot(value: string): string {
   let root = value.trim();
   if (root.length === 0) return '';
   const driveRoot = /^[A-Za-z]:[\\/]$/.test(root);
-  if (!driveRoot) root = root.replace(/[\\/]+$/, '');
+  if (!driveRoot) root = stripTrailingSeparators(root);
   if (root === '' || root === '/' || root === '\\') return '';
   return root;
 }
