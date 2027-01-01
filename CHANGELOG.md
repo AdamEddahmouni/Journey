@@ -11,8 +11,10 @@ All notable changes to this project are documented here. The format is based on 
   `waitFor`); `desktopActionSchema` is the closed four-kind playback set stored in schemaVersion 2
   desktop projects, which reject terminal actions. Added the `journey.orchestration` execution
   document (`kind: "orchestration"`, schemaVersion 1; ADR 0011) and terminal policy classification
-  with table tests for the A17 preconditions. Protocol only: no adapter, CLI or Studio surface
-  uses the new schemas yet.
+  with table tests for the A17 preconditions. Core adds the orchestration runner (policy-checked
+  terminal steps with adapter cleanup, stop/continue failure policy, no retry or reset) and a
+  deterministic fake terminal adapter. No real PTY adapter, CLI or Studio surface uses the new
+  schemas yet.
 
 ## [0.4.0] - 2026-12-30
 

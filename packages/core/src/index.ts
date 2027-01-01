@@ -48,6 +48,8 @@ export * from './agent/run-project.js';
 export * from './desktop/windows.js';
 export * from './desktop/macos.js';
 export * from './desktop/linux.js';
+export * from './terminal/index.js';
+export * from './orchestration/index.js';
 export * from './agent/gateway.js';
 export * from './agent/context.js';
 export * from './agent/computer-use.js';

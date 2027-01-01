@@ -49,8 +49,10 @@ Linux x64 WSL2 Ubuntu. The Phase 1 integration also ran on Node 22.13.0, 22.23.5
   actions; re-execution remains an `agent.task` operation under the policy engine.
 - **Execution documents.** `agent.session` and `agent.task` keep their own schema versions. The
   `journey.orchestration` execution document (`kind: "orchestration"`, schemaVersion 1,
-  [ADR 0011](../decisions/0011-universal-target-contract.md)) is defined in `@journey/protocol`;
-  it is not a Journey project, and no CLI or Studio surface consumes it yet.
+  [ADR 0011](../decisions/0011-universal-target-contract.md)) is defined in `@journey/protocol` and
+  executed by the `@journey/core` orchestration runner. It is not a Journey project. The terminal
+  target has a deterministic fake adapter only; no real PTY adapter, CLI or Studio surface
+  consumes orchestration documents yet.
 
 ## Applications
 

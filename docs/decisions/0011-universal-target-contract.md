@@ -157,8 +157,12 @@ can never misread it.
   while `desktopActionSchema` is the closed four-kind playback set stored in schemaVersion 2
   desktop projects. The desktop proposal schema and v2 desktop projects reject `terminal`;
   `agent.session` and `agent.task` keep version 1 because old readers reject the unknown action
-  kind. The terminal and orchestration schemas are protocol-level only: no adapter, runner, CLI
-  or Studio surface uses them yet, and the terminal policy rules are enforced through the shared
-  policy engine only.
-- Revisit when the first new target adapter or orchestration runner lands, and before any
+  kind. The core orchestration runner executes orchestration documents with policy checks,
+  stop/continue failure policy, no retry or reset, and cleanup; the A17 terminal target has a
+  deterministic fake adapter only. Its `TerminalTargetAdapter` interface in core is a temporary
+  terminal-only slice (capabilities, launchOrAttach, interact, cleanup) of the ten-operation
+  contract; it moves behind `TargetAdapter` when the contract is extracted. No real PTY adapter,
+  CLI or Studio surface consumes the new schemas yet, and the terminal policy rules are enforced
+  through the shared policy engine.
+- Revisit when the first real terminal adapter, CLI or Studio consumer lands, and before any
   version 3 project ships.
