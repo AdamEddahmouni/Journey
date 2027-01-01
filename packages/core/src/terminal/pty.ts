@@ -57,6 +57,7 @@ export interface PtyTerminalAdapterOptions {
 const DEFAULT_COLUMNS = 80;
 const DEFAULT_ROWS = 24;
 const MAX_TRANSCRIPT_CHARS = 64 * 1024;
+const CLEANUP_EXIT_TIMEOUT_MS = 5000;
 
 /**
  * Safe base variables copied from the local environment. Everything else stays
@@ -501,6 +502,7 @@ export class PtyTerminalAdapter implements TerminalAdapter {
     if (this.cleanedUp) return;
     this.cleanedUp = true;
     this.attached = false;
+    const alreadyExited = this.processExited;
     this.processExited = true;
     const proc = this.proc;
     this.proc = undefined;
@@ -509,13 +511,45 @@ export class PtyTerminalAdapter implements TerminalAdapter {
     const flushed = this.redactor.flush();
     this.appendTranscript(flushed);
     this.emitOutput(flushed);
-    if (proc !== undefined) {
+    if (proc === undefined) return;
+    if (alreadyExited) {
       try {
         proc.kill();
       } catch {
         // The process already exited or the PTY closed.
       }
+      return;
     }
+    // On Windows, ConPTY kills its child process list asynchronously. Wait for
+    // the PTY exit event, bounded by a timeout, so callers know the child has
+    // stopped before they remove its working directory.
+    await new Promise<void>((resolve) => {
+      let settled = false;
+      let exitListener: IDisposable | undefined;
+      const finish = (): void => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        try {
+          exitListener?.dispose();
+        } catch {
+          // Ignore a listener that was already released with the PTY.
+        }
+        resolve();
+      };
+      const timer = setTimeout(finish, CLEANUP_EXIT_TIMEOUT_MS);
+      try {
+        exitListener = proc.onExit(finish);
+      } catch {
+        finish();
+        return;
+      }
+      try {
+        proc.kill();
+      } catch {
+        finish();
+      }
+    });
   }
 
   private createRedactor(profile: TerminalProfile | undefined, secrets: readonly string[]) {
