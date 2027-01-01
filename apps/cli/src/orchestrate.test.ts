@@ -1,15 +1,28 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
+import { checkChromium } from '@journey/core';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { CliUsageError, EXIT_CODES } from './ci.js';
 import { createProgram, runCli } from './index.js';
-import { parseTerminalProfile } from './orchestrate.js';
+import { parseProjectMappings } from './orchestrate/playback.js';
 
 /**
  * `journey orchestrate` CLI contract tests: real PTY terminal steps through
- * the core runner, the PTY adapter and the redactor, with no browser and no
+ * the core runner, the PTY adapter and the redactor, live progress, local
+ * playback of browser and desktop projects, and the saved run report. No
  * Studio surface.
  */
 
@@ -38,6 +51,20 @@ rl.on('line', (line) => {
 const PROVIDER_SECRET = 'ghp_OrchTest1234567890';
 const DECLARED_SECRET = 'orch-declared-secret-42';
 const ALLOWED_COMMANDS = ['secret', 'envsecret', 'color'];
+const PRESENTATION = { width: 1280, height: 720, fps: 30, theme: 'dark', motion: 'smooth' };
+const PAUSED_STEP = { strategy: 'role', role: 'button', name: 'Start' };
+const FRAME_PNG_BASE64 =
+  'iVBORw0KGgoAAAANSUhEUgAAAUAAAADICAIAAAAWZq/8AAAACXBIWXMAAAABAAAAAQBPJcTWAAACpklEQVR4nO3OQQkAQRAEsfEvejkP/SkOAhGQu3vAb/UDYNYPgFk/AGb9AJj1A2DWD4BZPwBm/QCY9QNg1g+AWT8AZv0AmPUDYNYPgFk/AGb9AJj1A2DWD4BZPwBm/QCY9QNg1g+AWT8AZv0AmPUDYNYPgFk/AGb9AJj1A2DWD4BZPwBm/QCY9QNg1g+AWT8AZv0AmPUDYNYPgFk/AGb9AJj1A2DWD4BZPwBm/QCY9QNg1g+AWT8AZv0AmPUDYNYPgFk/AGb9AJj1A2DWD4BZPwBm/QCY9QNg1g+AWT8AZv0AmPUDYNYPgFk/AGb9AJj1A2DWD4BZPwBm/QCY9QNg1g+AWT8AZv0AmPUDYNYPgFk/AGb9AJj1A2DWD4BZPwBm/QCY9QNg1g+AWT8AZv0AmPUDYNYPgFk/AGb9AJj1A2DWD4BZPwBm/QCY9QNg1g+AWT8AZv0AmPUDYNYPgFk/AGb9AJj1A2DWD4BZPwBm/QCY9QNg1g+AWT8AZv0AmPUDYNYPgFk/AGb9AJj1A2DWD4BZPwBm/QCY9QNg1g+AWT8AZv0AmPUDYNYPgFk/AGb9AJj1A2DWD4BZPwBm/QCY9QNg1g+AWT8AZv0AmPUDYNYPgFk/AGb9AJj1A2DWD4BZPwBm/QCY9QNg1g+AWT8AZv0AmPUDYNYPgFk/AGb9AJj1A2DWD4BZPwBm/QCY9QNg1g+AWT8AZv0AmPUDYNYPgFk/AGb9AJj1A2DWD4BZPwBm/QCY9QNg1g+AWT8AZv0AmPUDYNYPgFk/AGb9AJj1A2DWD4BZPwBm/QCY9QNg1g+AWT8AZv0AmPUDYNYPgFk/AGb9AJj1A2DWD4BZPwBm/QCY9QNg1g+AWT8AZv0AmPUDYNYPgFk/AGb9AJj1A2DWD4BZPwBm/QCY9QNg1g+AWT8AZv0AmPUDYNYPgFk/AGb9AJj1A2DWD4BZPwBm/QCY9QNg1g+AWT8AZv0AmPUDYNYPgFk/AGb9AJj1A2DWD4BZPwBm/QCY9QNg1g+AWT8AZv0AmPUDYNYPgFk/AGb9AJj1A2DWD4BZPwBm/QCY9QNg1g+AWT8AZv0AmPUDYNYPgFk/AGb9AJj1A2DWD4BZPwBm/QCY9QNg1g+AWT8AZv0AmPUDYNYPgFk/AGb9AJj1A2DWD4BZPwBm/QCY9QNg1g+AWT8AZv0AmPUDYNYPgFk/AGb9AJj1A2DWD4BZPwBm/QCY9QNg1g+AWT8AZv0AmPUDYNYPgFk/AGb9AJj1A2DWD4BZPwBm/QCY9QNg1g+AWT8AZv0AmPUDYNYPgFk/AGb9AJj1A2DWD4BZPwBm/QCY9QNg1g+AWT8AZv0AmPUDYNYPgFk/AGb9AJj1A2DWD4BZPwBm/QCY9QNg1g+AWT8AZv0AmPUDYNYPgFk/AGb9AJj1A2DWD4BZPwBm/QCY9QNg1g+AWT8AZv0AmPUDYNYPgFk/AGb9AJj1A2DWD4BZPwBm/QCY9QNg1g+AWT8AZv0AmPUDYNYPgFk/AGb9AJj1A2DWD4BZPwBm/QCY9QNg1g+AWT8AZv0AmPUDYNYPgFk/AGb9AJj1A2DWD4BZPwBm/QCY9QNg1g+AWT8AZv0AmPUDYNYPgFk/AGb9AJj1A2DWD4BZPwBm/QCY9QNg1g+AWT8AZv0AmPUDYNYPgFk/AGb9AJj1A2DWD4BZPwBm/QCY9QNg1g+AWT8AZv0AmPUDYNYPgFk/AGb9AJj1A2DWD4BZPwBm/QCY9QNg1g+AWT8AZv0AmPUDYNYPgFk/AGb9AJj1A2DWD4BZPwBm/QCY9QNg1g+AWT8AZv0AmPUDYNYPgFk/AGb9AJj1A2DWD4BZPwBm/QCY9QNg1g+AWT8AZv0AmPUDYNYPgFk/AGb9AJj1A2DWD4BZPwBm/QCY9QNg1g+AWT8AZv0AmPUDYNYPgFk/AGb9AJj1A2DWD4BZPwBm/QCY9QNg1g+AWT8AZv0AmPUDYNYPgFk/AGb9AJj1A2DWD4BZPwBm/QCY9QNg1g+AWT8AZv0AmPUDYNYPgFk/AGb9AJj1A2DWD4BZPwBGF7E0GokWfTnEAAAAAElFTkSuQmCC';
+
+const hasFfmpeg = spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status === 0;
+
+/** A browser binary that cannot even print its version (missing libraries) cannot play. */
+function chromiumRuns(): boolean {
+  const chromium = checkChromium();
+  if (!chromium.ok) return false;
+  return spawnSync(chromium.detail, ['--version'], { stdio: 'ignore' }).status === 0;
+}
+const hasChromium = chromiumRuns();
 
 interface TerminalReport {
   targetId: string;
@@ -47,6 +74,12 @@ interface TerminalReport {
     redactedStepIds: string[];
     totalRedactions: number;
   };
+}
+
+interface PlaybackReport {
+  projectId: string;
+  schemaVersion: number;
+  video?: string;
 }
 
 interface RunReport {
@@ -61,6 +94,7 @@ interface RunReport {
     policy?: { risk: string; decision: string; reasons: string[] };
   }>;
   terminals: TerminalReport[];
+  playbacks: PlaybackReport[];
 }
 
 let fixtureDir = '';
@@ -100,6 +134,10 @@ function makeDoc(steps: unknown[], overrides: Record<string, unknown> = {}): unk
   };
 }
 
+function playbackStep(id: string, projectId: string, schemaVersion: 1 | 2): unknown {
+  return { type: 'playback', id, project: { id: projectId, schemaVersion } };
+}
+
 function commandStep(id: string, command: string): unknown {
   return { type: 'terminal', id, target: 'shell', action: { operation: 'command', command } };
 }
@@ -124,14 +162,73 @@ function writeProfile(dir: string, overrides: Record<string, unknown> = {}): str
   });
 }
 
-/** Run a non-CI invocation in-process and capture its stdout (console and stream). */
-async function run(args: string[]): Promise<{ exitCode: number; stdout: string }> {
+function browserProject(url: string, steps?: unknown[]): unknown {
+  return {
+    schemaVersion: 1,
+    name: 'Browser playback',
+    target: { url },
+    presentation: PRESENTATION,
+    steps: steps ?? [
+      { id: 'step-001', action: 'navigate', url },
+      { id: 'step-002', action: 'hover', target: PAUSED_STEP },
+    ],
+  };
+}
+
+function writeDesktopRun(dir: string, options: { removeFrame?: boolean } = {}): string {
+  const runDir = join(dir, 'desktop-run');
+  mkdirSync(join(runDir, 'frames'), { recursive: true });
+  if (options.removeFrame !== true) {
+    writeFileSync(join(runDir, 'frames', '00001.png'), Buffer.from(FRAME_PNG_BASE64, 'base64'));
+  }
+  writeFileSync(
+    join(runDir, 'demo.journey.json'),
+    JSON.stringify({
+      schemaVersion: 2,
+      kind: 'desktop',
+      name: 'Desktop playback',
+      target: { platform: 'windows', viewport: { width: 320, height: 200 } },
+      presentation: { width: 640, height: 360, fps: 8, theme: 'dark', motion: 'none' },
+      steps: [
+        {
+          id: 'step-001',
+          action: 'desktop',
+          atMs: 0,
+          desktop: {
+            kind: 'pointer',
+            id: 'a1',
+            gesture: { type: 'move', point: { x: 10, y: 10 } },
+          },
+        },
+      ],
+    }),
+  );
+  writeFileSync(
+    join(runDir, 'frames.json'),
+    JSON.stringify([{ file: '00001.png', tMs: 0, presentedAtMs: 0 }]),
+  );
+  writeFileSync(
+    join(runDir, 'timeline.json'),
+    JSON.stringify({ viewport: { width: 320, height: 200 }, endedAtMs: 300, events: [] }),
+  );
+  return runDir;
+}
+
+/** Run a non-CI invocation in-process and capture its stdout, stderr and exit code. */
+async function run(args: string[]): Promise<{ exitCode: number; stdout: string; stderr: string }> {
   process.exitCode = 0;
   let stdout = '';
+  let stderr = '';
   const write = vi
     .spyOn(process.stdout, 'write')
     .mockImplementation((chunk: string | Uint8Array) => {
       stdout += typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8');
+      return true;
+    });
+  const errWrite = vi
+    .spyOn(process.stderr, 'write')
+    .mockImplementation((chunk: string | Uint8Array) => {
+      stderr += typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8');
       return true;
     });
   const log = vi.spyOn(console, 'log').mockImplementation((...parts: unknown[]) => {
@@ -141,9 +238,10 @@ async function run(args: string[]): Promise<{ exitCode: number; stdout: string }
     await createProgram().parseAsync(['node', 'journey', ...args]);
   } finally {
     log.mockRestore();
+    errWrite.mockRestore();
     write.mockRestore();
   }
-  return { exitCode: process.exitCode ?? 0, stdout };
+  return { exitCode: process.exitCode ?? 0, stdout, stderr };
 }
 
 /**
@@ -197,21 +295,35 @@ async function runInteractive(
 }
 
 /** Run one `journey --ci ...` invocation and capture exactly what stdout got. */
-async function runCi(args: string[]): Promise<{ exitCode: number; stdout: string }> {
+async function runCi(
+  args: string[],
+): Promise<{ exitCode: number; stdout: string; stderr: string }> {
   process.exitCode = 0;
   let stdout = '';
+  let stderr = '';
   const write = vi
     .spyOn(process.stdout, 'write')
     .mockImplementation((chunk: string | Uint8Array) => {
       stdout += typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8');
       return true;
     });
+  const errWrite = vi
+    .spyOn(process.stderr, 'write')
+    .mockImplementation((chunk: string | Uint8Array) => {
+      stderr += typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8');
+      return true;
+    });
+  const error = vi.spyOn(console, 'error').mockImplementation((...parts: unknown[]) => {
+    stderr += `${parts.map(String).join(' ')}\n`;
+  });
   try {
     await runCli(['node', 'journey', '--ci', ...args]);
   } finally {
+    error.mockRestore();
+    errWrite.mockRestore();
     write.mockRestore();
   }
-  return { exitCode: process.exitCode ?? 0, stdout };
+  return { exitCode: process.exitCode ?? 0, stdout, stderr };
 }
 
 beforeAll(() => {
@@ -262,6 +374,7 @@ describe('journey orchestrate', () => {
       decision: 'allow',
       risk: 'consequential',
     });
+    expect(report.playbacks).toEqual([]);
     expect(report.terminals).toHaveLength(1);
     const terminal = report.terminals[0]!;
     expect(terminal.targetId).toBe('shell');
@@ -277,9 +390,63 @@ describe('journey orchestrate', () => {
     expect(terminal.redaction.redactedStepIds).not.toContain('wait-secret');
     expect(result.stdout).not.toContain(PROVIDER_SECRET);
     expect(result.stdout).not.toContain(DECLARED_SECRET);
+    // --json keeps stdout machine-readable; live lines go to stderr.
+    expect(result.stderr).toContain('step cmd-secret (terminal)');
+    expect(result.stderr).toContain('  | READY-MARKER');
   }, 20_000);
 
-  it('escapes terminal control sequences in human output', async () => {
+  it('streams step lines and redacted output while the run is still going', async () => {
+    const dir = tempDir();
+    const profile = writeProfile(dir);
+    const doc = writeJson(
+      dir,
+      'orchestration.json',
+      makeDoc([
+        waitStep('wait-ready', 'READY-MARKER'),
+        waitStep('wait-missing', 'NEVER-ARRIVES', 2000),
+      ]),
+    );
+    process.exitCode = 0;
+    let stdout = '';
+    const write = vi
+      .spyOn(process.stdout, 'write')
+      .mockImplementation((chunk: string | Uint8Array) => {
+        stdout += typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8');
+        return true;
+      });
+    const log = vi.spyOn(console, 'log').mockImplementation((...parts: unknown[]) => {
+      stdout += `${parts.map(String).join(' ')}\n`;
+    });
+    let settled = false;
+    const pending = createProgram()
+      .parseAsync(['node', 'journey', 'orchestrate', doc, '--profile', profile])
+      .then(() => {
+        settled = true;
+      });
+    try {
+      const deadline = Date.now() + 10_000;
+      while (
+        !settled &&
+        !(stdout.includes('  | READY-MARKER') && stdout.includes('step wait-missing (terminal)')) &&
+        Date.now() < deadline
+      ) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      // The slow waitFor step is still running: output arrived live, not at run end.
+      expect(settled).toBe(false);
+      expect(stdout).toContain('step wait-ready (terminal)');
+      expect(stdout).toContain('  | READY-MARKER');
+      expect(stdout).toContain('step wait-missing (terminal)');
+      await pending;
+    } finally {
+      log.mockRestore();
+      write.mockRestore();
+    }
+    expect(process.exitCode).toBe(EXIT_CODES.runtime);
+    expect(stdout).toContain('Orchestration cli-orchestration: failed');
+  }, 20_000);
+
+  it('escapes terminal control sequences in live and summary output', async () => {
     const dir = tempDir();
     const profile = writeProfile(dir);
     const doc = writeJson(
@@ -291,6 +458,8 @@ describe('journey orchestrate', () => {
     const result = await run(['orchestrate', doc, '--profile', profile]);
 
     expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain('step cmd-color (terminal)');
+    expect(result.stdout).toContain('  | \\x1b[31mCOLOR-OUTPUT\\x1b[0m');
     expect(result.stdout).toContain('Orchestration cli-orchestration: completed');
     expect(result.stdout).toContain('executed   cmd-color  terminal');
     expect(result.stdout).toContain('Terminal shell (redacted output):');
@@ -390,6 +559,7 @@ describe('journey orchestrate', () => {
     expect(result.prompted).toBe(true);
     expect(result.stdout).toContain('Allow terminal');
     expect(result.stdout).toContain('consequential actions need confirmation');
+    expect(result.stdout).toContain('step type-text (terminal)');
     expect(result.stdout).toContain('Orchestration cli-orchestration: completed');
     expect(result.stdout).toContain('GOT:hello');
     expect(result.exitCode).toBe(EXIT_CODES.success);
@@ -486,30 +656,8 @@ describe('journey orchestrate', () => {
     expect(envelope.result.terminals[0]?.output).toBe('');
   }, 20_000);
 
-  it('refuses playback steps and invalid documents before running', async () => {
+  it('refuses invalid documents before running', async () => {
     const dir = tempDir();
-    const playbackDoc = writeJson(
-      dir,
-      'playback.json',
-      makeDoc(
-        [{ type: 'playback', id: 'intro', project: { id: 'saved-demo', schemaVersion: 2 } }],
-        {
-          targets: [],
-        },
-      ),
-    );
-    await expect(run(['orchestrate', playbackDoc])).rejects.toThrow(
-      /Playback steps are not supported by "journey orchestrate" yet \(step "intro"\)/,
-    );
-    const playbackCi = await runCi(['orchestrate', playbackDoc]);
-    expect(playbackCi.exitCode).toBe(EXIT_CODES.validation);
-    expect(JSON.parse(playbackCi.stdout)).toMatchObject({
-      command: 'orchestrate',
-      ok: false,
-      exitCode: EXIT_CODES.validation,
-      error: { kind: 'validation' },
-    });
-
     const invalidDoc = writeJson(
       dir,
       'invalid.json',
@@ -521,6 +669,77 @@ describe('journey orchestrate', () => {
     await expect(run(['orchestrate', join(dir, 'missing.json')])).rejects.toThrow(
       /Orchestration document not found/,
     );
+  });
+
+  it('saves the JSON run report with --out in CI and human modes', async () => {
+    const dir = tempDir();
+    const profile = writeProfile(dir);
+    const doc = writeJson(
+      dir,
+      'orchestration.json',
+      makeDoc([commandStep('cmd-env', 'envsecret'), waitStep('wait-env', 'envsecret=')]),
+    );
+    const ciOut = join(dir, 'nested', 'report.json');
+
+    const invocation = await runCi(['orchestrate', doc, '--profile', profile, '--out', ciOut]);
+
+    expect(invocation.exitCode).toBe(EXIT_CODES.success);
+    expect(existsSync(ciOut)).toBe(true);
+    const saved = JSON.parse(readFileSync(ciOut, 'utf8')) as RunReport;
+    const envelope = JSON.parse(invocation.stdout) as { result: RunReport };
+    expect(saved).toEqual(envelope.result);
+    expect(saved.outcome).toBe('completed');
+    expect(saved.playbacks).toEqual([]);
+    expect(invocation.stdout).not.toContain('Report saved:');
+    expect(invocation.stderr).toContain(`Report saved: ${ciOut}`);
+
+    const humanOut = join(dir, 'human-report.json');
+    const human = await run(['orchestrate', doc, '--profile', profile, '--out', humanOut]);
+    expect(human.exitCode).toBe(EXIT_CODES.success);
+    expect(human.stdout).toContain('Orchestration cli-orchestration: completed');
+    expect(human.stdout).toContain(`Report saved: ${humanOut}`);
+    expect(JSON.parse(readFileSync(humanOut, 'utf8'))).toMatchObject({
+      orchestrationId: 'cli-orchestration',
+      outcome: 'completed',
+    });
+  }, 20_000);
+
+  it('rejects an unusable --out path before starting any step', async () => {
+    const dir = tempDir();
+    const profile = writeProfile(dir);
+    const blocker = join(dir, 'blocker');
+    writeFileSync(blocker, 'not a directory');
+    const doc = writeJson(
+      dir,
+      'orchestration.json',
+      makeDoc([commandStep('cmd-env', 'envsecret'), waitStep('wait-env', 'envsecret=')]),
+    );
+
+    const invocation = await runCi([
+      'orchestrate',
+      doc,
+      '--profile',
+      profile,
+      '--out',
+      join(blocker, 'report.json'),
+    ]);
+
+    expect(invocation.exitCode).toBe(EXIT_CODES.validation);
+    const envelope = JSON.parse(invocation.stdout) as {
+      ok: boolean;
+      exitCode: number;
+      error: { kind: string; message: string };
+    };
+    expect(envelope).toMatchObject({
+      command: 'orchestrate',
+      ok: false,
+      exitCode: EXIT_CODES.validation,
+      error: { kind: 'validation' },
+    });
+    expect(envelope.error.message).toMatch(/Could not prepare the report file/);
+    // No step started: there is no live step line and no report file.
+    expect(invocation.stderr).not.toContain('step cmd-env');
+    expect(existsSync(join(blocker, 'report.json'))).toBe(false);
   });
 
   it('refuses invalid profile files without echoing private values', async () => {
@@ -547,6 +766,8 @@ describe('journey orchestrate', () => {
 
     const invalidEnv = writeJson(dir, 'bad-env.json', {
       id: 'test-shell',
+      program: process.execPath,
+      cwd: fixtureDir,
       env: { API_TOKEN: 123456789 },
     });
     const envError = await run(['orchestrate', doc, '--profile', invalidEnv]).catch(
@@ -556,62 +777,334 @@ describe('journey orchestrate', () => {
     expect((envError as Error).message).toMatch(/invalid "env"/);
     expect((envError as Error).message).not.toContain('123456789');
 
-    const first = writeJson(dir, 'first.json', { id: 'test-shell' });
-    const second = writeJson(dir, 'second.json', { id: 'test-shell' });
+    // Env names, secret names, NUL bytes and launch fields fail before launch.
+    const badEnvName = writeJson(dir, 'bad-env-name.json', {
+      id: 'test-shell',
+      program: process.execPath,
+      cwd: fixtureDir,
+      env: { 'BAD-NAME': 'PROFILE-LEAK-456' },
+    });
+    const badEnvError = await run(['orchestrate', doc, '--profile', badEnvName]).catch(
+      (cause: unknown) => cause,
+    );
+    expect(badEnvError).toBeInstanceOf(CliUsageError);
+    expect((badEnvError as Error).message).toMatch(/has an invalid "env"/);
+    expect((badEnvError as Error).message).not.toContain('PROFILE-LEAK-456');
+
+    const badSecretName = writeJson(dir, 'bad-secret-name.json', {
+      id: 'test-shell',
+      program: process.execPath,
+      cwd: fixtureDir,
+      secretEnv: ['BAD-NAME'],
+    });
+    const badSecretError = await run(['orchestrate', doc, '--profile', badSecretName]).catch(
+      (cause: unknown) => cause,
+    );
+    expect(badSecretError).toBeInstanceOf(CliUsageError);
+    expect((badSecretError as Error).message).toMatch(/has an invalid "secretEnv"/);
+
+    const nulProgram = writeJson(dir, 'nul-program.json', {
+      id: 'test-shell',
+      program: `${process.execPath}\u0000--flag`,
+      cwd: fixtureDir,
+    });
+    const nulError = await run(['orchestrate', doc, '--profile', nulProgram]).catch(
+      (cause: unknown) => cause,
+    );
+    expect(nulError).toBeInstanceOf(CliUsageError);
+    expect((nulError as Error).message).toMatch(/has an invalid "program"/);
+
+    const missingProgram = writeJson(dir, 'no-program.json', { id: 'test-shell', cwd: fixtureDir });
+    await expect(run(['orchestrate', doc, '--profile', missingProgram])).rejects.toThrow(
+      /needs a non-empty string "program"/,
+    );
+
+    const first = writeJson(dir, 'first.json', {
+      id: 'test-shell',
+      program: process.execPath,
+      cwd: fixtureDir,
+    });
+    const second = writeJson(dir, 'second.json', {
+      id: 'test-shell',
+      program: process.execPath,
+      cwd: fixtureDir,
+    });
     await expect(
       run(['orchestrate', doc, '--profile', first, '--profile', second]),
     ).rejects.toThrow(/Duplicate terminal profile id "test-shell"/);
   });
-});
 
-describe('parseTerminalProfile', () => {
-  it('accepts the documented local profile fields', () => {
-    expect(
-      parseTerminalProfile(
+  it('refuses a browser playback project with consequential actions as a safety failure', async () => {
+    const dir = tempDir();
+    const url = 'http://localhost:3000';
+    const project = writeJson(
+      dir,
+      'unsafe.journey.json',
+      browserProject(url, [
+        { id: 'step-001', action: 'navigate', url },
         {
-          id: 'dev-shell',
-          program: '/bin/sh',
-          args: ['-l'],
-          cwd: '/work',
-          env: { TERM: 'xterm' },
-          secretEnv: ['API_TOKEN'],
-          home: '/home/dev',
-          temp: ['/tmp'],
-          allowUnattendedCommands: true,
+          id: 'step-002',
+          action: 'click',
+          target: { strategy: 'role', role: 'button', name: 'Send message' },
         },
-        'profile.json',
-      ),
-    ).toEqual({
-      id: 'dev-shell',
-      program: '/bin/sh',
-      args: ['-l'],
-      cwd: '/work',
-      env: { TERM: 'xterm' },
-      secretEnv: ['API_TOKEN'],
-      home: '/home/dev',
-      temp: ['/tmp'],
-      allowUnattendedCommands: true,
+      ]),
+    );
+    const doc = writeJson(
+      dir,
+      'orchestration.json',
+      makeDoc([playbackStep('intro', 'browser-demo', 1)], { targets: [] }),
+    );
+
+    const invocation = await runCi(['orchestrate', doc, '--project', `browser-demo=${project}`]);
+
+    expect(invocation.exitCode).toBe(EXIT_CODES.safety);
+    const envelope = JSON.parse(invocation.stdout) as {
+      ok: boolean;
+      exitCode: number;
+      error: { kind: string; message: string };
+    };
+    expect(envelope).toMatchObject({
+      command: 'orchestrate',
+      ok: false,
+      exitCode: EXIT_CODES.safety,
+      error: { kind: 'safety' },
     });
+    expect(envelope.error.message).toMatch(/consequential/i);
   });
 
-  it('rejects missing ids, unknown fields and wrong types', () => {
-    expect(() => parseTerminalProfile([], 'p')).toThrow(/must be a JSON object/);
-    expect(() => parseTerminalProfile({}, 'p')).toThrow(/needs a non-empty string "id"/);
-    expect(() => parseTerminalProfile({ id: '  ' }, 'p')).toThrow(/needs a non-empty string "id"/);
-    expect(() => parseTerminalProfile({ id: 'x', extra: true }, 'p')).toThrow(
-      /unknown field "extra"/,
+  it.skipIf(!hasChromium)(
+    'plays a schemaVersion 1 browser project through the normal preview path',
+    async () => {
+      const dir = tempDir();
+      let requests = 0;
+      const server = createServer((_request, response) => {
+        requests += 1;
+        response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+        response.end(
+          '<!doctype html><title>Playback</title><main><h1>Playback target</h1><button type="button">Start</button></main>',
+        );
+      });
+      await new Promise<void>((resolve, reject) => {
+        server.once('error', reject);
+        server.listen(0, '127.0.0.1', () => resolve());
+      });
+      try {
+        const { port } = server.address() as AddressInfo;
+        const url = `http://127.0.0.1:${port}/`;
+        const project = writeJson(dir, 'browser.journey.json', browserProject(url));
+        const doc = writeJson(
+          dir,
+          'orchestration.json',
+          makeDoc([playbackStep('intro', 'browser-demo', 1)], { targets: [] }),
+        );
+
+        const invocation = await runCi([
+          'orchestrate',
+          doc,
+          '--project',
+          `browser-demo=${project}`,
+        ]);
+
+        expect(invocation.exitCode).toBe(EXIT_CODES.success);
+        const envelope = JSON.parse(invocation.stdout) as { ok: boolean; result: RunReport };
+        expect(envelope.ok).toBe(true);
+        expect(envelope.result.outcome).toBe('completed');
+        expect(envelope.result.steps).toEqual([
+          { id: 'intro', type: 'playback', status: 'executed' },
+        ]);
+        expect(envelope.result.terminals).toEqual([]);
+        expect(envelope.result.playbacks).toEqual([
+          { projectId: 'browser-demo', schemaVersion: 1 },
+        ]);
+        expect(requests).toBeGreaterThan(0);
+      } finally {
+        server.closeAllConnections();
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+    },
+    30_000,
+  );
+
+  it.skipIf(!hasFfmpeg)(
+    'renders a schemaVersion 2 desktop project from its stored frames without re-running desktop actions',
+    async () => {
+      const dir = tempDir();
+      const runDir = writeDesktopRun(dir);
+      const projectFile = join(runDir, 'demo.journey.json');
+      const projectBefore = readFileSync(projectFile, 'utf8');
+      const framesBefore = readFileSync(join(runDir, 'frames.json'), 'utf8');
+      const timelineBefore = readFileSync(join(runDir, 'timeline.json'), 'utf8');
+      const doc = writeJson(
+        dir,
+        'orchestration.json',
+        makeDoc([playbackStep('intro', 'desktop-demo', 2)], { targets: [] }),
+      );
+
+      const invocation = await runCi(['orchestrate', doc, '--project', `desktop-demo=${runDir}`]);
+
+      expect(invocation.exitCode).toBe(EXIT_CODES.success);
+      const envelope = JSON.parse(invocation.stdout) as { ok: boolean; result: RunReport };
+      expect(envelope.ok).toBe(true);
+      expect(envelope.result.outcome).toBe('completed');
+      expect(envelope.result.terminals).toEqual([]);
+      expect(envelope.result.playbacks).toHaveLength(1);
+      const videoPath = join(runDir, 'playback.mp4');
+      expect(envelope.result.playbacks[0]).toEqual({
+        projectId: 'desktop-demo',
+        schemaVersion: 2,
+        video: videoPath,
+      });
+      expect(existsSync(videoPath)).toBe(true);
+      expect(statSync(videoPath).size).toBeGreaterThan(0);
+
+      // The documented project-file mapping resolves the same run, reuses the
+      // cached video and prints the video path in the human report.
+      const human = await run(['orchestrate', doc, '--project', `desktop-demo=${projectFile}`]);
+      expect(human.exitCode).toBe(EXIT_CODES.success);
+      expect(human.stdout).toContain(`Playback desktop-demo (v2): ${videoPath}`);
+      expect(existsSync(videoPath)).toBe(true);
+      // The stored project, frames and timeline are not modified by playback.
+      expect(readFileSync(projectFile, 'utf8')).toBe(projectBefore);
+      expect(readFileSync(join(runDir, 'frames.json'), 'utf8')).toBe(framesBefore);
+      expect(readFileSync(join(runDir, 'timeline.json'), 'utf8')).toBe(timelineBefore);
+    },
+    60_000,
+  );
+
+  it('marks a playback step failed when stored frames cannot be rendered', async () => {
+    const dir = tempDir();
+    const runDir = writeDesktopRun(dir, { removeFrame: true });
+    const doc = writeJson(
+      dir,
+      'orchestration.json',
+      makeDoc([playbackStep('intro', 'desktop-demo', 2)], { targets: [] }),
     );
-    expect(() => parseTerminalProfile({ id: 'x', program: 1 }, 'p')).toThrow(/invalid "program"/);
-    expect(() => parseTerminalProfile({ id: 'x', args: 'nope' }, 'p')).toThrow(/invalid "args"/);
-    expect(() => parseTerminalProfile({ id: 'x', cwd: 1 }, 'p')).toThrow(/invalid "cwd"/);
-    expect(() => parseTerminalProfile({ id: 'x', env: [] }, 'p')).toThrow(/invalid "env"/);
-    expect(() => parseTerminalProfile({ id: 'x', secretEnv: [1] }, 'p')).toThrow(
-      /invalid "secretEnv"/,
+
+    const invocation = await runCi(['orchestrate', doc, '--project', `desktop-demo=${runDir}`]);
+
+    expect(invocation.exitCode).toBe(EXIT_CODES.runtime);
+    const envelope = JSON.parse(invocation.stdout) as {
+      ok: boolean;
+      exitCode: number;
+      error: { kind: string; message: string };
+      result: RunReport;
+    };
+    expect(envelope).toMatchObject({
+      command: 'orchestrate',
+      ok: false,
+      exitCode: EXIT_CODES.runtime,
+      error: { kind: 'runtime' },
+    });
+    expect(envelope.result.steps[0]).toMatchObject({
+      id: 'intro',
+      type: 'playback',
+      status: 'failed',
+      detail: 'The playback step failed.',
+    });
+    expect(envelope.result.playbacks).toEqual([]);
+  });
+});
+
+describe('playback project resolution', () => {
+  it('parses repeatable id=path mappings and rejects invalid entries', () => {
+    const mappings = parseProjectMappings(['demo=/tmp/demo.journey.json', 'run=/tmp/run=1']);
+    expect(mappings.get('demo')).toBe('/tmp/demo.journey.json');
+    expect(mappings.get('run')).toBe('/tmp/run=1');
+    for (const entry of ['', 'no-equals', '=path', 'id=']) {
+      expect(() => parseProjectMappings([entry])).toThrow(CliUsageError);
+      expect(() => parseProjectMappings([entry])).toThrow(
+        /Project mapping must have the form id=path/,
+      );
+    }
+    expect(() => parseProjectMappings(['bad id=/tmp/x'])).toThrow(/Invalid project id/);
+    expect(() => parseProjectMappings(['demo=/tmp/a', 'demo=/tmp/b'])).toThrow(
+      /Duplicate project mapping id "demo"/,
     );
-    expect(() => parseTerminalProfile({ id: 'x', home: 1 }, 'p')).toThrow(/invalid "home"/);
-    expect(() => parseTerminalProfile({ id: 'x', temp: [1] }, 'p')).toThrow(/invalid "temp"/);
-    expect(() => parseTerminalProfile({ id: 'x', allowUnattendedCommands: 'yes' }, 'p')).toThrow(
-      /invalid "allowUnattendedCommands"/,
+  });
+
+  it('rejects unmapped, mismatched and incomplete projects before the runner starts', async () => {
+    const dir = tempDir();
+    const docV2 = writeJson(
+      dir,
+      'v2.json',
+      makeDoc([playbackStep('intro', 'saved-demo', 2)], { targets: [] }),
     );
+    const missing = await runCi(['orchestrate', docV2]);
+    expect(missing.exitCode).toBe(EXIT_CODES.validation);
+    expect(JSON.parse(missing.stdout)).toMatchObject({
+      command: 'orchestrate',
+      ok: false,
+      exitCode: EXIT_CODES.validation,
+      error: {
+        kind: 'validation',
+        message:
+          'Playback project "saved-demo" has no local mapping. Pass --project saved-demo=PATH with a local project file or run directory.',
+      },
+    });
+
+    const browserFile = writeJson(
+      dir,
+      'browser.journey.json',
+      browserProject('http://localhost:3000'),
+    );
+    const mismatch = await runCi(['orchestrate', docV2, '--project', `saved-demo=${browserFile}`]);
+    expect(mismatch.exitCode).toBe(EXIT_CODES.validation);
+    expect(mismatch.stdout).toContain('is schemaVersion 1, but the step expects schemaVersion 2');
+
+    const docV1 = writeJson(
+      dir,
+      'v1.json',
+      makeDoc([playbackStep('intro', 'browser-demo', 1)], { targets: [] }),
+    );
+    const runDir = writeDesktopRun(dir);
+    const wrongWay = await runCi(['orchestrate', docV1, '--project', `browser-demo=${runDir}`]);
+    expect(wrongWay.exitCode).toBe(EXIT_CODES.validation);
+    expect(wrongWay.stdout).toContain('is schemaVersion 2, but the step expects schemaVersion 1');
+
+    // A v2 project file outside its run directory has no stored frames beside it.
+    const v2Project = JSON.parse(readFileSync(join(runDir, 'demo.journey.json'), 'utf8'));
+    const outside = writeJson(dir, 'outside.journey.json', v2Project);
+    const outsideRun = await runCi(['orchestrate', docV2, '--project', `saved-demo=${outside}`]);
+    expect(outsideRun.exitCode).toBe(EXIT_CODES.validation);
+    expect(outsideRun.stdout).toContain(
+      'needs its run directory with frames.json and timeline.json',
+    );
+
+    const missingFile = await runCi([
+      'orchestrate',
+      docV2,
+      '--project',
+      `saved-demo=${join(dir, 'missing.journey.json')}`,
+    ]);
+    expect(missingFile.exitCode).toBe(EXIT_CODES.validation);
+
+    const emptyRunDir = join(dir, 'empty-run');
+    mkdirSync(emptyRunDir, { recursive: true });
+    const missingRunDir = await runCi([
+      'orchestrate',
+      docV2,
+      '--project',
+      `saved-demo=${emptyRunDir}`,
+    ]);
+    expect(missingRunDir.exitCode).toBe(EXIT_CODES.validation);
+    expect(missingRunDir.stdout).toContain('without demo.journey.json');
+  });
+
+  it('rejects malformed project mappings as validation errors', async () => {
+    const dir = tempDir();
+    const doc = writeJson(
+      dir,
+      'orchestration.json',
+      makeDoc([playbackStep('intro', 'saved-demo', 2)], { targets: [] }),
+    );
+    const invocation = await runCi(['orchestrate', doc, '--project', 'not-a-mapping']);
+    expect(invocation.exitCode).toBe(EXIT_CODES.validation);
+    const envelope = JSON.parse(invocation.stdout) as {
+      error: { kind: string; message: string };
+    };
+    expect(envelope.error).toEqual({
+      kind: 'validation',
+      message: 'Project mapping must have the form id=path.',
+    });
   });
 });

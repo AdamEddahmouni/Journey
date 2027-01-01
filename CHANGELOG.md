@@ -23,8 +23,14 @@ All notable changes to this project are documented here. The format is based on 
   `waitFor` on the redacted stream, and kills the child on cleanup. `journey orchestrate <file>`
   is the first CLI consumer: it runs terminal steps through the runner, the PTY adapter and the
   redactor with repeatable private local profile files (`--profile`), asks for confirmation when
-  a human is present, refuses consequential input unattended, and refuses playback steps until a
-  CLI playback path exists. No Studio surface uses the terminal adapter or the new schemas yet.
+  a human is present, and refuses consequential input unattended. It streams live step lines and
+  escaped redacted output while steps run, saves the JSON report with `--out`, and plays playback
+  steps mapped with `--project <id>=<path>`: schemaVersion 1 browser projects through the normal
+  preview path and schemaVersion 2 desktop projects by rendering stored frames through the normal
+  export path, never calling an adapter. One shared core parser validates terminal profiles
+  (types, env names, secret names and NUL bytes) for both the CLI and the PTY adapter; the runner
+  reports step starts and the PTY adapter streams redacted chunks. No Studio surface uses the
+  terminal adapter or the new schemas yet.
 
 ## [0.4.0] - 2026-12-30
 

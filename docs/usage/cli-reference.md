@@ -48,7 +48,7 @@ show whether a flag is active by default.
 | `mcp`                       | Serve bounded Journey operations over MCP stdio                   |
 | `studio`                    | Launch Studio                                                     |
 | `agent <instruction>`       | Run a bounded desktop agent session (experimental)                |
-| `orchestrate <file>`        | Run terminal steps from an orchestration document                 |
+| `orchestrate <file>`        | Run terminal steps and playback from an orchestration document    |
 | `doctor [project]`          | Diagnose dependencies and optionally validate a project           |
 | `session save <url>`        | Sign in and save authorized browser session state                 |
 | `session clear <file>`      | Delete a saved session file (does not sign out the app)           |
@@ -144,13 +144,14 @@ Result payloads:
 | `generate`        | `plan`, `run` (`null` when nothing was recorded)                                                  |
 | `present`         | `completed`, `executed`, `total`, `stopped`, `failure`                                            |
 | `agent`           | `session` (the `agent.session` document), `out`                                                   |
+| `orchestrate`     | Run report: `orchestrationId`, `outcome`, `steps`, `playbacks`, `terminals`                       |
 | `doctor`          | `ok`, `checks`                                                                                    |
 | `session clear`   | `removed`                                                                                         |
 | `session project` | `runDir`, `project`, `steps`, `frames`, `redaction`, `warnings`                                   |
 
-Artifact paths (`out`, `runDir`, `videoPath`, `output`, the agent's `out` and `removed`) are
-absolute paths on the machine that ran the command, so an upload step can consume them without
-globbing. The roots are stable too: `record`/`generate` write under `--out` (default
+Artifact paths (`out`, `runDir`, `videoPath`, `output`, the agent's `out`, `playbacks[].video` and
+`removed`) are absolute paths on the machine that ran the command, so an upload step can consume
+them without globbing. The roots are stable too: `record`/`generate` write under `--out` (default
 `artifacts/runs`) and saved sessions under `artifacts/sessions`.
 
 ## `init`
@@ -739,16 +740,33 @@ desktop. See [agent session documents](../product/compatibility.md).
 journey orchestrate <file> [options]
 ```
 
-Runs the terminal steps of a `journey.orchestration` execution document through the core
-orchestration runner, the real PTY (pseudo-terminal) adapter and the terminal redactor. The
-document is not a Journey project and holds no program paths, environment values or secrets
+Runs a `journey.orchestration` execution document through the core orchestration runner. Terminal
+steps use the real PTY (pseudo-terminal) adapter and the terminal redactor; playback steps play
+stored projects through their normal playback path. The document is not a Journey project and
+holds no program paths, environment values, secrets, project paths or media
 ([ADR 0011](../decisions/0011-universal-target-contract.md)).
 
+Live progress is printed as the run proceeds: a `step <id> (<type>)` line when each step starts,
+then escaped redacted output lines indented under the step with two spaces and a pipe:
+
+```text
+step cmd-secret (terminal)
+  | token=***
+```
+
+With `--json`, live lines go to stderr so stdout carries only the report; under `--ci`, stdout
+carries only the CI envelope.
+
+### Terminal steps
+
 Each terminal target names a private local profile. Pass each profile as its own JSON file with
-`--profile`. A file holds `id`, `program`, `args`, `cwd`, and optionally `env`, `secretEnv`, `home`,
-`temp` and `allowUnattendedCommands`. `secretEnv` lists local environment variable names: the
-adapter reads their values at launch, passes them to the child and masks them in output. Keep
-profile files local and never commit them.
+`--profile`. A file holds `id`, `program`, `cwd`, and optionally `args`, `env`, `secretEnv`,
+`home`, `temp` and `allowUnattendedCommands`. Validation is shared with the core PTY adapter and
+runs before step 1: unknown fields, wrong types, launch fields that are missing or blank, invalid
+environment names, invalid secret names and NUL bytes are input errors (exit code 2) that name
+only the field, never a value. `secretEnv` lists local environment variable names: the adapter
+reads their values at launch, passes them to the child and masks them in output. Keep profile
+files local and never commit them.
 
 The policy engine runs before every step. Under `--ci` or with a piped stdin, the run is
 unattended: a `command` step runs only when it exactly matches the target's allowlist and the
@@ -759,20 +777,46 @@ escaped text; the JSON report keeps the redacted stream. `waitFor` matches liter
 redacted stream, and the redactor holds a trailing word until whitespace, a newline or stream end:
 end wait text at a line break or add trailing whitespace.
 
-Playback steps are refused before step 1 because the CLI has no playback path yet. Studio has no
-surface for orchestration documents. Terminal PTY execution is tested on Linux only; Windows and
-macOS are not qualified yet.
+### Playback steps
 
-| Option             | Default | Meaning                                               |
-| ------------------ | ------- | ----------------------------------------------------- |
-| `--profile <file>` | -       | Private local terminal profile JSON file (repeatable) |
-| `--json`           | off     | Print the run report document instead of the summary  |
+A playback step references a stored project by `id` and `schemaVersion`; it never carries a path.
+Map each referenced id to a local path with a repeatable `--project <id>=<path>` option. Mapping
+is explicit and local: an unmapped id, a missing file, an invalid project or a schemaVersion
+mismatch is an input error before step 1. Playback never creates or calls a terminal adapter.
+
+- **schemaVersion 1 browser project.** Map the id to the browser project JSON file. Playback
+  runs the project through the normal preview path (`previewProject`): the Actor executes the
+  closed browser script under the normal plan validation and safety policy. Consequential actions
+  are refused unless `--allow-consequential-actions` is passed. Under `--ci`, with a piped stdin
+  or with `--headless`, the browser is headless; an interactive terminal opens a visible browser
+  unless `--headless` is passed.
+- **schemaVersion 2 desktop project.** Map the id to the desktop run directory, or to the
+  `demo.journey.json` file inside it. The directory must hold `demo.journey.json`, `frames.json`
+  and `timeline.json`. Playback uses captured media only: the stored frames and timeline are
+  rendered to `playback.mp4` in that run directory with the normal export path (`exportRun`),
+  like `journey export`. This creates or replaces that video and updates `run.json` when present,
+  as `journey export` does; the stored project, frames and timeline are not changed, and recorded
+  desktop actions are never re-executed. This step needs FFmpeg, and the rendered video path is in
+  the report.
+
+Played projects are listed in the report's `playbacks` array. Studio has no surface for
+orchestration documents. Terminal PTY execution is tested on Linux only; Windows and macOS are
+not qualified yet.
+
+| Option                          | Default | Meaning                                                                                      |
+| ------------------------------- | ------- | -------------------------------------------------------------------------------------------- |
+| `--profile <file>`              | -       | Private local terminal profile JSON file (repeatable)                                        |
+| `--project <id>=<path>`         | -       | Local browser project file or desktop run directory for a playback id (repeatable)           |
+| `--headless`                    | off     | Play browser projects without a visible window (always headless under `--ci` or piped stdin) |
+| `--allow-consequential-actions` | off     | Allow consequential actions in browser playback projects (never affects terminal policy)     |
+| `--out <file>`                  | -       | Write the JSON run report to a file (parent directories are created)                         |
+| `--json`                        | off     | Print the run report document instead of the summary                                         |
 
 The report carries `orchestrationId`, `outcome`, `steps` (status, bounded detail and policy
-decision for terminal steps) and one `terminals` entry per started target with the redacted
-output tail and the redaction report. A run refused only by policy denials exits with code 3; a
-failed step, declined confirmation or cleanup failure exits with code 1; invalid input exits with
-code 2. See [Exit codes](#exit-codes).
+decision for terminal steps), `playbacks` and one `terminals` entry per started target with the
+redacted output tail and the redaction report. A run refused only by policy denials exits with
+code 3; a failed step, declined confirmation or cleanup failure exits with code 1; invalid input
+exits with code 2. See [Exit codes](#exit-codes).
 
 ## `doctor [project]`
 

@@ -113,8 +113,10 @@ the [desktop agent master plan](../engineering/agent-master-plan.md) and
   - `agent` - the model gateway, computer-use adapter, grounding and projection, voice sessions,
     tasks, sharing, session manager and skill packs.
   - `terminal` - the temporary terminal target adapter contract, a deterministic fake adapter, a
-    real `node-pty` adapter for local profiles and a streaming redactor; `journey orchestrate`
-    consumes the terminal steps, and no Studio surface consumes it yet.
+    real `node-pty` adapter for local profiles, one shared profile parser and a streaming redactor;
+    `journey orchestrate` consumes terminal and playback steps (playback uses local project
+    mappings and the normal preview or export path, never an adapter), and no Studio surface
+    consumes it yet.
 
 ## Apps
 

@@ -68,14 +68,8 @@ import {
   type JourneyStep,
 } from '@journey/protocol';
 import type { Command } from 'commander';
-import {
-  askConfirmation,
-  CliUsageError,
-  createRuntime,
-  formatConfirmation,
-  withInterruptCancellation,
-  type CliRuntime,
-} from './ci.js';
+import { askConfirmation, CliUsageError, createRuntime, type CliRuntime } from './ci.js';
+import { formatConfirmation, withInterruptCancellation } from './cli-helpers.js';
 import {
   buildCompletionModel,
   generateCompletion,
@@ -84,7 +78,7 @@ import {
 } from './completions.js';
 import { buildDemoProject, loadDemoTemplate, openInBrowser, startDemoServer } from './demo.js';
 import { runMcpServer } from './mcp.js';
-import { registerOrchestrateCommand } from './orchestrate.js';
+import { registerOrchestrateCommand } from './orchestrate/index.js';
 import { registerVerifyCommands } from './verify.js';
 
 /**

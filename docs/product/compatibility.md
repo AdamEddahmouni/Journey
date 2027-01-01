@@ -13,7 +13,7 @@ changes, and how to move a checkout or project forward.
 | Project schema             | `schemaVersion` 1 (browser projects) and `schemaVersion` 2 (desktop projects from agent sessions; see ADR 0009). `schemaVersion` 3 is reserved for other surface recordings ([ADR 0011](../decisions/0011-universal-target-contract.md)) and rejected by current readers. |
 | Browser engine             | Chromium via Playwright                                                                                                                                                                                                                                                   |
 | MCP protocol revision      | `2024-11-05` (stdio, tools capability)                                                                                                                                                                                                                                    |
-| Windows 11 (x64)           | Qualified: build, tests, CLI, Studio, recording and export. See the dated historical suite evidence below.                                                                                                                                                                |
+| Windows 11 (x64)           | Qualified for the browser product: build, tests, CLI, Studio, recording and export. Terminal PTY execution and `journey orchestrate` terminal steps are not qualified. See the dated historical suite evidence below.                                                     |
 | Linux (x64, WSL2 Ubuntu)   | Qualified when FFmpeg is available (re-qualified at the Phase 1 integration on 2026-12-16 with FFmpeg 7.0.2 and Chromium). Without FFmpeg, video export is unavailable. Native Linux is not qualified.                                                                    |
 | FFmpeg                     | Required for video export, with `ffprobe` from the same distribution. Qualified with FFmpeg 9.0 (Windows) and 7.0.2 (WSL2).                                                                                                                                               |
 | macOS (x64 or arm64)       | Not qualified (no environment available)                                                                                                                                                                                                                                  |
@@ -51,10 +51,16 @@ Linux x64 WSL2 Ubuntu. The Phase 1 integration also ran on Node 22.13.0, 22.23.5
   `journey.orchestration` execution document (`kind: "orchestration"`, schemaVersion 1,
   [ADR 0011](../decisions/0011-universal-target-contract.md)) is defined in `@journey/protocol` and
   executed by the `@journey/core` orchestration runner. It is not a Journey project. The terminal
-  target has a deterministic fake adapter and a real `node-pty` adapter in core. `journey
-orchestrate <file>` runs terminal steps through the core runner, the PTY adapter and the redactor
-  using private local profile files (`--profile`); playback steps and Studio surfaces are not
-  supported yet, and PTY execution is verified on Linux only.
+  target has a deterministic fake adapter and a real `node-pty` adapter in core. `journey orchestrate <file>` runs terminal steps through the core runner, the PTY adapter and the redactor
+  using private local profile files (`--profile`). Playback steps resolve project ids through
+  explicit local `--project <id>=<path>` mappings before step 1: schemaVersion 1 browser projects
+  play through the normal preview path, and schemaVersion 2 desktop projects render their stored
+  frames and timeline through the normal export path without re-executing desktop actions;
+  neither path creates or calls a terminal adapter. Profile validation (types, env names, secret
+  names and NUL bytes) is shared in core. Studio has no surface for orchestration documents. PTY
+  execution is verified on Linux only: no Windows or macOS host has run the terminal tests or the
+  Ctrl+C probe yet, so Windows 11 and macOS PTY support is not qualified (CI runs the Windows
+  helper tests only, and macOS has no CI job).
 
 ## Applications
 

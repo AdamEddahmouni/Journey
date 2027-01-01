@@ -168,7 +168,12 @@ can never misread it.
   cleanup) of the ten-operation contract; it moves behind `TargetAdapter` when the contract is
   extracted. `journey orchestrate <file>` is the first CLI consumer: it runs terminal steps from
   an orchestration document through the runner, the PTY adapter and the redactor with private
-  local profile files, refuses playback steps until a CLI playback path exists, and has no Studio
-  surface. The terminal policy rules are enforced through the shared policy engine.
-- Revisit when a Studio consumer or a CLI playback path lands, and before any version 3 project
-  ships.
+  local profile files. Profile validation (types, env names, secret names and NUL bytes) lives in
+  one core parser shared by the PTY adapter and the CLI. Playback steps resolve project ids
+  through explicit local `--project <id>=<path>` mappings before step 1: a schemaVersion 1 browser
+  project runs through the normal preview path, and a schemaVersion 2 desktop project renders its
+  stored frames and timeline through the normal export path; playback never creates or calls an
+  adapter. The CLI streams live step lines and escaped redacted output as steps run and can save
+  the JSON report with `--out`. Studio has no surface for orchestration documents yet. The
+  terminal policy rules are enforced through the shared policy engine.
+- Revisit when a Studio consumer lands, and before any version 3 project ships.
