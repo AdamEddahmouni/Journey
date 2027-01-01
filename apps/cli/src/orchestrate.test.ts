@@ -193,6 +193,11 @@ function writeProfile(dir: string, overrides: Record<string, unknown> = {}): str
   });
 }
 
+/** True when output has one live terminal line that contains the text. */
+function hasLiveLine(output: string, text: string): boolean {
+  return output.split('\n').some((line) => line.startsWith('  | ') && line.includes(text));
+}
+
 function browserProject(url: string, steps?: unknown[]): unknown {
   return {
     schemaVersion: 1,
@@ -364,14 +369,16 @@ beforeAll(() => {
 });
 
 afterEach(() => {
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  for (const dir of dirs.splice(0)) {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
   process.exitCode = 0;
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
 });
 
 afterAll(() => {
-  rmSync(fixtureDir, { recursive: true, force: true });
+  rmSync(fixtureDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 describe('journey orchestrate', () => {
@@ -423,7 +430,7 @@ describe('journey orchestrate', () => {
     expect(result.stdout).not.toContain(DECLARED_SECRET);
     // --json keeps stdout machine-readable; live lines go to stderr.
     expect(result.stderr).toContain('step cmd-secret (terminal)');
-    expect(result.stderr).toContain('  | READY-MARKER');
+    expect(hasLiveLine(result.stderr, 'READY-MARKER')).toBe(true);
   }, 20_000);
 
   it('streams step lines and redacted output while the run is still going', async () => {
@@ -458,7 +465,7 @@ describe('journey orchestrate', () => {
       const deadline = Date.now() + 10_000;
       while (
         !settled &&
-        !(stdout.includes('  | READY-MARKER') && stdout.includes('step wait-missing (terminal)')) &&
+        !(hasLiveLine(stdout, 'READY-MARKER') && stdout.includes('step wait-missing (terminal)')) &&
         Date.now() < deadline
       ) {
         await new Promise((resolve) => setTimeout(resolve, 20));
@@ -466,7 +473,7 @@ describe('journey orchestrate', () => {
       // The slow waitFor step is still running: output arrived live, not at run end.
       expect(settled).toBe(false);
       expect(stdout).toContain('step wait-ready (terminal)');
-      expect(stdout).toContain('  | READY-MARKER');
+      expect(hasLiveLine(stdout, 'READY-MARKER')).toBe(true);
       expect(stdout).toContain('step wait-missing (terminal)');
       await pending;
     } finally {
@@ -490,11 +497,22 @@ describe('journey orchestrate', () => {
 
     expect(result.exitCode).toBe(0);
     expect(result.stdout).toContain('step cmd-color (terminal)');
-    expect(result.stdout).toContain('  | \\x1b[31mCOLOR-OUTPUT\\x1b[0m');
+    expect(hasLiveLine(result.stdout, 'COLOR-OUTPUT')).toBe(true);
+    expect(result.stdout).toContain('\\x1b[31m');
+    // ConPTY on Windows emits its own control sequences and can split the
+    // child's ANSI and text across lines; POSIX PTYs keep the write together.
+    if (process.platform !== 'win32') {
+      expect(result.stdout).toContain('  | \\x1b[31mCOLOR-OUTPUT\\x1b[0m');
+    }
     expect(result.stdout).toContain('Orchestration cli-orchestration: completed');
     expect(result.stdout).toContain('executed   cmd-color  terminal');
     expect(result.stdout).toContain('Terminal shell (redacted output):');
-    expect(result.stdout).toContain('\\x1b[31mCOLOR-OUTPUT\\x1b[0m');
+    const summary = result.stdout.slice(result.stdout.indexOf('Terminal shell (redacted output):'));
+    expect(summary).toContain('COLOR-OUTPUT');
+    expect(summary).toContain('\\x1b[31m');
+    if (process.platform !== 'win32') {
+      expect(summary).toContain('\\x1b[31mCOLOR-OUTPUT\\x1b[0m');
+    }
     expect(result.stdout).not.toContain('\u001b');
     expect(result.stdout).toContain('Redactions: 0');
   }, 20_000);

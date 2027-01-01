@@ -117,7 +117,7 @@ afterEach(async () => {
 });
 
 afterAll(() => {
-  rmSync(workDir, { recursive: true, force: true });
+  rmSync(workDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 describe('terminalKeySequence', () => {
@@ -506,7 +506,13 @@ describe('PtyTerminalAdapter', () => {
     expect(await adapter.interact(action({ id: 'meta', operation: 'key', key: 'Meta+C' }))).toEqual(
       { ok: false, detail: 'The terminal key is not supported.' },
     );
-    expect(adapter.redactedOutput()).not.toContain('C');
+    // A stray character from an unsupported chord would reach the child when
+    // Enter commits the line; the child echoes it as GOT:<line>.
+    expect(await adapter.interact(action({ id: 'probe', operation: 'key', key: 'Enter' }))).toEqual(
+      { ok: true },
+    );
+    expect(await waitFor(adapter, 'GOT:')).toEqual({ ok: true });
+    expect(adapter.redactedOutput()).not.toContain('GOT:C');
   });
 
   it('bounds the redacted transcript tail on large output', async () => {
