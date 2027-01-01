@@ -32,7 +32,7 @@ Linux x64 WSL2 Ubuntu. The Phase 1 integration also ran on Node 22.13.0, 22.23.5
 
 ## What is compatible
 
-- **Projects.** `schemaVersion` 1 is stable for browser demonstrations. v0.1.0 projects load in v0.2.0 and v0.3.0 unchanged. An opt-in desktop project uses `schemaVersion` 2 (`kind: "desktop"`), as decided in [ADR 0009](../decisions/0009-desktop-project-schema.md); v1 readers reject it explicitly, and browser projects are never silently converted. See [Project format](../usage/project-format.md#reader-support) for the full reader table:
+- **Projects.** `schemaVersion` 1 is stable for browser demonstrations. v0.1.0 projects load in v0.2.0, v0.3.0 and the 0.4.0 release candidate unchanged. An opt-in desktop project uses `schemaVersion` 2 (`kind: "desktop"`), as decided in [ADR 0009](../decisions/0009-desktop-project-schema.md); v1 readers reject it explicitly, and browser projects are never silently converted. See [Project format](../usage/project-format.md#reader-support) for the full reader table:
   - Studio opens, edits, saves and imports both versions through `anyProjectSchema`; new Studio preview or record jobs accept browser v1 projects only.
   - The CLI project commands `validate`, `preview`, `record`, `present` and `doctor [project]` read browser v1 only and reject v2. `journey session project` writes v2; `journey export <run>` re-composes runs from either schema.
   - MCP `journey_inspect_project` and `journey_validate_project` read browser v1 only; `journey_export_run` re-composes an existing run.
@@ -158,8 +158,10 @@ Existing scripts keep working: `export` still defaults to MP4 at the stored pres
 
 ## Migrating from v0.2.0
 
-`v0.3.0` is a qualified milestone on `main`; it is not tagged or published as a GitHub Release. The
-only tagged release is `v0.1.0`. Update a checkout with:
+`v0.3.0` was the qualified milestone, but it is not tagged and has no GitHub Release; the separate
+`journey-demo@0.3.0` npm package was published on 2026-12-28 from the qualified December 28
+checkout. The only tagged release is `v0.1.0`. The current source version is `0.4.0`, an untagged,
+unpublished release candidate. Update a checkout with:
 
 ```sh
 git pull
@@ -191,18 +193,29 @@ desktop runs need a current checkout.
 
 ### Changes after the v0.3.0 cut on `main`
 
-The version on `main` is still `0.3.0`, with Unreleased work on top of the qualified milestone:
+The source version on `main` is `0.4.0`, a release candidate that is untagged and unpublished. It
+adds to the v0.3.0 snapshot (see the [v0.4.0 release notes](../release/v0.4.0.md) for the full
+list):
 
+- Studio first-run, bundled Signal demo and `journey demo`; System, Light and Dark appearance;
+  persisted application map and exclusions.
+- Structured replay failure records with safe recovery actions, redacted failure diagnostics,
+  actor target recovery, contained Studio batch exports (`/api/batches`), finished-export
+  verification and SRT/WebVTT caption sidecars.
+- `journey batch`, `journey captions`, `journey schema`, `journey completions` and developer
+  environment preflight (`pnpm preflight`); draft 2020-12 JSON Schema export for browser v1 and
+  desktop v2 projects.
 - The experimental Windows desktop agent (`journey agent`, `journey session project`) and Studio
   v2 desktop projects; scripted input is qualified on one Windows 11 desktop, while model-driven
   grounding is unqualified.
-- Opt-in `--no-side-effects` request blocking and allowlisting on browser commands.
-- `--ci` unattended mode with one JSON document on stdout and classified exit codes.
-- Experimental `journey compose` for a separate multi-clip composition document.
-- Follow-up fixes including #62 (hidden controls activated through their visible label) and #63
-  (state-dependent plan targets).
+- Opt-in `--no-side-effects` request blocking and allowlisting, `--ci` unattended mode,
+  experimental `journey compose`, and follow-up fixes #62 and #63.
 
-These changes are not part of the v0.3.0 snapshot and are not tagged or published.
+Unreleased work after the v0.4.0 cut adds the universal `TargetAdapter` contract (ADR 0011), live
+and playback action split, terminal policy and redaction, the orchestration runner,
+`journey orchestrate` with local browser attach and stored-project playback, and read-only Studio
+review of orchestration documents. None of these changes is part of the v0.4.0 candidate, the
+v0.3.0 snapshot, or any tagged or published release.
 
 ## Reverting
 
