@@ -163,4 +163,56 @@ describe.skipIf(!hasUi)('Studio UI', () => {
     await page.keyboard.press('Enter');
     await poll(() => page.getByLabel('Presentation width').inputValue()).toBe('1920');
   }, 120_000);
+
+  it('reviews an orchestration document without running it', async () => {
+    await page.goto(baseUrl);
+    const document = {
+      schemaVersion: 1,
+      kind: 'orchestration',
+      id: 'studio-review',
+      name: 'Studio review',
+      createdAt: '2026-12-31T00:00:00.000Z',
+      targets: [
+        { id: 'shell', family: 'terminal', profileId: 'dev-shell', allowCommands: ['pnpm test'] },
+        { id: 'web', family: 'browser', url: 'http://localhost:3000/' },
+      ],
+      steps: [
+        {
+          type: 'terminal',
+          id: 'run',
+          target: 'shell',
+          action: { operation: 'command', command: 'pnpm test' },
+        },
+        {
+          type: 'browser',
+          id: 'open',
+          target: 'web',
+          action: { action: 'navigate', url: 'http://localhost:3000/app' },
+        },
+      ],
+    };
+    await page.getByLabel('Orchestration document JSON').fill(JSON.stringify(document));
+    await page.getByRole('button', { name: 'Review document' }).click();
+    await poll(() => page.getByText('Studio review', { exact: true }).count()).toBe(1);
+    await poll(() =>
+      page.getByText('Run the command action on terminal target "shell".').count(),
+    ).toBeGreaterThan(0);
+    await poll(() =>
+      page.getByText('The command is in the target allowlist.').count(),
+    ).toBeGreaterThan(0);
+    await poll(() =>
+      page.getByText('Navigation stays within the target origin.').count(),
+    ).toBeGreaterThan(0);
+    const runs = await page.evaluate(async () => {
+      const response = await fetch('/api/runs');
+      return (await response.json()) as { runs: unknown[] };
+    });
+    expect(runs.runs).toEqual([]);
+
+    await page.getByLabel('Orchestration document JSON').fill('{');
+    await page.getByRole('button', { name: 'Review document' }).click();
+    await poll(() => page.getByText('The orchestration document is not valid JSON.').count()).toBe(
+      1,
+    );
+  }, 120_000);
 });

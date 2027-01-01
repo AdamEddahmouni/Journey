@@ -82,6 +82,137 @@ describe('Studio API', () => {
     }
   });
 
+  it('reviews orchestration documents without running them or echoing secrets', async () => {
+    const session = await app.inject({ method: 'GET', url: '/api/session', headers: host });
+    const { token } = session.json() as { token: string };
+    const headers = { ...host, 'x-journey-token': token };
+    const document = {
+      schemaVersion: 1,
+      kind: 'orchestration',
+      id: 'studio-review',
+      name: 'Studio review',
+      createdAt: '2026-12-31T00:00:00.000Z',
+      targets: [
+        { id: 'shell', family: 'terminal', profileId: 'dev-shell', allowCommands: ['pnpm test'] },
+        { id: 'web', family: 'browser', url: 'http://localhost:3000/' },
+      ],
+      steps: [
+        {
+          type: 'terminal',
+          id: 'run',
+          target: 'shell',
+          action: { operation: 'command', command: 'pnpm test' },
+        },
+        {
+          type: 'browser',
+          id: 'open',
+          target: 'web',
+          action: { action: 'navigate', url: 'http://localhost:3000/app' },
+        },
+      ],
+    };
+    const unauthorized = await app.inject({
+      method: 'POST',
+      url: '/api/orchestrations/plan',
+      headers: host,
+      payload: { document },
+    });
+    expect(unauthorized.statusCode).toBe(403);
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/orchestrations/plan',
+      headers,
+      payload: { document },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({
+      review: {
+        id: 'studio-review',
+        failurePolicy: 'stop',
+        targets: [
+          { id: 'shell', family: 'terminal', allowCommands: ['pnpm test'] },
+          { id: 'web', family: 'browser', origin: 'http://localhost:3000' },
+        ],
+        steps: [
+          { id: 'run', type: 'terminal', risk: 'consequential' },
+          { id: 'open', type: 'browser', risk: 'navigate' },
+        ],
+      },
+    });
+    // A review never creates a run or starts a process.
+    const runs = await app.inject({ method: 'GET', url: '/api/runs', headers: host });
+    expect((runs.json() as { runs: unknown[] }).runs).toEqual([]);
+
+    const invalid = await app.inject({
+      method: 'POST',
+      url: '/api/orchestrations/plan',
+      headers,
+      payload: {
+        document: {
+          ...document,
+          steps: [
+            {
+              type: 'browser',
+              id: 'open',
+              target: 'web',
+              action: { action: 'navigate', url: 'http://evil.example/' },
+            },
+          ],
+        },
+      },
+    });
+    expect(invalid.statusCode).toBe(422);
+    expect(invalid.json()).toMatchObject({
+      error: 'Invalid orchestration document.',
+      issues: [{ path: 'steps.0.action.url' }],
+    });
+
+    const canary = 'ghp_STUDIOCANARY1234567890';
+    const secret = await app.inject({
+      method: 'POST',
+      url: '/api/orchestrations/plan',
+      headers,
+      payload: {
+        document: {
+          ...document,
+          targets: [
+            {
+              id: 'shell',
+              family: 'terminal',
+              profileId: 'dev-shell',
+              allowCommands: [
+                'curl -H "Authorization: Bearer ' + canary + '" https://example.test',
+              ],
+            },
+          ],
+          steps: [
+            { type: 'playback', id: 'intro', project: { id: 'saved-demo', schemaVersion: 1 } },
+          ],
+        },
+      },
+    });
+    expect(secret.statusCode).toBe(422);
+    expect(secret.json()).toMatchObject({
+      error: 'Invalid orchestration document.',
+      issues: [
+        {
+          path: 'targets.0.allowCommands',
+          message: 'The terminal allowlist must not contain secret-bearing entries',
+        },
+      ],
+    });
+    expect(secret.body).not.toContain(canary);
+
+    const malformed = await app.inject({
+      method: 'POST',
+      url: '/api/orchestrations/plan',
+      headers,
+      payload: { document: 'not an object' },
+    });
+    expect(malformed.statusCode).toBe(400);
+  });
+
   it('refuses mutations without the session token', async () => {
     const response = await app.inject({
       method: 'POST',
