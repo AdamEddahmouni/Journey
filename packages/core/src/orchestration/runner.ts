@@ -60,6 +60,11 @@ export interface OrchestrationRunnerOptions {
   ): TerminalTargetAdapter;
   /** Present a consequential action to the user. Absent means unattended. */
   confirm?: (action: TerminalAction, reasons: string[]) => Promise<boolean>;
+  /**
+   * Called when the runner starts a step, before it runs or is refused. A
+   * listener failure is ignored and never changes the run result.
+   */
+  onStepStart?: (step: OrchestrationStep, index: number) => void;
   signal?: AbortSignal;
 }
 
@@ -184,6 +189,13 @@ export async function runOrchestration(
         outcome = 'stopped';
         detail = `Stopped before step "${step.id}".`;
         break;
+      }
+      if (options.onStepStart !== undefined) {
+        try {
+          options.onStepStart(step, index);
+        } catch {
+          // A live progress listener never stops or changes a run.
+        }
       }
       const signalOptions = options.signal === undefined ? {} : { signal: options.signal };
 

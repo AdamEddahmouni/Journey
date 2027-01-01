@@ -212,6 +212,35 @@ describe('PtyTerminalAdapter', () => {
     expect(adapter.redactedOutput()).toBe('');
   });
 
+  it('streams redacted output chunks as they arrive and ignores listener errors', async () => {
+    const chunks: string[] = [];
+    const env = { ...process.env, JOURNEY_PTY_SECRET: DECLARED_SECRET };
+    const adapter = makeAdapter({ env, onOutput: (text) => chunks.push(text) });
+    expect(
+      await adapter.launchOrAttach(localProfile({ secretEnv: ['JOURNEY_PTY_SECRET'] })),
+    ).toEqual({
+      ok: true,
+    });
+    expect(await waitFor(adapter, 'READY-MARKER')).toEqual({ ok: true });
+    expect(chunks.join('')).toContain('READY-MARKER');
+    expect(
+      await adapter.interact(action({ id: 'cmd-secret', operation: 'command', command: 'secret' })),
+    ).toEqual({ ok: true });
+    expect(await waitFor(adapter, 'token=')).toEqual({ ok: true });
+    const live = chunks.join('');
+    expect(live).toContain('token=***');
+    expect(live).not.toContain(PROVIDER_SECRET);
+    expect(live).not.toContain(DECLARED_SECRET);
+
+    const throwing = makeAdapter({
+      onOutput: () => {
+        throw new Error('listener failed');
+      },
+    });
+    expect(await throwing.launchOrAttach(localProfile())).toEqual({ ok: true });
+    expect(await waitFor(throwing, 'READY-MARKER')).toEqual({ ok: true });
+  });
+
   it('fails on a missing secret variable and names only that variable', async () => {
     const missing = 'JOURNEY_PTY_MISSING_SECRET_VAR';
     const env = { ...process.env };

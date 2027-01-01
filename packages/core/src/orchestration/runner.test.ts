@@ -163,6 +163,23 @@ describe('runOrchestration', () => {
     expect(h.adapters).toHaveLength(0);
   });
 
+  it('announces each started step and ignores listener errors', async () => {
+    const started: Array<{ id: string; index: number }> = [];
+    const h = makeHarness({
+      resolveProfile: () => unattendedProfile,
+      onStepStart: (step, index) => {
+        started.push({ id: step.id, index });
+        throw new Error('listener failed');
+      },
+    });
+    const result = await runOrchestration(makeDoc(), h.options);
+    expect(result.outcome).toBe('completed');
+    expect(started).toEqual([
+      { id: 'intro', index: 0 },
+      { id: 'run-tests', index: 1 },
+    ]);
+  });
+
   it('runs playback before terminal steps and only then creates the adapter', async () => {
     const h = makeHarness({ resolveProfile: () => unattendedProfile });
     const result = await runOrchestration(makeDoc(), h.options);

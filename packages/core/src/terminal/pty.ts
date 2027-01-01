@@ -7,6 +7,7 @@ import type {
   TerminalProfile,
   TerminalTargetAdapter,
 } from './adapter.js';
+import { parseTerminalProfile } from './profile.js';
 import {
   resolveTerminalSecrets,
   TerminalRedactor,
@@ -23,12 +24,16 @@ export interface PtyTerminalAdapterOptions {
   home?: string | readonly string[];
   /** Temp root(s) for path redaction when the profile does not set `temp`. */
   temp?: string | readonly string[];
+  /**
+   * Receives each redacted output chunk as it arrives, for live progress.
+   * Errors thrown by the listener are ignored.
+   */
+  onOutput?: (text: string) => void;
 }
 
 const DEFAULT_COLUMNS = 80;
 const DEFAULT_ROWS = 24;
 const MAX_TRANSCRIPT_CHARS = 64 * 1024;
-const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 /**
  * Safe base variables copied from the local environment. Everything else stays
@@ -154,55 +159,30 @@ export function terminalKeySequence(key: string): string | undefined {
   return undefined;
 }
 
-function hasNul(value: string): boolean {
-  return value.includes('\0');
-}
-
+/**
+ * Launch-time profile check. The shared parser in core validates env names,
+ * secret names, NUL bytes and field types; this wrapper keeps the adapter's
+ * launch-field messages and never echoes a value.
+ */
 function profileIssue(profile: TerminalProfile): string | undefined {
-  if (typeof profile.id !== 'string' || profile.id.trim().length === 0) {
-    return 'The terminal profile is invalid.';
-  }
   if (typeof profile.program !== 'string' || profile.program.trim().length === 0) {
     return 'The terminal profile does not define a program.';
-  }
-  if (hasNul(profile.program)) return 'The terminal profile is invalid.';
-  const args: unknown = profile.args;
-  if (args !== undefined) {
-    if (!Array.isArray(args) || args.some((arg) => typeof arg !== 'string' || hasNul(arg))) {
-      return 'The terminal profile has invalid arguments.';
-    }
   }
   if (typeof profile.cwd !== 'string' || profile.cwd.trim().length === 0) {
     return 'The terminal profile does not define a working directory.';
   }
-  if (hasNul(profile.cwd)) return 'The terminal profile is invalid.';
-  const env: unknown = profile.env;
-  if (env !== undefined) {
-    if (typeof env !== 'object' || env === null || Array.isArray(env)) {
+  const parsed = parseTerminalProfile(profile);
+  if (parsed.ok) return undefined;
+  switch (parsed.field) {
+    case 'args':
+      return 'The terminal profile has invalid arguments.';
+    case 'env':
       return 'The terminal profile has an invalid environment.';
-    }
-    for (const [key, value] of Object.entries(env as Record<string, unknown>)) {
-      if (!ENV_NAME.test(key) || typeof value !== 'string' || hasNul(value)) {
-        return 'The terminal profile has an invalid environment.';
-      }
-    }
-  }
-  const secretEnv: unknown = profile.secretEnv;
-  if (secretEnv !== undefined) {
-    if (
-      !Array.isArray(secretEnv) ||
-      secretEnv.some((name) => typeof name !== 'string' || !ENV_NAME.test(name))
-    ) {
+    case 'secretEnv':
       return 'The terminal profile has an invalid secret environment name.';
-    }
+    default:
+      return 'The terminal profile is invalid.';
   }
-  const rootsOk = (value: unknown): boolean => {
-    if (value === undefined) return true;
-    if (typeof value === 'string') return !hasNul(value);
-    return Array.isArray(value) && value.every((item) => typeof item === 'string' && !hasNul(item));
-  };
-  if (!rootsOk(profile.home) || !rootsOk(profile.temp)) return 'The terminal profile is invalid.';
-  return undefined;
 }
 
 function inheritedValue(
@@ -265,6 +245,7 @@ export class PtyTerminalAdapter implements TerminalTargetAdapter {
   private readonly envSource: Readonly<Record<string, string | undefined>>;
   private readonly defaultHome: string | readonly string[];
   private readonly defaultTemp: string | readonly string[];
+  private readonly onOutput: ((text: string) => void) | undefined;
   private readonly platform: TerminalCapabilities['platform'] | undefined;
   private proc: IPty | undefined;
   private redactor: TerminalRedactor;
@@ -284,6 +265,7 @@ export class PtyTerminalAdapter implements TerminalTargetAdapter {
     this.envSource = options.env ?? process.env;
     this.defaultHome = options.home ?? homedir();
     this.defaultTemp = options.temp ?? tmpdir();
+    this.onOutput = options.onOutput;
     this.redactor = this.createRedactor(undefined, []);
   }
 
@@ -426,6 +408,7 @@ export class PtyTerminalAdapter implements TerminalTargetAdapter {
     this.settleWaiters({ ok: false, detail: 'The terminal was cleaned up.' });
     const flushed = this.redactor.flush();
     this.appendTranscript(flushed);
+    this.emitOutput(flushed);
     if (proc !== undefined) {
       try {
         proc.kill();
@@ -463,16 +446,29 @@ export class PtyTerminalAdapter implements TerminalTargetAdapter {
     if (this.cleanedUp || !this.attached) return;
     const redacted = this.redactor.push(data, this.activeStepId);
     this.appendTranscript(redacted);
+    this.emitOutput(redacted);
     this.checkWaiters();
   }
 
   private handleExit(): void {
     if (this.cleanedUp) return;
     this.processExited = true;
-    this.appendTranscript(this.redactor.flush());
+    const flushed = this.redactor.flush();
+    this.appendTranscript(flushed);
+    this.emitOutput(flushed);
     this.disposeListeners();
     this.checkWaiters();
     this.settleWaiters({ ok: false, detail: 'The terminal has exited.' });
+  }
+
+  /** Forward a redacted chunk to the live listener; a listener never stops the terminal. */
+  private emitOutput(text: string): void {
+    if (text.length === 0 || this.onOutput === undefined) return;
+    try {
+      this.onOutput(text);
+    } catch {
+      // Ignore a listener failure: live output is best effort.
+    }
   }
 
   private appendTranscript(text: string): void {
