@@ -35,7 +35,11 @@ production dependency graph:
 
 No GPL, AGPL, SSPL or commercial-only dependency is in that production graph.
 Development-only tooling includes MPL-2.0 packages (`lightningcss` and its Windows
-binary) and Electron; these are not part of the CLI production deployment graph.
+binary), Electron, and the MIT-licensed test/property/coverage tools
+(`vitest`, `fast-check`, `@vitest/coverage-v8` with its transitive MIT packages
+`@bcoe/v8-coverage`, `ast-v8-to-istanbul`, `@vitest/istanbul-lib-coverage`,
+`@vitest/istanbul-lib-report`, `magicast`, `js-tokens` and `tinyrainbow`); these
+are not part of the CLI production deployment graph.
 
 ## Primary dependencies
 
@@ -51,6 +55,8 @@ binary) and Electron; these are not part of the CLI production deployment graph.
 | node-pty              | Local terminal PTY adapter in core (`PtyTerminalAdapter`)                              | MIT                                                  |
 | Pino                  | Logging (Fastify dependency)                                                           | MIT                                                  |
 | Electron 45.8.2       | Experimental desktop shell runtime (`apps/desktop` devDependency; not in the CLI SBOM) | MIT                                                  |
+| @vitest/coverage-v8   | V8 coverage provider for CI test coverage (devDependency; not in the CLI SBOM)         | MIT                                                  |
+| fast-check            | Property and fuzz tests for protocol schemas (devDependency; not in the CLI SBOM)      | MIT                                                  |
 | FFmpeg (external)     | Video encoding                                                                         | LGPL/GPL depending on the build                      |
 
 ## Before publishing binary or package releases
