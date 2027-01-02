@@ -1,6 +1,11 @@
 import { mkdirSync, statfsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { AgentAction, AgentSession, ActionResult, GroundingEvidence } from '@journey/protocol';
+import type {
+  ActionResult,
+  AgentSession,
+  DesktopAction,
+  GroundingEvidence,
+} from '@journey/protocol';
 import { MIN_FREE_DISK_BYTES } from '../capture/index.js';
 import type { Timeline, TimelineEvent } from '../timeline.js';
 import type { DesktopWindow, DesktopSurface, FrameGeometry } from './surface.js';
@@ -32,7 +37,7 @@ export interface DesktopRecordedFrame {
 
 interface RecordedAction {
   id: string;
-  kind: AgentAction['kind'];
+  kind: DesktopAction['kind'];
   startedAtMs: number;
   endedAtMs?: number;
   result?: ActionResult;
@@ -95,7 +100,7 @@ export class DesktopRecorder {
   private readonly surface: DesktopSurface;
   private readonly requestedSessionId: string | undefined;
   private readonly explicitRunDir: string | undefined;
-  private readonly actions: Array<RecordedAction & { action: AgentAction; app?: string }> = [];
+  private readonly actions: Array<RecordedAction & { action: DesktopAction; app?: string }> = [];
   private readonly events: TimelineEvent[] = [];
   private startedAt: Date | null = null;
   private bytesWritten = 0;
@@ -194,7 +199,7 @@ export class DesktopRecorder {
   }
 
   async beforeAction(input: {
-    action: AgentAction;
+    action: DesktopAction;
     front?: DesktopWindow | undefined;
     grounding?: GroundingEvidence | undefined;
     now: Date;
@@ -202,7 +207,7 @@ export class DesktopRecorder {
     if (this.captureError !== null && this.runDir === null) return;
     const atMs = this.relativeMs(input.now);
     await this.capture(input.now, input.action.id, 'before');
-    const record: RecordedAction & { action: AgentAction; app?: string } = {
+    const record: RecordedAction & { action: DesktopAction; app?: string } = {
       id: input.action.id,
       kind: input.action.kind,
       startedAtMs: atMs,
@@ -225,7 +230,7 @@ export class DesktopRecorder {
   }
 
   async afterAction(input: {
-    action: AgentAction;
+    action: DesktopAction;
     front?: DesktopWindow | undefined;
     grounding?: GroundingEvidence | undefined;
     now: Date;

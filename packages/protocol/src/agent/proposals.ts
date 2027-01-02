@@ -59,10 +59,12 @@ export const proposalPointerActionSchema = z.object({
 });
 
 /**
- * What a model may propose: the closed action set, except that a pointer
- * gesture can target an element instead of a point. It is untrusted input -
- * the grounder resolves the element query and the policy still decides, so a
- * proposal is never an action until it is validated and grounded.
+ * What a model may propose to the desktop loop: the closed desktop action set,
+ * except that a pointer gesture can target an element instead of a point. It
+ * stays closed to desktop kinds, so live-only kinds such as terminal are
+ * rejected. It is untrusted input - the grounder resolves the element query
+ * and the policy still decides, so a proposal is never an action until it is
+ * validated and grounded.
  */
 export const agentProposalSchema = z.discriminatedUnion('kind', [
   proposalPointerActionSchema,

@@ -20,14 +20,14 @@ under which license family, and what must be audited before any redistribution.
   gitignored and are not committed; regenerate packaging from the release revision
   and run `pnpm package:verify` before attaching artifacts to a release record.
 
-## License inventory (production tree, 2026-12-25)
+## License inventory (production tree, 2027-01-01)
 
-`pnpm licenses list --prod --json` reports 80 packages in the workspace
+`pnpm licenses list --prod --json` reports 84 packages in the workspace
 production dependency graph:
 
 | License family | Packages | Assessment                                    |
 | -------------- | -------- | --------------------------------------------- |
-| MIT            | 64       | Permissive; keep copyright notices            |
+| MIT            | 68       | Permissive; keep copyright notices            |
 | Apache-2.0     | 2        | Permissive; keep NOTICE material (Playwright) |
 | ISC            | 5        | Permissive                                    |
 | BlueOak-1.0.0  | 6        | Permissive, OSI-approved                      |
@@ -35,7 +35,11 @@ production dependency graph:
 
 No GPL, AGPL, SSPL or commercial-only dependency is in that production graph.
 Development-only tooling includes MPL-2.0 packages (`lightningcss` and its Windows
-binary) and Electron; these are not part of the CLI production deployment graph.
+binary), Electron, and the MIT-licensed test/property/coverage tools
+(`vitest`, `fast-check`, `@vitest/coverage-v8` with its transitive MIT packages
+`@bcoe/v8-coverage`, `ast-v8-to-istanbul`, `@vitest/istanbul-lib-coverage`,
+`@vitest/istanbul-lib-report`, `magicast`, `js-tokens` and `tinyrainbow`); these
+are not part of the CLI production deployment graph.
 
 ## Primary dependencies
 
@@ -48,8 +52,11 @@ binary) and Electron; these are not part of the CLI production deployment graph.
 | Tailwind CSS          | Studio styling (development tooling)                                                   | MIT                                                  |
 | Commander.js          | CLI                                                                                    | MIT                                                  |
 | @napi-rs/canvas       | Frame composition                                                                      | MIT                                                  |
+| node-pty              | Local terminal PTY adapter in core (`PtyTerminalAdapter`)                              | MIT                                                  |
 | Pino                  | Logging (Fastify dependency)                                                           | MIT                                                  |
 | Electron 45.8.2       | Experimental desktop shell runtime (`apps/desktop` devDependency; not in the CLI SBOM) | MIT                                                  |
+| @vitest/coverage-v8   | V8 coverage provider for CI test coverage (devDependency; not in the CLI SBOM)         | MIT                                                  |
+| fast-check            | Property and fuzz tests for protocol schemas (devDependency; not in the CLI SBOM)      | MIT                                                  |
 | FFmpeg (external)     | Video encoding                                                                         | LGPL/GPL depending on the build                      |
 
 ## Before publishing binary or package releases

@@ -69,6 +69,7 @@ import {
 } from '@journey/protocol';
 import type { Command } from 'commander';
 import { askConfirmation, CliUsageError, createRuntime, type CliRuntime } from './ci.js';
+import { formatConfirmation, withInterruptCancellation } from './cli-helpers.js';
 import {
   buildCompletionModel,
   generateCompletion,
@@ -77,7 +78,15 @@ import {
 } from './completions.js';
 import { buildDemoProject, loadDemoTemplate, openInBrowser, startDemoServer } from './demo.js';
 import { runMcpServer } from './mcp.js';
+import { registerOrchestrateCommand } from './orchestrate/index.js';
 import { registerVerifyCommands } from './verify.js';
+import { applyDeviceOptions, registerDeviceCommand, type DeviceCliOptions } from './device.js';
+import { registerDriftCommand } from './drift.js';
+import { registerLocalizeCommand } from './localize.js';
+import { registerShareCommand } from './share.js';
+import { registerBrandCommands } from './brand.js';
+import { runBatchWatchMode, type BatchWatchCliOptions } from './batch-watch.js';
+import { registerAuthCommands } from './auth.js';
 
 /**
  * The CLI contract from the MVP specification (section 7.4). Commands are
@@ -473,14 +482,24 @@ export function registerCommands(program: Command): void {
           .command('record <file>')
           .description('Execute and capture the demonstration')
           .option('-o, --out <dir>', 'runs directory', 'artifacts/runs')
-          .option('--no-export', 'capture only; do not compose a video'),
+          .option('--no-export', 'capture only; do not compose a video')
+          .option(
+            '--device <preset>',
+            'emulate a mobile device viewport and set its portrait stage (iphone-15, pixel-8, ipad-mini)',
+          )
+          .option('--device-frame', 'draw a device bezel around the recording'),
       ),
     ),
-  ).action(async (file: string, options: RecordOptions & { out: string; export?: boolean }) => {
-    const project = readProject(file);
-    const run = await recordFromOptions(runtime, project, options, options.export === false);
-    runtime.report('record', { ok: true, result: run });
-  });
+  ).action(
+    async (
+      file: string,
+      options: RecordOptions & { out: string; export?: boolean } & DeviceCliOptions,
+    ) => {
+      const project = applyDeviceOptions(readProject(file), options);
+      const run = await recordFromOptions(runtime, project, options, options.export === false);
+      runtime.report('record', { ok: true, result: run });
+    },
+  );
 
   program
     .command('batch <config>')
@@ -489,10 +508,17 @@ export function registerCommands(program: Command): void {
     .option('--report <file>', 'write the JSON batch report')
     .option('--no-export', 'capture only; do not compose videos')
     .option('--plan', 'print the resolved batch plan without recording')
+    .option('--watch', 'watch the config and projects, and re-record after debounced changes')
+    .option('--debounce <ms>', 'watch debounce in milliseconds, 50-10000 (default 300)')
     .action(
       async (
         config: string,
-        options: { concurrency?: string; report?: string; export?: boolean; plan?: boolean },
+        options: {
+          concurrency?: string;
+          report?: string;
+          export?: boolean;
+          plan?: boolean;
+        } & BatchWatchCliOptions,
       ) => {
         const configPath = resolve(config);
         if (!existsSync(configPath)) fail(`Batch config not found: ${configPath}.`);
@@ -503,6 +529,10 @@ export function registerCommands(program: Command): void {
           return fail(error instanceof Error ? error.message : String(error));
         }
         const concurrency = parseBatchConcurrency(options.concurrency, loaded.concurrency);
+        if (options.watch) {
+          await runBatchWatchMode(runtime, loaded, options, concurrency);
+          return;
+        }
         if (options.plan) {
           runtime.info(
             `Batch plan: ${loaded.items.length} project(s), concurrency ${concurrency}.`,
@@ -719,13 +749,19 @@ export function registerCommands(program: Command): void {
           .description('Generate a plan and, after approval, export a demonstration')
           .option('--name <name>', 'project name', 'Generated demonstration')
           .option('-o, --out <dir>', 'runs directory', 'artifacts/runs')
-          .option('--yes', 'record without asking for confirmation'),
+          .option('--yes', 'record without asking for confirmation')
+          .option(
+            '--device <preset>',
+            'emulate a mobile device viewport and set its portrait stage (iphone-15, pixel-8, ipad-mini)',
+          )
+          .option('--device-frame', 'draw a device bezel around the recording'),
       ),
     ),
   ).action(
     async (
       url: string,
-      options: PlanOptions & RecordOptions & { name: string; out: string; yes?: boolean },
+      options: PlanOptions &
+        RecordOptions & { name: string; out: string; yes?: boolean } & DeviceCliOptions,
     ) => {
       runtime.progress(`Planning demonstration for ${url}`);
       const result = await planFromOptions(runtime, url, options);
@@ -749,7 +785,7 @@ export function registerCommands(program: Command): void {
         return;
       }
 
-      const project = buildProject(url, options.name, result.steps);
+      const project = applyDeviceOptions(buildProject(url, options.name, result.steps), options);
       const run = await recordFromOptions(runtime, project, options);
       runtime.report('generate', { ok: true, result: { plan: planned, run } });
     },
@@ -944,6 +980,13 @@ export function registerCommands(program: Command): void {
     .action((project?: string) => runDoctor(runtime, project));
 
   registerVerifyCommands(program, runtime);
+  registerOrchestrateCommand(program, runtime);
+  registerDeviceCommand(program, runtime);
+  registerDriftCommand(program, runtime);
+  registerLocalizeCommand(program, runtime);
+  registerShareCommand(program, runtime);
+  registerBrandCommands(program, runtime);
+  registerAuthCommands(program, runtime);
 
   const session = program
     .command('session')
@@ -1290,24 +1333,6 @@ async function recordFromOptions(
   return run;
 }
 
-/**
- * Ctrl+C during a recording or export aborts it through the engine's normal
- * cancellation path, so the browser closes, the encoder stops and the run
- * manifest records `cancelled` instead of leaving a half-written run behind.
- * The listeners are removed afterwards; a second Ctrl+C terminates as usual.
- */
-async function withInterruptCancellation<T>(work: (signal: AbortSignal) => Promise<T>): Promise<T> {
-  const controller = new AbortController();
-  const abort = (): void => controller.abort();
-  const signals = ['SIGINT', 'SIGTERM'] as const;
-  for (const signal of signals) process.once(signal, abort);
-  try {
-    return await work(controller.signal);
-  } finally {
-    for (const signal of signals) process.off(signal, abort);
-  }
-}
-
 function buildProject(url: string, name: string, steps: JourneyStep[]): JourneyProject {
   return projectSchema.parse({
     schemaVersion: 1,
@@ -1639,38 +1664,6 @@ interface AgentCommandOptions {
   record?: string | undefined;
   out?: string | undefined;
   json?: boolean | undefined;
-}
-
-/** How much of the action JSON the confirmation line shows before cutting it. */
-const CONFIRMATION_ACTION_LIMIT = 200;
-
-/**
- * One-line confirmation prompt: the policy's reasons, then the exact action as
- * compact JSON. The action is untrusted model output, so the JSON is bounded
- * and the kind is read defensively instead of assumed.
- */
-export function formatConfirmation(action: unknown, reasons: string[]): string {
-  const kind =
-    typeof action === 'object' &&
-    action !== null &&
-    'kind' in action &&
-    typeof action.kind === 'string'
-      ? action.kind
-      : 'action';
-  const json = compactJson(action);
-  const bounded =
-    json.length > CONFIRMATION_ACTION_LIMIT
-      ? `${json.slice(0, CONFIRMATION_ACTION_LIMIT)}...`
-      : json;
-  return `Allow ${kind} (${reasons.join('; ')}): ${bounded}`;
-}
-
-function compactJson(value: unknown): string {
-  try {
-    return JSON.stringify(value) ?? String(value);
-  } catch {
-    return String(value);
-  }
 }
 
 /**

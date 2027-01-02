@@ -62,11 +62,14 @@
 
     { "path": "docs/usage/agent.md", "section": "usage", "status": "current" },
     { "path": "docs/usage/api.md", "section": "usage", "status": "current" },
+    { "path": "docs/usage/authenticated-flows.md", "section": "usage", "status": "current" },
     { "path": "docs/usage/cli-reference.md", "section": "usage", "status": "current" },
     { "path": "docs/usage/mcp.md", "section": "usage", "status": "current" },
     { "path": "docs/usage/project-format.md", "section": "usage", "status": "current" },
     { "path": "docs/usage/quick-start.md", "section": "usage", "status": "current" },
+    { "path": "docs/usage/recipes.md", "section": "usage", "status": "current" },
     { "path": "docs/usage/studio.md", "section": "usage", "status": "current" },
+    { "path": "docs/usage/templates.md", "section": "usage", "status": "current" },
     { "path": "docs/usage/troubleshooting.md", "section": "usage", "status": "current" },
 
     { "path": "docs/product/compatibility.md", "section": "product", "status": "current" },
@@ -121,6 +124,11 @@
     },
     {
       "path": "docs/decisions/0010-electron-desktop-shell.md",
+      "section": "decisions",
+      "status": "current"
+    },
+    {
+      "path": "docs/decisions/0011-universal-target-contract.md",
       "section": "decisions",
       "status": "current"
     },

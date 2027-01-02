@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { formatConfirmation } from './commands.js';
+import { formatConfirmation } from './cli-helpers.js';
 import { createProgram } from './index.js';
 
 /**

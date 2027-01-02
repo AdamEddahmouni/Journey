@@ -26,6 +26,7 @@ import {
   planRunRecovery,
   previewProject,
   recordProject,
+  reviewOrchestration,
   validateProject,
   writeDesktopProjection,
   type RunManifest,
@@ -49,6 +50,7 @@ import type {
   HealthCapabilities,
   JobEvent,
   OpenSessionResponse,
+  OrchestrationPlanResponse,
   PlanJobResponse,
   PlanRequest,
   RunSummary,
@@ -352,6 +354,33 @@ export async function createStudioServer(
       ...(body.timeoutSeconds === undefined ? {} : { timeoutMs: body.timeoutSeconds * 1_000 }),
     });
   });
+
+  // Pure, read-only orchestration review: validates a shareable
+  // `journey.orchestration` document and classifies its steps. It reads no
+  // files, resolves no local profile or project and dispatches nothing, so
+  // Studio stays a review surface; execution stays with `journey orchestrate`.
+  app.post(
+    '/api/orchestrations/plan',
+    async (
+      request,
+      reply,
+    ): Promise<OrchestrationPlanResponse | { error: string; issues?: unknown }> => {
+      const body = parseBody(
+        z.object({ document: z.record(z.string(), z.unknown()) }),
+        request.body,
+        reply,
+      );
+      if (!body) return { error: 'Invalid request body.' };
+      const result = reviewOrchestration(body.document);
+      if (!result.ok) {
+        return reply.code(422).send({
+          error: 'Invalid orchestration document.',
+          issues: result.issues,
+        });
+      }
+      return { review: result.review };
+    },
+  );
 
   app.get('/api/runs', async () => ({
     runs: listRuns(runsDir).map((manifest): RunSummary => {

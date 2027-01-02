@@ -27,31 +27,39 @@ show whether a flag is active by default.
 
 ## Commands at a glance
 
-| Command                     | Purpose                                                           |
-| --------------------------- | ----------------------------------------------------------------- |
-| `init`                      | Write a minimal draft project                                     |
-| `demo`                      | Record and export the bundled Signal sample (`--serve` serves it) |
-| `discover <url>`            | Inspect an application and print its map                          |
-| `plan <url>`                | Generate a demonstration sequence into a project file             |
-| `validate <file>`           | Validate a project against the protocol and semantic rules        |
-| `preview <file>`            | Execute a project in a visible browser without recording          |
-| `record <file>`             | Execute, capture and export a demonstration                       |
-| `batch <config>`            | Record several projects from a JSON batch config                  |
-| `export <run>`              | Re-compose an existing run into MP4, WebM or GIF                  |
-| `verify <file>`             | Decode a finished video and verify its shape and timing           |
-| `schema`                    | Print the JSON Schema for a project format                        |
-| `captions <input>`          | Export SRT or WebVTT captions from a run or composition           |
-| `completions <shell>`       | Print or write a bash, zsh or fish completion script              |
-| `compose <file>`            | Render a multi-clip composition document (experimental)           |
-| `generate <url>`            | Plan, confirm, then record in one step                            |
-| `present <file>`            | Present a project step by step in a real browser                  |
-| `mcp`                       | Serve bounded Journey operations over MCP stdio                   |
-| `studio`                    | Launch Studio                                                     |
-| `agent <instruction>`       | Run a bounded desktop agent session (experimental)                |
-| `doctor [project]`          | Diagnose dependencies and optionally validate a project           |
-| `session save <url>`        | Sign in and save authorized browser session state                 |
-| `session clear <file>`      | Delete a saved session file (does not sign out the app)           |
-| `session project <session>` | Project a recorded desktop session into a v2 project/run          |
+| Command                     | Purpose                                                                 |
+| --------------------------- | ----------------------------------------------------------------------- |
+| `init`                      | Write a minimal draft project                                           |
+| `demo`                      | Record and export the bundled Signal sample (`--serve` serves it)       |
+| `discover <url>`            | Inspect an application and print its map                                |
+| `plan <url>`                | Generate a demonstration sequence into a project file                   |
+| `validate <file>`           | Validate a project against the protocol and semantic rules              |
+| `preview <file>`            | Execute a project in a visible browser without recording                |
+| `record <file>`             | Execute, capture and export a demonstration                             |
+| `device list`               | List mobile device presets and recommended stages                       |
+| `batch <config>`            | Record several projects from a JSON batch config                        |
+| `localize <project>`        | Record one project across locales with localized caption sidecars       |
+| `drift [project]`           | Save a visual baseline or detect demo drift for CI                      |
+| `export <run>`              | Re-compose an existing run into MP4, WebM or GIF                        |
+| `share <run>`               | Export a static self-hosted player and iframe embed snippet             |
+| `brand import <source>`     | Import a brand kit from a URL, JSON file or manual flags into a project |
+| `verify <file>`             | Decode a finished video and verify its shape and timing                 |
+| `schema`                    | Print the JSON Schema for a project format                              |
+| `captions <input>`          | Export SRT or WebVTT captions from a run or composition                 |
+| `completions <shell>`       | Print or write a bash, zsh or fish completion script                    |
+| `compose <file>`            | Render a multi-clip composition document (experimental)                 |
+| `generate <url>`            | Plan, confirm, then record in one step                                  |
+| `present <file>`            | Present a project step by step in a real browser                        |
+| `mcp`                       | Serve bounded Journey operations over MCP stdio                         |
+| `studio`                    | Launch Studio                                                           |
+| `agent <instruction>`       | Run a bounded desktop agent session (experimental)                      |
+| `orchestrate <file>`        | Run terminal, browser and playback steps from an orchestration document |
+| `doctor [project]`          | Diagnose dependencies and optionally validate a project                 |
+| `auth save <url>`           | Sign in, complete OAuth/2FA, and save session state locally             |
+| `auth status <session>`     | Inspect cookie expiry without printing session secrets                  |
+| `session save <url>`        | Sign in and save authorized browser session state                       |
+| `session clear <file>`      | Delete a saved session file (does not sign out the app)                 |
+| `session project <session>` | Project a recorded desktop session into a v2 project/run                |
 
 The project commands `init`, `plan`, `generate`, `validate`, `preview`, `record`, `present` and
 `doctor [project]` read or write browser schema version 1 only. `session project` writes desktop
@@ -64,9 +72,9 @@ schema version 2. Studio accepts both versions. See
 
 - **stdin is never read.** `generate` records without asking (as with `--yes`), `present` advances
   automatically, and the agent runs unattended, refusing consequential actions instead of asking.
-  Commands that need a human - `session save`, and the long-running `mcp` and `studio` servers and
-  `demo --serve` - are refused with exit code 2. The default `journey demo` recording mode supports
-  `--ci`.
+  Commands that need a human - `session save`, `auth save`, and the long-running `mcp` and `studio`
+  servers and `demo --serve` - are refused with exit code 2. The default `journey demo` recording
+  mode supports `--ci`.
 - **stdout carries exactly one JSON document** (below). Progress, notes and error messages move to
   stderr, so a pipeline can parse stdout blindly. `--json` output is folded into the document
   instead of printed separately.
@@ -124,32 +132,40 @@ it under `result`:
 
 Result payloads:
 
-| Command           | `result`                                                                                          |
-| ----------------- | ------------------------------------------------------------------------------------------------- |
-| `init`            | `out`, `name`, `steps`                                                                            |
-| `discover`        | The discovery result (`startUrl`, `pages`)                                                        |
-| `plan`            | `out`, `planner`, `steps`, `notes`                                                                |
-| `validate`        | `valid`, `issues`, `project` summary                                                              |
-| `preview`         | `events` (count), `recoveries`, `guard` (when enabled)                                            |
-| `record`          | `runDir`, `videoPath`, `durationMs`, `frameCount`, `output`, `recoveries`, `guard` (when enabled) |
-| `demo`            | The `record` result plus `demo` (`fixture`, `url`, `port`)                                        |
-| `batch`           | `plan`, `concurrency`, `total` with `--plan`; otherwise the full batch report                     |
-| `export`          | `output`                                                                                          |
-| `verify`          | The verification report (see `verify <file>`)                                                     |
-| `schema`          | `output` (with `--out`), `version`, `bytes`                                                       |
-| `captions`        | `output`, `format`, `cues` (count)                                                                |
-| `completions`     | `output` (with `--out`), `shell`, `bytes`                                                         |
-| `compose`         | `outputPath`, `frames`, `durationMs`                                                              |
-| `generate`        | `plan`, `run` (`null` when nothing was recorded)                                                  |
-| `present`         | `completed`, `executed`, `total`, `stopped`, `failure`                                            |
-| `agent`           | `session` (the `agent.session` document), `out`                                                   |
-| `doctor`          | `ok`, `checks`                                                                                    |
-| `session clear`   | `removed`                                                                                         |
-| `session project` | `runDir`, `project`, `steps`, `frames`, `redaction`, `warnings`                                   |
+| Command           | `result`                                                                                                                         |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `init`            | `out`, `name`, `steps`                                                                                                           |
+| `discover`        | The discovery result (`startUrl`, `pages`)                                                                                       |
+| `plan`            | `out`, `planner`, `steps`, `notes`                                                                                               |
+| `validate`        | `valid`, `issues`, `project` summary                                                                                             |
+| `preview`         | `events` (count), `recoveries`, `guard` (when enabled)                                                                           |
+| `record`          | `runDir`, `videoPath`, `durationMs`, `frameCount`, `output`, `recoveries`, `guard` (when enabled)                                |
+| `demo`            | The `record` result plus `demo` (`fixture`, `url`, `port`)                                                                       |
+| `device list`     | `presets` (built-in device presets and their viewports/stages)                                                                   |
+| `batch`           | `plan`, `concurrency`, `total` with `--plan`; otherwise the full batch report; with `--watch`, the watch summary and last report |
+| `auth save`       | `out`, `url` (origin only), `credentialsStored: false`                                                                           |
+| `auth status`     | Session inspection report (`status`, cookie/domain/origin counts, earliest expiry, `secretsIncluded: false`)                     |
+| `localize`        | Locale matrix summary (`schemaVersion`, `project`, `locales` entries)                                                            |
+| `drift`           | Baseline manifest (`mode`, `baseline`, `manifest`) with `--save-baseline`; otherwise the drift report plus `report` path         |
+| `export`          | `output`                                                                                                                         |
+| `share`           | `outputDir`, `playerPath`, `snippetPath`, `manifestPath`, video/poster/captions paths, `embedSnippet`, `files`, `manifest`       |
+| `brand import`    | `project`, `source`, `brand`, `rights`, `warnings`, `rightsReminder`                                                             |
+| `verify`          | The verification report (see `verify <file>`)                                                                                    |
+| `schema`          | `output` (with `--out`), `version`, `bytes`                                                                                      |
+| `captions`        | `output`, `format`, `cues` (count)                                                                                               |
+| `completions`     | `output` (with `--out`), `shell`, `bytes`                                                                                        |
+| `compose`         | `outputPath`, `frames`, `durationMs`                                                                                             |
+| `generate`        | `plan`, `run` (`null` when nothing was recorded)                                                                                 |
+| `present`         | `completed`, `executed`, `total`, `stopped`, `failure`                                                                           |
+| `agent`           | `session` (the `agent.session` document), `out`                                                                                  |
+| `orchestrate`     | Run report: `orchestrationId`, `outcome`, `steps`, `playbacks`, `terminals`                                                      |
+| `doctor`          | `ok`, `checks`                                                                                                                   |
+| `session clear`   | `removed`                                                                                                                        |
+| `session project` | `runDir`, `project`, `steps`, `frames`, `redaction`, `warnings`                                                                  |
 
-Artifact paths (`out`, `runDir`, `videoPath`, `output`, the agent's `out` and `removed`) are
-absolute paths on the machine that ran the command, so an upload step can consume them without
-globbing. The roots are stable too: `record`/`generate` write under `--out` (default
+Artifact paths (`out`, `runDir`, `videoPath`, `output`, the agent's `out`, `playbacks[].video` and
+`removed`) are absolute paths on the machine that ran the command, so an upload step can consume
+them without globbing. The roots are stable too: `record`/`generate` write under `--out` (default
 `artifacts/runs`) and saved sessions under `artifacts/sessions`.
 
 ## `init`
@@ -333,17 +349,32 @@ journey record [options] <file>
 
 Executes the project, captures frames and the interaction timeline, and composes a video.
 
-| Option                          | Default          | Meaning                                               |
-| ------------------------------- | ---------------- | ----------------------------------------------------- |
-| `-o, --out <dir>`               | `artifacts/runs` | Runs directory                                        |
-| `--no-export`                   | off              | Capture only; export stays on by default              |
-| `--theme <theme>`               | project theme    | `light` or `dark`                                     |
-| `--pace <pace>`                 | `normal`         | `fast`, `normal` or `slow`                            |
-| `--headed`                      | off              | Show the browser while recording (otherwise headless) |
-| `--allow-consequential-actions` | off              | Permit clicks the safety policy blocks by default     |
-| `--storage-state <file>`        | none             | Authorized session state for a signed-in app          |
-| `--no-side-effects`             | off              | Block state-changing requests and stop fail-closed    |
-| `--allow-request <entry>`       | none             | Allow one state-changing request (repeatable)         |
+| Option                          | Default          | Meaning                                                                  |
+| ------------------------------- | ---------------- | ------------------------------------------------------------------------ |
+| `-o, --out <dir>`               | `artifacts/runs` | Runs directory                                                           |
+| `--no-export`                   | off              | Capture only; export stays on by default                                 |
+| `--theme <theme>`               | project theme    | `light` or `dark`                                                        |
+| `--pace <pace>`                 | `normal`         | `fast`, `normal` or `slow`                                               |
+| `--headed`                      | off              | Show the browser while recording (otherwise headless)                    |
+| `--allow-consequential-actions` | off              | Permit clicks the safety policy blocks by default                        |
+| `--storage-state <file>`        | none             | Authorized session state for a signed-in app                             |
+| `--no-side-effects`             | off              | Block state-changing requests and stop fail-closed                       |
+| `--allow-request <entry>`       | none             | Allow one state-changing request (repeatable)                            |
+| `--device <preset>`             | project device   | Emulate `iphone-15`, `pixel-8` or `ipad-mini` and set its portrait stage |
+| `--device-frame`                | off              | Draw an optional device bezel around the recording                       |
+
+`record` and `generate` also accept `--device <preset>` (emulate `iphone-15`, `pixel-8` or
+`ipad-mini` and set its portrait stage) and `--device-frame` (draw a device bezel around the
+recording; needs a device preset from the flag or from `presentation.device`).
+
+`--device <preset>` records with the preset's viewport, device pixel ratio, mobile flag and touch
+support, and sets the presentation to the preset's recommended stage (phones use 1080x1920).
+The captured timeline and manifest record the actual viewport. `--device-frame` draws an optional
+bezel and speaker/notch overlay on the exported video; it requires a device preset either from
+`--device` or from `presentation.device` in the project. Without `--device` or `--device-frame`
+the project is unchanged and records with whatever `presentation.device` (or the default
+1920x1080 desktop look) specifies. See also [`device list`](#device-list) and
+[project presentation settings](project-format.md#presentation-elements).
 
 The command prints the run directory, video path, a local timing line and every target recovery it
 made. A blocked request ends the run fail-closed: the manifest records `status: "failed"`, `failureStage:
@@ -420,6 +451,25 @@ visible label exists, or the control is disabled or hidden from the user, the st
 hidden-control error naming the reason instead of a click timeout. Journey never forces a click on
 an element the user cannot see.
 
+## `device list`
+
+```text
+journey device list
+```
+
+Lists the built-in mobile emulation presets used by `--device` on `record` and `generate` and by
+the Studio device controls.
+
+| Preset                  | Viewport | Device pixel ratio | Recommended stage | Touch |
+| ----------------------- | -------- | ------------------ | ----------------- | ----- |
+| iPhone 15 (`iphone-15`) | 393x852  | 3x                 | 1080x1920         | yes   |
+| Pixel 8 (`pixel-8`)     | 412x915  | 2.625x             | 1080x1920         | yes   |
+| iPad mini (`ipad-mini`) | 744x1133 | 2x                 | 1080x1640         | yes   |
+
+All presets record with a mobile viewport and touch enabled. In CI mode the result contains
+`presets`, each with `id`, `label`, `viewport`, `deviceScaleFactor`, `isMobile`, `hasTouch` and
+`stage`.
+
 ## `batch <config>`
 
 ```text
@@ -453,6 +503,14 @@ item values win. The config accepts at most 100 projects.
 | `--report <file>`   | none                | Write the JSON batch report (parents created)       |
 | `--no-export`       | off                 | Capture only; do not compose videos                 |
 | `--plan`            | off                 | Print the resolved plan and paths without recording |
+| `--watch`           | off                 | Watch inputs and re-record after debounced changes  |
+| `--debounce <ms>`   | `300`               | Watch debounce in milliseconds (50-10000)           |
+
+Watch mode: add `--watch` to record the batch, then keep watching the config and every referenced
+project file. Changes are debounced with `--debounce <ms>` (50-10000, default `300`), a batch never
+overlaps itself, and at most one rerun is queued for the latest change. Changing the config reloads
+it and updates the watched files; report files and output directories are ignored. Ctrl+C stops
+watching cleanly and prints the final summary. `--watch` cannot be combined with `--plan`.
 
 The report is deterministic input order, not completion order: `schemaVersion`, `createdAt`,
 `finishedAt`, `elapsedMs`, `concurrency`, `total`, `completed`, `failed`, `skipped`, and
@@ -460,6 +518,91 @@ The report is deterministic input order, not completion order: `schemaVersion`, 
 `elapsedMs`, the recording result as `value`, and `error` when failed or skipped). The command
 exits with a runtime failure (1) when any item failed or was skipped, and still writes the report
 and CI result payload.
+
+## `localize <project>`
+
+```text
+journey localize [options] <project>
+```
+
+Records one validated browser schema v1 project once per locale. Each locale gets a validated
+clone of the project (the input file is never mutated) and its own run under
+`<out>/<locale>/`. The Playwright browser context receives the canonical locale tag, caption
+elements are replaced from the optional translation map, and every completed run receives
+`captions.srt` and `captions.vtt` sidecars written from the localized project.
+
+| Option                     | Default                          | Meaning                                                        |
+| -------------------------- | -------------------------------- | -------------------------------------------------------------- |
+| `--locales <list>`         | required                         | Comma-separated locale tags, for example `en,fr-FR` (up to 20) |
+| `--captions <locale=file>` | none                             | Caption translation JSON for one locale (repeatable)           |
+| `-o, --out <dir>`          | `artifacts/locales`              | Output directory, one subdirectory per locale                  |
+| `--no-export`              | off                              | Capture only; do not compose videos                            |
+| `--report <file>`          | `<out>/localization-report.json` | Write the JSON summary here                                    |
+| `--json`                   | off                              | Print the summary JSON to stdout outside `--ci`                |
+
+Locale tags accept a language plus optional script, region and variant (`fr_fr` normalizes to
+`fr-FR`, `zh-hans-cn` to `zh-Hans-CN`); extensions and private-use tags are rejected. Empty,
+duplicate or more than 20 locales are validation errors.
+
+A translation file is a JSON object mapping caption element ids to localized text, up to 64 KiB,
+200 entries and 200 characters per text. Non-blank strings without control characters are
+required. Missing ids keep the original caption text and are reported in `missingCaptionIds`;
+ids that match no caption are reported in `extraCaptionIds`; both add warnings. Example:
+
+```json
+{
+  "tpl-onboarding-caption-1": "Suivez chaque étape.",
+  "intro-caption": "Choisissez un filtre."
+}
+```
+
+The deterministic summary has `schemaVersion` (`1`), `project` (project name) and `locales` in
+input order. Each locale entry has `locale`, `status` (`completed`, `failed` or `skipped`),
+`runDir`, `video`, `frames`, `captions` (`srt`, `vtt`, `cues`), `localizedCaptionIds`,
+`missingCaptionIds`, `extraCaptionIds`, `warnings` and `error` when it failed. A locale failure
+does not stop later locales; cancellation marks the remaining locales `skipped`. If any locale is
+not `completed`, the command reports a runtime failure (exit code 1) after writing the report and
+CI result payload.
+
+## `drift [project]`
+
+```text
+journey drift [options] [project]
+```
+
+Saves a visual baseline or compares a fresh (or existing) recording against one. In baseline mode
+the project is recorded with capture only and stored as a validated baseline directory; baseline
+mode also accepts `--run <dir>` to save an existing run. In check mode a project is recorded and
+compared with the baseline, or `--run <dir>` supplies the current run. The comparison combines
+structural timeline/presentation/motion/action checks with timed frame samples, and writes a
+deterministic JSON report plus three-panel diff PNGs for the most-changed sampled frames. Frame
+decoding requires FFmpeg.
+
+| Option                     | Default           | Meaning                                                                  |
+| -------------------------- | ----------------- | ------------------------------------------------------------------------ |
+| `--save-baseline <dir>`    | none              | Record the project (or save `--run`) into a baseline directory           |
+| `--baseline <dir>`         | none              | Baseline directory to compare against                                    |
+| `--run <dir>`              | none              | Use an existing run for the baseline or as the current run               |
+| `--out <dir>`              | `artifacts/drift` | Report directory                                                         |
+| `--threshold <mean>`       | `0.005`           | Maximum mean normalized channel difference for an unchanged sample (0-1) |
+| `--max-changed-frames <n>` | `0`               | Changed sampled frames allowed before drift is detected                  |
+| `--samples <n>`            | `12`              | Timed frame samples across the common duration (2-60)                    |
+| `--max-images <n>`         | `5`               | Maximum diff PNGs to write (0-20)                                        |
+| `--replace`                | off               | Replace an existing baseline (with `--save-baseline`)                    |
+| `--json`                   | off               | Print the drift report JSON outside `--ci`                               |
+
+`--save-baseline` and `--baseline` are mutually exclusive setup modes; one is required. Baseline
+overwrite is refused unless `--replace` is given, protecting directories that were not created as
+a baseline. Validation and setup errors exit with code 2.
+
+The drift report has `schemaVersion` (`1`), `drifted`, `threshold`, `maxChangedFrames`,
+`framesCompared`, `changedFrames`, `meanDifference`, `maxDifference`, `maxDifferenceAtMs`,
+`issues`, `samples` (each with `index`, `tMs`, `baselineFrame`, `currentFrame`, `meanAbsDiff`,
+`changedPixels`, `changed`, `diffImage`) and `images`. The CLI result adds the report file path as
+`report`. A detected drift reports `ok: false` and exits with code 1 (also in `--ci`); no drift
+exits 0. Timeline timing jitter within `max(500 ms, 5%)` is ignored; presentation, viewport,
+motion or action changes are reported as issues. See [Recipes](recipes.md#ci-pipeline-github-actions)
+for a CI baseline workflow.
 
 ## `export <run>`
 
@@ -509,6 +652,76 @@ encoding again, and `--no-cache` forces a fresh encode. A corrupt or missing cac
 miss, never wrong output. GIF's `--gif-palette auto` uses the one-pass filter graph for short clips
 and a bounded two-pass palette when the raw frames would exceed 512 MiB; both produce identical
 bytes (measured), the two-pass path just uses far less memory.
+
+## `share <run>`
+
+```text
+journey share [options] <run>
+```
+
+Exports a completed browser schema v1 run as a static, self-hosted demo player. The output folder
+contains a plain HTML player, the recorded video (or GIF), a poster frame when available,
+caption sidecars when available, an iframe embed snippet and a checksum manifest. Nothing is
+uploaded, no analytics or tracking is added and the player makes no external network requests;
+host the folder on any static file server.
+
+| Option            | Default          | Meaning                                          |
+| ----------------- | ---------------- | ------------------------------------------------ |
+| `-o, --out <dir>` | required         | Output directory for the static player           |
+| `--title <title>` | the project name | Player title shown in the page and embed snippet |
+| `--json`          | off              | Print the share report JSON outside `--ci`       |
+
+The run manifest and video path are validated, including real-path containment inside the run
+directory; missing or unsafe files and failed or desktop runs are refused with exit code 2.
+`index.html` uses a restrictive content security policy and no scripts. Its `lang` attribute and
+caption track `srclang` use the run's recorded locale (default `en`), and the iframe snippet
+uses the project's stage aspect ratio (for example `9/16` for a portrait device run). `snippet.txt`
+contains an iframe embed snippet with a relative player address. `share.json` (schema version 1) records
+`runId`, `title`, `player`, `video`, optional `poster` and `captions`, `embedSnippet` and `files`
+with relative path, byte count and SHA-256 for each copied file. The CLI result lists `outputDir`,
+`playerPath`, `snippetPath`, `manifestPath`, `videoFile`, optional `posterFile` and `captionsFile`,
+the embed snippet, files and manifest.
+
+## `brand import <source>`
+
+```text
+journey brand import [options] <source>
+```
+
+Imports a brand kit into a browser schema v1 project's `presentation.brand`, which the compositor
+applies to elements, title cards, captions and the persistent logo mark in Studio and CLI
+exports. `<source>` can be an `http(s)` URL, a path to a JSON brand/profile/design-token file, or
+the literal `manual` with override flags. The updated project is validated with `projectSchema`
+and written to `--out` or back to `--project`.
+
+| Option                   | Default        | Meaning                                                              |
+| ------------------------ | -------------- | -------------------------------------------------------------------- |
+| `--project <file>`       | required       | Journey project file to update                                       |
+| `-o, --out <file>`       | `--project`    | Write the updated project to this file                               |
+| `--name <name>`          | imported value | Override brand name                                                  |
+| `--accent <hex>`         | imported value | Override accent colour (six-digit hex, for example `#38bdf8`)        |
+| `--font <font>`          | imported value | Override font: `system`, `serif` or `mono`                           |
+| `--logo-text <text>`     | imported value | Override logo text                                                   |
+| `--logo-image <file>`    | imported value | Override logo image file (PNG, JPEG or WebP, validated and embedded) |
+| `--rights-holder <text>` | none           | Name the rights holder                                               |
+| `--rights-confirmed`     | off            | Confirm you have the right to use the brand mark                     |
+| `--json`                 | off            | Print the import report JSON outside `--ci`                          |
+
+URL import accepts explicit public `http(s)` URLs only (loopback, private and link-local hosts
+are rejected), reads bounded HTML without executing scripts, validates every redirect hop with
+the same policy and extracts safe metadata and style hints (site name/title, `theme-color`, icons
+and font/colour hints). Candidate logo images must be on the page's site and are downloaded with
+bounds, checked as PNG/JPEG/WebP and embedded as a data URL; SVG, off-site logo URLs and
+credentials in URLs are rejected, and query strings are redacted from reports and messages. JSON import accepts Journey brand profiles, plain or wrapped
+brand objects, Figma variables exports and design-token JSON shapes; it does not use the Figma
+API or store a Figma token, so export the variables/tokens to JSON first. Manual import uses the
+flags above with `manual` as the source.
+
+If the import carries rights metadata without `--rights-confirmed`, or manual flags are used,
+the report includes `rightsReminder`. The result contains `project`, `source`, `brand`, `rights`,
+`warnings` and `rightsReminder`. Confirm you have the right to use the mark before recording or
+publishing; Studio's local brand profile also stores a saved profile only when rights are
+confirmed.
 
 ## `captions <input>`
 
@@ -647,9 +860,12 @@ Plans a demonstration, prints it, asks for confirmation, then records it.
 | `--name <name>`                 | `Generated demonstration` | Project name                                                 |
 | `-o, --out <dir>`               | `artifacts/runs`          | Runs directory                                               |
 | `--yes`                         | off                       | Record without asking for confirmation                       |
+| `--device <preset>`             | project device            | Emulate a mobile device viewport and set its portrait stage  |
+| `--device-frame`                | off                       | Draw an optional device bezel around the recording           |
 
-It does not accept `--json` or `--no-export`. Under `--ci` it records without asking, exactly like
-`--yes`.
+`generate` also accepts the `--device <preset>` and `--device-frame` options described under
+[`record`](#record-file), applied to the generated project before recording. It does not accept
+`--json` or `--no-export`. Under `--ci` it records without asking, exactly like `--yes`.
 
 ## `present <file>`
 
@@ -732,6 +948,121 @@ leaves the machine; a click that no accessibility tree verifies needs confirmati
 when unattended. `--fake --script` exercises the loop and the policy with no model and no real
 desktop. See [agent session documents](../product/compatibility.md).
 
+## `orchestrate <file>`
+
+```text
+journey orchestrate <file> [options]
+```
+
+Runs a `journey.orchestration` execution document through the core orchestration runner. Terminal
+steps use the real PTY (pseudo-terminal) adapter and the terminal redactor; browser live steps use
+the browser target adapter behind the Playwright Actor; playback steps play stored projects
+through their normal playback path. The document is not a Journey project and holds no program
+paths, environment values, secrets, project paths or media
+([ADR 0011](../decisions/0011-universal-target-contract.md)).
+
+Live progress is printed as the run proceeds: a `step <id> (<type>)` line when each step starts,
+then escaped redacted output lines indented under the step with two spaces and a pipe:
+
+```text
+step cmd-secret (terminal)
+  | token=***
+```
+
+With `--json`, live lines go to stderr so stdout carries only the report; under `--ci`, stdout
+carries only the CI envelope.
+
+### Terminal steps
+
+Each terminal target names a private local profile. Pass each profile as its own JSON file with
+`--profile`. A file holds `id`, `program`, `cwd`, and optionally `args`, `env`, `secretEnv`,
+`home`, `temp` and `allowUnattendedCommands`. Validation is shared with the core PTY adapter and
+runs before step 1: unknown fields, wrong types, launch fields that are missing or blank, invalid
+environment names, invalid secret names and NUL bytes are input errors (exit code 2) that name
+only the field, never a value. `secretEnv` lists local environment variable names: the adapter
+reads their values at launch, passes them to the child and masks them in output. Keep profile
+files local and never commit them.
+
+The policy engine runs before every step. Under `--ci` or with a piped stdin, the run is
+unattended: a `command` step runs only when it exactly matches the target's allowlist and the
+profile sets `allowUnattendedCommands: true`. In an interactive terminal, consequential input
+(`Enter`, `Ctrl+C` and similar keys) asks for confirmation. Child output is redacted with counts
+by category and step id, never values. Human output shows control characters from child output as
+escaped text; the JSON report keeps the redacted stream. `waitFor` matches literal text in the
+redacted stream, and the redactor holds a trailing word until whitespace, a newline or stream end:
+end wait text at a line break or add trailing whitespace.
+
+### Browser live steps
+
+A browser target declares `id`, `family: "browser"` and a starting `url` without credentials. Its
+origin is the only origin live navigation may reach. A browser step carries `type: "browser"`, its
+owner `target` and one action from the closed browser action set (`navigate`, `click`, `hover`,
+`scroll`, `type`, `select`, `wait`, `focus`, `assert`) without its own id; the step id supplies it.
+Navigating to another origin is rejected when the document is parsed.
+
+The policy engine classifies every browser step before dispatch. Normal navigation, waiting,
+assertions, hovering, scrolling and focusing run unattended. A click, type or select that looks
+consequential needs confirmation in an interactive terminal and is refused unattended. Typing into
+a sensitive field is always refused. Confirmed steps run through the Actor; wait steps use
+`synchronize` and assert steps use `verifyState`. In an interactive terminal the browser opens a
+visible window unless `--headless` is passed; under `--ci` or piped stdin it is headless. A real
+browser is needed for live browser steps; no terminal profile is needed for them. With
+`--attach <targetId>=<cdpEndpoint>`, a browser target connects through the Chrome DevTools
+Protocol to a browser the user already has open instead of launching a new one: the run opens a
+new guarded context and cleanup leaves that browser running. The endpoint is local input and
+never enters the document or the report.
+
+### Playback steps
+
+A playback step references a stored project by `id` and `schemaVersion`; it never carries a path.
+Map each referenced id to a local path with a repeatable `--project <id>=<path>` option. Mapping
+is explicit and local: an unmapped id, a missing file, an invalid project or a schemaVersion
+mismatch is an input error before step 1. Playback never creates or calls a terminal adapter.
+
+- **schemaVersion 1 browser project.** Map the id to the browser project JSON file. Playback
+  runs the project through the normal preview path (`previewProject`): the Actor executes the
+  closed browser script under the normal plan validation and safety policy. Consequential actions
+  are refused unless `--allow-consequential-actions` is passed. Under `--ci`, with a piped stdin
+  or with `--headless`, the browser is headless; an interactive terminal opens a visible browser
+  unless `--headless` is passed.
+- **schemaVersion 2 desktop project.** Map the id to the desktop run directory, or to the
+  `demo.journey.json` file inside it. The directory must hold `demo.journey.json`, `frames.json`
+  and `timeline.json`. Playback uses captured media only: the stored frames and timeline are
+  rendered to `playback.mp4` in that run directory with the normal export path (`exportRun`),
+  like `journey export`. This creates or replaces that video and updates `run.json` when present,
+  as `journey export` does; the stored project, frames and timeline are not changed, and recorded
+  desktop actions are never re-executed. This step needs FFmpeg, and the rendered video path is in
+  the report.
+
+Played projects are listed in the report's `playbacks` array. Studio has a read-only
+Orchestration documents panel and `POST /api/orchestrations/plan` for schema and static policy
+review; it never reads local files, resolves profiles or projects, or runs steps. Real-PTY terminal
+tests and `journey orchestrate` terminal tests pass on Linux, Windows x64 and macOS CI runners; the
+manual Ctrl+C probe on Windows and macOS is still pending. See
+[Compatibility and migration](../product/compatibility.md).
+
+With `--dry-run`, the command validates the document, profiles, `--project` and `--attach` mappings
+and policy decisions without playing projects, connecting to a browser, starting a terminal or
+browser, creating adapters or asking for confirmation. Steps that would run stay `skipped` with a `Dry run: ...` detail; steps policy
+would deny are recorded as `refused` and exit with code 3.
+
+| Option                              | Default | Meaning                                                                                                |
+| ----------------------------------- | ------- | ------------------------------------------------------------------------------------------------------ |
+| `--profile <file>`                  | -       | Private local terminal profile JSON file (repeatable)                                                  |
+| `--project <id>=<path>`             | -       | Local browser project file or desktop run directory for a playback id (repeatable)                     |
+| `--attach <targetId>=<cdpEndpoint>` | -       | Attach a browser target to a running Chrome DevTools Protocol endpoint (repeatable)                    |
+| `--headless`                        | off     | Hide browser windows for playback and live browser steps (always headless under `--ci` or piped stdin) |
+| `--allow-consequential-actions`     | off     | Allow consequential actions in browser playback projects (never affects live step policy)              |
+| `--dry-run`                         | off     | Validate inputs and plan policy decisions without running any step                                     |
+| `--out <file>`                      | -       | Write the JSON run report to a file (parent directories are created)                                   |
+| `--json`                            | off     | Print the run report document instead of the summary                                                   |
+
+The report carries `orchestrationId`, `outcome`, `steps` (status, bounded detail and policy
+decision for live terminal and browser steps), `playbacks` and one `terminals` entry per started
+target with the redacted output tail and the redaction report. A run refused only by policy denials exits with
+code 3; a failed step, declined confirmation or cleanup failure exits with code 1; invalid input
+exits with code 2. See [Exit codes](#exit-codes).
+
 ## `doctor [project]`
 
 ```text
@@ -748,6 +1079,41 @@ Checks the environment and prints `PASS` or `FAIL` for each item, with a fix hin
 - When a project path is given, the project's schema and semantic validation.
 
 The command exits with code 1 if any check fails.
+
+## `auth save <url>`
+
+```text
+journey auth save <url> [options]
+```
+
+Opens a visible dedicated Chromium window, lets you complete sign-in yourself - OAuth consent,
+manual 2FA or admin approval - and saves the browser session state after you press Enter. It is
+refused under `--ci` with exit code 2. See [Authenticated and OAuth flows](authenticated-flows.md)
+for the full OAuth, 2FA, expiry and CI workflow.
+
+| Option             | Default                           | Meaning                            |
+| ------------------ | --------------------------------- | ---------------------------------- |
+| `-o, --out <file>` | `artifacts/sessions/session.json` | Session file (owner-only on POSIX) |
+
+## `auth status <session>`
+
+```text
+journey auth status <session> [options]
+```
+
+Inspects a saved session file's expiry metadata without ever printing cookie names or values,
+localStorage keys or values, or query strings. Expired or expiring-soon cookies are diagnostic
+(exit 0); a missing or malformed file is a usage error (exit 2).
+
+| Option                   | Default | Meaning                                                  |
+| ------------------------ | ------- | -------------------------------------------------------- |
+| `--within-hours <hours>` | `24`    | Warn when a cookie expires within this many hours        |
+| `--domain <host>`        | all     | Limit cookies and origins to this host or its subdomains |
+| `--json`                 | off     | Print the inspection report as JSON                      |
+
+The session file grants access like a password. Keep it local, never commit it, and never write
+its contents into a project file. Deleting it (or `session clear`) removes Journey's copy only;
+sign out in the application to revoke its session.
 
 ## `session save <url>` / `session clear <file>`
 

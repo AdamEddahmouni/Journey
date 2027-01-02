@@ -9,6 +9,7 @@ import {
   contrastIssues,
   contrastRatio,
   loadBrandProfile,
+  parseBrandImportJson,
   saveBrandProfile,
   type BrandProfileInput,
   type BrandStorage,
@@ -148,6 +149,87 @@ describe('brand profile validation', () => {
         result.issues.map((issue) => issue.code),
         logoImage,
       ).toContain('invalid-logo');
+    }
+  });
+});
+
+describe('brand file import', () => {
+  it('imports a Journey brand profile with confirmed rights and contrast warnings', () => {
+    const result = parseBrandImportJson(
+      JSON.stringify({
+        schemaVersion: 1,
+        name: 'Atlas',
+        accent: '#111111',
+        font: 'serif',
+        logo: { image: PNG_URL, position: 'bottom-left' },
+        rights: { confirmed: true, holder: 'Atlas Studio' },
+      }),
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.result.profile).toEqual({
+      schemaVersion: 1,
+      name: 'Atlas',
+      accent: '#111111',
+      font: 'serif',
+      logo: { image: PNG_URL, position: 'bottom-left' },
+      rights: { confirmed: true, holder: 'Atlas Studio' },
+    });
+    expect(result.result.brand).toEqual({
+      name: 'Atlas',
+      accent: '#111111',
+      font: 'serif',
+      logo: { image: PNG_URL, position: 'bottom-left' },
+    });
+    expect(result.result.warnings).toHaveLength(1);
+    expect(result.result.warnings[0]).toContain('contrast on the dark stage');
+  });
+
+  it('imports plain and wrapped brand objects without a saved profile', () => {
+    const plain = parseBrandImportJson(
+      JSON.stringify({ name: 'Plain', accent: '#777777', font: 'mono' }),
+    );
+    expect(plain).toEqual({
+      ok: true,
+      result: {
+        brand: { name: 'Plain', accent: '#777777', font: 'mono' },
+        warnings: [],
+      },
+    });
+    const wrapped = parseBrandImportJson(
+      JSON.stringify({ brand: { accent: '#111111', logo: { text: 'W' } } }),
+    );
+    expect(wrapped.ok).toBe(true);
+    if (!wrapped.ok) return;
+    expect(wrapped.result.brand).toEqual({ accent: '#111111', logo: { text: 'W' } });
+    expect(wrapped.result.profile).toBeUndefined();
+    expect(wrapped.result.warnings[0]).toContain('contrast on the dark stage');
+  });
+
+  it('rejects invalid JSON, empty files, invalid values and incomplete profiles', () => {
+    for (const [text, pattern] of [
+      ['{not json', /not valid JSON/],
+      ['[]', /JSON object/],
+      ['{}', /profile or brand values/],
+      [JSON.stringify({ accent: 'blue' }), /Brand values are invalid \(accent\)/],
+      [
+        JSON.stringify({ logo: { image: 'https://example.test/logo.png' } }),
+        /Brand values are invalid/,
+      ],
+      [JSON.stringify({ schemaVersion: 2, accent: '#123456' }), /Brand profile is invalid/],
+      [
+        JSON.stringify({
+          schemaVersion: 1,
+          accent: '#123456',
+          font: 'system',
+          rights: { confirmed: false, holder: 'Atlas' },
+        }),
+        /Brand profile is invalid/,
+      ],
+    ] as const) {
+      const result = parseBrandImportJson(text);
+      expect(result.ok, text).toBe(false);
+      if (!result.ok) expect(result.error, text).toMatch(pattern);
     }
   });
 });

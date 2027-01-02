@@ -6,7 +6,7 @@
 
 **Record a real browser walkthrough. Save the steps. Replay it when your app changes.**
 
-[Website](https://adameddahmouni.github.io/Journey/) · [Set up and run](#get-started) · [Studio](#create-with-studio) · [CLI](#automate-with-the-cli) · [Documentation](#documentation)
+[Website](https://adameddahmouni.github.io/Journey/) · [Compare](https://adameddahmouni.github.io/Journey/compare.html) · [Set up and run](#get-started) · [Studio](#create-with-studio) · [CLI](#automate-with-the-cli) · [Documentation](#documentation)
 
 [![Signal dashboard switching between 7, 30 and 90 days](.github/assets/signal.gif)](site/assets/demo.mp4)
 
@@ -27,7 +27,7 @@ See [milestone and release status](docs/engineering/status.md) and the [Apache 2
 
 ## Get started
 
-Source milestone [![Version](https://img.shields.io/badge/version-v0.4.0-65D6E8?labelColor=0B0F14)](docs/engineering/status.md)
+Source milestone [![Version](https://img.shields.io/badge/version-v0.4.0-65D6E8?labelColor=0B0F14)](docs/engineering/status.md) [![Coverage](https://github.com/AdamEddahmouni/Journey/actions/workflows/coverage.yml/badge.svg)](https://github.com/AdamEddahmouni/Journey/actions/workflows/coverage.yml)
 
 Requires **Node.js 22.13+, 24 or 26** (26 recommended), **Chromium via Playwright** and **FFmpeg** (with `ffprobe`) on `PATH` for recording and video export.
 
@@ -115,7 +115,8 @@ Studio is Journey's local graphical interface - a React UI served by a loopback 
 - Add structured presentation elements - title and end cards, chapters, captions, lower thirds,
   callouts, highlights and numbered steps - with brand settings and templates.
 - Switch presentation presets (16:9 at 1080p or 720p, 1:1 square, 9:16 portrait, 4:5 portrait),
-  stage controls and cursor style. The output stage is independent of the application viewport.
+  mobile device presets (iPhone, Pixel, iPad mini) with an optional device frame, stage
+  controls and cursor style. The output stage is independent of the application viewport.
 - Undo and redo editing operations.
 - Preview, record with live progress and cancel, play the result, and re-export with MP4, WebM or GIF.
 - Import and export project JSON, and save or reopen projects.
@@ -133,8 +134,15 @@ The `journey` command is the complete interface. The most useful commands:
 | -------------------------------- | -------------------------------------------------------------------------------------------- |
 | `journey plan <url>`             | Discover the app and plan a demonstration to a project file                                  |
 | `journey demo`                   | Record and export the bundled Signal sample demonstration in one command                     |
-| `journey record <project>`       | Record the project in a real browser and export video                                        |
+| `journey record <project>`       | Record the project in a real browser and export video (`--device <preset>` for mobile)       |
 | `journey generate <url>`         | Plan and record in one shot                                                                  |
+| `journey batch <config> --watch` | Record projects in parallel, or re-record on debounced file changes                          |
+| `journey auth save/status`       | Sign in with OAuth/2FA locally and check session expiry without printing secrets             |
+| `journey device list`            | List mobile viewport presets for social and app-store demos                                  |
+| `journey localize <project>`     | Record a locale matrix with localized caption sidecars                                       |
+| `journey drift <project>`        | Save a visual baseline or fail CI when a fresh recording drifts                              |
+| `journey share <run>`            | Export a static self-hosted player and iframe embed snippet (no tracking)                    |
+| `journey brand import <source>`  | Import a brand kit from a URL, JSON file or manual flags into a project                      |
 | `journey preview <project>`      | Run the steps without capturing frames                                                       |
 | `journey present <project>`      | Present a validated project live, step by step, under viewer control                         |
 | `journey export <run>`           | Re-export a finished run as MP4, WebM or GIF, with theme and pace overrides                  |
@@ -293,6 +301,10 @@ use the CLI with `--no-frames` when the screen is sensitive. See
 ## Documentation
 
 - [Quick start](docs/usage/quick-start.md) - install, first demonstration, signed-in apps
+- [Authenticated and OAuth flows](docs/usage/authenticated-flows.md) - local sign-in, 2FA pause/resume, expiry checks and CI reuse
+- [Templates gallery](docs/usage/templates.md) - the five built-in presentation templates and how to contribute one
+- [Recipes](docs/usage/recipes.md) - Next.js, Rails, Django, Shopify and CI drift pipelines
+- [Comparison with Loom, Screen Studio, Arcade and Storylane](https://adameddahmouni.github.io/Journey/compare.html)
 - [Desktop agent (experimental)](docs/usage/agent.md) - Windows desktop sessions and recording
 - [CLI reference](docs/usage/cli-reference.md) - every command and option
 - [Project format](docs/usage/project-format.md) - schema, actions, scenes, motion
@@ -320,7 +332,7 @@ The first npm distribution, [`journey-demo@0.3.0`](https://www.npmjs.com/package
 
 ## Community
 
-Questions, ideas and demos belong in [GitHub Discussions](https://github.com/AdamEddahmouni/Journey/discussions). See [SUPPORT.md](SUPPORT.md) for which category to use and when to open an issue instead.
+Questions, ideas and demos belong in [GitHub Discussions](https://github.com/AdamEddahmouni/Journey/discussions). See [SUPPORT.md](SUPPORT.md) for which category to use and when to open an issue instead. You can support Journey through [GitHub Sponsors](https://github.com/sponsors/AdamEddahmouni). See the [roadmap](docs/product/roadmap.md) and [repository status](docs/engineering/status.md) for the current direction.
 
 ## Contributing
 

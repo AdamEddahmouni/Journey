@@ -7,6 +7,7 @@ import {
   clearBrandProfile,
   contrastIssues,
   loadBrandProfile,
+  parseBrandImportJson,
   saveBrandProfile,
   type BrandProfile,
 } from '../lib/brand-profile.js';
@@ -81,6 +82,41 @@ export function BrandProfileControls({ brand, onApply }: BrandProfileControlsPro
     setProfileMessage('Removed saved brand profile.');
   };
 
+  const importBrandFile = async (file: File) => {
+    let text: string;
+    try {
+      text = await file.text();
+    } catch {
+      setProfileMessage('Could not read the brand file.');
+      return;
+    }
+    const parsed = parseBrandImportJson(text);
+    if (!parsed.ok) {
+      setProfileMessage(parsed.error);
+      return;
+    }
+    onApply(parsed.result.brand);
+    const warningText =
+      parsed.result.warnings.length > 0 ? ` Warnings: ${parsed.result.warnings.join(' ')}` : '';
+    const profile = parsed.result.profile;
+    if (profile) {
+      if (saveBrandProfile(browserBrandStorage(), profile)) {
+        setSavedProfile(profile);
+        setRightsHolder(profile.rights.holder);
+        setRightsConfirmed(true);
+        setProfileMessage(`Imported brand profile.${warningText}`);
+      } else {
+        setProfileMessage(
+          `Imported brand values, but the browser profile could not be saved.${warningText}`,
+        );
+      }
+      return;
+    }
+    setProfileMessage(
+      `Imported brand values. Confirm rights and save to reuse them.${warningText}`,
+    );
+  };
+
   return (
     <div className="grid gap-2 border-t border-line pt-2">
       <div className="grid gap-2 sm:grid-cols-2">
@@ -110,7 +146,21 @@ export function BrandProfileControls({ brand, onApply }: BrandProfileControlsPro
           {issue.message}
         </p>
       ))}
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="grid min-w-0 flex-1 gap-1 text-xs text-muted sm:max-w-xs">
+          Import brand file
+          <input
+            aria-label="Import brand file"
+            type="file"
+            accept="application/json,.json"
+            className="w-full min-w-0 text-xs text-secondary file:mr-2 file:rounded file:border file:border-line-strong file:bg-input file:px-2 file:py-1 file:text-xs file:text-strong"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = '';
+              if (file) void importBrandFile(file);
+            }}
+          />
+        </label>
         <button type="button" className={smallButtonClass} onClick={saveProfile}>
           Save brand profile
         </button>

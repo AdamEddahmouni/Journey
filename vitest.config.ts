@@ -28,6 +28,24 @@ const browserSuites = [
 export default defineConfig({
   resolve: { alias },
   test: {
+    coverage: {
+      provider: 'v8',
+      reportsDirectory: './coverage',
+      reporter: ['text-summary', 'json-summary', 'lcov', 'html'],
+      include: [
+        'packages/*/src/**/*.{ts,tsx}',
+        'apps/cli/src/**/*.ts',
+        'apps/studio/src/**/*.{ts,tsx}',
+        'apps/studio/server/**/*.ts',
+      ],
+      exclude: [
+        '**/*.test.{ts,tsx}',
+        '**/*.d.ts',
+        '**/dist/**',
+        '**/fixtures/**',
+        '**/node_modules/**',
+      ],
+    },
     // Browser, media and canvas tests can be slow on a loaded machine; these
     // are still bounded ceilings, not unbounded waits.
     testTimeout: 30_000,

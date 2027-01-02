@@ -8,7 +8,7 @@
  * declaration and the accent contrast against the dark and light stage
  * backdrops. Nothing leaves the browser.
  */
-import { BRAND_LOGO_POSITIONS, brandLogoSchema, type Brand } from '@journey/protocol';
+import { BRAND_LOGO_POSITIONS, brandLogoSchema, brandSchema, type Brand } from '@journey/protocol';
 import { z } from 'zod';
 
 export const BRAND_PROFILE_CACHE_NAME = 'journey.brand.v1';
@@ -257,6 +257,92 @@ export function brandProfileFromInput(input: BrandProfileInput): {
     };
   }
   return { profile: parsed.data, issues };
+}
+
+/** Result of reading an untrusted brand JSON file in Studio. */
+export interface BrandFileImport {
+  brand: Brand;
+  /** Present only when the file is a complete profile with confirmed rights. */
+  profile?: BrandProfile | undefined;
+  warnings: string[];
+}
+
+export type BrandFileImportResult =
+  { ok: true; result: BrandFileImport } | { ok: false; error: string };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Parse an untrusted JSON brand file for Studio import. Accepts a Journey
+ * brand profile (`schemaVersion: 1` with rights) or a plain/wrapped brand
+ * object. Nothing is saved here: the caller decides whether confirmed rights
+ * allow saving a reusable browser profile.
+ */
+export function parseBrandImportJson(text: string): BrandFileImportResult {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text) as unknown;
+  } catch {
+    return { ok: false, error: 'Brand file is not valid JSON.' };
+  }
+  if (!isRecord(raw)) {
+    return { ok: false, error: 'Brand file must contain a JSON object.' };
+  }
+
+  const looksLikeProfile = raw.schemaVersion !== undefined || raw.rights !== undefined;
+  if (looksLikeProfile) {
+    const parsed = brandProfileSchema.safeParse(raw);
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      const path = issue?.path.length ? issue.path.join('.') : 'profile';
+      return {
+        ok: false,
+        error: `Brand profile is invalid (${path}): ${issue?.message ?? 'check the values.'}`,
+      };
+    }
+    const profile = parsed.data;
+    return {
+      ok: true,
+      result: {
+        brand: brandFromProfile(profile),
+        profile,
+        warnings: contrastIssues(profile.accent).map((issue) => issue.message),
+      },
+    };
+  }
+
+  const wrapped = isRecord(raw.brand) ? raw.brand : raw;
+  const hasBrandValue =
+    wrapped.name !== undefined ||
+    wrapped.accent !== undefined ||
+    wrapped.font !== undefined ||
+    wrapped.logo !== undefined;
+  if (!hasBrandValue) {
+    return { ok: false, error: 'Brand file must contain a brand profile or brand values.' };
+  }
+  const candidate: Record<string, unknown> = { ...wrapped };
+  if (typeof candidate.accent === 'string') {
+    candidate.accent = candidate.accent.trim().toLowerCase();
+  }
+  const parsed = brandSchema.safeParse(candidate);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    const path = issue?.path.length ? issue.path.join('.') : 'brand';
+    return {
+      ok: false,
+      error: `Brand values are invalid (${path}): ${issue?.message ?? 'check the values.'}`,
+    };
+  }
+  const brand = parsed.data;
+  return {
+    ok: true,
+    result: {
+      brand,
+      warnings: brand.accent ? contrastIssues(brand.accent).map((issue) => issue.message) : [],
+    },
+  };
 }
 
 /** The protocol brand value for a validated profile. */

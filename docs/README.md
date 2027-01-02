@@ -11,6 +11,9 @@ Start where you are:
 | Understand browser v1 and desktop v2 projects | [Project format](usage/project-format.md)                        |
 | Use the experimental desktop agent            | [Desktop agent](usage/agent.md) · [Studio](usage/studio.md)      |
 | Use the graphical interface                   | [Studio guide](usage/studio.md)                                  |
+| Start from a presentation template            | [Templates gallery](usage/templates.md)                          |
+| Set up a stack or CI drift pipeline           | [Recipes](usage/recipes.md)                                      |
+| Compare Journey with other demo tools         | [Comparison page](../site/compare.html)                          |
 | Present a demonstration live                  | [CLI reference - `present`](usage/cli-reference.md#present-file) |
 | Drive Journey from another program            | [Public API](usage/api.md) · [MCP adapter](usage/mcp.md)         |
 | Fix something that is not working             | [Troubleshooting](usage/troubleshooting.md)                      |
@@ -95,16 +98,19 @@ the usage guides.
 
 #### Using Journey
 
-| Document                                            | Status  |
-| --------------------------------------------------- | ------- |
-| [Desktop agent (`journey agent`)](usage/agent.md)   | current |
-| [Public API and package entry points](usage/api.md) | current |
-| [CLI reference](usage/cli-reference.md)             | current |
-| [MCP adapter](usage/mcp.md)                         | current |
-| [Project format](usage/project-format.md)           | current |
-| [Quick start](usage/quick-start.md)                 | current |
-| [Studio guide](usage/studio.md)                     | current |
-| [Troubleshooting](usage/troubleshooting.md)         | current |
+| Document                                                      | Status  |
+| ------------------------------------------------------------- | ------- |
+| [Desktop agent (`journey agent`)](usage/agent.md)             | current |
+| [Public API and package entry points](usage/api.md)           | current |
+| [Authenticated and OAuth flows](usage/authenticated-flows.md) | current |
+| [CLI reference](usage/cli-reference.md)                       | current |
+| [MCP adapter](usage/mcp.md)                                   | current |
+| [Project format](usage/project-format.md)                     | current |
+| [Quick start](usage/quick-start.md)                           | current |
+| [Recipes](usage/recipes.md)                                   | current |
+| [Studio guide](usage/studio.md)                               | current |
+| [Presentation templates gallery](usage/templates.md)          | current |
+| [Troubleshooting](usage/troubleshooting.md)                   | current |
 
 #### Product and support
 
@@ -138,6 +144,7 @@ the usage guides.
 | [0008 - Second capture method for desktop perception](decisions/0008-desktop-capture-method.md)           | current  |
 | [0009 - Desktop project schema version 2](decisions/0009-desktop-project-schema.md)                       | current  |
 | [0010 - Electron desktop shell](decisions/0010-electron-desktop-shell.md)                                 | current  |
+| [0011 - Universal target contract and document versioning](decisions/0011-universal-target-contract.md)   | current  |
 | [Decision records](decisions/README.md)                                                                   | current  |
 | [NNNN - Short decision title](decisions/template.md)                                                      | template |
 
@@ -259,5 +266,5 @@ the usage guides.
 | [Example demonstration videos](../examples/videos/README.md)                       | current    |
 | [Tests](../tests/README.md)                                                        | current    |
 
-_114 documents listed, generated from [manifest.json](manifest.json). See that file for the 7 explicit exemptions._
+_118 documents listed, generated from [manifest.json](manifest.json). See that file for the 7 explicit exemptions._
 <!-- docs-catalog:end -->

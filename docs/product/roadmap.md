@@ -9,10 +9,13 @@ defines when a milestone becomes a tagged release.
 
 ## Current state on `main`
 
-- **Source version:** `0.3.0`, a qualified milestone. It is not tagged, published as a GitHub
-  Release or distributed as a package.
+- **Source version:** `0.4.0`, a release candidate. It is untagged and unpublished; see the
+  [release notes](../release/v0.4.0.md) and [repository status](../engineering/status.md).
+- **Published package:** `journey-demo@0.3.0` on npm (2026-12-28), from the qualified December 28
+  checkout; it includes desktop-agent work added after the v0.3.0 milestone.
 - **Only tagged release:** `v0.1.0`.
-- **Unreleased work:** the experimental desktop agent program, after the v0.3.0 cut.
+- **Unreleased work:** the universal target contract and orchestration documents after the v0.4.0
+  cut (ADR 0011).
 
 ### Browser demonstrations (v0.3.0)
 
@@ -37,14 +40,34 @@ defines when a milestone becomes a tagged release.
 - Live presentation (`journey present`), optional MCP adapter (`journey mcp`), diagnostics
   (`journey doctor`) and browser-level Studio interaction and accessibility qualification.
 
-Work merged after the v0.3.0 cut on `main` adds:
+### v0.4.0 release candidate
 
-- Unattended `--ci` mode with one JSON document on stdout and classified exit codes.
-- Opt-in `--no-side-effects` request blocking and `--allow-request` entries on browser commands.
-- Experimental `journey compose` for a separate multi-clip composition document (ADR 0006 is still
-  proposed; there is no Studio composition surface).
+The 0.4.0 candidate is untagged and unpublished. It builds on the v0.3.0 browser product with:
+
+- Studio first-run: a start screen with the bundled Signal demo, URL recording, saved discovery
+  and run resume; System, Light and Dark appearance; persisted application map and exclusions;
+  rate limits for Studio routes, filesystem routes and bundled assets.
+- One-command `journey demo` for bundled demo recording, with `--serve` for the bundled sample.
+- Reliable recording and recovery: structured replay failure records with safe recovery actions,
+  redacted failure diagnostics, actor target recovery by region and heading, a contained Studio
+  batch export API (`/api/batches`), finished-export verification and SRT/WebVTT caption
+  sidecars.
+- Batch recording (`journey batch`), caption export (`journey captions`), JSON Schema export
+  (`journey schema`), shell completions (`journey completions`) and developer environment preflight
+  (`pnpm preflight`).
+- Opt-in `--no-side-effects` request blocking and `--allow-request` entries on browser commands,
+  unattended `--ci` mode with one JSON document on stdout and classified exit codes, and
+  experimental `journey compose` for a separate multi-clip composition document (ADR 0006 is
+  still proposed; there is no Studio composition surface).
 - Follow-up fixes including hidden controls activated through their visible label (#62) and
   state-dependent plan targets (#63).
+
+### Unreleased work after the v0.4.0 cut
+
+- The universal `TargetAdapter` contract (ADR 0011) with browser, terminal and desktop families;
+  terminal policy, redaction and the orchestration runner behind `journey orchestrate`, including
+  local browser attach, playback of stored projects and read-only Studio review of orchestration
+  documents.
 
 ### Desktop agent (experimental, Unreleased)
 
@@ -106,7 +129,9 @@ not a support guarantee.
 
 The generated [release table](../README.md#releases) and [repository status](../engineering/status.md) are
 the single source for version dates, tag state and publication state. `v0.1.0` is the only tagged
-release; no GitHub Release or package has been published. Changes since the v0.3.0 cut are in
+release and there are no GitHub Releases. The `journey-demo@0.3.0` npm package was published on
+2026-12-28 from the qualified December 28 checkout. The source version is the untagged,
+unpublished `0.4.0` release candidate; changes after its cut are in
 [CHANGELOG.md](../../CHANGELOG.md) under `[Unreleased]`.
 
 ## Next work

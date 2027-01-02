@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { logoImageDataUrlSchema } from './brand-image.js';
+import { deviceSchema } from './device.js';
 
 /** Version of the Journey project and action protocol. */
 export const SCHEMA_VERSION = 1;
@@ -35,7 +36,7 @@ const idSchema = z
  * local-first, so localhost, private IPs and IPv6 literals are valid targets.
  * Origin authorization is enforced by the Actor's safety policy instead.
  */
-const httpUrlSchema = z.url({
+export const httpUrlSchema = z.url({
   protocol: /^https?$/,
   hostname: /^[a-zA-Z0-9.:[\]_-]{1,253}$/,
 });
@@ -240,57 +241,77 @@ const stepBase = {
   scene: z.string().min(1).max(60).optional(),
 };
 
+const navigateStepAction = z.object({
+  action: z.literal('navigate'),
+  url: httpUrlSchema,
+});
+const clickStepAction = z.object({
+  action: z.literal('click'),
+  target: targetSchema,
+});
+const hoverStepAction = z.object({
+  action: z.literal('hover'),
+  target: targetSchema,
+});
+const scrollStepAction = z.object({
+  action: z.literal('scroll'),
+  target: targetSchema,
+  offsetY: z.number().int().min(-10_000).max(10_000).optional(),
+});
+const typeStepAction = z.object({
+  action: z.literal('type'),
+  target: targetSchema,
+  text: z.string().max(500),
+});
+const selectStepAction = z.object({
+  action: z.literal('select'),
+  target: targetSchema,
+  value: z.string().min(1).max(200),
+});
+const waitStepAction = z.object({
+  action: z.literal('wait'),
+  durationMs: z.number().int().min(0).max(30_000),
+});
+const focusStepAction = z.object({
+  action: z.literal('focus'),
+  target: targetSchema,
+});
+const assertStepAction = z.object({
+  action: z.literal('assert'),
+  target: targetSchema,
+  state: z.enum(['visible', 'hidden']).optional(),
+  text: z.string().min(1).max(500).optional(),
+});
+
+/**
+ * The closed browser action set without step identity or presentation fields.
+ * Live orchestration documents use it for one browser step action; the step
+ * id supplies the action id when the runner builds a validated step.
+ */
+export const stepActionSchema = z.discriminatedUnion('action', [
+  navigateStepAction,
+  clickStepAction,
+  hoverStepAction,
+  scrollStepAction,
+  typeStepAction,
+  selectStepAction,
+  waitStepAction,
+  focusStepAction,
+  assertStepAction,
+]);
+
+export type JourneyStepAction = z.infer<typeof stepActionSchema>;
+
 export const stepSchema = z.discriminatedUnion('action', [
-  z.object({
-    ...stepBase,
-    action: z.literal('navigate'),
-    url: httpUrlSchema,
-  }),
-  z.object({
-    ...stepBase,
-    action: z.literal('click'),
-    target: targetSchema,
-  }),
-  z.object({
-    ...stepBase,
-    action: z.literal('hover'),
-    target: targetSchema,
-  }),
-  z.object({
-    ...stepBase,
-    action: z.literal('scroll'),
-    target: targetSchema,
-    offsetY: z.number().int().min(-10_000).max(10_000).optional(),
-  }),
-  z.object({
-    ...stepBase,
-    action: z.literal('type'),
-    target: targetSchema,
-    text: z.string().max(500),
-  }),
-  z.object({
-    ...stepBase,
-    action: z.literal('select'),
-    target: targetSchema,
-    value: z.string().min(1).max(200),
-  }),
-  z.object({
-    ...stepBase,
-    action: z.literal('wait'),
-    durationMs: z.number().int().min(0).max(30_000),
-  }),
-  z.object({
-    ...stepBase,
-    action: z.literal('focus'),
-    target: targetSchema,
-  }),
-  z.object({
-    ...stepBase,
-    action: z.literal('assert'),
-    target: targetSchema,
-    state: z.enum(['visible', 'hidden']).optional(),
-    text: z.string().min(1).max(500).optional(),
-  }),
+  navigateStepAction.extend(stepBase),
+  clickStepAction.extend(stepBase),
+  hoverStepAction.extend(stepBase),
+  scrollStepAction.extend(stepBase),
+  typeStepAction.extend(stepBase),
+  selectStepAction.extend(stepBase),
+  waitStepAction.extend(stepBase),
+  focusStepAction.extend(stepBase),
+  assertStepAction.extend(stepBase),
 ]);
 
 export type JourneyStep = z.infer<typeof stepSchema>;
@@ -472,6 +493,11 @@ export const presentationSchema = z.object({
     .optional(),
   /** Brand configuration for elements and the persistent mark. */
   brand: brandSchema.optional(),
+  /**
+   * Optional mobile device emulation. Absent keeps the desktop 1920x1080
+   * viewport and no device frame, so existing projects render unchanged.
+   */
+  device: deviceSchema.optional(),
 });
 
 export type Presentation = z.infer<typeof presentationSchema>;

@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Journey compared with Loom, Screen Studio, Arcade and Storylane</title>
+    <meta
+      name="description"
+      content="An honest, dated comparison of Journey with Loom, Screen Studio, Arcade and Storylane: local-first demo videos versus hosted screen recording and interactive demo platforms."
+    />
+    <meta name="theme-color" content="#101214" />
+    <link rel="canonical" href="https://adameddahmouni.github.io/Journey/compare.html" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://adameddahmouni.github.io/Journey/compare.html" />
+    <meta
+      property="og:title"
+      content="Journey compared with Loom, Screen Studio, Arcade and Storylane"
+    />
+    <meta
+      property="og:description"
+      content="Where a local-first, reproducible demo pipeline fits, and where hosted recorders or interactive demo platforms are the better choice."
+    />
+    <meta property="og:image" content="https://adameddahmouni.github.io/Journey/assets/share.png" />
+    <meta property="og:image:width" content="1280" />
+    <meta property="og:image:height" content="640" />
+    <meta
+      property="og:image:alt"
+      content="Journey and the Signal sample dashboard showing audience data."
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="assets/mark.svg" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body class="compare-page">
+    <a class="skip" href="#main">Skip to content</a>
+    <header>
+      <nav aria-label="Main">
+        <a class="logo" href="index.html"
+          ><img src="assets/mark.svg" width="39" height="39" alt="" />Journey</a
+        ><a href="index.html">← Back to Journey</a
+        ><a class="gh" href="https://github.com/AdamEddahmouni/Journey">GitHub ↗</a>
+      </nav>
+    </header>
+    <main id="main">
+      <section class="wrap compare-hero">
+        <div class="eyebrow">Comparison &nbsp; / &nbsp; January 2027</div>
+        <h1>Different tools for <em>different demos.</em></h1>
+        <p>
+          Journey is an open-source, local-first demo recorder and video pipeline. Loom, Screen
+          Studio, Arcade and Storylane solve related problems with hosted sharing, polished manual
+          capture or interactive demo analytics. This page gives an honest account of where each
+          tool fits, including where Journey is not the right choice.
+        </p>
+        <div class="actions">
+          <a class="btn" href="index.html#install">Install Journey <b>↓</b></a
+          ><a class="line" href="index.html">See how Journey works ↗</a>
+        </div>
+        <aside class="compare-note" aria-label="Pricing and features change">
+          <p>
+            <strong>Check current vendor terms.</strong> This comparison reflects public vendor
+            pages and Journey's own documentation consulted on 1 January 2027. Pricing, features,
+            plans and privacy terms change often. Verify details on each vendor's official pages
+            before buying or uploading anything, and read their privacy and security terms for your
+            use case.
+          </p>
+        </aside>
+      </section>
+
+      <section class="wrap compare-section" aria-labelledby="at-a-glance">
+        <div class="eyebrow">01 &nbsp; / &nbsp; At a glance</div>
+        <h2 id="at-a-glance">Strengths and <em>trade-offs.</em></h2>
+        <div class="compare-grid">
+          <article class="compare-card journey" aria-labelledby="journey-title">
+            <p class="compare-kind">Open source · Local-first</p>
+            <h3 id="journey-title">Journey</h3>
+            <p>
+              <strong>What it is.</strong> An Apache-2.0 CLI and local Studio that records real
+              Chromium walkthroughs from a versioned project file and composes MP4, WebM or GIF
+              video on your machine.
+            </p>
+            <p>
+              <strong>Good fit.</strong> Developers and documentation teams that want demos to live
+              next to the code, re-record when the UI changes, review steps in pull requests and run
+              visual drift checks in CI.
+            </p>
+            <p>
+              <strong>Journey's limits.</strong> No hosted library, viewer analytics, lead forms,
+              CRM integrations or real-time team collaboration. Recording is Chromium-only and
+              qualified on Windows 11 and WSL2 Linux; macOS and ARM64 are not qualified. There is no
+              audio narration, music, automatic speech-to-text or webcam capture. AI-assisted
+              planning is optional and experimental, and the engine is not a hardened browser
+              sandbox.
+            </p>
+            <p>
+              <strong>Cost and hosting.</strong> Free under Apache-2.0. No Journey account or cloud
+              rendering; you supply Chromium and FFmpeg. A run can be exported as a static
+              self-hosted player and iframe snippet with <code>journey share</code>, with no upload,
+              analytics or tracking added by Journey.
+            </p>
+            <p class="compare-links">
+              <a href="index.html">Journey home</a>
+              <a href="https://github.com/AdamEddahmouni/Journey/blob/main/docs/usage/recipes.md"
+                >Recipes ↗</a
+              >
+              <a
+                href="https://github.com/AdamEddahmouni/Journey/blob/main/docs/product/compatibility.md"
+                >Compatibility ↗</a
+              >
+            </p>
+          </article>
+
+          <article class="compare-card" aria-labelledby="loom-title">
+            <p class="compare-kind">Cloud async video · Screen recorder</p>
+            <h3 id="loom-title">Loom (Atlassian)</h3>
+            <p>
+              <strong>What it is.</strong> A cloud video messaging and screen-recording tool for
+              recording your screen and camera, sharing links, and collaborating with comments,
+              reactions, transcripts and AI features.
+            </p>
+            <p>
+              <strong>Where it is stronger.</strong> Fast human-recorded updates with hosted
+              sharing, viewer comments, team libraries and integrations. You press record and talk
+              through the change; there is no project file or build step to maintain.
+            </p>
+            <p>
+              <strong>How Journey differs.</strong> Journey scripts and replays browser steps from a
+              project file, renders video locally, and can run unattended in CI. It does not provide
+              hosted links, a team video library, viewer comments or camera recording.
+            </p>
+            <p>
+              <strong>Hosting, pricing and platform.</strong> Cloud account with public free and
+              paid per-user plans; the Loom pricing page listed a free Starter tier with recording
+              limits and paid Business and AI tiers when consulted. Check the official pricing page
+              for current allowances and prices.
+            </p>
+            <p class="compare-links">
+              <a href="https://www.loom.com/">Loom ↗</a>
+              <a href="https://www.loom.com/pricing">Official pricing ↗</a>
+            </p>
+          </article>
+
+          <article class="compare-card" aria-labelledby="screen-studio-title">
+            <p class="compare-kind">macOS screen recorder · Commercial</p>
+            <h3 id="screen-studio-title">Screen Studio</h3>
+            <p>
+              <strong>What it is.</strong> A screen recorder for Mac focused on polished automatic
+              zooms, cursor motion, framing and quick editing for product demos, tutorials and
+              social clips.
+            </p>
+            <p>
+              <strong>Where it is stronger.</strong> A hand-recorded demo looks considered with very
+              little editing effort. Its automatic zoom and cursor polish are its main selling
+              point, and its public pricing page listed export up to 4K at 60 fps, shareable links
+              and cloud transcript features.
+            </p>
+            <p>
+              <strong>How Journey differs.</strong> Journey is open source, runs its capture and
+              rendering pipeline locally from an editable project file, and can repeat the same
+              steps for CI drift checks. Journey's motion and camera polish is not a claim of parity
+              with Screen Studio, it needs a browser project rather than a free-form recording, and
+              macOS is not a qualified Journey environment.
+            </p>
+            <p>
+              <strong>Hosting, pricing and platform.</strong> Commercial desktop app for macOS with
+              public personal plans; the Screen Studio pricing page listed personal plans from US$9
+              per month billed yearly or US$29 per month billed monthly when consulted. Check the
+              official page for current licence terms.
+            </p>
+            <p class="compare-links">
+              <a href="https://screen.studio/">Screen Studio ↗</a>
+              <a href="https://screen.studio/pricing">Official pricing ↗</a>
+            </p>
+          </article>
+
+          <article class="compare-card" aria-labelledby="arcade-title">
+            <p class="compare-kind">Hosted interactive demos · SaaS</p>
+            <h3 id="arcade-title">Arcade</h3>
+            <p>
+              <strong>What it is.</strong> A hosted interactive demo platform. Capture a product
+              flow, add guided hotspots and steps, and publish a clickable demo. Arcade's public
+              product pages also describe AI video creation and separate AI Video plans.
+            </p>
+            <p>
+              <strong>Where it is stronger.</strong> Buyers click through the product themselves
+              instead of watching a video. Hosted links, custom landing pages, branching,
+              integrations and engagement insights support marketing and sales teams. Arcade's
+              public pricing page listed MP4 and GIF exports on its Growth interactive-demo plan and
+              noted that interactive demos and AI video are separate products.
+            </p>
+            <p>
+              <strong>How Journey differs.</strong> Journey records and exports a real video file
+              locally and can export a static player, but it has no interactive branching editor,
+              hosted demo management, lead forms, CRM integrations or viewer analytics. Arcade is
+              the better fit when the deliverable is a hosted interactive demo program.
+            </p>
+            <p>
+              <strong>Hosting, pricing and platform.</strong> Cloud-hosted SaaS. The interactive
+              demo pricing page listed a free tier with one published demo and paid per-seat plans
+              (Growth was listed at US$50 per seat per month, or US$42.50 billed yearly, when
+              consulted). Confirm current plans and credit rules on the official pricing page.
+            </p>
+            <p class="compare-links">
+              <a href="https://www.arcade.software/">Arcade ↗</a>
+              <a href="https://www.arcade.software/pricing-interactive-demos"
+                >Official interactive-demo pricing ↗</a
+              >
+            </p>
+          </article>
+
+          <article class="compare-card" aria-labelledby="storylane-title">
+            <p class="compare-kind">Demo automation · SaaS</p>
+            <h3 id="storylane-title">Storylane</h3>
+            <p>
+              <strong>What it is.</strong> A hosted demo automation platform for go-to-market teams.
+              Its public pages describe interactive demos, sandbox demos, hubs, analytics, lead
+              capture, integrations and AI features for building and measuring demos.
+            </p>
+            <p>
+              <strong>Where it is stronger.</strong> Sales and marketing teams that need hosted demo
+              hubs, account-level engagement signals, CRM and marketing integrations, and
+              collaboration across a revenue team. Storylane is built around that workflow rather
+              than around a local video file.
+            </p>
+            <p>
+              <strong>How Journey differs.</strong> Journey is an open-source, local-first video and
+              project pipeline for developer and documentation workflows. It does not provide hosted
+              hubs, viewer de-anonymisation, engagement scoring, lead capture, CRM sync or team demo
+              libraries. Storylane is the better fit for buyer-enablement programs.
+            </p>
+            <p>
+              <strong>Hosting, pricing and platform.</strong> Cloud-hosted SaaS. The Storylane plans
+              page listed a free tier with one seat and one published demo plus paid plans (Starter
+              was listed from US$50 per month for one seat, with additional seats priced separately,
+              when consulted). Check the official plans page for current pricing.
+            </p>
+            <p class="compare-links">
+              <a href="https://www.storylane.io/">Storylane ↗</a>
+              <a href="https://www.storylane.io/plans">Official plans ↗</a>
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <section class="paper">
+        <div class="wrap pad">
+          <div class="eyebrow">02 &nbsp; / &nbsp; Choose deliberately</div>
+          <h2>Pick the <em>right tool.</em></h2>
+          <div class="compare-choose">
+            <article>
+              <h3>Choose Journey when</h3>
+              <ul>
+                <li>
+                  You want a demo to live beside the application as a reviewable project file and be
+                  re-recorded when the UI changes.
+                </li>
+                <li>
+                  You need local rendering, scriptable commands, MP4/WebM/GIF output, caption
+                  sidecars or per-locale runs.
+                </li>
+                <li>
+                  You want CI to compare a freshly recorded demo with a saved baseline and fail when
+                  the UI has drifted.
+                </li>
+                <li>
+                  You prefer an Apache-2.0 tool with no account, no upload and a self-hosted static
+                  player bundle.
+                </li>
+              </ul>
+            </article>
+            <article>
+              <h3>Choose another tool when</h3>
+              <ul>
+                <li>
+                  You need hosted links, viewer analytics, comments, lead capture or CRM
+                  integrations for a marketing or sales team.
+                </li>
+                <li>
+                  You want a free-form human screen recording with camera, voice narration and a
+                  polished automatic zoom edit, especially on macOS.
+                </li>
+                <li>
+                  You need interactive click-through demos with branching, sandbox environments and
+                  buyer-enablement workflows.
+                </li>
+                <li>
+                  You need audio narration, music, automatic speech-to-text or live collaboration,
+                  which Journey does not provide.
+                </li>
+              </ul>
+            </article>
+          </div>
+          <h3>Official sources consulted</h3>
+          <p>
+            Facts on this page come from the vendors' public pages and Journey's repository, not
+            from a hands-on benchmark of the other products. Verify current details at the source:
+          </p>
+          <ul class="compare-sources">
+            <li>
+              <a href="https://www.loom.com/">Loom</a> ·
+              <a href="https://www.loom.com/pricing">Loom pricing</a>
+            </li>
+            <li>
+              <a href="https://screen.studio/">Screen Studio</a> ·
+              <a href="https://screen.studio/pricing">Screen Studio pricing</a>
+            </li>
+            <li>
+              <a href="https://www.arcade.software/">Arcade</a> ·
+              <a href="https://www.arcade.software/pricing-interactive-demos"
+                >Arcade interactive-demo pricing</a
+              >
+            </li>
+            <li>
+              <a href="https://www.storylane.io/">Storylane</a> ·
+              <a href="https://www.storylane.io/plans">Storylane plans</a>
+            </li>
+            <li>
+              <a
+                href="https://github.com/AdamEddahmouni/Journey/blob/main/docs/product/positioning.md"
+                >Journey positioning</a
+              >
+              ·
+              <a
+                href="https://github.com/AdamEddahmouni/Journey/blob/main/docs/product/compatibility.md"
+                >Journey compatibility</a
+              >
+              ·
+              <a href="https://github.com/AdamEddahmouni/Journey/blob/main/SECURITY.md"
+                >Journey security and containment limits</a
+              >
+            </li>
+          </ul>
+          <p>
+            Journey is not affiliated with Loom, Screen Studio, Arcade or Storylane. Product names
+            and trademarks belong to their respective owners.
+          </p>
+        </div>
+      </section>
+
+      <section class="wrap pad faq">
+        <div class="eyebrow">03 &nbsp; / &nbsp; Try it</div>
+        <h2>Record your <em>own comparison.</em></h2>
+        <p>
+          Start with the bundled Signal sample, then point Journey at a local app you control. The
+          <a
+            class="line"
+            href="https://github.com/AdamEddahmouni/Journey/blob/main/docs/usage/recipes.md"
+            >recipes</a
+          >
+          cover Next.js, Rails, Django, Shopify and a CI drift pipeline.
+        </p>
+        <p>
+          <a class="btn" href="index.html#install">Get started <b>↓</b></a>
+        </p>
+      </section>
+    </main>
+    <footer class="wrap">
+      <strong>Journey</strong
+      ><a href="https://github.com/AdamEddahmouni/Journey/blob/main/LICENSE">Apache 2.0</a
+      ><a href="https://github.com/AdamEddahmouni/Journey/blob/main/CHANGELOG.md">Changelog</a
+      ><a href="https://github.com/AdamEddahmouni/Journey/blob/main/CONTRIBUTING.md">Contribute</a
+      ><a href="index.html">Home</a>
+    </footer>
+  </body>
+</html>

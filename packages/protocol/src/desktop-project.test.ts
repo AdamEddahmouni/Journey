@@ -88,6 +88,27 @@ describe('desktop project schema v2', () => {
     ).toBe(false);
   });
 
+  it('rejects a live-only terminal action in a v2 desktop step', () => {
+    const result = desktopProjectSchema.safeParse({
+      ...desktopProject,
+      steps: [
+        {
+          ...desktopProject.steps[0],
+          desktop: {
+            kind: 'terminal',
+            id: 'a1',
+            operation: 'command',
+            command: 'pnpm test',
+          },
+        },
+      ],
+    });
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.issues[0]?.path).toEqual(['steps', 0, 'desktop', 'kind']);
+    }
+  });
+
   it('describes desktop steps without including typed text', () => {
     const step = {
       ...desktopProject.steps[0]!,

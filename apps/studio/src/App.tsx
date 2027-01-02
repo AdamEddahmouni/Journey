@@ -21,6 +21,7 @@ import type {
 } from '@shared/types';
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { JobPanel } from '@/components/JobPanel';
+import { OrchestrationPanel } from '@/components/OrchestrationPanel';
 import { ApplicationMap } from '@/components/ApplicationMap';
 import { DesktopProjectEditor } from '@/components/DesktopProjectEditor';
 import { SessionsPanel } from '@/components/SessionsPanel';
@@ -904,6 +905,8 @@ export default function App() {
           onOpen={openSession}
           onError={setError}
         />
+
+        <OrchestrationPanel />
 
         <div
           className={`grid grid-cols-1 items-start gap-6 ${activeProject ? 'lg:grid-cols-2' : ''}`}

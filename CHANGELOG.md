@@ -4,6 +4,84 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+### Added
+
+- Protocol: split live and playback actions. `agentActionSchema` is the single live action union
+  and now accepts the closed terminal action schema (`command`, `type`, `key`, `resize`,
+  `waitFor`); `desktopActionSchema` is the closed four-kind playback set stored in schemaVersion 2
+  desktop projects, which reject terminal actions. Added the `journey.orchestration` execution
+  document (`kind: "orchestration"`, schemaVersion 1; ADR 0011) and terminal policy classification
+  with table tests for the A17 preconditions. Core adds the orchestration runner (policy-checked
+  terminal steps with adapter cleanup, stop/continue failure policy, no retry or reset) and a
+  deterministic fake terminal adapter. The terminal redactor masks declared secrets, provider
+  keys, URLs, sensitive assignments, identifiers and local paths across streaming chunks and
+  ANSI color runs, drops OSC 52 clipboard writes, and produces a report that carries counts and
+  step ids but no values. Core adds the `TargetAdapter` live target contract from ADR 0011 (ten
+  operations with typed fail-closed `unsupported` results), with shared conformance tests for each
+  target family. The deterministic fake adapter and the real PTY terminal adapter (`PtyTerminalAdapter`, backed by
+  `node-pty`, loaded only when a launch starts) are the first family behind it: they implement
+  `capabilities`, `launchOrAttach`, `interact`, `synchronize` and `cleanup`, while `discover`,
+  `observe`, `capture`, `verifyState` and `reset` return `unsupported`. The PTY adapter starts a
+  new local terminal with only the profile's program, argv, cwd and explicit environment (attaching
+  to an existing terminal is deferred), redacts the output stream, matches `waitFor` on the
+  redacted stream, and kills the child on cleanup. The browser family is wrapped around the
+  existing Playwright Actor by `BrowserTargetAdapter` in core (`@journey/core` export): it
+  implements `capabilities`, `launchOrAttach`, `interact`, `synchronize`, `verifyState`, `reset`
+  and `cleanup`; `discover`, `observe` and `capture` return a typed `unsupported` result. It
+  validates browser steps, delegates them to `Actor.run`, uses one guarded Playwright session by
+  default (with an injectable session opener for tests and deferred existing-browser attach),
+  launches a blank page, and leaves the Actor fast path unchanged. Each contract call builds a
+  fresh Actor on the attached page so per-call cancellation uses Actor's existing signal option.
+  The browser adapter passes the shared contract conformance suite against a fake page; a real
+  Chromium test runs only where Chromium can launch. `journey orchestrate <file>`
+  is the first CLI consumer: it runs terminal steps through the runner, the PTY adapter and the
+  redactor with repeatable private local profile files (`--profile`), asks for confirmation when
+  a human is present, and refuses consequential input unattended. It streams live step lines and
+  escaped redacted output while steps run, saves the JSON report with `--out`, and plays playback
+  steps mapped with `--project <id>=<path>`: schemaVersion 1 browser projects through the normal
+  preview path and schemaVersion 2 desktop projects by rendering stored frames through the normal
+  export path, never calling an adapter. One shared core parser validates terminal profiles
+  (types, env names, secret names and NUL bytes) for both the CLI and the PTY adapter; the runner
+  reports step starts and the PTY adapter streams redacted chunks. The desktop family is wrapped
+  behind the contract by `DesktopTargetAdapter` around `DesktopSurface`: it supports `capabilities`,
+  `discover`, `launchOrAttach`, `observe`, `interact`, `capture`, `synchronize` and `cleanup`, while
+  `verifyState` and `reset` return `unsupported`; the desktop agent loop keeps its own interface.
+  `BrowserTargetAdapter` can also attach to a running browser through a Chrome DevTools Protocol
+  endpoint, opening a new guarded context and leaving the user's browser running after cleanup;
+  the opener validates the endpoint itself and the adapter refuses a binding URL outside its
+  approved origins. The local-only `journey orchestrate --attach <targetId>=<cdpEndpoint>` option
+  maps a browser target to that endpoint; the endpoint is validated, never enters the document or
+  report, and dry-run never connects. Orchestration schemaVersion 1 now also accepts `browser`
+  targets and `browser` live steps: the
+  runner classifies each browser step through the policy engine (origin, sensitive fields,
+  consequential labels), asks for confirmation when attended, routes wait and assert steps through
+  `synchronize` and `verifyState`, and cleans up browser and terminal adapters together.
+  `journey orchestrate --dry-run` validates inputs (including project and attach mappings) and
+  plans policy decisions without playing projects, connecting to a browser, starting adapters or
+  prompting. Studio adds a read-only Orchestration documents panel
+  and `POST /api/orchestrations/plan` for schema, static policy and risk review; Studio never
+  executes orchestration documents, and the terminal adapter still has no Studio execution surface.
+  The real PTY adapter repairs node-pty's missing execute bit on macOS before launch, waits for
+  the child to exit during cleanup, and its terminal tests run on Windows and macOS CI runners.
+  `journey orchestrate` cancels on SIGINT or SIGTERM; the tests cover the in-process listener and
+  a real SIGINT sent to the built CLI process on POSIX hosts.
+- Launch-readiness expansion. Protocol adds optional mobile device presets (`iphone-15`, `pixel-8`,
+  `ipad-mini`) with touch/mobile emulation and an optional drawn device frame; `journey device list`,
+  `record`/`generate` `--device` and `--device-frame`, and Studio device controls pair device
+  viewports with portrait 9:16 stages and verified exports. `journey localize` records one project
+  across a locale matrix with localized caption translations and SRT/VTT sidecars. `journey drift`
+  saves visual baselines, re-records, writes JSON drift reports and diff PNGs, and exits 1 on CI
+  drift; it needs FFmpeg for frame decoding. `journey share` exports a static self-hosted player,
+  poster, captions and iframe snippet with no upload or tracking. `journey brand import` imports a
+  brand kit from a URL, local JSON, exported Figma variables/design tokens or manual flags into
+  `presentation.brand`; Studio can import brand JSON files. `journey batch --watch` re-records on
+  debounced config/project changes with no overlapping runs. `journey auth save` and `auth status`
+  make OAuth/2FA sign-in and session expiry checks first-class without storing secrets in projects.
+  The director is split into focused modules under 800 lines each with unchanged behavior. CI adds a
+  V8 coverage workflow, artifact and README badge plus deterministic protocol schema fuzz seeds;
+  docs add a five-template gallery, five stack/CI recipes, an honest competitor comparison page and
+  a signed-in flow guide.
+
 ## [0.4.0] - 2026-12-30
 
 Release candidate for the integrated browser product; untagged and unpublished. Desktop agent work remains experimental and is not part of the qualified browser surface. See [docs/release/v0.4.0.md](docs/release/v0.4.0.md).

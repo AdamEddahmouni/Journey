@@ -1,5 +1,5 @@
 /** API contract shared by the Studio server and the Studio UI. */
-import type { PlanTimings, RecoveryPlan, RunFailure } from '@journey/core';
+import type { OrchestrationReview, PlanTimings, RecoveryPlan, RunFailure } from '@journey/core';
 import type { AnyJourneyProject, JourneyProject } from '@journey/protocol';
 
 export interface CapabilityStatus {
@@ -168,4 +168,9 @@ export interface ExportResponse {
 
 export interface ApiError {
   error: string;
+}
+
+/** Response for POST /api/orchestrations/plan: a pure, read-only document review. */
+export interface OrchestrationPlanResponse {
+  review: OrchestrationReview;
 }

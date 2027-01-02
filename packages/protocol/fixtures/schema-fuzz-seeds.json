@@ -1,0 +1,164 @@
+{
+  "schemaVersion": 1,
+  "seeds": [
+    {
+      "id": "browser-v1-minimal",
+      "expected": "browser-v1",
+      "document": {
+        "schemaVersion": 1,
+        "name": "Minimal browser project",
+        "target": { "url": "http://localhost:3000" },
+        "presentation": {
+          "width": 1920,
+          "height": 1080,
+          "fps": 30,
+          "theme": "dark",
+          "motion": "smooth"
+        },
+        "steps": [{ "id": "step-001", "action": "wait", "durationMs": 100 }]
+      }
+    },
+    {
+      "id": "browser-v1-mobile-device",
+      "expected": "browser-v1",
+      "document": {
+        "schemaVersion": 1,
+        "name": "Mobile browser project",
+        "target": { "url": "https://example.com" },
+        "presentation": {
+          "width": 1080,
+          "height": 1920,
+          "fps": 30,
+          "theme": "light",
+          "motion": "smooth",
+          "device": { "preset": "iphone-15", "frame": true }
+        },
+        "steps": [
+          { "id": "step-001", "action": "navigate", "url": "https://example.com" },
+          { "id": "step-002", "action": "wait", "durationMs": 1 }
+        ]
+      }
+    },
+    {
+      "id": "browser-v1-keyframes-and-brand",
+      "expected": "browser-v1",
+      "document": {
+        "schemaVersion": 1,
+        "name": "Branded project",
+        "target": { "url": "http://127.0.0.1:8080" },
+        "presentation": {
+          "width": 1280,
+          "height": 720,
+          "fps": 24,
+          "theme": "dark",
+          "motion": "smooth",
+          "brand": {
+            "name": "Journey",
+            "accent": "#2563eb",
+            "font": "system"
+          }
+        },
+        "steps": [
+          {
+            "id": "step-001",
+            "action": "click",
+            "target": { "strategy": "role", "role": "button", "name": "Start" },
+            "motion": {
+              "zoom": 1.2,
+              "keyframes": [
+                { "atMs": 0, "zoom": 1.1 },
+                { "atMs": 300, "zoom": 1.2, "cursorX": 10, "cursorY": 20 }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "desktop-v2-minimal",
+      "expected": "desktop-v2",
+      "document": {
+        "schemaVersion": 2,
+        "kind": "desktop",
+        "name": "Desktop recording",
+        "target": {
+          "platform": "windows",
+          "app": "notepad.exe",
+          "viewport": { "width": 1280, "height": 720 }
+        },
+        "presentation": {
+          "width": 1920,
+          "height": 1080,
+          "fps": 30,
+          "theme": "dark",
+          "motion": "smooth"
+        },
+        "steps": [
+          {
+            "id": "a1",
+            "action": "desktop",
+            "desktop": {
+              "kind": "pointer",
+              "id": "a1",
+              "gesture": { "type": "click", "point": { "x": 20, "y": 30 }, "button": "left" }
+            },
+            "atMs": 0,
+            "holdMs": 800,
+            "scene": "notepad.exe",
+            "focus": { "x": 0.1, "y": 0.2, "width": 0.3, "height": 0.4 },
+            "description": "click 20,30"
+          }
+        ]
+      }
+    },
+    {
+      "id": "unsupported-version-3",
+      "expected": "reject",
+      "document": {
+        "schemaVersion": 3,
+        "name": "Future project",
+        "target": { "url": "http://localhost:3000" },
+        "presentation": {
+          "width": 1920,
+          "height": 1080,
+          "fps": 30,
+          "theme": "dark",
+          "motion": "smooth"
+        },
+        "steps": [{ "id": "step-001", "action": "wait", "durationMs": 1 }]
+      }
+    },
+    {
+      "id": "desktop-v2-browser-shape",
+      "expected": "reject",
+      "document": {
+        "schemaVersion": 2,
+        "name": "Version 2 browser shape",
+        "target": { "url": "http://localhost:3000" },
+        "presentation": {
+          "width": 1920,
+          "height": 1080,
+          "fps": 30,
+          "theme": "dark",
+          "motion": "smooth"
+        },
+        "steps": [{ "id": "step-001", "action": "wait", "durationMs": 1 }]
+      }
+    },
+    {
+      "id": "non-object-null",
+      "expected": "reject",
+      "document": null
+    },
+    {
+      "id": "non-object-array",
+      "expected": "reject",
+      "document": []
+    },
+    {
+      "id": "non-object-string",
+      "expected": "reject",
+      "document": "schemaVersion: 1"
+    }
+  ]
+}

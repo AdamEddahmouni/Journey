@@ -1,4 +1,4 @@
-import type { JourneyProject } from '@journey/protocol';
+import { DEVICE_PRESETS, devicePreset, type JourneyProject } from '@journey/protocol';
 import { useEffect, useState } from 'react';
 
 /** Common presentation stages. The application viewport is always 1920x1080. */
@@ -106,6 +106,54 @@ export function PresentationControls({
               ))}
             </select>
           </label>
+          <label className="grid min-w-0 gap-1 text-xs text-muted">
+            Device preset
+            <select
+              aria-label="Device preset"
+              className={fieldClass}
+              value={presentation.device?.preset ?? ''}
+              onChange={(event) => {
+                const preset = devicePreset(event.target.value);
+                if (!preset) {
+                  onChange({ device: undefined });
+                  return;
+                }
+                onChange({
+                  device: {
+                    preset: preset.id,
+                    ...(presentation.device?.frame ? { frame: true } : {}),
+                  },
+                  width: preset.stage.width,
+                  height: preset.stage.height,
+                });
+              }}
+            >
+              <option value="">Desktop (1920 × 1080 viewport)</option>
+              {DEVICE_PRESETS.map((preset) => (
+                <option key={preset.id} value={preset.id}>
+                  {preset.label} ({preset.viewport.width} × {preset.viewport.height})
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="flex items-end gap-2 pb-2 text-xs text-muted">
+            <input
+              aria-label="Device frame"
+              type="checkbox"
+              disabled={!presentation.device}
+              checked={presentation.device?.frame === true}
+              onChange={(event) => {
+                const current = presentation.device;
+                if (!current) return;
+                onChange({
+                  device: event.target.checked
+                    ? { ...current, frame: true }
+                    : { preset: current.preset },
+                });
+              }}
+            />
+            Draw device frame
+          </label>
           <NumberField
             label="Presentation width"
             value={presentation.width}
@@ -201,8 +249,10 @@ export function PresentationControls({
         </div>
       </div>
       <p className="text-xs text-muted">
-        Output stage only: the application keeps its own viewport, so a different aspect ratio
-        letterboxes rather than reflows the app.
+        Without a device preset, the application keeps the desktop viewport, so a different stage
+        aspect ratio letterboxes rather than reflows the app. Choosing a device preset emulates that
+        phone viewport during recording and switches to its portrait stage; the optional device
+        frame draws a bezel around the page.
       </p>
     </div>
   );

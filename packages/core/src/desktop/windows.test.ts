@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { inflateSync } from 'node:zlib';
 import { describe, expect, it, vi } from 'vitest';
-import { agentActionSchema } from '@journey/protocol';
+import { desktopActionSchema } from '@journey/protocol';
 import { framePointToScreen } from './surface.js';
 import {
   WindowsDesktop,
@@ -94,7 +94,7 @@ const windowsJson = JSON.stringify([
   },
 ]);
 
-const action = (input: unknown) => agentActionSchema.parse(input);
+const action = (input: unknown) => desktopActionSchema.parse(input);
 
 describe('Windows helper capture script', () => {
   it('uses the physical virtual desktop for both capture paths', () => {

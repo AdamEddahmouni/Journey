@@ -42,6 +42,8 @@ Other paths reuse the same engine:
 - `journey studio` drives the engine through a loopback Fastify API: planning, preview, recording,
   cancellation, re-export, project persistence, and opening/editing schemaVersion 2 desktop projects
   from recorded agent sessions. Playback and export of a desktop project use stored frames only.
+  Studio also reviews `journey.orchestration` documents (schema, static policy checks and risk
+  classes) without reading local files or running steps; execution stays in the CLI.
 - `journey mcp` exposes four bounded operations (inspect, validate, plan, export) over MCP stdio.
   Its project tools read browser schemaVersion 1 only; it has no raw browser control, arbitrary
   shell or filesystem access, or credentials.
@@ -112,12 +114,31 @@ the [desktop agent master plan](../engineering/agent-master-plan.md) and
     Windows, macOS and Linux adapters.
   - `agent` - the model gateway, computer-use adapter, grounding and projection, voice sessions,
     tasks, sharing, session manager and skill packs.
+  - `target` - the universal `TargetAdapter` contract for live targets (ten operations with typed
+    fail-closed `unsupported` results). Shared conformance tests cover each target family. The
+    terminal family implements the contract first. The browser family is wrapped around the
+    existing Playwright Actor by `BrowserTargetAdapter` in `actor/target-adapter.ts`, which
+    supports `capabilities`, `launchOrAttach` (new blank session or attach through a Chrome
+    DevTools Protocol endpoint), `interact`, `synchronize`, `verifyState`, `reset` and `cleanup`,
+    returns `unsupported` for `discover`, `observe` and `capture`, and leaves the Actor fast path
+    unchanged. The desktop family is wrapped by `DesktopTargetAdapter` in
+    `desktop/target-adapter.ts` around an existing `DesktopSurface`; it supports `capabilities`,
+    `discover`, `launchOrAttach`, `observe`, `interact`, `capture`, `synchronize` and `cleanup`,
+    and returns `unsupported` for `verifyState` and `reset`. The desktop agent loop keeps its
+    existing interface.
+  - `terminal` - the first target family behind `TargetAdapter`: a deterministic fake adapter, a
+    real `node-pty` adapter for local profiles, one shared profile parser and a streaming redactor.
+    Both adapters support `capabilities`, `launchOrAttach`, `interact`, `synchronize` and `cleanup`;
+    the other five operations return `unsupported`. `journey orchestrate` consumes terminal,
+    browser live and playback steps (playback uses local project mappings and the normal preview
+    or export path, never an adapter); `--dry-run` plans inputs and policy decisions without
+    running steps. Studio offers a read-only orchestration document review and never executes it.
 
 ## Apps
 
 - `apps/cli` - Commander-based `journey` command: `init`, `discover`, `plan`, `validate`,
   `preview`, `record`, `export`, `compose`, `generate`, `present`, `mcp`, `studio`, `agent`,
-  `doctor` and `session` (`save`, `clear`, `project`). Global `--ci` switches a command to an
+  `orchestrate`, `doctor` and `session` (`save`, `clear`, `project`). Global `--ci` switches a command to an
   unattended run with one JSON document on stdout and classified exit codes.
 - `apps/studio` - Studio: React/Vite UI plus a loopback-bound Fastify API (jobs with SSE
   progress, cancellation, project persistence, session listing/projection, desktop v2 editing,

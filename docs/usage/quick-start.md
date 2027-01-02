@@ -126,6 +126,8 @@ and never sends it to an AI provider.
 
 A recording made while signed in shows whatever the application showed. Its frames, screenshots
 and exported video can contain personal data, so review them before sharing. See
+[Authenticated and OAuth flows](authenticated-flows.md) for the interactive `journey auth save`
+flow, expiry checks with `journey auth status`, and CI guidance, and
 [Privacy and data handling](../product/privacy.md).
 
 ## Manual planning

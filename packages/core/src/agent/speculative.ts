@@ -1,9 +1,9 @@
-import { agentActionSchema, type AgentAction } from '@journey/protocol';
+import { desktopActionSchema, type DesktopAction } from '@journey/protocol';
 import { decidePolicy, type PolicyContext, type PolicyResult } from '../desktop/policy.js';
 
 export interface SpeculativeDecision {
   dispatch: boolean;
-  action?: AgentAction;
+  action?: DesktopAction;
   policy?: PolicyResult;
   error?: string;
 }
@@ -17,7 +17,7 @@ export function decideSpeculative(
   proposal: unknown,
   context: PolicyContext = {},
 ): SpeculativeDecision {
-  const parsed = agentActionSchema.safeParse(proposal);
+  const parsed = desktopActionSchema.safeParse(proposal);
   if (!parsed.success) return { dispatch: false, error: 'The proposal is not a valid action.' };
   const policy = decidePolicy(parsed.data, context);
   if (policy.risk === 'consequential') return { dispatch: false, action: parsed.data, policy };

@@ -28,6 +28,11 @@ export interface JourneyContextOptions {
   deviceScaleFactor?: number | undefined;
   /** Authorized session state file; validated before Playwright reads it. */
   storageState?: string | undefined;
+  /** Browser locale (for example "fr-FR") for localized recordings. */
+  locale?: string | undefined;
+  /** Emulate a mobile viewport and touch input for device presets. */
+  isMobile?: boolean | undefined;
+  hasTouch?: boolean | undefined;
   /**
    * Safety guards installed on the context's route chain. Automated paths pass
    * approved origins plus the optional no-side-effects and allowlist settings.
@@ -60,6 +65,9 @@ export async function newJourneyContext(
       : { deviceScaleFactor: options.deviceScaleFactor }),
     ...JOURNEY_CONTEXT_OPTIONS,
     ...(options.storageState ? { storageState: validateStorageState(options.storageState) } : {}),
+    ...(options.locale === undefined ? {} : { locale: options.locale }),
+    ...(options.isMobile === undefined ? {} : { isMobile: options.isMobile }),
+    ...(options.hasTouch === undefined ? {} : { hasTouch: options.hasTouch }),
   });
   if (options.guard !== undefined) {
     try {

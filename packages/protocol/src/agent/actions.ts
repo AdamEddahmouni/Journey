@@ -1,5 +1,9 @@
 import { z } from 'zod';
+import { keyChordSchema } from './keys.js';
 import { agentIdSchema, appIdentitySchema, pointSchema } from './primitives.js';
+import { terminalActionSchema } from './terminal.js';
+
+export { keyChordSchema };
 
 export const pointerButtonSchema = z.enum(['left', 'right', 'middle']);
 
@@ -35,20 +39,11 @@ export const pointerActionSchema = z.object({
   gesture: pointerGestureSchema,
 });
 
-/**
- * A modifier chord using Journey's documented key names. `Win` is the Windows
- * key, `Meta` is the platform meta modifier (Command on macOS, Super on Linux)
- * and `Cmd` is macOS's name for it. An unknown key is a protocol error, not a
- * runtime surprise.
- */
-const KEY_CHORD =
-  /^((Ctrl|Alt|Shift|Win|Meta|Cmd)\+)*(F([1-9]|1[0-2])|Enter|Escape|Tab|Backspace|Delete|Space|Home|End|PageUp|PageDown|Arrow(Up|Down|Left|Right)|[A-Za-z0-9])$/;
-
 export const keysInputSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('text'), text: z.string().min(1).max(500) }),
   z.object({
     type: z.literal('chord'),
-    chord: z.string().min(2).max(40).regex(KEY_CHORD, 'Unsupported key chord'),
+    chord: keyChordSchema,
   }),
 ]);
 
@@ -93,12 +88,30 @@ export const waitForActionSchema = z.object({
   timeoutMs: z.number().int().min(0).max(30_000),
 });
 
-/** The closed set of desktop actions. Nothing outside it can be executed. */
+/**
+ * The closed set of desktop actions: the v2 playback action schema and the
+ * desktop surface set. Touch, install and terminal actions can never enter it.
+ */
+export const desktopActionSchema = z.discriminatedUnion('kind', [
+  pointerActionSchema,
+  keysActionSchema,
+  windowActionSchema,
+  waitForActionSchema,
+]);
+
+export type DesktopAction = z.infer<typeof desktopActionSchema>;
+
+/**
+ * The single live agent action union. Live target actions join here only; they
+ * never widen `desktopActionSchema` or the schemaVersion 2 project format.
+ * Old readers reject unknown kinds at parse instead of skipping them.
+ */
 export const agentActionSchema = z.discriminatedUnion('kind', [
   pointerActionSchema,
   keysActionSchema,
   windowActionSchema,
   waitForActionSchema,
+  terminalActionSchema,
 ]);
 
 export type AgentAction = z.infer<typeof agentActionSchema>;

@@ -4,3 +4,50 @@ useDefault = true
 [[allowlists]]
 description = "Synthetic redaction canaries in failure diagnostic tests"
 paths = ['''^packages/core/src/replay/failure\.test\.ts$''']
+
+[[allowlists]]
+description = "Synthetic API key canaries in terminal and orchestration tests"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = [
+  '''^apps/cli/src/orchestrate\.test\.ts$''',
+  '''^packages/core/src/terminal/pty\.test\.ts$''',
+  '''^packages/core/src/terminal/redactor\.test\.ts$''',
+]
+regexTarget = "line"
+regexes = [
+  '''ghp_(?:OrchTest1234567890|PtyTest1234567890|X1234567)''',
+  '''A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6''',
+]
+
+[[allowlists]]
+description = "Synthetic JWT canary in terminal and policy tests"
+targetRules = ["jwt"]
+condition = "AND"
+paths = [
+  '''^packages/core/src/terminal/redactor\.test\.ts$''',
+  '''^packages/core/src/desktop/policy\.test\.ts$''',
+]
+regexTarget = "line"
+regexes = [
+  '''eyJhbGciOiJIUzI1NiJ9\.eyJzdWIiOiIxMjM0NTY3ODkwIn0\.c2lnbmF0dXJlX3Rlc3Q''',
+]
+
+[[allowlists]]
+description = "Synthetic private key canary in terminal redactor tests"
+targetRules = ["private-key"]
+condition = "AND"
+paths = ['''^packages/core/src/terminal/redactor\.test\.ts$''']
+regexTarget = "line"
+regexes = ['''BEGIN OPENSSH PRIVATE KEY''']
+
+[[allowlists]]
+description = "Synthetic curl auth header canaries in policy tests"
+targetRules = ["curl-auth-header"]
+condition = "AND"
+paths = ['''^packages/core/src/desktop/policy\.test\.ts$''']
+regexTarget = "line"
+regexes = [
+  '''Authorization: Bearer abc12345''',
+  '''Authorization: Basic dXNlcjpwYXNzd29yZA==''',
+]
