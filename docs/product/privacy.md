@@ -43,13 +43,14 @@ recording of a signed-in app can contain personal data in its frames.
 
 ## What can leave the machine
 
-| Path                    | What is sent                                                                                                                                                                                       |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| AI-assisted planning    | The demonstration objective and the discovered application map (details below).                                                                                                                    |
-| Desktop agent (AI mode) | The instruction, window names and titles, action outcomes, and desktop screenshots: one per proposal, plus one when an element falls back to pixels; `--no-frames` turns both off (details below). |
-| The target application  | Ordinary browser requests to the app you chose to demonstrate and its subresources, as a browser would make them.                                                                                  |
-| Studio                  | Nothing: the UI and API are served on loopback only.                                                                                                                                               |
-| MCP adapter             | Nothing: it speaks stdio only and opens no network listener.                                                                                                                                       |
+| Path                    | What is sent                                                                                                                                                                                                                               |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| AI-assisted planning    | The demonstration objective and the discovered application map (details below).                                                                                                                                                            |
+| Desktop agent (AI mode) | The instruction, window names and titles, action outcomes, and desktop screenshots: one per proposal, plus one when an element falls back to pixels; `--no-frames` turns both off (details below).                                         |
+| The target application  | Ordinary browser requests to the app you chose to demonstrate and its subresources, as a browser would make them.                                                                                                                          |
+| Brand URL import        | Explicit `journey brand import <url>` fetches the page you give it, validates redirects, and may fetch logo candidates from that page's site. Loopback, private and link-local hosts are blocked. Query strings are redacted from reports. |
+| Studio                  | Nothing: the UI and API are served on loopback only.                                                                                                                                                                                       |
+| MCP adapter             | Nothing: it speaks stdio only and opens no network listener.                                                                                                                                                                               |
 
 ### What AI-assisted planning sends
 

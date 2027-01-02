@@ -65,6 +65,22 @@ All notable changes to this project are documented here. The format is based on 
   the child to exit during cleanup, and its terminal tests run on Windows and macOS CI runners.
   `journey orchestrate` cancels on SIGINT or SIGTERM; the tests cover the in-process listener and
   a real SIGINT sent to the built CLI process on POSIX hosts.
+- Launch-readiness expansion. Protocol adds optional mobile device presets (`iphone-15`, `pixel-8`,
+  `ipad-mini`) with touch/mobile emulation and an optional drawn device frame; `journey device list`,
+  `record`/`generate` `--device` and `--device-frame`, and Studio device controls pair device
+  viewports with portrait 9:16 stages and verified exports. `journey localize` records one project
+  across a locale matrix with localized caption translations and SRT/VTT sidecars. `journey drift`
+  saves visual baselines, re-records, writes JSON drift reports and diff PNGs, and exits 1 on CI
+  drift; it needs FFmpeg for frame decoding. `journey share` exports a static self-hosted player,
+  poster, captions and iframe snippet with no upload or tracking. `journey brand import` imports a
+  brand kit from a URL, local JSON, exported Figma variables/design tokens or manual flags into
+  `presentation.brand`; Studio can import brand JSON files. `journey batch --watch` re-records on
+  debounced config/project changes with no overlapping runs. `journey auth save` and `auth status`
+  make OAuth/2FA sign-in and session expiry checks first-class without storing secrets in projects.
+  The director is split into focused modules under 800 lines each with unchanged behavior. CI adds a
+  V8 coverage workflow, artifact and README badge plus deterministic protocol schema fuzz seeds;
+  docs add a five-template gallery, five stack/CI recipes, an honest competitor comparison page and
+  a signed-in flow guide.
 
 ## [0.4.0] - 2026-12-30
 

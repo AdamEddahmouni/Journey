@@ -53,6 +53,12 @@ can be replayed, edited and re-exported without touching the browser again.
 | AI video generators         | Veo, Runway, Sora, Synthesia, HeyGen                              | Journey records the real application - every frame is actual browser rendering, not generated footage.                                   | Photoreal generated scenes, voice and avatars, production-grade editing.                                             |
 | Scripted browser automation | Playwright, Puppeteer, Cypress                                    | Journey adds presentation: planning, motion, camera, stages and encoding on top of a closed action protocol.                             | General-purpose scripting and assertions for testing; Journey is deliberately not a test framework.                  |
 
+## Detailed comparison
+
+For a dated, public-source comparison with Loom, Screen Studio, Arcade and Storylane, see the
+[comparison page](../../site/compare.html). It separates where Journey is stronger from where a
+hosted recorder or interactive demo platform is the better fit.
+
 ## Differentiators
 
 - **Reproducible by design.** The project file is the source of truth; replay and
@@ -79,9 +85,11 @@ not part of the v0.3.0 qualified milestone, and the [roadmap](roadmap.md) descri
 
 ## What people will expect that does not exist
 
-- Audio narration, music, automatic captions and audio mixing. Manual caption overlays exist as
-  structured presentation elements.
-- Sharing links, embeds, analytics and a hosted library.
+- Audio narration, music and audio mixing. Manual caption overlays and localized SRT/WebVTT
+  caption sidecars exist as structured presentation elements; automatic speech-to-text does not.
+- Hosted sharing links, hosted player analytics, CRM integrations and a hosted library. A static,
+  self-hostable player and iframe embed can be exported locally with `journey share`; it adds no
+  tracking and has no viewer analytics.
 - A Studio timeline for multi-clip trimming. A keyframe timeline and motion editor exist; `journey
 compose` is an experimental CLI format for multi-clip composition, with no Studio surface.
 - Browser-extension capture and in-app planning.
@@ -104,7 +112,8 @@ These are tracked in the [roadmap](roadmap.md), not promised here.
 
 Can say: real Chromium interactions; local-first with no telemetry; Apache-2.0; MP4, WebM and
 GIF export (GIF is bounded to 1280x720, 20 fps and 30 seconds); configurable presentation stages
-(16:9 at 1080p or 720p, 1:1, 4:5 and 9:16); Windows 11 and WSL2 Linux qualified; Grafana OSS,
+(16:9 at 1080p or 720p, 1:1, 4:5 and 9:16); mobile device presets with an optional device frame;
+a static self-hosted player export with no tracking; Windows 11 and WSL2 Linux qualified; Grafana OSS,
 TodoMVC, MkDocs Material, PocketBase, Vikunja and Django Oscar exercised with recorded
 limitations; deterministic planning with no model.
 

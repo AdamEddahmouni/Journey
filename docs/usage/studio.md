@@ -90,8 +90,10 @@ Studio theme.
   row can be dragged to reorder it (or its whole selection). Any edit that changes positions
   clears the selection instead of leaving it pointing at different steps.
 - Presentation controls: a preset selector (1080p landscape, 720p landscape, square, portrait
-  9:16, portrait 4:5), width, height, fps and motion. The output theme is a run option in the
-  source panel; `presentation.theme` is not edited in Studio.
+  9:16, portrait 4:5), width, height, fps and motion, plus mobile device presets (iPhone 15,
+  Pixel 8, iPad mini) with an optional device frame. Device presets record with the device
+  viewport and touch settings and pair phones with a 1080x1920 stage. The output theme is a run
+  option in the source panel; `presentation.theme` is not edited in Studio.
 - Presentation elements and branding: add title/end cards, chapters, captions, lower thirds,
   callouts, highlights and numbered steps; edit their text, timing, layer, anchor, position and
   region; apply a template; and set the brand name, accent colour, typography and logo mark.
@@ -103,8 +105,11 @@ Studio theme.
   Saving checks the accent contrast against the dark and light stages at 3:1 and warns when
   either is below it; warnings do not block saving. **Apply saved brand** copies the profile into
   the open project and **Remove saved brand** clears it. Stored entries are validated before use,
-  including the embedded image.
-  Every field is validated by the protocol and covered by undo/redo.
+  including the embedded image. **Import brand file** loads a Journey brand profile or plain
+  brand JSON file, applies its values to the open project, and saves a reusable browser profile
+  only when the file includes confirmed rights. Figma variables and design-token JSON files are
+  imported with `journey brand import`; URL import and manual flags also live in the CLI. Every
+  field is validated by the protocol and covered by undo/redo.
 - Demonstration video safe areas: the video panel draws dashed 90% action-safe and 80% title-safe
   guides over the result, with a legend, for MP4, WebM and GIF previews.
 - Undo and redo: buttons plus `Ctrl+Z` / `Ctrl+Shift+Z` (or `Ctrl+Y`). Shortcuts stay out of text
@@ -119,7 +124,8 @@ new and fixes chapters, end), **Feature tour** (title, two numbered steps, end) 
 every block clear of the title and the end card. For example, Onboarding on a 9 s composition
 adds a title from 0 to 2 s, a caption from 2 to 4 s, a tip from 4 to 6 s and an end card from 6
 to 9 s. Applying a template twice gives the new elements fresh ids instead of reusing existing
-ones.
+ones. See the [templates gallery](templates.md) for example element JSON for every template and
+how to contribute a new one.
 
 ## Timeline
 

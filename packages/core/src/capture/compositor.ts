@@ -186,6 +186,8 @@ export interface StageAppearance {
   background?: 'theme' | 'dark' | 'light' | 'grid' | undefined;
   radius?: number | undefined;
   cursor?: 'arrow' | 'dot' | undefined;
+  /** Draw an optional phone/tablet bezel behind the application window. */
+  deviceFrame?: boolean | undefined;
 }
 
 export interface ComposeOptions {
@@ -722,6 +724,9 @@ export function drawStage(ctx: SKRSContext2D, state: DrawState): void {
   const { stage, page, scale: designScale } = layout;
 
   drawStageBackground(ctx, stage, theme, state.appearance?.background ?? 'theme', designScale);
+  if (state.appearance?.deviceFrame === true) {
+    drawDeviceFrame(ctx, state.layout, theme);
+  }
 
   const camera = cameraAt(state.cameraKeyframes, tMs);
   const transform = stageTransform(viewport, camera, page);
@@ -774,6 +779,45 @@ export function drawStage(ctx: SKRSContext2D, state: DrawState): void {
   ctx.textAlign = 'right';
   ctx.fillText('Made with Journey', page.x + page.width, layout.captionY);
   ctx.textAlign = 'left';
+}
+
+/**
+ * A simple device bezel behind the page: a rounded rim, a subtle edge and a
+ * short speaker pill. It is decorative stage art, never part of the app
+ * pixels, and only drawn when the project opts into `device.frame`.
+ */
+function drawDeviceFrame(ctx: SKRSContext2D, layout: StageLayout, theme: Theme): void {
+  const { page, scale, cornerRadius } = layout;
+  const bezel = Math.max(3, Math.round(10 * scale));
+  const outerRadius = cornerRadius + bezel;
+  ctx.save();
+  roundedRect(
+    ctx,
+    page.x - bezel,
+    page.y - bezel,
+    page.width + bezel * 2,
+    page.height + bezel * 2,
+    outerRadius,
+  );
+  ctx.fillStyle = theme.dark ? '#0b1220' : '#e5e7eb';
+  ctx.fill();
+  ctx.strokeStyle = theme.dark ? 'rgba(255, 255, 255, 0.22)' : 'rgba(15, 23, 42, 0.22)';
+  ctx.lineWidth = Math.max(1, scale);
+  ctx.stroke();
+
+  const pillWidth = Math.min(82 * scale, page.width * 0.24);
+  const pillHeight = Math.max(2, Math.round(4 * scale));
+  ctx.fillStyle = theme.dark ? 'rgba(255, 255, 255, 0.32)' : 'rgba(15, 23, 42, 0.32)';
+  roundedRect(
+    ctx,
+    page.x + page.width / 2 - pillWidth / 2,
+    page.y - bezel / 2 - pillHeight / 2,
+    pillWidth,
+    pillHeight,
+    pillHeight / 2,
+  );
+  ctx.fill();
+  ctx.restore();
 }
 
 /**

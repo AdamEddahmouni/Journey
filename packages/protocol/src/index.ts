@@ -3,6 +3,7 @@ import { desktopProjectSchema } from './desktop-project.js';
 import { projectSchema } from './schema.js';
 
 export * from './schema.js';
+export * from './device.js';
 export * from './brand-image.js';
 export * from './naming.js';
 export * from './desktop-project.js';

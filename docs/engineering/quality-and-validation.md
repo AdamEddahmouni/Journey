@@ -170,3 +170,18 @@ Journey's identity (logo, palette, direction) is liked and preserved. Refinement
 | CI / tooling                  | Validate workflow syntax; run the equivalent local command; check permissions   |
 | Security boundary             | `pnpm verify`; targeted adversarial test; independent review                    |
 | Release                       | Full checklist in [release-and-maintenance.md](release-and-maintenance.md)      |
+
+## 9. Coverage and schema fuzzing
+
+`pnpm test:coverage` runs the suite with the V8 provider and writes `coverage/` (`lcov.info`,
+`coverage-summary.json`, HTML and a text summary). The `Coverage` GitHub Actions workflow runs the
+same command on pull requests and pushes to `main`, writes a Markdown job summary with
+`scripts/coverage-summary.mjs`, and uploads the `coverage-report` artifact. Coverage is currently
+an informational baseline, not a merge gate; the README badge links to the workflow.
+
+Protocol parsing and version dispatch have two complementary property/fuzz layers. `fast-check`
+replays the edge corpus and deterministic fuzz seeds from
+`packages/protocol/fixtures/schema-fuzz-seeds.json`, mutates seeds and arbitrary JSON values, and
+asserts parse/reject/round-trip invariants never throw. The fuzz corpus lives in the repository so
+regressions can add a minimal seed next to the failing case. The same validation expectations
+apply to `desktopProjectSchema` dispatch for schema version 2.

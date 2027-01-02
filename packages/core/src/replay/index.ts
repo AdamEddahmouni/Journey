@@ -11,6 +11,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import {
   desktopProjectSchema,
+  devicePresetFor,
   projectSchema,
   slug,
   type JourneyProject,
@@ -73,6 +74,8 @@ export interface RecordOptions {
   allowRequests?: readonly string[] | undefined;
   /** Authorized session state file; stays local and out of the project. */
   storageState?: string | undefined;
+  /** Browser locale (for example "fr-FR") for localized recordings. */
+  locale?: string | undefined;
   signal?: AbortSignal | undefined;
   onProgress?: ((message: string, fraction?: number) => void) | undefined;
   /** Capture only; skip composition and encoding. */
@@ -124,6 +127,8 @@ export interface RunManifest {
   /** Bytes of JPEG frame storage for this run, when measured. */
   framesBytes?: number | undefined;
   viewport: { width: number; height: number };
+  /** Browser locale used for this recording, when set explicitly. */
+  locale?: string | undefined;
   /** Encoded output properties, present once a video exists. */
   output?: { width: number; height: number; fps: number; frames: number } | undefined;
   /** Where a failed run stopped, so a later successful export is unambiguous. */
@@ -185,6 +190,10 @@ export async function recordProject(
   parseRequestAllowlist(options.allowRequests ?? []);
   // Fail before a browser starts if the requested output cannot be produced.
   assertSupportedStage({ width: project.presentation.width, height: project.presentation.height });
+  // A device preset changes the recorded viewport and input capabilities; an
+  // absent preset keeps the desktop capture viewport exactly as before.
+  const device = devicePresetFor(project.presentation.device);
+  const captureViewport = device?.viewport ?? CAPTURE_VIEWPORT;
 
   // One run directory per run, never shared: a same-millisecond pair of runs
   // gets a numeric suffix instead of overwriting frames and manifests.
@@ -208,7 +217,8 @@ export async function recordProject(
     video: null,
     durationMs: null,
     frames: 0,
-    viewport: CAPTURE_VIEWPORT,
+    viewport: captureViewport,
+    ...(options.locale === undefined ? {} : { locale: options.locale }),
   };
   let manifestWritten = false;
   let guard: RequestGuardHandle | undefined;
@@ -258,9 +268,11 @@ export async function recordProject(
       allowConsequentialActions: options.allowConsequentialActions,
     });
     const context = await newJourneyContext(browser, {
-      viewport: CAPTURE_VIEWPORT,
-      deviceScaleFactor: 2,
+      viewport: captureViewport,
+      deviceScaleFactor: device?.deviceScaleFactor ?? 2,
       storageState: options.storageState,
+      locale: options.locale,
+      ...(device ? { isMobile: device.isMobile, hasTouch: device.hasTouch } : {}),
       guard: {
         approvedOrigins: policy.approvedOrigins,
         noSideEffects: options.noSideEffects,
@@ -376,7 +388,7 @@ export async function recordProject(
     const endedAtMs = Math.round(now());
     if (actorInstance.recoveries.length > 0) manifest.recoveries = [...actorInstance.recoveries];
     const timeline: Timeline = {
-      viewport: CAPTURE_VIEWPORT,
+      viewport: captureViewport,
       endedAtMs,
       events: [...actorInstance.recordedEvents],
     };
@@ -430,6 +442,7 @@ export async function recordProject(
               ? { radius: project.presentation.stage.radius }
               : {}),
             ...(project.presentation.cursor ? { cursor: project.presentation.cursor } : {}),
+            ...(project.presentation.device?.frame ? { deviceFrame: true } : {}),
           },
           ...(project.presentation.elements ? { elements: project.presentation.elements } : {}),
           ...(project.presentation.brand ? { brand: project.presentation.brand } : {}),
@@ -551,8 +564,16 @@ export async function previewProject(
   const browser = await chromium.launch({ headless: options.headed !== true });
 
   try {
+    const device = devicePresetFor(project.presentation.device);
     const context = await newJourneyContext(browser, {
-      viewport: CAPTURE_VIEWPORT,
+      viewport: device?.viewport ?? CAPTURE_VIEWPORT,
+      ...(device
+        ? {
+            deviceScaleFactor: device.deviceScaleFactor,
+            isMobile: device.isMobile,
+            hasTouch: device.hasTouch,
+          }
+        : {}),
       storageState: options.storageState,
       guard: {
         approvedOrigins: policy.approvedOrigins,
@@ -676,6 +697,7 @@ export async function exportRun(runDirInput: string, options: ExportOptions = {}
     ...(stored?.stage?.background ? { background: stored.stage.background } : {}),
     ...(stored?.stage?.radius !== undefined ? { radius: stored.stage.radius } : {}),
     ...(stored?.cursor ? { cursor: stored.cursor } : {}),
+    ...(stored?.device?.frame ? { deviceFrame: true } : {}),
   };
   const pace = options.pace ?? 'normal';
 
@@ -845,6 +867,7 @@ const runManifestSchema = z.object({
   framesBytes: z.number().int().nonnegative().optional(),
   frames: z.number(),
   viewport: z.object({ width: z.number(), height: z.number() }),
+  locale: z.string().optional(),
   output: z
     .object({
       width: z.number().int().positive(),

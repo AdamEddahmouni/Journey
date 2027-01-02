@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { logoImageDataUrlSchema } from './brand-image.js';
+import { deviceSchema } from './device.js';
 
 /** Version of the Journey project and action protocol. */
 export const SCHEMA_VERSION = 1;
@@ -492,6 +493,11 @@ export const presentationSchema = z.object({
     .optional(),
   /** Brand configuration for elements and the persistent mark. */
   brand: brandSchema.optional(),
+  /**
+   * Optional mobile device emulation. Absent keeps the desktop 1920x1080
+   * viewport and no device frame, so existing projects render unchanged.
+   */
+  device: deviceSchema.optional(),
 });
 
 export type Presentation = z.infer<typeof presentationSchema>;
